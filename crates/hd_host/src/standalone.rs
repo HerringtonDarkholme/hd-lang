@@ -641,14 +641,20 @@ pub fn package_cached(
 }
 
 /// Locates the prebuilt `hd-runtime` stub binary beside `exe_dir` or via `HD_RUNTIME`.
+///
+/// If `HD_RUNTIME` is set (and non-empty) to a path that does not exist or is
+/// not a regular file, returns an error immediately instead of falling through.
 #[cfg(feature = "compiler")]
-#[must_use]
-pub fn find_runtime_stub(exe_dir: Option<&Path>) -> Option<PathBuf> {
+pub fn find_runtime_stub(exe_dir: Option<&Path>) -> Result<Option<PathBuf>, String> {
     if let Some(env_path) = std::env::var_os("HD_RUNTIME").filter(|v| !v.is_empty()) {
         let path = PathBuf::from(env_path);
         if path.is_file() {
-            return Some(path);
+            return Ok(Some(path));
         }
+        return Err(format!(
+            "HD_RUNTIME points to {}, which does not exist or is not a file",
+            path.display()
+        ));
     }
     let name = if cfg!(windows) {
         "hd-runtime.exe"
@@ -658,11 +664,11 @@ pub fn find_runtime_stub(exe_dir: Option<&Path>) -> Option<PathBuf> {
     if let Some(dir) = exe_dir {
         for candidate in [dir.join("lib").join(name), dir.join(name)] {
             if candidate.is_file() {
-                return Some(candidate);
+                return Ok(Some(candidate));
             }
         }
     }
-    None
+    Ok(None)
 }
 
 /// Symbolizes `frames` from `full_metadata` by lazily loading and running the

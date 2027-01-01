@@ -681,8 +681,9 @@ impl Compiler:
         image := flag(r, "image")
         epochs := if image == "": "" else: flag(r, "epochs")
         let mut exe = ""
+        let mut cfg_key: Hash128? = .None
         if image != "" && r.u8() == 1:
-            _ := r.hash()
+            cfg_key = .Some(r.hash())
             exe = " exe"
         there := text(r)
         # Where its result is kept.
@@ -694,13 +695,19 @@ impl Compiler:
         else:
             w.u8(1)
             taken := self.there && there.is_some()
-            self.put_module(w, taken, c_tables && !taken)
+            self.put_module(w, taken, c_tables && !taken, if taken: cfg_key else: .None)
         "$program$features${(if c_tables: " c-tables" else: "")}$image$epochs$exe${shown(there, "there")}"
 
     pub fn sections(&self) -> List[Section]:
         sections(&self.needs, &self.contract, &self.tables)
 
-    fn put_module(*mut self, w: &mut Writer, image: bool, c_tables: bool) -> void:
+    fn put_module(
+        *mut self,
+        w: &mut Writer,
+        image: bool,
+        c_tables: bool,
+        config_key: Hash128?,
+    ) -> void:
         w.u8(if image: 1 else: 0)
         put_sections(w, &self.sections())
         match self.text:
@@ -709,6 +716,11 @@ impl Compiler:
                 w.str(text)
             .None => w.u8(0)
         self.put_c_tables(w, c_tables)
+        match config_key:
+            .Some(key) =>
+                w.u8(1)
+                w.hash(key)
+            .None => w.u8(0)
         w.u64(7)
 
     fn put_c_tables(*mut self, w: &mut Writer, there: bool) -> void:

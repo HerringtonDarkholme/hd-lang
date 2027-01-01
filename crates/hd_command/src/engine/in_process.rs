@@ -85,7 +85,7 @@ pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
 fn runtime_stub() -> Result<std::path::PathBuf, String> {
     let exe = std::env::current_exe().ok();
     let exe_dir = exe.as_deref().and_then(std::path::Path::parent);
-    if let Some(found) = host::standalone::find_runtime_stub(exe_dir) {
+    if let Some(found) = host::standalone::find_runtime_stub(exe_dir)? {
         return Ok(found);
     }
     if let Some(dev_stages) = hd_stages::DEV_STAGES_DIR

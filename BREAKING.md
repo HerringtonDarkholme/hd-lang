@@ -29,15 +29,15 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
-- `hd build` (both debug and `--release`) on the `native` engine now writes a
-  standalone native executable (`build/debug/NAME` or `build/release/NAME`,
-  with `.exe` on Windows) instead of `NAME.wasm` / `NAME.native`
-  (`cli.build.artifact.native`, #3384). The executable bundles the small
-  `hd-runtime` stub, the compiled `.native` image, the package's resolved
-  capability grants, and a lazy panic line-table formatter, and runs directly
-  without `hd` installed. Pass `--format native` to write a bare `.native`
-  image (for `hd FILE.native` or Rust embedders) or `--format wasm` to write a
-  portable `.wasm` module.
+- `hd build --release` on the `native` engine now writes a standalone native
+  executable (`build/release/NAME`, with `.exe` on Windows) instead of
+  `build/release/NAME.native` (`cli.build.artifact.native`, #3384). Debug
+  `hd build` continues to write `build/debug/NAME.wasm`. The standalone
+  executable bundles the small `hd-runtime` stub, the compiled `.native` image,
+  the package's resolved capability grants, and a lazy panic line-table
+  formatter, and runs directly without `hd` installed. Pass `--format native`
+  to write a bare `.native` image (for `hd FILE.native` or Rust embedders) or
+  `--format wasm` to write a portable `.wasm` module.
 - `hd build --release --engine native` and `hd install --engine native` now
   write `NAME.native` in place of `NAME.cwasm` (`cli.build.artifact.native`,
   #3384); `hd run --release` reads `NAME.native`, and `hd FILE.native` runs it.

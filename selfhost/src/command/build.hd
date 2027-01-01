@@ -104,22 +104,86 @@ pub fn unless_reported[T](
     value.ok_or_else(fn(): reporter.finish(HD_FAILURE))
 
 ## Digest of the standalone runtime configuration baked into an executable,
-## so any grant or program-name change triggers a repack.
-fn standalone_config_key(program: string, lim: &Limits, consent: &Consent) -> Hash128:
+## including program name, resolved limits, manifest consent, and resolved
+## C-provider libraries (module, path, triple), so any grant or moved-provider
+## change triggers a repack.
+fn standalone_config_key(
+    program: string,
+    lim: &Limits,
+    consent: &Consent,
+    c_libs: &List[Library],
+) -> Hash128:
     let mut w = writer()
     w.str(program)
     lim.write(&mut w)
     consent.write(&mut w)
-    let mut h = stable("standalone-config-v1")
+    w.len(c_libs.len())
+    for lib in c_libs:
+        w.str(lib.module)
+        w.str(lib.path)
+        w.str(lib.triple)
+    let mut h = stable("standalone-config-v2")
     h.bytes(&w.bytes, 0, w.bytes.len())
     h.finish()
 
+## Validates standalone constraints (refusing JS-only `@host` providers),
+## computes pre-baked total-deny / ungranted-capability refusals, resolves
+## C-provider libraries, and returns `(config_key, refusal, c_libs)`.
+fn resolve_standalone!(
+    wanted: &Wanted,
+    built: &Module,
+    lim: &Limits,
+    consent: &Consent,
+    reporter: &mut Reporter,
+) -> Result[(Hash128, string?, List[Library]), u8] $ Console + FsRead + Launcher:
+    needs := Needs {
+        host: built.needs.clone(),
+        packages: [for i in &built.contract.interfaces if !i.handle => i.selectors.clone()],
+    }
+    let mut refusal = denied(&needs, &wanted.grants, "hd.toml", &[])
+        .map(fn(found): "error: denied-capability: ${found.report("the program").message}")
+    # Standalone executables have no JavaScript host runtime: refuse packages
+    # that require a JS-only `@host` trait, and resolve C providers for C-bound
+    # `@host` traits.
+    for interface in &built.contract.interfaces:
+        bound := built.tables.any(fn(table): table.module == interface.module)
+        if !interface.handle && !bound:
+            identity := &interface.identity
+            at := "${identity.package}.${identity.trait_path}"
+            return .Err(
+                stopped(
+                    reporter,
+                    "standalone native executable cannot bundle package-owned JavaScript provider $at; use `--format wasm` or `--format native`, or add a C provider",
+                ),
+            )
+        if !interface.handle && refusal.is_none():
+            match consent.of(interface):
+                .Ok(_) => ()
+                .Err(report) => refusal = .Some("error: ${report.message}")
+    let mut c_libs: List[Library] = []
+    if refusal.is_none() && !built.contract.interfaces.is_empty():
+        homes := Hosts.Packages(wanted.homes.clone())
+        selected := match select!(
+            .Native,
+            &built.contract,
+            &built.tables,
+            &homes,
+            consent,
+        ):
+            .Ok(selected) => selected
+            .Err(report) => return .Err(reporter.stop(&[report]))
+        c_libs = selected.libraries
+    cfg_key := standalone_config_key(wanted.name, lim, consent, &c_libs)
+    .Ok((cfg_key, refusal, c_libs))
+
 ## The artifact of `wanted` below `build`:
-## - on `native` (`hd build`): a standalone executable (`NAME` / `NAME.exe`),
-##   both debug and release, unless `--format native` (bare `.native` image) or
+## - on `native` (`hd build --release`): a standalone executable (`NAME` /
+##   `NAME.exe`), unless `--format native` (bare `.native` image) or
 ##   `--format wasm` (portable `.wasm`) is requested;
-## - for `hd run --release` on `native`: a bare `.native` image;
-## - on `node` or with `--format wasm`: a portable `.wasm` module.
+## - for `hd run --release` on `native`: a bare `.native` image (reusing a
+##   fresh standalone executable when present);
+## - for debug builds, Node builds, or `--format wasm`: a portable `.wasm`
+##   module (unless `--format native` explicitly requests a bare `.native`).
 ##
 ## Cost: with nothing changed, one lookup, and the write of a module; an image
 ## or executable stays where it is.
@@ -133,7 +197,14 @@ pub fn artifact!(
         return .Err(
             stopped(reporter, "`--format native` needs the native engine; add `--engine native`"),
         )
-    exe := !wanted.runs && engine.in_process() && options.build_format == .Default
+    exe := !wanted.runs && engine.in_process() && options.release && options.build_format == .Default
+    if exe && !wanted.files && wanted.name == "files":
+        return .Err(
+            stopped(
+                reporter,
+                "executable `files` collides with the single-file build directory `build/release/files/`; rename the executable or pass `--format native` or `--format wasm`",
+            ),
+        )
     bare_native := engine.in_process() && (
         (wanted.runs && options.release)
         || (!wanted.runs && options.build_format == .Native)
@@ -164,7 +235,7 @@ pub fn artifact!(
     if exe:
         lim := unless_failed(limits!(&wanted.grants, wanted.root, &[], wanted.root), reporter)?
         consent := Consent::new(&wanted.grants, &[])
-        key := standalone_config_key(wanted.name, &lim, &consent)
+        key := standalone_config_key(wanted.name, &lim, &consent, &[])
         baked = .Some((lim, consent, key))
     config_key := baked.as_ref().map(fn(b): b._2)
     let mut how = How {
@@ -180,8 +251,20 @@ pub fn artifact!(
     found := unless_failed(module!(&wanted.of, .Some(wanted.entry), &how), reporter)?
     let (reports, built) = match found:
         (reports, .Some(built)) if built.image =>
+            let config_fresh = match &baked:
+                .Some((lim, consent, _)) =>
+                    let (want_key, _, _) = resolve_standalone!(
+                        wanted,
+                        &built,
+                        lim,
+                        consent,
+                        reporter,
+                    )?
+                    built.config_key == .Some(want_key)
+                .None => true
             if (
-                runs_here(wanted, options, &built)
+                config_fresh
+                && runs_here(wanted, options, &built)
                 && has_companions!(directory, wanted.name, &built)
             ):
                 return unless_reported(&reports, .Some(built), reporter)
@@ -193,66 +276,33 @@ pub fn artifact!(
         return .Ok(built)
     # Validate standalone constraints and resolve C providers before writing
     # any companion or output files so a refused build leaves `build/` clean.
-    let mut standalone_refusal: string? = .None
-    let mut standalone_c_libs: List[Library] = []
+    let mut standalone_plan: (Hash128, string?, List[Library])? = .None
     match &baked:
-        .Some((_, consent, _)) =>
-            needs := Needs {
-                host: built.needs.clone(),
-                packages: [for i in &built.contract.interfaces if !i.handle => i.selectors.clone()],
-            }
-            standalone_refusal = denied(&needs, &wanted.grants, "hd.toml", &[])
-                .map(fn(found): "error: denied-capability: ${found.report("the program").message}")
-            # Standalone executables have no JavaScript host runtime: refuse
-            # packages that require a JS-only `@host` trait, and resolve C
-            # providers for C-bound `@host` traits.
-            for interface in &built.contract.interfaces:
-                bound := built.tables.any(fn(table): table.module == interface.module)
-                if !interface.handle && !bound:
-                    identity := &interface.identity
-                    at := "${identity.package}.${identity.trait_path}"
-                    return .Err(
-                        stopped(
-                            reporter,
-                            "standalone native executable cannot bundle package-owned JavaScript provider $at; use `--format wasm` or `--format native`, or add a C provider",
-                        ),
-                    )
-                if !interface.handle && standalone_refusal.is_none():
-                    match consent.of(interface):
-                        .Ok(_) => ()
-                        .Err(report) => standalone_refusal = .Some("error: ${report.message}")
-            if standalone_refusal.is_none() && !built.contract.interfaces.is_empty():
-                homes := Hosts.Packages(wanted.homes.clone())
-                selected := match select!(
-                    .Native,
-                    &built.contract,
-                    &built.tables,
-                    &homes,
-                    consent,
-                ):
-                    .Ok(selected) => selected
-                    .Err(report) => return .Err(reporter.stop(&[report]))
-                standalone_c_libs = selected.libraries
+        .Some((lim, consent, _)) =>
+            standalone_plan = .Some(resolve_standalone!(wanted, &built, lim, consent, reporter)?)
         .None => ()
     written := write_all!(directory, wanted.name, engine, &built)
     unless_failed(written, reporter)?
     match &baked:
-        .Some((lim, consent, cfg_key)) =>
-            unless_failed(
-                executable!(
-                    built.number,
-                    wanted.epochs,
-                    out,
-                    wanted.name,
-                    cfg_key,
-                    lim,
-                    consent,
-                    standalone_refusal,
-                    &standalone_c_libs,
-                ),
-                reporter,
-            )?
-            built.image = true
+        .Some((lim, consent, _)) =>
+            match standalone_plan:
+                .Some((cfg_key, refusal, c_libs)) =>
+                    unless_failed(
+                        executable!(
+                            built.number,
+                            wanted.epochs,
+                            out,
+                            wanted.name,
+                            cfg_key,
+                            lim,
+                            consent,
+                            refusal,
+                            &c_libs,
+                        ),
+                        reporter,
+                    )?
+                    built.image = true
+                .None => ()
         .None if bare_native =>
             unless_failed(native!(built.number, wanted.epochs, out), reporter)?
             built.image = true
@@ -501,8 +551,16 @@ tests:
             "--engine native",
             [
                 "programs jobs=0 /work",
-                "module 0 entry=src/main.hd native own image exe there=/work/build/debug/shop",
-                "executable 7 /work/build/debug/shop shop limits: consent:",
+                "module 0 entry=src/main.hd native portable",
+                "write 7 /work/build/debug/shop.wasm",
+            ],
+        ),
+        (
+            "--engine native --format native",
+            [
+                "programs jobs=0 /work",
+                "module 0 entry=src/main.hd native own image there=/work/build/debug/shop.native",
+                "native 7 /work/build/debug/shop.native",
             ],
         ),
         (
@@ -522,15 +580,15 @@ tests:
             ],
         ),
         (
-            "--engine native src/a.hd",
+            "--release --engine native src/a.hd",
             [
                 "programs jobs=0 /work",
-                "module 0 entry=src/a.hd native own image exe there=/work/build/debug/files/a",
-                "executable 7 /work/build/debug/files/a a limits: consent:",
+                "module 0 entry=src/a.hd release native own image exe there=/work/build/release/files/a",
+                "executable 7 /work/build/release/files/a a limits: consent:",
             ],
         ),
         (
-            "--engine native --format wasm src/a.hd",
+            "--engine native src/a.hd",
             [
                 "programs jobs=0 /work",
                 "module 0 entry=src/a.hd native portable",
@@ -584,10 +642,27 @@ tests:
             assert_equal(world.run!(run, line), (0, "", ""))
             world.files!("/work/build/debug")
         at := "/work/build/debug/shop"
-        assert_equal(built!("--engine native --format native"), "$at.host.mjs $at.host.rs $at.native $at.wat")
-        assert_equal(built!("--engine node"), "$at.host.mjs $at.native $at.wasm $at.wat")
+        assert_equal(built!("--engine native"), "$at.host.mjs $at.host.rs $at.wasm $at.wat")
+        assert_equal(built!("--engine node"), "$at.host.mjs $at.wasm $at.wat")
         world.compiler.contract = Contract {}
-        assert_equal(built!(""), "$at.native $at.wasm $at.wat")
+        assert_equal(built!(""), "$at.wasm $at.wat")
+
+    it("refuses a package executable named `files` for standalone release builds"):
+        world := World::new!(
+            [
+                ("/work/hd.toml", "[package]\nname = \"files\"\n"),
+                ("/work/src/main.hd", "pass\n"),
+                ("/work/src/a.hd", "pass\n"),
+            ],
+        )
+        let (code, _, err) = world.run!(run, "--release --engine native")
+        assert_equal(code, 101)
+        assert(err.contains("collides with the single-file build directory"), err)
+        # Single-file release builds, debug builds, and explicit formats still succeed.
+        assert_equal(world.run!(run, "--release --engine native src/a.hd"), (0, "", ""))
+        assert_equal(world.run!(run, "--engine native"), (0, "", ""))
+        assert_equal(world.run!(run, "--release --engine native --format native"), (0, "", ""))
+        assert_equal(world.run!(run, "--release --engine native --format wasm"), (0, "", ""))
 
     it("the C header is written of the build's tables, or of a check's"):
         let headers: List[string] = []

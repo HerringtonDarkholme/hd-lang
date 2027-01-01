@@ -314,7 +314,7 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
     // the code image inside `build/release/NAME[.exe]` (`cli.run.native-release`).
     // For `hd build`, `config_key` and `stub_key` are checked separately on the
     // embedded `StandaloneConfig`.
-    let config_key = native.and_then(|(_, ck)| ck);
+    let want_standalone = native.is_some_and(|(_, ck)| ck.is_some());
     let key = match native.zip(place) {
         Some(((epochs, _), place)) => {
             let mut key = hd_base::StableHasher::new("native-image");
@@ -324,16 +324,14 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         }
         None => None,
     };
-    let there = match image.zip(key) {
+    let there: Option<(Native, Option<Hash128>)> = match image.zip(key) {
         Some((path, key)) => {
-            if let Some(want_cfg) = config_key {
+            if want_standalone {
                 let want_stub = engine::in_process::standalone_key()?;
                 engine::in_process::open_standalone_keys(&path)
                     .ok()
-                    .filter(|(img, cfg, stub)| {
-                        img.key == key && *cfg == want_cfg && *stub == want_stub
-                    })
-                    .map(|(img, _, _)| img)
+                    .filter(|(img, _, stub)| img.key == key && *stub == want_stub)
+                    .map(|(img, cfg, _)| (img, Some(cfg)))
             } else {
                 Native::open(&path)
                     .ok()
@@ -343,15 +341,16 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
                             .ok()
                             .filter(|img| img.key == key)
                     })
+                    .map(|img| (img, None))
             }
         }
         None => None,
     };
     let mut out = Writer::default();
-    if let Some(there) = there {
+    if let Some((there, baked_cfg)) = there {
         out.bytes.extend(encode(&[]));
         out.u8(1);
-        describe(&mut out, Module::native(there), None, None);
+        describe(&mut out, Module::native(there), None, None, baked_cfg);
         return Ok(out.bytes);
     }
     let store = crate::last_store();
@@ -371,7 +370,7 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
             linked: true,
             ..Module::wasm(wasm)
         };
-        describe(&mut out, module, text.as_deref(), c_tables);
+        describe(&mut out, module, text.as_deref(), c_tables, None);
     }
     crate::publish_last(store);
     Ok(out.bytes)
@@ -379,11 +378,21 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
 
 /// Keeps `module` and says its number, whether it is an image, and what it
 /// says of itself.
-fn describe(out: &mut Writer, module: Module, text: Option<&str>, c_tables: Option<Vec<u8>>) {
+fn describe(
+    out: &mut Writer,
+    module: Module,
+    text: Option<&str>,
+    c_tables: Option<Vec<u8>>,
+    config_key: Option<Hash128>,
+) {
     out.u8(module.native.is_some().into());
     put_said(out, module.metadata());
     put_text(out, text);
     put_c_tables(out, c_tables);
+    out.u8(config_key.is_some().into());
+    if let Some(key) = config_key {
+        out.hash(key);
+    }
     out.u64(kept().add(module));
 }
 

@@ -45,9 +45,9 @@ fn build!(at: &Place, engine: string, how: List[string]) -> void $ Env + FsRead 
 fn forms() -> List[(List[string], string)]:
     portable := ["--release", "--format", "wasm"]
     [
-        (["--format", "wasm"], "build/debug/probe"),
+        ([], "build/debug/probe"),
         (portable.clone(), "build/release/probe"),
-        (["--format", "wasm", "src/main.hd"], "build/debug/files/main"),
+        (["src/main.hd"], "build/debug/files/main"),
         ([portable..., "src/main.hd"], "build/release/files/main"),
     ]
 

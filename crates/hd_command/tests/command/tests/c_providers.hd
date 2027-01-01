@@ -94,6 +94,19 @@ it("binds every row of the value table and destroys at the close", timeout=10min
         .unwrap()
     exits(&standalone, 0)
     assert_equal((standalone.stdout, standalone.stderr), (ran.stdout, ran.stderr))
+    # Moving the package moves its C provider library: rebuilding must detect
+    # the changed path in `StandaloneConfig.config_key`, repack, and run from
+    # the new location while the old path no longer exists.
+    moved_root := at.root.parent().unwrap().join("round-trip-moved")
+    rename!(at.root, moved_root).unwrap()
+    moved := Place { root: moved_root, cache: at.cache }
+    exits(&moved.hd!(["build", "--release", "--engine", "native"]), 0)
+    moved_ran := moved.through!("${moved.root.join("build/release/$exe_name")}", [])
+        .run!()
+        .unwrap()
+    exits(&moved_ran, 0)
+    assert_equal((moved_ran.stdout, moved_ran.stderr), (ran.stdout, ran.stderr))
+    rename!(moved_root, at.root).unwrap()
     # A Wasm64 module's addresses, lengths and `usize`s are 64-bit
     # (`cli.target.engines`).
     wide := at.hd!(["run", "--target", "wasm64"])

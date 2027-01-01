@@ -82,7 +82,7 @@ fn traced!(
 it("compiles one module on the threads that it was given", timeout=10minutes):
     at := case!("wasm-run-built", "jobs")
     at.own_objects!()
-    exits(&on!(&at, "native", ["build", "--format", "wasm"]), 0)
+    exits(&on!(&at, "native", ["build"]), 0)
     test := read_text!(checkout!().join("spec/conformance/cli/release-test-checked/main.hd"))
     # cost: three commands for each number of threads.
     for jobs in ["1", "2"]:
@@ -572,7 +572,7 @@ it("builds for `native` what every engine runs", timeout=5minutes):
         ],
     )
     for how in [
-        ["--engine", "native", "--format", "wasm"],
+        ["--engine", "native"],
         ["--engine=native", "--release", "--format", "native"],
     ]:
         exits(&at.hd!(["build", how...]), 0)

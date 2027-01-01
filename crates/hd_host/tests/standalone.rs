@@ -88,6 +88,12 @@ fn build_frames_image() -> Vec<u8> {
 }
 
 fn find_runtime_stub() -> PathBuf {
+    if let Some(bin) = option_env!("CARGO_BIN_EXE_hd-runtime-min") {
+        let p = PathBuf::from(bin);
+        if p.is_file() {
+            return p;
+        }
+    }
     let root = workspace_root();
     let names: [&str; 2] = if cfg!(windows) {
         ["hd-runtime.exe", "hd-runtime-min.exe"]
@@ -103,7 +109,7 @@ fn find_runtime_stub() -> PathBuf {
         }
     }
     panic!(
-        "hd-runtime binary not found under {}/target/{{runtime,dist,release,debug}}/; build with `cargo build -p hd_command --features native --bin hd-runtime`",
+        "hd-runtime binary not found under {}/target/{{runtime,dist,release,debug}}/; build with `cargo build -p hd_host --features runtime-bin --bin hd-runtime-min`",
         root.display()
     );
 }

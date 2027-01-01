@@ -20,6 +20,12 @@ categories = ["compilers", "command-line-utilities"]
 name = "hd"
 path = "src/main.rs"
 
+# Installed beside `hd` so `cargo install hd-lang` can package standalone
+# release executables. Cargo unifies features across all binaries in a package,
+# so this binary builds with `hd_host`'s default `compiler` feature and the
+# `release` profile (~9.9 MiB on arm64 macOS; ~10 MiB packaged hello), whereas
+# release archives build `hd_host`'s `hd-runtime-min` with `--profile runtime
+# --no-default-features --features runtime-bin` (~3.69 MiB; ~3.82 MiB hello).
 [[bin]]
 name = "hd-runtime"
 path = "src/bin/hd_runtime.rs"

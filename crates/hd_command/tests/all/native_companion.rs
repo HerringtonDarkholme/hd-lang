@@ -98,7 +98,7 @@ fn the_companion_of_a_native_build_answers_its_guest() {
     use hd_run::{Grants, HostSetup, Instance as _, Limits, Outcome};
 
     let root = package("native-companion-run", MANIFEST, MAIN);
-    build(&root, &["--engine", "native", "--format", "wasm"]);
+    build(&root, &["--engine", "native"]);
     let out = root.join("build/debug");
     let wasm = std::fs::read(out.join("probe.wasm")).expect("wasm");
     let written = std::fs::read_to_string(out.join("probe.host.rs")).expect("companion");

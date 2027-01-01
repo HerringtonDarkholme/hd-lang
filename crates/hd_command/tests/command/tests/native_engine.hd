@@ -106,23 +106,26 @@ it("stops a durable run that goes on with hd resume", timeout=5minutes):
     ran := at.hd!(["resume", run.id])
     assert_equal((ran.status, ran.stdout), (0, "after\n"), ran.stderr)
 
-it("builds standalone native executables that run without hd", timeout=5minutes):
+it("builds standalone native executables in release and .wasm in debug", timeout=5minutes):
     native()
     at := shop!("pub fn main() -> void $ Console:\n    println(\"standalone\")\n")
     windows := $.use(Sys).os() == .Ok("windows")
     ext := if windows: ".exe" else: ""
-    # cost: two builds (debug and release) and two direct executions.
-    for (flags, dir) in [([], "debug"), (["--release"], "release")]:
-        exits(&at.hd!(["build", "--engine", "native", flags...]), 0)
-        exe := at.root.join("build/$dir/shop$ext")
-        assert(at.has!("build/$dir/shop$ext"), "$dir standalone exe missing")
-        ran := at.through!(exe.to_string(), [])
-            .env("PATH", "")
-            .env_remove("HD_STD")
-            .env_remove("HD_STAGES")
-            .run!()
-            .expect("run standalone exe")
-        assert_equal((ran.status, ran.stdout, ran.stderr), (0, "standalone\n", ""), dir)
+    # Debug build on `native` writes `NAME.wasm` and no standalone executable.
+    exits(&at.hd!(["build", "--engine", "native"]), 0)
+    assert(at.has!("build/debug/shop.wasm"), "debug build must write build/debug/shop.wasm")
+    assert(!at.has!("build/debug/shop$ext"), "debug build must write no standalone executable")
+    # Release build on `native` writes a standalone executable that runs without `hd`.
+    exits(&at.hd!(["build", "--release", "--engine", "native"]), 0)
+    exe := at.root.join("build/release/shop$ext")
+    assert(at.has!("build/release/shop$ext"), "release standalone exe missing")
+    ran := at.through!(exe.to_string(), [])
+        .env("PATH", "")
+        .env_remove("HD_STD")
+        .env_remove("HD_STAGES")
+        .run!()
+        .expect("run standalone exe")
+    assert_equal((ran.status, ran.stdout, ran.stderr), (0, "standalone\n", ""))
 
 it("is an error in a build without it"):
     if has_native():

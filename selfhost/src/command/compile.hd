@@ -414,6 +414,9 @@ pub struct Module:
     pub text: string? = .None
     ## The C tables of [`How.c_tables`]; none of a module that was there.
     pub c_tables: CTables? = .None
+    ## The baked standalone config digest read from an existing standalone
+    ## executable (`asked/build.rs`), when reused via `Image.there`.
+    pub config_key: Hash128? = .None
 
 ## The C-bound host traits of a package: each its path and its library, and
 ## their tables in that order.
@@ -508,12 +511,14 @@ fn read_module(r: &mut Reader) -> Result[Module, string]:
     said := read_said(r)
     text := read_text(r)
     c_tables := read_c_tables(r)
+    let config_key: Hash128? = if r.u8() == 1: .Some(r.hash()) else: .None
     number := r.u64()
     .Ok(
         Module {
             ...module_of(number, image, said.map_err(fault_of)?),
             text,
             c_tables: c_tables.transpose()?,
+            config_key,
         },
     )
 
