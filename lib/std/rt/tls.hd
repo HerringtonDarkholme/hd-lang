@@ -1,0 +1,121 @@
+# std.rt.tls: TLS over a connected socket, by the system's own library: OpenSSL on
+# Linux, Security.framework on macOS, Schannel on Windows. A runtime module, so only
+# std may use it (spec/lang/10-modules.md#r-module.rt.std-only).
+#
+# The five functions are the engine's, in C (`crates/hd_engine/src/os/tls/tls.h`),
+# and this is all that hd sees of them. None waits: the caller owns the socket, which
+# is non-blocking, and waits for it when one says [`WANT_READ`] or [`WANT_WRITE`]. A
+# certificate is always checked, and nothing here turns that off.
+#
+# Prior art: curl's `vtls`, one shape over each system's library.
+use std.num.Signed
+use std.rt.bytes.bytes_len
+use std.rt.memory.string_bytes
+
+@extern("c")
+fn hd_tls_connect(
+    socket: i64,
+    host: usize,
+    host_len: usize,
+    alpn: usize,
+    alpn_len: usize,
+    ca: usize,
+    ca_len: usize,
+) -> usize:
+    panic("extern")
+
+@extern("c")
+fn hd_tls_accept(socket: i64, cert: usize, cert_len: usize, key: usize, key_len: usize) -> usize:
+    panic("extern")
+
+@extern("c")
+fn hd_tls_read(tls: usize, to: usize, len: usize) -> i64:
+    panic("extern")
+
+@extern("c")
+fn hd_tls_write(tls: usize, from: usize, len: usize) -> i64:
+    panic("extern")
+
+@extern("c")
+fn hd_tls_close(tls: usize) -> void:
+    panic("extern")
+
+## Ask again when the socket has bytes to read.
+pub let WANT_READ: i64 = -1
+## Ask again when the socket takes bytes.
+pub let WANT_WRITE: i64 = -2
+## The connection ended before TLS did, so bytes may be missing.
+pub let TRUNCATED: i64 = -3
+# This and less are errors of the socket (`HD_TLS_SOCKET`).
+SOCKET := -4096i64
+
+## A client's TLS to `host`, a name or an address, over `socket`. It offers the
+## protocols `alpn`, each after a byte with its length (RFC 7301), and trusts the PEM
+## certificates `ca` beside the system's own; both may be empty. Gives 0 only without
+## memory: the first read or write says what else is wrong.
+##
+## Cost: no byte is sent yet. The system's library is opened at a process's first
+## connection, and its roots are read once.
+pub fn tls_connect(socket: i64, host: string, alpn: string, ca: string) -> usize:
+    hd_tls_connect(
+        socket,
+        string_bytes(host).address,
+        bytes_len(host),
+        string_bytes(alpn).address,
+        bytes_len(alpn),
+        string_bytes(ca).address,
+        bytes_len(ca),
+    )
+
+## A server's TLS over the accepted `socket`, with its PEM certificate chain and key. It
+## speaks `http/1.1` to a client that offers protocols. Gives 0 as [`tls_connect`] does.
+pub fn tls_accept(socket: i64, chain: string, key: string) -> usize:
+    hd_tls_accept(
+        socket,
+        string_bytes(chain).address,
+        bytes_len(chain),
+        string_bytes(key).address,
+        bytes_len(key),
+    )
+
+## Goes on with the handshake: 0 or more when it is done, which is the place from 1 of
+## the protocol that was chosen in `alpn`, or else a code for [`tls_error`]. A read or
+## a write does this too; alone, it can have a time limit of its own.
+pub fn tls_handshake(tls: usize) -> i64:
+    hd_tls_write(tls, 0, 0)
+
+## Reads at most `len` bytes, 1 or more, to `to`: how many, 0 at the end, or a code
+## below 0. Bytes may wait in `tls` while the socket has none, so a caller reads until
+## [`WANT_READ`] before it waits.
+pub fn tls_read(tls: usize, to: usize, len: usize) -> i64:
+    hd_tls_read(tls, to, len)
+
+## Writes some of the `len` bytes, 1 or more, from `from`: how many, or a code below 0.
+## After [`WANT_READ`] or [`WANT_WRITE`] the caller asks again with the same bytes.
+pub fn tls_write(tls: usize, from: usize, len: usize) -> i64:
+    hd_tls_write(tls, from, len)
+
+## Ends `tls`, which nothing uses after this, and tells the peer if the socket takes
+## that now. The socket stays open.
+pub fn tls_close(tls: usize) -> void:
+    hd_tls_close(tls)
+
+## The system's own number of the error of the socket that `code` says, or none if it
+## is no such error.
+pub fn tls_socket_error(code: i64) -> i64?:
+    if code <= SOCKET: .Some(SOCKET - code) else: .None
+
+## What `code`, below 0 and no error of the socket, says to a person.
+pub fn tls_error(code: i64) -> string:
+    match code:
+        -3 => "the connection ended before TLS did"
+        -4 => "this system has no TLS library: install OpenSSL 3 (libssl)"
+        -5 => "the host is no valid name or address"
+        -6 => "invalid TLS root"
+        -7 => "invalid TLS identity"
+        -8 => "the certificate is not from a trusted authority"
+        -9 => "the certificate is expired or not valid yet"
+        -10 => "the certificate is for another host"
+        -11 => "the certificate was refused"
+        -12 => "the two sides have no protocol in common"
+        _ => "the TLS connection failed"

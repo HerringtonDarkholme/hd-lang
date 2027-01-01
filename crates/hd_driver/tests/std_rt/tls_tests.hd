@@ -1,0 +1,50 @@
+# The hd tests of std.rt.tls: that std reaches the system's TLS, which a native program
+# alone can call, and what it says of what it can't use. Connections are tested in
+# `crates/hd_engine/tests/tls.rs`, against another TLS library.
+# `HD_CONFORMANCE_ENGINE=native HD_CONFORMANCE_ONLY=std/rt_tests/tls_tests.hd`.
+use std.rt.memory.is_os_memory
+use std.rt.tls.{
+    tls_accept,
+    tls_close,
+    tls_connect,
+    tls_error,
+    tls_handshake,
+    tls_read,
+    tls_socket_error,
+}
+use std.testing.{assert, assert_equal}
+
+HTTP := "\u{8}http/1.1"
+
+# What the handshake of `tls` says over no socket.
+fn fails_with(tls: usize) -> i64:
+    assert(tls != 0)
+    code := tls_handshake(tls)
+    # A failure stays.
+    assert_equal(tls_read(tls, 0, 1), code)
+    tls_close(tls)
+    code
+
+tests:
+    it("says which argument is no good, before it uses the socket"):
+        if !is_os_memory():
+            return
+        for host in ["", ".", "a b", "a\u{0}b", "é", "a".repeat(254)]:
+            assert_equal(
+                tls_error(fails_with(tls_connect(-1, host, "", ""))),
+                "the host is no valid name or address",
+            )
+        for ca in ["x", "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"]:
+            assert_equal(
+                tls_error(fails_with(tls_connect(-1, "a.test", HTTP, ca))),
+                "invalid TLS root",
+            )
+        assert_equal(tls_error(fails_with(tls_accept(-1, "", ""))), "invalid TLS identity")
+
+    it("gives the system's number of an error of the socket"):
+        if !is_os_memory():
+            return
+        code := fails_with(tls_connect(-1, "a.test.", HTTP, ""))
+        # `EBADF`, and Windows's `WSAENOTSOCK`.
+        assert([9i64, 10038].contains(&tls_socket_error(code).unwrap()))
+        assert_equal(tls_socket_error(-4095), .None)

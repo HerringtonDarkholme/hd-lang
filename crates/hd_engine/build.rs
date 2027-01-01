@@ -1,5 +1,6 @@
 //! Builds the vendored QBE as a library (`vendor/qbe/README.md`) for the
-//! systems that the engine runs on.
+//! systems that the engine runs on, and the calls of the system's TLS
+//! (`src/os/tls/tls.h`).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,14 @@ fn main() {
             return;
         }
     };
+
+    // It opens the library itself at its first use, so nothing is linked here.
+    cc::Build::new()
+        .std("c11")
+        .define("_GNU_SOURCE", None)
+        .opt_level(2)
+        .file(manifest.join(format!("src/os/tls/{os}.c")))
+        .compile("hd_tls");
 
     // A published package holds QBE's sources and the stage that makes its
     // input (`tools/src/publish_crates.hd`); a checkout has them outside of

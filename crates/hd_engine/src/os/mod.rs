@@ -26,6 +26,8 @@ mod windows;
 #[cfg(target_os = "windows")]
 use windows as platform;
 
+pub mod tls;
+
 pub use platform::page_size;
 pub(crate) use platform::{
     Map, Running, SharedBacking, futex_wait, futex_wake, prepare_stack, prepare_traps,
@@ -54,12 +56,16 @@ extern "C" fn no_such_function() -> ! {
 }
 
 /// The address of C's function `name`, as the system's linker knows it, or of one
-/// that stops the process if it knows none. `hd_platform` is the engine's own.
+/// that stops the process if it knows none. Those whose names start with `hd_` are
+/// the engine's own.
 ///
 /// cost: one lookup by name in the libraries that the process has.
 pub(crate) fn c_function(name: &str) -> usize {
     if name == "hd_platform" {
         return hd_platform as *const () as usize;
+    }
+    if let Some(function) = tls::function(name) {
+        return function;
     }
     std::ffi::CString::new(name)
         .ok()
