@@ -19,7 +19,6 @@ use hd_base::wire::{Reader, Writer};
 use hd_run::{Consent, Grants, HostSetup, Limit, RunEnd};
 
 use super::build::{Module, engine, kept};
-use super::durable;
 use super::{flag, strings, text, whole};
 use crate::engine::{EngineKind, ProgramLimits};
 use crate::node::CLibrary;
@@ -50,27 +49,21 @@ impl Reporter {
 
     /// An error with no code, such as a rejected command line, and the end
     /// of the command with status 101 (`cli.exit.hd-failure`).
-    pub(crate) fn fail(&mut self, message: &str) -> ExitCode {
+    pub(crate) fn fail(&mut self, message: &str) -> u8 {
         self.error(message);
         self.finish(crate::HD_FAILURE)
     }
 
-    /// The end of a durable run that is refused (`cli.resume.refused`).
-    pub(crate) fn refuse(&mut self, message: &str) -> ExitCode {
-        self.error(message);
-        self.finish(1)
-    }
-
     /// The end of the command: in JSON mode its summary
     /// (`cli.json.summary.command-result`), then `status`.
-    pub(crate) fn finish(&self, status: u8) -> ExitCode {
+    pub(crate) fn finish(&self, status: u8) -> u8 {
         if self.json {
             eprint!(
                 "{}",
                 crate::selfhost::summary_line(self.errors, self.warnings, [0; 3], status)
             );
         }
-        ExitCode::from(status)
+        status
     }
 }
 
@@ -86,7 +79,6 @@ pub(crate) struct Next {
     /// (`selfhost/src/command/node.hd`).
     pub(crate) site: Option<PathBuf>,
     pub(crate) c: Vec<CLibrary>,
-    pub(crate) durable: Option<durable::Held>,
 }
 
 /// What a program may do, as the program `hd` resolved it
@@ -165,29 +157,26 @@ pub(super) fn read_next(
         reporter,
         module,
         c,
-        durable: None,
     })
 }
 
-/// Makes the program that the command runs ready. Plain in-process runs only
-/// take the kept module and hand `Next` over, so they run inline; durable
-/// starts boot `durable.wasm` and Node hands off to disk, so they run on a
-/// worker thread.
+/// Makes the program that the command runs ready. A run in this process only
+/// takes the kept module and hands `Next` over, so it runs inline; one on Node
+/// goes through the disk, so it runs on a worker thread.
 pub(super) fn dispatch_exec(r: &mut Reader<'_>) -> super::Dispatch {
     let asked = r.blob().to_vec();
     let module = super::number(r);
     let c = libraries(r);
     // The directory it starts in, when that is not the command's own.
     let start = text(r).map(str::to_owned);
-    let durable = flag(r).then(|| (r.str().to_owned(), r.blob().to_vec()));
     if let Err(why) = whole(r) {
         return super::Dispatch::Now(Err(why));
     }
-    if durable.is_none() && HANDED.get().is_none() {
-        super::Dispatch::Now(exec_ready(&asked, module, c, start.as_deref(), None))
+    if HANDED.get().is_none() {
+        super::Dispatch::Now(exec_ready(&asked, module, c, start.as_deref()))
     } else {
         super::Dispatch::Later(Box::new(move || {
-            exec_ready(&asked, module, c, start.as_deref(), durable)
+            exec_ready(&asked, module, c, start.as_deref())
         }))
     }
 }
@@ -197,34 +186,19 @@ fn exec_ready(
     module: usize,
     c: Vec<CLibrary>,
     start: Option<&str>,
-    durable: Option<(String, Vec<u8>)>,
 ) -> Result<Vec<u8>, String> {
     let module = kept().take(module)?;
     // The program `hd` has nothing left to do in its own directory.
     if let Some(start) = start {
         std::env::set_current_dir(start).map_err(|e| format!("{start}: {e}"))?;
     }
-    let mut next = read_next(&mut Reader::new(asked), module, c)?;
-    let mut out = Writer::default();
-    out.u8(durable.is_some().into());
-    // A durable run is published, and holds its lock, before the program
-    // makes its first host call.
-    if let Some((root, config)) = durable {
-        let (id, held) = durable::start(&next, &root, &config)?;
-        out.str(&id);
-        next.durable = Some(held);
-    }
+    let next = read_next(&mut Reader::new(asked), module, c)?;
     match HANDED.get() {
         Some(file) => std::fs::write(file, handed_bytes(asked, &next))
             .map_err(|e| format!("{}: {e}", file.display()))?,
-        None => last(next),
+        None => *crate::lock(&NEXT) = Some(next),
     }
-    Ok(out.bytes)
-}
-
-/// Has `next` run once the program `hd` has ended.
-pub(super) fn last(next: Next) {
-    *crate::lock(&NEXT) = Some(next);
+    Ok(Vec::new())
 }
 
 /// The program that the launcher runs once the program `hd` has ended.
@@ -285,33 +259,54 @@ impl Handed {
 }
 
 impl Next {
-    /// Runs the program, and ends with its status. A panic's location follows
-    /// the host's `panic:` line, as a test's report does
-    /// (`flow.panic.report`).
-    pub(crate) fn run(self) -> ExitCode {
+    /// Runs the program, and ends with its status.
+    pub(crate) fn run(mut self) -> ExitCode {
+        let ended = self.ended(None);
+        ExitCode::from(self.report(ended))
+    }
+
+    /// The same for the guest of a durable run's `engine`, with the program
+    /// `hd` around it. One that `resumed` fails where it cannot go on
+    /// (`cli.resume.refused`).
+    #[cfg(feature = "native")]
+    pub(super) fn run_durable(
+        mut self,
+        engine: &crate::engine::DurableEngine,
+        resumed: bool,
+    ) -> Result<u8, String> {
+        let mut ended = self.ended(Some(engine));
+        if resumed {
+            // A divergence is the resume's refusal, however the program then
+            // ended (`cli.resume.diverged`).
+            if let Some(why) = crate::lock(engine).diverged.take() {
+                return Err(why);
+            }
+            ended = Ok(ended?);
+        }
+        Ok(self.report(ended))
+    }
+
+    fn ended(&mut self, engine: Option<&crate::engine::DurableEngine>) -> Result<RunEnd, String> {
         // What the build made reaches the disk beside the program.
         crate::publish_beside();
-        let mut reporter = self.reporter;
-        let ended = crate::engine::run(
+        crate::engine::run(
             self.engine,
             &self.module,
             &self.host,
-            self.site.map(crate::node::Scratch),
+            self.site.take().map(crate::node::Scratch),
             &self.c,
             self.profile.as_deref(),
-            self.durable.as_ref().map(|held| &held.engine),
-        );
-        let resumed = self.durable.filter(|held| held.resumed);
-        // A divergence is the resume's refusal, however the program then
-        // ended (`cli.resume.diverged`).
-        if let Some(why) = resumed.as_ref().and_then(durable::Held::diverged) {
-            return reporter.refuse(&why);
-        }
+            engine,
+        )
+    }
+
+    /// Says how the program ended, and gives its status. A panic's location
+    /// follows the host's `panic:` line, as a test's report does
+    /// (`flow.panic.report`).
+    fn report(mut self, ended: Result<RunEnd, String>) -> u8 {
         let ended = match ended {
             Ok(ended) => ended,
-            // What a run refuses once it has its journal.
-            Err(why) if resumed.is_some() => return reporter.refuse(&why),
-            Err(why) => return reporter.fail(&why),
+            Err(why) => return self.reporter.fail(&why),
         };
         match ended.report(|text| eprint!("{text}")) {
             Ok(code) => {
@@ -321,9 +316,9 @@ impl Next {
                         Err(why) => eprintln!("warning: cannot read panic line table: {why}"),
                     }
                 }
-                reporter.finish(code)
+                self.reporter.finish(code)
             }
-            Err(why) => reporter.fail(&why),
+            Err(why) => self.reporter.fail(&why),
         }
     }
 }

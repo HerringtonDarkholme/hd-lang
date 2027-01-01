@@ -47,6 +47,7 @@ use std.fs_sandbox_internal as sandbox
 use std.rt
 use std.rt.{AsSpan, Kept, Ptr, host_scope, kept}
 use std.rt.file
+use std.rt.memory.keep_alive
 use std.time.Timestamp
 
 ## The ways a file system call fails.
@@ -3618,7 +3619,9 @@ fn os_write(
     if got < 0: .Err(os_failed(got, path, "write")) else: .Ok(true)
 
 fn os_write_text(writes: &OsGrant, path: Path, text: string, append: bool) -> Result[bool, FsError]:
-    os_write(writes, path, rt.string_bytes(text), text.len(), append)
+    done := os_write(writes, path, rt.string_bytes(text), text.len(), append)
+    keep_alive(&text)
+    done
 
 fn os_write_bytes(
     writes: &OsGrant,
@@ -4007,6 +4010,7 @@ impl ReadAt for OsFile:
 impl Write for OsFile:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
         got := file.write_all(self.to_write()?, bytes.span_base().address, bytes.len())
+        keep_alive(&bytes)
         if got < 0: .Err(os_io_error(got, "write: ${os_text(got)}")) else: .Ok(())
 
     # A write has given the system every byte.

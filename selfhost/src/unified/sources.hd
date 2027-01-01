@@ -145,7 +145,8 @@ impl Sources:
     fn set(&self, id: u32) -> Result[Arc[SourceSet], string]:
         self.sets.get(usize(id)).ok_or("an unknown source set id $id")
 
-    fn module(&self, m: u32) -> (&SourceFile)?:
+    ## The file of the run's module `m`, if it has one.
+    pub fn module(&self, m: u32) -> (&SourceFile)?:
         let (p, at) = self.bound.lock(fn(bound): bound.modules.get(usize(m)))?
         self.sets.get_ref(p)?.get().files.get_ref(at)
 

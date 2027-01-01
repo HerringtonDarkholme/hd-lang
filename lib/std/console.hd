@@ -36,6 +36,7 @@
 use std.rt.{copy, new_string, string_bytes}
 use std.rt.{AsSpan, Kept, Ptr, host_scope, kept}
 use std.rt.file
+use std.rt.memory.keep_alive
 use std.text.StringBuilder
 
 # The host console capability; `write_sync` takes `&mut self`, so it is a
@@ -836,6 +837,7 @@ fn os_rest(number: i32, text: string) -> Result[string?, ConsoleError]:
     # It may start inside a character: the host of a native program passes on the bytes.
     rest := new_string(size - done)
     copy(string_bytes(rest).address, from + done, size - done)
+    keep_alive(&text)
     .Ok(.Some(rest))
 
 # A stream's bytes.

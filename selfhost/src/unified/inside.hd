@@ -64,6 +64,7 @@ use pkg.unified.cache.Cache
 use pkg.unified.clerk.serve
 use pkg.unified.desk.Desk
 use pkg.unified.host.Shared
+use pkg.unified.repl_desk.{ReplDesk, open}
 use pkg.unified.sources.{
     SourceFile,
     SourceSet,
@@ -107,8 +108,18 @@ fn entry_write(text: string) -> void:
     panic("intrinsic")
 """
 
+let NO_SESSION: string = "the session ended"
+
 # The jobs of the host's engine that name modules.
-let ENGINE: List[string] = ["native", "executable", "exec", "session", "test run", "test node"]
+let ENGINE: List[string] = [
+    "native",
+    "executable",
+    "exec",
+    "bytes",
+    "serving",
+    "test run",
+    "test node",
+]
 
 pub struct Inside:
     outer: *mut dyn Launcher
@@ -127,6 +138,7 @@ pub struct Inside:
     std: Arc[Std]? = .None
     # The source sets that the command registered, by their numbers.
     sets: List[Arc[SourceSet]] = []
+    repl: (*mut ReplDesk)? = .None
     run: (*mut Run)? = .None
     # Those of them of which a file is not what its hash says.
     stale: Set[u64] = Set::new()
@@ -215,6 +227,9 @@ impl Inside:
             "driver-batch" => .Some(self.batch!(r))
             "found" => .Some(self.found!(r))
             "keep" => .Some(self.keep!(r))
+            "session" => .Some(self.session!(r))
+            "repl" => .Some(self.repl!(r))
+            "serving" => self.serving!(r)
             "write" => .Some(self.write!(r))
             "prebuilt" => .Some(self.prebuilt!(r))
             "test begin" => .Some(self.tested.begin(r))
@@ -597,6 +612,32 @@ impl Inside:
         for answer in answers:
             w.append(answer)
         .Ok(w.bytes)
+
+    fn session!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        desk := open!(self.outer, self.std!()?, &self.sets, self.threads(), r)?
+        self.repl = .Some(box(desk))
+        .Ok([])
+
+    fn repl!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        desk := self.repl.ok_or(NO_SESSION)?
+        sets := self.sets.clone()
+        desk.answer!(r, &sets, fn!(asked): self.once!(asked, recent=true))
+
+    # A job whose guest asks this program something. Of these only an input of a
+    # REPL is what this process built.
+    fn serving!(*mut self, r: &mut Reader) -> Result[List[u8], string]?:
+        let mut work = reader(r.rest())
+        if work.str() != "repl":
+            return .None
+        let .Some(desk) = self.repl else:
+            return .Some(.Err(NO_SESSION))
+        match desk.guest(&mut work):
+            .Ok(work) =>
+                let mut w = writer()
+                w.str("serving")
+                w.raw(&work)
+                .Some(self.outer.compile!(w.bytes))
+            .Err(why) => .Some(.Err(why))
 
     # Runs `works` on other threads: the answer of each run, in their order.
     fn go!(

@@ -1,0 +1,144 @@
+## A job of the host that asks this program something while it runs: the guest
+## of a durable run, or of a REPL's input, runs there, and [`pkg.durable`] here
+## keeps the record of its host calls. Its other half is
+## `crates/hd_command/src/asked/talk.rs`.
+##
+## The job `serving` holds another job whole. Its answer, and the answer of each
+## `stage`, is a kind and its fields:
+##
+## | kind | holds |
+## | --- | --- |
+## | 0 | the answer of that job, which has ended |
+## | 1 | a question: a job of [`pkg.durable.jobs`] |
+## | 2 | what the guest's host gave to a probe |
+## | 3 | why it gave nothing, a text |
+##
+## The job `stage` answers the last question, and gets the next:
+##
+## | kind | holds |
+## | --- | --- |
+## | 0 | the answer |
+## | 1 | why there is none, a text, which stops the guest |
+## | 2 | a probe of the guest's host, before the answer: the module and the name of an import, and the bytes of its arguments |
+##
+## Cost: a question is one job, which wakes a thread of the host twice.
+use pkg.command.compile.job
+use pkg.durable.engine.Engine
+use pkg.durable.jobs.{Jobs, jobs_of}
+use pkg.durable.machine.Probe
+use pkg.host.Launcher
+use pkg.types.wire.{Reader, Writer, reader}
+
+let ENDED: u8 = 0
+let ASKED: u8 = 1
+let PROBED: u8 = 2
+let PROBE_FAILED: u8 = 3
+
+let ANSWERED: u8 = 0
+let FAILED: u8 = 1
+let PROBES: u8 = 2
+
+let MALFORMED: string = "the host of a durable run gave a malformed answer"
+
+## The host of the guest whose record [`serving`] keeps.
+struct Guest:
+    launcher: *mut dyn Launcher
+
+impl Probe for Guest:
+    fn probe!(&mut self, module: string, name: string, args: &List[u8]) -> Result[List[u8], string]:
+        let mut w = job("stage")
+        w.u8(PROBES)
+        w.str(module)
+        w.str(name)
+        w.raw(args)
+        let mut r = reader(self.launcher.compile!(w.bytes)?)
+        match r.u8():
+            kind if kind == PROBED => .Ok(r.rest())
+            kind if kind == PROBE_FAILED => .Err(string::from_utf8_lossy(r.rest()))
+            _ => .Err(MALFORMED)
+
+## What keeps the record of the guest of `engine`, or with none of the inputs of
+## a REPL's session.
+pub fn records(launcher: *mut dyn Launcher, engine: Engine? = .None) -> Jobs:
+    jobs_of(engine, box(Guest { launcher }))
+
+## Has the host do `work`, with `jobs` for what its guest asks: its answer.
+pub fn serving!(
+    launcher: *mut dyn Launcher,
+    jobs: &mut Jobs,
+    work: &Writer,
+) -> Result[Reader, string]:
+    let mut w = job("serving")
+    w.raw(&work.bytes)
+    while true:
+        let mut r = reader(launcher.compile!(w.bytes)?)
+        match r.u8():
+            kind if kind == ENDED => return .Ok(r)
+            kind if kind == ASKED => ()
+            _ => return .Err(MALFORMED)
+        w = job("stage")
+        match jobs.answer!(r.rest()):
+            .Ok(answer) =>
+                w.u8(ANSWERED)
+                w.raw(&answer)
+            .Err(why) =>
+                w.u8(FAILED)
+                w.raw(&why.to_utf8())
+    .Err(MALFORMED)
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.durable.jobs.OP_SESSION_START
+
+    # A host that gives `answers` in turn, and keeps what it is asked.
+    fn host(answers: List[Result[List[u8], string]]) -> (*mut dyn Launcher, *mut List[List[u8]]):
+        let asked: *mut List[List[u8]] = box([])
+        let launcher: *mut dyn Launcher = box(
+            FakeLauncher {
+                compiled: fn(job):
+                    asked.push(job)
+                    answers[asked.len() - 1].clone()
+            }
+        )
+        (launcher, asked)
+
+    fn of(kind: string, number: u8, rest: List[u8]) -> List[u8]:
+        let mut w = job(kind)
+        w.u8(number)
+        w.raw(&rest)
+        w.bytes
+
+    it("the record of a guest is asked for until its job ends"):
+        let mut ask: List[u8] = [ASKED, OP_SESSION_START]
+        # The cap and the id of the session.
+        ask.extend([255u8, 255, 255, 255, 0, 0, 0, 0])
+        ask.extend(List::filled(16, 0u8))
+        let (launcher, asked) = host([.Ok(ask), .Ok([ASKED, 255]), .Ok([ENDED, 7])])
+        let mut jobs = records(launcher)
+        let mut r = serving!(launcher, &mut jobs, &job("run")).unwrap()
+        assert_equal((r.u8(), r.at_end()), (7, true))
+        assert_equal(&asked[0], &of("serving", 3, [0, 0, 0, 0x72, 0x75, 0x6E]))
+        # A session's first bytes, and a job that there is none of.
+        assert(asked[1].starts_with(&of("stage", ANSWERED, [1])), "${debug(&asked[1])}")
+        assert(asked[2].starts_with(&of("stage", FAILED, [])), "${debug(&asked[2])}")
+        assert_equal(asked.len(), 3)
+
+    it("a job that fails, or whose answer does not read, ends it"):
+        let no: Result[List[u8], string] = .Err("no")
+        for (answer, why) in [(no, "no"), (Result.Ok([9u8]), MALFORMED)]:
+            let (launcher, _) = host([answer])
+            let mut jobs = records(launcher)
+            assert_equal(serving!(launcher, &mut jobs, &job("run")).err(), .Some(why))
+
+    it("a probe asks the guest's host"):
+        let cases: List[(Result[List[u8], string], Result[List[u8], string])] = [
+            (.Ok([PROBED, 5]), .Ok([5])),
+            (.Ok([PROBE_FAILED, 0x6E, 0x6F]), .Err("no")),
+            (.Ok([ASKED]), .Err(MALFORMED)),
+            (.Err("gone"), .Err("gone")),
+        ]
+        for (answer, found) in cases:
+            let (launcher, asked) = host([answer])
+            let mut guest = Guest { launcher }
+            assert_equal(guest.probe!("m", "n", &[3]), found)
+            assert_equal(&asked[0], &of("stage", PROBES, [1, 0, 0, 0, 0x6D, 1, 0, 0, 0, 0x6E, 3]))

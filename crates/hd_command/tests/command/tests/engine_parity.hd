@@ -403,6 +403,14 @@ it("keeps the ending of each line", timeout=5minutes):
         "[97, 98, 13, 10]\n[99, 100, 101, 102, 103, 10]\n[10]\n[108, 97, 115, 116, 13]\nend\n",
     )
 
+# The system reads the bytes at their address, which is no use of the list or the
+# text that has them: an optimized program must hold that until the call is done.
+it("writes bytes that nothing else holds", timeout=5minutes):
+    at := alone!("held_writes")
+    ran := both!(&at, ["--release", "main.hd"])
+    exits(&ran, 0)
+    assert_equal(ran.stdout, ["100", "5000", "3000000"].map(fn(n): "$n true\n".repeat(3)).join(""))
+
 # `open!` reads a file larger than any whole read may be, 3 GiB, one chunk at a
 # time, and stops after 1 MiB and 16 bytes: those are the only bytes that cross
 # into the program, so its memory stays O(chunk) while `read_bytes!` of the

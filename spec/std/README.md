@@ -110,6 +110,7 @@ raises with a category other than `explicit-panic`.
 | `fn_call`, `fn_mut_call` | the bodies of `Fn.call` and `FnMut.call_mut`: a call through a function value's code and environment, whose layout only the compiler knows ([`fn.trait.decl`](../lang/07-functions.md#r-fn.trait.decl), [`fn.trait.mut.decl`](../lang/07-functions.md#r-fn.trait.mut.decl)) |
 | `ref_identity` | the identity of a reference's place, which `deep_equal` keys its visited pairs by; the checker reads it from the reference |
 | `mem_ref_address` | the address of a borrowed place, used for scalar scratch storage and returned by `MembersRecord.id` for a member directory's static record ([`annot.structure.members.id`](../lang/14-annotations.md#r-annot.structure.members.id)) |
+| `mem_keep` | a use of a value that an address in C's hands needs: the value is dropped after it, and only the compiler places drops |
 | `caller_location`, `caller_args` | `Location::caller()` and `Location::caller_args()` in `std.meta`: the call site of the enclosing `@track_caller` function, which only the compiler knows ([`fn.caller.location`](../lang/07-functions.md#r-fn.caller.location)) |
 | `descriptor_glue_mask` | the checked report's mask of a block descriptor's glue bits, which the compiler lays out |
 | `step_sent`, `step_pick`, `task_step_frame` | a step's frame, the step instance's dispatcher over the suspending lifted closures, and the host's run of a frame in a step instance ([Steps](remote.md#steps)): the closures' numbers and code, which only the compiler knows, and a host operation |

@@ -310,11 +310,6 @@ pub(crate) fn start_host_abi() -> Result<HostAbi, String> {
     load_tool(Program::HostAbi, exit_unusable).map(HostAbi::new)
 }
 
-/// Starts the engine of durable runs (`selfhost/src/durable`).
-pub(crate) fn start_durable() -> Result<Box<dyn Front>, String> {
-    load_tool(Program::Durable, exit_unusable)
-}
-
 /// Starts the stage that keeps the compile cache (`hd_cache::packed`).
 pub(crate) fn start_cache() -> Result<hd_cache::packed::Running, String> {
     load_tool(Program::Cache, |_| ()).map(hd_stages::answering)
@@ -640,6 +635,7 @@ mod tests {
                 "abi_model",
                 "cases",
                 "conformance",
+                "durable",
                 "edit",
                 "page",
                 "syntax",

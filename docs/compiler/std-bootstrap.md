@@ -105,6 +105,7 @@ memory, count, crossing and remaining runtime keys are listed only in
 | `fn_call`, `fn_mut_call` | the bodies of `Fn.call` and `FnMut.call_mut`, in `ops.hd` | compiler |
 | `ref_identity` | `identity_of[T](target: &T) -> RefIdentity`, in `cmp.hd` | compiler |
 | `mem_ref_address` | `address_of[T](target: &T) -> usize`, in `rt/memory.hd`; `rt/crossing.hd` keeps a private copy | compiler |
+| `mem_keep` | `keep_alive[T](value: &T)`, in `rt/memory.hd`: a use of a value that no pass removes, with no code | compiler |
 | `caller_location`, `caller_args` | `Location::caller()` and `Location::caller_args()`, in `meta.hd` | compiler |
 | `descriptor_glue_mask` | `() -> usize`, in `rt/checked_report/mod.hd` | compiler |
 | `snapshot_update` | `(site: string) -> bool`, in `testing.hd` | host primitive |
