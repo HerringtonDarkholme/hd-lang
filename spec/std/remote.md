@@ -129,7 +129,7 @@ fn widths!(workers: *mut dyn Workers, photo: Image) -> Result[u32, CrossError]:
 6. r[std-remote.workers.host] The host's `Workers` sends each frame to a worker of its own, which it starts at the first send. A worker whose instance ended, or a host without workers, makes that send `CrossError.Unreachable`; the next send starts another worker.
 7. r[std-remote.workers.port] `std.remote` declares `@host pub trait WorkerPort` with `fn next(&mut self) -> List[u8]?`, which waits for the next frame sent to this instance, `.None` once none is left, and `fn reply(&mut self, frame: List[u8]) -> void`, which answers it. In an instance that is no worker, `next` returns `.None`.
 8. r[std-remote.workers.serve] `worker_serve()`, with the row `$ WorkerPort`, replies to each frame that `next` gives with `worker_answer` of it, and returns at `.None`. A program that sends a crossing to a worker exports it as `hd.worker`, which a worker runs after `hd.init`.
-9. r[std-remote.workers.serve-calls] `serve_calls!()`, with the row `$ Net`, makes the host calls that the host gives it, which are another instance's, and returns once there are no more. In a program that the host gives none it returns at once.
+9. r[std-remote.workers.serve-calls] `serve_calls!()`, with the row `$ Net + Process`, makes the host calls that the host gives it, which are another instance's, and returns once there are no more. In a program that the host gives none it returns at once.
 
 > **Why.** Workers run the same build, so a closure crosses as a number and its captures without transferring executable code.
 > A deploy therefore needs one refusal.

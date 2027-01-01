@@ -695,6 +695,18 @@ impl Host {
         let mut held: Vec<crate::native::handles::Reserved> = Vec::new();
         for (kind, number) in lost {
             let number = *number;
+            #[cfg(unix)]
+            if matches!(
+                kind.as_str(),
+                "ChildStdin"
+                    | "ChildOutput"
+                    | "ChildProcess"
+                    | "TcpStream"
+                    | "TcpListener"
+                    | "UdpSocket"
+            ) {
+                self.served.lose(number);
+            }
             let n = || u32::try_from(number).map_err(|_| format!("`{kind}` {number} is no handle"));
             match kind.as_str() {
                 "File" => held.push((n()?, crate::fs::file::FILE, None)),
@@ -702,11 +714,7 @@ impl Host {
                 "ChildStdin" => held.push((n()?, STDIN, None)),
                 "ChildOutput" => held.push((n()?, OUTPUT, None)),
                 "ChildProcess" => held.push((n()?, CHILD, Some(lost_child()))),
-                "TcpStream" | "TcpListener" | "UdpSocket" => {
-                    #[cfg(unix)]
-                    self.served.lose(number);
-                    self.net.lose(number);
-                }
+                "TcpStream" | "TcpListener" | "UdpSocket" => self.net.lose(number),
                 "StdinHandle" | "Write" | "Console" | "Clock" | "Http" => {}
                 other => return Err(format!("a durable resume cannot lose a `{other}`")),
             }

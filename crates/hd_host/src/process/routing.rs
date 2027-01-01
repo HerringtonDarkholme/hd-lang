@@ -8,9 +8,11 @@ use std::io;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+use super::native;
 use super::spawned::{self, Input, OUTPUT, Output, STDIN};
 use super::streams::{Reader, Relays, Source, Writer};
-use crate::abi::{Command, Stdio, StdioSource};
+use crate::abi::{Command, ProcessError, Stdio, StdioSource};
+use crate::codec::{Dec, Enc, Wire as _, encode};
 use crate::host::Host;
 use crate::runtime::reactor::Done;
 
@@ -43,6 +45,102 @@ fn own_file(host: &Host, source: &StdioSource) -> Option<io::Result<File>> {
     }
     #[cfg(not(unix))]
     None
+}
+
+/// What is sent of a command to the program that starts it for this host.
+#[cfg(unix)]
+pub(crate) enum Sent {
+    /// It has no file of this host's.
+    AsItIs,
+    /// No child may have it: the encoded result.
+    Refused(Enc),
+    /// The command, whose files have the system's numbers, and those files, which
+    /// the instance has no more.
+    With(Vec<u8>, Vec<std::os::fd::OwnedFd>),
+}
+
+/// The command `bytes` for the program that starts it (`crate::served`), which
+/// has the pipes of children, as `are_open` asks it, but not this host's files.
+/// A command that is refused takes no file (`std-process.stdio.transfer`), so
+/// one that has any is checked here, before that program checks it again.
+///
+/// cost: three streams at most, and one decoding of the command.
+#[cfg(unix)]
+pub(crate) fn send(
+    host: &mut Host,
+    bytes: &[u8],
+    spawn: bool,
+    are_open: impl FnOnce(&[i64]) -> hd_engine::Result<bool>,
+) -> hd_engine::Result<Sent> {
+    use std::os::fd::{AsRawFd as _, OwnedFd};
+    let mut command = Command::dec(&mut Dec::new(bytes))?;
+    if !spawn {
+        // No other call gives its child an input.
+        command.input = None;
+    }
+    let streams = |command: &Command| {
+        let streams = [&command.input, &command.stdout, &command.stderr];
+        streams.map(|to| match to {
+            Some(Stdio::Handle { source }) => Some(source.clone()),
+            _ => None,
+        })
+    };
+    let sources: Vec<StdioSource> = streams(&command).into_iter().flatten().collect();
+    if sources.iter().all(|source| source.kind != 0) {
+        return Ok(Sent::AsItIs);
+    }
+    let refused = |message: &str| {
+        let message = message.to_owned();
+        Ok(Sent::Refused(native::failed(ProcessError::Other {
+            message,
+        })))
+    };
+    if let native::Start::Refused(encoded) = native::start(bytes, &host.grants, None)? {
+        return Ok(Sent::Refused(encoded));
+    }
+    if spawn && let Some(why) = spawned::refused_input(&command) {
+        return refused(why);
+    }
+    let pipes = sources.iter().filter(|source| source.kind != 0);
+    let pipes: Vec<i64> = pipes.map(|pipe| pipe.id.cast_signed()).collect();
+    if !pipes.is_empty() && !are_open(&pipes)? {
+        return refused(STALE);
+    }
+    // Each file once, by its id.
+    let mut files: Vec<(u64, OwnedFd)> = Vec::new();
+    for source in sources.iter().filter(|source| source.kind == 0) {
+        if files.iter().any(|(id, _)| *id == source.id) {
+            continue;
+        }
+        let file = match (own_file(host, source), u32::try_from(source.id)) {
+            (Some(file), _) => file.ok(),
+            (None, Ok(id)) => {
+                let open = crate::fs::file::stdio_source(host, id);
+                open.and_then(|file| file.try_clone().ok())
+            }
+            (None, Err(_)) => None,
+        };
+        let Some(file) = file else {
+            return refused(STALE);
+        };
+        files.push((source.id, file.into()));
+    }
+    for (id, _) in &files {
+        // The program closes its own file when the child has it.
+        if let Ok(id) = u32::try_from(*id) {
+            crate::fs::file::claim_stdio_source(host, id);
+        }
+    }
+    for to in [&mut command.input, &mut command.stdout, &mut command.stderr] {
+        if let Some(Stdio::Handle { source }) = to
+            && source.kind == 0
+            && let Some((_, file)) = files.iter().find(|(id, _)| *id == source.id)
+        {
+            source.id = u64::from(file.as_raw_fd().cast_unsigned());
+        }
+    }
+    let files = files.into_iter().map(|(_, file)| file).collect();
+    Ok(Sent::With(encode(&command).into_bytes(), files))
 }
 
 pub(crate) struct Sources {

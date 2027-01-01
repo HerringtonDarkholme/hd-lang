@@ -649,11 +649,10 @@ impl Place {
             Place::Under {
                 dir, rel, target, ..
             } => {
-                let opened = match rel.parent().filter(|p| !p.as_os_str().is_empty()) {
-                    Some(parent) => dir.open_dir(parent)?,
-                    None => dir.try_clone()?,
-                };
-                opened.into_std_file().sync_all()?;
+                let parent = rel.parent().filter(|p| !p.as_os_str().is_empty());
+                // Linux syncs no directory that is only looked up (`O_PATH`), as
+                // each that cap-std opens by `open_dir` is.
+                dir.open(parent.unwrap_or(Path::new(".")))?.sync_all()?;
                 Ok(Some(holder(target)))
             }
             Place::Unreachable(error) => Err(again(error)),

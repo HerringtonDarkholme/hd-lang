@@ -270,7 +270,7 @@ the smallest program.
 test case and a Wasm program may not make such a call themselves: what their own heap
 holds decides when the cycle collector runs, so a replay that makes fewer calls would
 drop values at other moments, and Wasm memory has no address for the system. Their
-sockets, HTTP client and HTTP server are hd all the same. The host gives the calls to a
+sockets, child processes, HTTP client and HTTP server are hd all the same. The host gives the calls to a
 second instance (`crates/hd_host/src/served.rs`), a small hd program that is
 `std.remote.serve_calls` alone and runs on a thread of its own, `hd-serve`, with the
 run's grants and its environment. It decodes each call, makes it with the providers above
@@ -282,7 +282,16 @@ bytes (`std-net.cancel.read`). The first such call of a run starts the instance.
 compiles the program the first time that a cache lacks it, in two or three seconds, and keeps
 the image beside those of the stages (`crates/hd_command/src/engine/served.rs`); it then
 starts in a millisecond. Each call costs two switches between threads, about 25
-microseconds. The clients that a server's request hands out are the program's own. A
+microseconds. The clients that a server's request hands out are the program's own.
+
+A command may name a file that the host has open. The host checks such a command as that
+program will, since one that is refused takes no file, and lets go of the file: what it
+sends has the system's number of a copy, which is that program's from when it takes the
+message (`process::routing::send`). The pipes of children are that program's own. It
+reaps the children and its host kills what is left, so an interrupt and the end of the
+run find them as in a native run. An `abort` returns once the call has ended there, and
+with it the child that nobody waits for. A test case's children are the host's, since one
+of them may be a program of its package, which runs in this process. A
 process that offers no such program, an embedder or any on Windows, has the host's
 providers.
 

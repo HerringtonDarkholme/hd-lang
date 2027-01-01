@@ -1,0 +1,41 @@
+taken once true true
+an id true Result.Ok(Option.None)
+echoed "one"
+echoed "two"
+nothing ""
+in parts "ab" "cdef"
+a lot true 1000000
+closed Result.Err(IoError.Closed) Result.Err(IoError.Closed)
+its end ""
+ended 0 Option.None "" "end\n"
+runs Result.Ok(Option.None)
+ended Result.Ok(Option.Some(5)) 5 Option.None "" ""
+killed 137 Option.Some(9) "" ""
+"ready\n"
+asked to end 9 Option.None "" ""
+given up true, gone true
+dropped, gone true
+late ones ""
+ignored Result.Ok(3)
+no program program name contains a NUL byte
+no directory working directory not found: nowhere
+from a file started, 0 Option.None "payload" ""
+moved the reader is closed; stdio source is closed or already moved
+to a file Result.Ok(0)
+which has "out\nerr\n"
+again Result.Err(ProcessError.Other(message="stdio source is closed or already moved"))
+one stale stdio source is closed or already moved, "prefix"
+an appended input standard input cannot append to a path
+still there "payload"
+before "first"
+moved the reader is closed
+the rest 0 Option.None "300000\n" "", 0 Option.None "" ""
+a stale pipe stdio source is closed or already moved
+leaves the file "prefix"
+into a child ""
+closed Result.Err(IoError.Closed), which had 0 Option.None "a\nb\n" ""
+sh true
+Result.Ok(Option.None) Result.Ok(Option.None) Result.Err(ProcessError.Other(message="program name contains a NUL byte"))
+bytes [255, 0]
+shown
+shares its streams Result.Ok(0)

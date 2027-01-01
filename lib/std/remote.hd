@@ -46,6 +46,7 @@ use std.random.Random
 use std.rt.{char_from_scalar}
 use std.meta.{Field, Key, Members, Source, Structure, Variant, Walker}
 use std.net.Net
+use std.process.Process
 use std.served_internal
 use std.served_internal.{Codec}
 use std.time.Clock
@@ -420,7 +421,7 @@ pub fn worker_serve() -> void $ WorkerPort:
 ## The host runs it, in a program of its own. In any other it returns at once.
 ##
 ##
-pub fn serve_calls!() -> void $ Net:
+pub fn serve_calls!() -> void $ Net + Process:
     served_internal.serve!(Frames {})
 
 # The frames' encoding, which is the host boundary's too.

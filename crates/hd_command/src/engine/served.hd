@@ -1,5 +1,6 @@
 use std.net.Net
+use std.process.Process
 use std.remote.serve_calls
 
-pub fn main!() -> void $ Net:
+pub fn main!() -> void $ Net + Process:
     serve_calls!()

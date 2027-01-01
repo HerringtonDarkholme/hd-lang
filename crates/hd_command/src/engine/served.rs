@@ -16,6 +16,7 @@ name = \"served\"
 
 [capabilities]
 Net = true
+Process = true
 ";
 
 /// What the image depends on: this compiler, its standard library and the

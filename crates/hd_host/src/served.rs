@@ -17,18 +17,19 @@
 
 use std::collections::VecDeque;
 use std::io::Write as _;
-use std::os::fd::IntoRawFd as _;
+use std::os::fd::{AsRawFd as _, IntoRawFd as _, OwnedFd};
 use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use hd_engine::{Caller, Val};
 
-use crate::abi::{HostMethod, Output, Trait};
+use crate::abi::{HostMethod, Id, Output, Trait};
 use crate::codec::{Dec, Enc};
 use crate::host::offload::{finished, not_completed};
 use crate::host::{Host, HostIo, Ret, Stop, bytes, int_arg};
 use crate::process::environment::Environment;
+use crate::process::routing::{self, Sent};
 use crate::runtime::reactor::{Done, Inbox};
 
 /// Gives the path of the serving program's native image, which it makes if
@@ -56,6 +57,9 @@ mod kind {
 pub struct Call {
     method: &'static str,
     numbers: Vec<i64>,
+    /// The open files that `numbers` names, which are the program's once it has
+    /// taken the message.
+    files: Vec<OwnedFd>,
 }
 
 /// A served call's encoded result, or why the serving program stopped.
@@ -106,6 +110,8 @@ struct Under {
     number: u64,
     /// The program has its message.
     taken: bool,
+    /// The instance no longer waits for it, so what it had done goes back.
+    ended: bool,
     call: Call,
 }
 
@@ -157,6 +163,11 @@ fn message(kind: u64, operation: i32, method: &str, numbers: &[i64], bytes: &[u8
     out.into_bytes()
 }
 
+/// The message that gives a call's result back.
+fn back(call: &Call, result: &[u8]) -> Vec<u8> {
+    message(kind::UNREAD, 0, call.method, &call.numbers, result)
+}
+
 impl Shared {
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -177,6 +188,7 @@ impl Shared {
             Under {
                 number,
                 taken: false,
+                ended: false,
                 call,
             },
         );
@@ -213,13 +225,18 @@ impl Shared {
     pub(crate) fn abort(&self, h: i32) {
         {
             let mut state = self.state();
-            // The program never sees a message that it has not taken.
-            if !state.calls.remove(&h).is_some_and(|under| under.taken) || state.stopped.is_some() {
-                return;
+            match state.calls.get_mut(&h) {
+                Some(under) if under.taken => under.ended = true,
+                // The program never sees a message that it has not taken.
+                _ => {
+                    state.calls.remove(&h);
+                    return;
+                }
             }
         }
         // A program that stopped has no call left to end.
         let _ = self.ask(message(kind::ABORT, h, "", &[], &[]), || Ok(()));
+        self.state().calls.remove(&h);
     }
 
     fn end(&self, why: Option<String>) {
@@ -264,6 +281,12 @@ pub(crate) fn served(caller: &mut Caller<'_, Host>, params: &[Val]) -> hd_engine
                 return Err(not_completed());
             };
             state.met = true;
+            if let Some(under) = state.calls.get_mut(&message.call.0) {
+                for file in under.call.files.drain(..) {
+                    // The program closes it, as the message says.
+                    let _ = file.into_raw_fd();
+                }
+            }
             drop(state);
             let to = crate::host::usize_arg(params, 1)?;
             crate::host::write_native_bytes(to, &message.bytes, false)?;
@@ -279,7 +302,12 @@ pub(crate) fn served(caller: &mut Caller<'_, Host>, params: &[Val]) -> hd_engine
                 state.reply = Some(result);
                 shared.replied.notify_all();
             } else if let Some(under) = state.calls.remove(&h) {
-                deliver(&state, h, under.call, Ok(result));
+                if under.ended {
+                    // It was done before the program heard that it need not be.
+                    state.push((0, 0), back(&under.call, &result));
+                } else {
+                    deliver(&state, h, under.call, Ok(result));
+                }
             }
             Ok(0)
         }
@@ -331,9 +359,7 @@ impl Client {
     /// What a call that the program ended had done is the next call's.
     pub(crate) fn unread(&self, reply: Reply) {
         if let (Some((shared, _)), Ok(result)) = (&self.running, reply.result) {
-            let call = reply.call;
-            let back = message(kind::UNREAD, 0, call.method, &call.numbers, &result);
-            shared.state().push((0, 0), back);
+            shared.state().push((0, 0), back(&reply.call, &result));
         }
     }
 
@@ -448,10 +474,20 @@ fn greet(lost: &[i64], shared: &Shared) -> Result<bool, String> {
 
 /// Whether a program serves the calls of `method`, as far as hd has providers
 /// that need nothing of this host. What a server's request hands out is the
-/// program's own.
+/// program's own, and so are this process's number and the handles' numbers. A test
+/// case's child may be a program of its package, which runs here.
 pub(crate) fn serves(host: &Host, method: &HostMethod) -> bool {
     let has = match method.trait_ {
         Trait::Net | Trait::Http => true,
+        Trait::Process => {
+            host.environment.is_none()
+                && !matches!(
+                    method.id,
+                    Id::ProcessId
+                        | Id::ProcessChildStdinHostHandle
+                        | Id::ProcessChildOutputHostHandle
+                )
+        }
         Trait::HttpServer => !crate::server::provider::is_hosts(method.id),
         _ => false,
     };
@@ -477,10 +513,10 @@ pub(crate) fn call(
     }
     // The numbers come first, then the length of the encoded arguments.
     let scalars = method.input.map_or(params.len(), usize::from);
-    let numbers = (0..scalars)
+    let mut numbers = (0..scalars)
         .map(|i| int_arg(params, i))
         .collect::<hd_engine::Result<Vec<_>>>()?;
-    let bytes = match method.input {
+    let mut bytes = match method.input {
         Some(i) => bytes(caller, params, usize::from(i))?,
         None => Vec::new(),
     };
@@ -501,6 +537,25 @@ pub(crate) fn call(
             .start(offer, setup, &host.env_overlay, inbox)
             .map_err(|why| stopped(&why))?,
     );
+    let mut files = Vec::new();
+    if matches!(
+        method.id,
+        Id::ProcessRun | Id::ProcessOutputBytes | Id::ProcessStatus | Id::ProcessSpawn
+    ) {
+        let spawn = method.id == Id::ProcessSpawn;
+        match routing::send(host, &bytes, spawn, |pipes| {
+            let asked = message(kind::CALL, 0, "are_open", pipes, &[]);
+            Ok(shared.ask(asked, || Ok(()))? == [1])
+        })? {
+            Sent::AsItIs => {}
+            Sent::Refused(why) => return Ret::ready(why),
+            Sent::With(command, given) => {
+                bytes = command;
+                files = given;
+                numbers.extend(files.iter().map(|file| i64::from(file.as_raw_fd())));
+            }
+        }
+    }
     // Closing a handle waits for nothing.
     if method.waits && !method.name.ends_with(".dispose") {
         let h = host.reactor.served(Arc::clone(&shared));
@@ -510,6 +565,7 @@ pub(crate) fn call(
             Call {
                 method: name,
                 numbers,
+                files,
             },
             &bytes,
         );
@@ -523,6 +579,10 @@ pub(crate) fn call(
     }
     Ok(match method.output {
         Output::Void => Ret::void(),
+        // The one result that is a number and no bytes.
+        _ if method.id == Id::ProcessChildProcessId => {
+            Ret::int(i64::try_from(Dec::new(&result).leb()?).unwrap_or(0))
+        }
         _ => Ret::bytes(result),
     })
 }
