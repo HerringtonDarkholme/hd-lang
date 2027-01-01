@@ -197,15 +197,11 @@ pub(crate) fn call(
         };
         if let Some(server) = reply.started.take() {
             let stopping = server.clone();
-            let signal = match &caller.data().reactor.signal_domain {
-                Some(domain) => {
-                    domain.wait(hd_run::signals::Kind::Terminate, move || stopping.stop())
-                }
-                None => {
-                    hd_run::signals::wait(hd_run::signals::Kind::Terminate, move || stopping.stop())
-                        .map_err(Stop::Internal)?
-                }
-            };
+            let signal = caller
+                .data()
+                .reactor
+                .terminate(move || stopping.stop())
+                .map_err(Stop::Internal)?;
             caller.data_mut().server.server = Some(server);
             caller.data_mut().server.signal = Some(signal);
         }

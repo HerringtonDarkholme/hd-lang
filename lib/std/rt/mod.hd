@@ -181,8 +181,8 @@ pub use std.rt.file.{
     write_all as file_write_all,
     write_now as file_write_now,
 }
-pub use std.rt.reactor.{Alarm, Source, add_source, before_idle, spent, unwaiting}
-pub use std.rt.names.{ask_names, read_names}
+pub use std.rt.reactor.{Alarm, Source, add_source, awaits, before_idle, spent, unwaiting, wake}
+pub use std.rt.names.{ask_names, ask_stop, read_names}
 pub use std.rt.tls.{
     TRUNCATED as TLS_TRUNCATED,
     WANT_READ as TLS_WANT_READ,
@@ -203,10 +203,13 @@ pub use std.rt.socket.{
     bind_to as socket_bind_to,
     connect_to as socket_connect_to,
     connecting as socket_connecting,
+    end_writing as socket_end_writing,
+    gone as socket_gone,
     network as socket_network,
     open_socket,
     outcome as socket_outcome,
     own_address as socket_own_address,
+    peer_address as socket_peer_address,
     receive_from as socket_receive_from,
     refused as socket_refused,
     send_some as socket_send_some,

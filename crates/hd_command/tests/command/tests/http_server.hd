@@ -62,6 +62,19 @@ fn serves!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sy
         refused.stderr,
     )
 
+    # What names no address says why.
+    for (cap, asked, why) in [
+        ("127.0.0.1:1", "80x", "127.0.0.1:80x: HD_SERVER_PORT is no port number"),
+        ("127.0.0.1:port", "", "127.0.0.1:port: the HttpServer entry's port is no port number"),
+        ("localhost:1", "", "localhost:1: a server listens only on an IP address"),
+    ]:
+        let mut run = at.command!(["run", "--engine", engine, "--cap", "HttpServer=$cap"])
+        run = if asked == "":
+            run.env_remove("HD_SERVER_PORT")
+        else:
+            run.env("HD_SERVER_PORT", asked)
+        assert_equal(run.run!().unwrap().stdout, "cannot listen on $why\n")
+
 it("serves on the granted port and refuses another on Node", timeout=2minutes):
     serves!("node")
 
@@ -70,8 +83,12 @@ it("serves on the granted port and refuses another on `native`", timeout=2minute
     serves!("native")
 
 # What a client on a raw socket sees of a server with small limits: how answers
-# are framed, what is refused before a handler, and what frees its place.
-fn wire!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sys + TestRunner:
+# are framed, what is refused before a handler, and what frees its place. In `raw` it
+# speaks HTTP that is cut anywhere, follows itself, or is no HTTP.
+fn wire!(
+    engine: string,
+    name: string,
+) -> void $ Env + FsRead + FsWrite + Net + Process + Sys + TestRunner:
     unix("SIGTERM stops the server")
     at := place!(
         "wire",
@@ -80,7 +97,7 @@ fn wire!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sys 
                 "hd.toml",
                 "[package]\nname = \"wire\"\n\n[capabilities]\nArgs = true\nClock = true\nConsole = true\nHttpServer = [\"127.0.0.1\"]\nNet = [\"127.0.0.1\"]\nProcess = true\n",
             ),
-            ("src/main.hd", program!("http_server/wire.hd")),
+            ("src/main.hd", program!("http_server/$name.hd")),
         ],
     )
     port := "${free_port!()}"
@@ -92,11 +109,18 @@ fn wire!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sys 
         .env("HD_SERVER_PORT", port)
         .run!()
         .unwrap()
-    assert_equal((ran.stdout, ran.status), (program!("http_server/wire.txt"), 0), ran.stderr)
+    assert_equal((ran.stdout, ran.status), (program!("http_server/$name.txt"), 0), ran.stderr)
 
 it("frames, bounds and stops requests on Node", timeout=2minutes):
-    wire!("node")
+    wire!("node", "wire")
 
 it("frames, bounds and stops requests on `native`", timeout=2minutes):
     native()
-    wire!("native")
+    wire!("native", "wire")
+
+it("answers in turn and refuses what has two meanings on Node", timeout=2minutes):
+    wire!("node", "raw")
+
+it("answers in turn and refuses what has two meanings on `native`", timeout=2minutes):
+    native()
+    wire!("native", "raw")

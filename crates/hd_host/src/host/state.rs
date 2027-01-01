@@ -143,6 +143,8 @@ pub struct Host {
     pub(crate) network: crate::Network,
     pub(crate) net: net::Client,
     pub(crate) server: crate::server::provider::State,
+    /// What tells a native program that it is to stop ([`Host::tell_stop`]).
+    stop: Option<hd_run::signals::Subscription>,
     deadline: Option<Instant>,
     pub(crate) fixture: crate::profiles::State,
     /// The embedder's native package providers, by contract interface
@@ -344,6 +346,7 @@ impl Host {
             network,
             net: net::Client::default(),
             server: crate::server::provider::State::default(),
+            stop: None,
             deadline,
             fixture: crate::profiles::State::default(),
             natives: Vec::new(),
@@ -418,8 +421,13 @@ impl Host {
     /// everything, and `=` the entries after it, a NUL byte before each, which are
     /// absolute and resolved. Nothing says that every call is this host's: it has a
     /// journal or a replay to keep, or a test's directory, or the system's calls are
-    /// not in hd yet.
+    /// not in hd yet. `HD_SERVER_PORT` is part of what `HttpServer` may: `=` and its
+    /// text, if it is set.
     pub(crate) fn scope(&self, key: &str) -> String {
+        if key == "HD_SERVER_PORT" {
+            let port = self.env_overlay.get(key);
+            return port.map_or_else(String::new, |port| format!("={port}"));
+        }
         let own = cfg!(any(target_os = "linux", target_os = "macos"))
             && self.durable.is_none()
             && !self.in_step
@@ -762,6 +770,28 @@ impl Host {
     #[must_use]
     pub fn waiting(&self) -> bool {
         self.reactor.waiting() || self.check_deadline().is_err()
+    }
+
+    /// `hd:rt` `stop`: has SIGTERM close the open file `to`, which is the host's from
+    /// now on, instead of ending the program.
+    #[cfg_attr(unix, allow(unsafe_code))]
+    pub(crate) fn tell_stop(&mut self, to: i32) -> hd_engine::Result<()> {
+        #[cfg(unix)]
+        if to >= 0 {
+            use std::os::fd::{FromRawFd as _, OwnedFd};
+            // SAFETY: only `std.rt.names` calls this, with an end of a pipe that it has
+            // made for this call, and it uses that end no more.
+            let to = unsafe { OwnedFd::from_raw_fd(to) };
+            let signal = self
+                .reactor
+                .terminate(move || drop(to))
+                .map_err(Stop::Internal)?;
+            self.stop = Some(signal);
+        }
+        // No program asks on Windows (`Host::scope`).
+        #[cfg(not(unix))]
+        let _ = to;
+        Ok(())
     }
 
     /// `hd:rt` `child`: the native program has started the child `process`, which

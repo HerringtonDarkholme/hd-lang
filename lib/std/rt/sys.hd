@@ -392,3 +392,9 @@ pub fn host_child(_process: i32, _runs: bool) -> void:
 @intrinsic("host_names")
 pub fn host_names(_name: string, _to: i32) -> void:
     panic("intrinsic")
+
+## Has the host close the open file `to` once the system asks the program to stop
+## (SIGTERM), which does not end the program from now on. Only [`std.rt.names`] calls it.
+@intrinsic("host_stop")
+pub fn host_stop(_to: i32) -> void:
+    panic("intrinsic")

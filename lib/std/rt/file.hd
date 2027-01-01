@@ -15,6 +15,7 @@ use std.num.Signed
 use std.ops.Fn
 use std.rt.Drop
 use std.rt.bytes.{ByteBuffer, bytes_len}
+use std.rt.cycle.marking
 use std.rt.hint.inline
 use std.rt.memory.{
     Buffer,
@@ -135,7 +136,8 @@ impl !Clone for Directory
 
 impl Drop for Directory:
     fn drop(&mut self) -> void:
-        close_file(self.number)
+        if !marking():
+            close_file(self.number)
 
 ## The file that a call acts on.
 pub struct Place:
@@ -854,6 +856,8 @@ impl !Clone for Listing
 
 impl Drop for Listing:
     fn drop(&mut self) -> void:
+        if marking():
+            return
         if self.stream != 0:
             # This closes the file too.
             _ := closedir(self.stream)

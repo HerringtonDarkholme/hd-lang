@@ -45,6 +45,7 @@
 use std.convert.From
 use std.url.{Url, UrlError}
 use std.http_client_internal.own_http
+use std.http_server_internal.own_server
 use std.ip_internal.ip_address
 pub use std.url_internal.{FormError}
 use std.url_internal.{
@@ -4135,6 +4136,14 @@ pub trait WireServer:
 fn server_provider[W < WireServer & 'static](wire: W) -> *mut dyn HttpServer:
     # Both boxes escape: the provider retains its erased wire server.
     box(HostServer { wire: box(wire), limits: ServerLimits {}, shared: HostShared::new() })
+
+# A native program serves over its own sockets, unless the host keeps them (`OWN_PROVIDERS`
+# of `selfhost/src/host_abi/table.hd`).
+fn os_server[W < WireServer & 'static](wire: W) -> *mut dyn HttpServer:
+    match host_scope("HttpServer"):
+        "" => server_provider(wire)
+        # The server hands out the host's own clients, so it keeps the host's provider.
+        scope => server_provider(own_server(scope, box(wire)))
 
 # What one `serve!` over a host learns: the limits in force, and which
 # requests carry request-scoped handles.

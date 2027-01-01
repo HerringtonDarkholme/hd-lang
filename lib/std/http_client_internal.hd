@@ -8,10 +8,18 @@
 #
 # Cost: a request waits in the program's own event loop, on no thread but the one that
 # looks up its name. A body that comes is moved once, into the response.
-use std.collections.Map
 use std.compress.decompress
 use std.http.{Method, WireHttp, WireHttpError, WireRequest, WireResponse}
-use std.http1_internal.{Body, Framing, Inbox, Outgoing, ResponseHead, head_bytes, request_head}
+use std.http1_internal.{
+    Body,
+    Framing,
+    Inbox,
+    Outgoing,
+    ResponseHead,
+    grouped,
+    head_bytes,
+    request_head,
+}
 use std.ip_internal.{HostGrant, ip_address}
 use std.mem.replace
 use std.ops.defer
@@ -403,18 +411,6 @@ fn decoded(body: List[u8], codings: &List[string]) -> Result[List[u8], WireHttpE
             .Err(.TooLarge(_)) => return .Err(.OutputTooLarge)
             .Err(_) => return .Err(.InvalidContentEncoding(*coding))
     .Ok(bytes)
-
-# The fields with names in lowercase, those of one name together in their order, as each
-# host gives them.
-fn grouped(fields: &List[(string, string)]) -> List[(string, string)]:
-    let mut places = Map::[string, usize].new()
-    let mut out: List[(usize, (string, string))] = []
-    for (name, value) in fields:
-        name := name.to_ascii_lowercase()
-        next := places.len()
-        out.push((*places.get_or_insert(name, next), (name, value)))
-    out.sort_by_key(fn(field): field._0)
-    [for (_, field) in out => field]
 
 fn exchange!(
     sending: Sending,

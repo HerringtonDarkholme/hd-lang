@@ -253,7 +253,10 @@ is hd over those sockets (`OwnHttp` of `lib/std/http_client_internal.hd`, whose 
 `lib/std/http1_internal.hd` reads and writes), with TLS by the system's own library
 (`crates/hd_engine/src/os/tls.rs`). It checks each hop's host against the grant before it
 looks the name up. An `Http` that a method of the host returns, such as the HTTP
-server's `client`, stays the host's. The clocks, random bytes and console output are such calls too (`OsClock` of
+server's `client`, stays the host's. So is the HTTP server (`OwnServer` of
+`lib/std/http_server_internal.hd`): no task owns a connection, whose state goes on in calls of
+the reactor (`Source.then`, `Alarm::calls`) and wakes the tasks that wait for it. The host only
+says where to listen (`HD_SERVER_PORT`) and closes a pipe on SIGTERM (`host_stop`). The clocks, random bytes and console output are such calls too (`OsClock` of
 `lib/std/time.hd`, `OsRandom` of `lib/std/random.hd`): console output only if it goes to
 the process's own streams (`HostIo::process`). `OsConsole` of `lib/std/console.hd` writes
 what a stream takes at once, and the host writes the rest, so only the host waits for a

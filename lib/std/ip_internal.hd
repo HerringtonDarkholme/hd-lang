@@ -207,8 +207,8 @@ fn host_matches(entry: string, asked: string) -> bool:
     # A name before the dot, which the suffix begins with.
     suffix.starts_with(".") && asked.len() > suffix.len() && asked.ends_with(suffix)
 
-# An entry's host, and what it has for a port.
-fn host_part(entry: string) -> (string, string?):
+## An entry's host, and what it has for a port.
+pub fn host_part(entry: string) -> (string, string?):
     for rest in entry.strip_prefix("["):
         return match rest.split_once("]"):
             .None => (rest, .None)
@@ -222,7 +222,8 @@ fn host_part(entry: string) -> (string, string?):
         .Some((host, text)) if !host.contains(":") => (host, .Some(text))
         _ => (entry, .None)
 
-fn port_number(text: string) -> u16?:
+## A port as digits alone.
+pub fn port_number(text: string) -> u16?:
     if text.is_empty() || text.to_utf8().iter().any(fn(b): *b < 48 || *b > 57):
         return .None
     let value: u32 = 0

@@ -219,7 +219,8 @@ pub fn bind_to(socket: i32, address: &Address, listens: bool) -> i64:
     at := room.at(0).address
     bound := said(i64(c_bind(socket, at, load_u32(at + LENGTH))))
     keep_alive(&room)
-    if bound < 0 || !listens: bound else: said(i64(c_listen(socket, 511)))
+    # As many to come as the system lets wait: Linux's own limit since 5.4.
+    if bound < 0 || !listens: bound else: said(i64(c_listen(socket, 4096)))
 
 ## Has `socket` begin to connect to `address`: 0 once it is connected, or the error,
 ## which is [`connecting`] while it is not. [`outcome`] says later how it went.
@@ -269,7 +270,21 @@ pub fn own_address(socket: i32) -> Result[Address, i64]:
     keep_alive(&room)
     if got < 0: .Err(got) else: .Ok(own)
 
+## The address of the other side of a stream.
+pub fn peer_address(socket: i32) -> Result[Address, i64]:
+    room := no_address()
+    at := room.at(0).address
+    got := said(i64(getpeername(socket, at, at + LENGTH)))
+    peer := address_at(at)
+    keep_alive(&room)
+    if got < 0: .Err(got) else: .Ok(peer)
+
 # --- Errors ---
+
+## Whether a connection ended before it was accepted.
+pub fn gone(error: i64) -> bool:
+    # `ECONNABORTED`; `EPROTO` of Linux.
+    if on_linux(): error == -103 || error == -71 else: error == -53
 
 ## Whether nobody listens at the address, or somebody else has it.
 pub fn refused(error: i64) -> bool:
@@ -328,6 +343,10 @@ pub fn receive_from(socket: i32, most: usize) -> Result[(List[u8], Address), i64
     from_whom := address_at(at)
     keep_alive(&sender)
     .Ok((out, from_whom))
+
+## Ends what this side sends. The other side reads the rest, then the end.
+pub fn end_writing(socket: i32) -> void:
+    _ := c_shutdown(socket, 1)
 
 ## Ends both directions of a stream, for all who have it.
 pub fn shut(socket: i32) -> void:

@@ -10,6 +10,9 @@
 # change is lost, since the thread that asks is the one that hears of changes, and
 # between the two it runs no other task.
 #
+# What belongs to no task, as a server's connections do, has a function that the thread
+# calls instead ([`Source.then`], [`Alarm::calls`]), and which wakes tasks by [`wake`].
+#
 # When every task waits, the runtime runs [`idle`], where the thread sleeps: until a
 # file changes, the first time comes, or the host has something, whose threads write
 # to an open file that this watches ([`host_idle`]).
@@ -24,7 +27,9 @@
 # at most [`EVENTS`] changes, and one question to the host.
 use std.collections.List
 use std.core.{Clone, Copy}
+use std.mem.replace
 use std.rt.Drop
+use std.rt.cycle.marking
 use std.rt.file.{EINTR, close_file}
 use std.rt.memory.{Buffer, load_u32, load_u64, store_u32, store_u64}
 use std.rt.sys.{LINUX, host_idle, is_arm, last_error, monotonic, platform}
@@ -105,17 +110,29 @@ pub struct Source:
     writes: *mut WaitCell
     readers: u32 = 0
     writers: u32 = 0
-    ## What to call when it may be read, for a file that no task waits for any more.
+    ## What to call when something changed, for a file that is no task's.
     pub then: (fn() -> void)? = .None
+    ## Whether there may be something to read: whoever finds that there is not says so.
+    pub fresh: bool = true
+    ## Whether the other side has ended what it sends, so that a read which takes all that
+    ## is there may have left the end.
+    pub hung: bool = false
+    # Whether it is among those to call.
+    due: bool = false
 
 ## A time that a task waits for.
 pub struct Timer:
     deadline: i64
     # Which of two with one deadline began first.
     order: u64
-    cell: *mut WaitCell
+    ends: Ring
     # Its place among the timers, or [`NOWHERE`] once its time came.
     at: usize
+
+# What happens when a time comes.
+enum Ring:
+    Wakes(cell: *mut WaitCell)
+    Calls(then: fn() -> void)
 
 struct Reactor:
     # The queue of epoll or kqueue.
@@ -126,7 +143,7 @@ struct Reactor:
     heard: i32
     # Each file that is added, at its number.
     sources: List[*mut Source?] = []
-    # How many tasks wait for a file.
+    # How many tasks wait for a file, or for what a call does.
     waits: usize = 0
     timers: List[*mut Timer] = []
     begun: u64 = 0
@@ -137,8 +154,10 @@ struct Reactor:
     hosts: bool = false
     # How many calls a task may still make that wait for nothing ([`spent`]).
     budget: u32 = BUDGET
-    # Those heard of that have something to call ([`Source.then`]).
+    # Those that have something to call ([`Source.then`]).
     due: List[*mut Source] = []
+    # Whether a call woke a task.
+    woke: bool = false
 
 # The bytes of one change: `struct epoll_event` is packed on x86-64 alone, and
 # `struct kevent` is the same on each machine.
@@ -279,6 +298,10 @@ impl Source:
             self.readers -= 1
         reactor().waits -= 1
 
+    ## Calls [`Source.then`] once more, after the tasks that can go on.
+    pub fn soon(*mut self) -> void:
+        reactor().calls(self)
+
     ## Closes the file, if it is open.
     pub fn close(&mut self) -> void:
         file := self.take()
@@ -332,18 +355,22 @@ impl Reactor:
         if at < self.timers.len():
             self.settle(at, moved)
 
-    # Wakes who waits for a time that came, the earliest first.
-    fn ring(&mut self) -> bool:
-        if self.timers.is_empty():
-            return false
-        now := monotonic()
-        let rang = false
-        while !self.timers.is_empty() && self.timers[0].deadline <= now:
-            timer := self.timers[0]
-            self.remove(0)
-            wait_signal(timer.cell)
-            rang = true
-        rang
+# Wakes who waits for a time that came, the earliest first.
+fn ring(r: *mut Reactor) -> bool:
+    if r.timers.is_empty():
+        return false
+    now := monotonic()
+    let rang = false
+    while !r.timers.is_empty() && r.timers[0].deadline <= now:
+        timer := r.timers[0]
+        r.remove(0)
+        match timer.ends:
+            .Wakes(cell) =>
+                wait_signal(cell)
+                rang = true
+            # It may set and end others.
+            .Calls(then) => then()
+    rang
 
 ## A task's wait for a time, which it may end early.
 pub struct Alarm:
@@ -355,10 +382,17 @@ impl !Clone for Alarm
 impl Alarm:
     ## Signals `cell` when [`monotonic`] is at `deadline`.
     pub fn new(deadline: i64, cell: *mut WaitCell) -> Alarm:
+        Alarm::set(deadline, .Wakes(cell))
+
+    ## Calls `then` at `deadline`, unless the alarm has ended.
+    pub fn calls(deadline: i64, then: fn() -> void) -> Alarm:
+        Alarm::set(deadline, .Calls(then))
+
+    fn set(deadline: i64, ends: Ring) -> Alarm:
         r := reactor()
         r.begun += 1
         # Who waits has it, and the heap.
-        timer := box(Timer { deadline, order: r.begun, cell, at: r.timers.len() })
+        timer := box(Timer { deadline, order: r.begun, ends, at: r.timers.len() })
         r.timers.push(timer)
         r.settle(timer.at, timer)
         Alarm { timer }
@@ -373,12 +407,17 @@ impl Alarm:
 
     ## What the task waits on.
     pub fn cell(&self) -> *mut WaitCell:
-        self.timer.cell
+        match self.timer.ends:
+            .Wakes(cell) => cell
+            .Calls(_) => panic("an alarm that no task waits for")
 
+# While the collector traces a holder, this does nothing (r-module.rt.drop.trace).
 impl Drop for Alarm:
     fn drop(&mut self) -> void:
-        if self.timer.at != NOWHERE:
-            reactor().remove(self.timer.at)
+        if !marking() && self.timer.at != NOWHERE:
+            # None are left when the program ends.
+            for r in all:
+                r.remove(self.timer.at)
 
 # --- Waiting ---
 
@@ -393,6 +432,20 @@ pub fn spent() -> bool:
     r.budget = BUDGET
     true
 
+## Wakes the tasks that wait on `cell`, from a call of the thread's ([`Source.then`]).
+pub fn wake(cell: *mut WaitCell) -> void:
+    wait_signal(cell)
+    reactor().woke = true
+
+## Counts a task that begins to wait for what such a call does, or with `begins` unset one
+## whose wait ended: the thread sleeps for it only while one does.
+pub fn awaits(begins: bool) -> void:
+    r := reactor()
+    if begins:
+        r.waits += 1
+    else:
+        r.waits -= 1
+
 # Runs when every task waits (r-std-time.manual.sleep.idle): wakes some, after a sleep of
 # the thread if need be, or leaves that to the host.
 fn idle() -> void:
@@ -401,13 +454,14 @@ fn idle() -> void:
             return
     let .Some(r) = all else:
         return
-    while !r.timers.is_empty() || r.waits != 0:
+    while !r.timers.is_empty() || r.waits != 0 || !r.due.is_empty():
         # The host is asked each time, or its deadlines would wait for a program that
         # always has one of its own.
         let left = host_idle(r.watch)
         if left == 0:
             r.hosts = !r.hosts
-            if r.hosts || !heard(r, 0):
+            r.woke = false
+            if r.hosts || !heard(r, 0) && !r.woke:
                 return
         else:
             for first in r.timers.first():
@@ -415,22 +469,31 @@ fn idle() -> void:
                 own := if mine < 0: 0 else: mine
                 if left < 0 || own < left:
                     left = own
+            if !r.due.is_empty():
+                left = 0
+            r.woke = false
             let woke = heard(r, left)
-            woke = r.ring() || woke
-            if woke:
+            woke = ring(r) || woke
+            if woke || r.woke:
                 r.budget = BUDGET
                 return
 
 fn heard(r: *mut Reactor, left: i64) -> bool:
     woke := r.hear(left)
-    while true:
-        let .Some(source) = r.due.pop() else:
-            break
+    # One that is due again waits for the tasks, and for what else changed.
+    due := replace(&mut r.due, [])
+    for source in due:
+        source.due = false
         for then in source.then:
             then()
     woke
 
 impl Reactor:
+    fn calls(&mut self, source: *mut Source) -> void:
+        if source.then.is_some() && !source.due:
+            source.due = true
+            self.due.push(source)
+
     # Sleeps until a file changes, for `left` nanoseconds at most if that is not
     # negative, and wakes who waits for those that did: whether anyone does.
     fn hear(&mut self, left: i64) -> bool:
@@ -439,13 +502,16 @@ impl Reactor:
         let woke = false
         for k in 0..got:
             event := at + usize(k) * event_bytes()
-            let (file, reads, writes) = if on_linux():
+            let (file, reads, writes, hung) = if on_linux():
                 # `EPOLLIN | EPOLLRDHUP` and `EPOLLOUT`; `EPOLLERR | EPOLLHUP` are both.
                 bits := load_u32(event)
-                (usize(load_u64(event + event_bytes() - 8)), bits & 0x2019 != 0, bits & 0x1C != 0)
+                file := usize(load_u64(event + event_bytes() - 8))
+                (file, bits & 0x2019 != 0, bits & 0x1C != 0, bits & 0x2018 != 0)
             else:
-                reads := load_u32(event + 8) & 0xFFFF == 0xFFFF
-                (usize(load_u64(event)), reads, !reads)
+                # `EV_EOF` is 0x8000 of the flags.
+                bits := load_u32(event + 8)
+                reads := bits & 0xFFFF == 0xFFFF
+                (usize(load_u64(event)), reads, !reads, bits >> 31 != 0)
             if file == usize(self.heard):
                 self.drain()
                 continue
@@ -454,8 +520,9 @@ impl Reactor:
             if reads && source.readers != 0:
                 wait_signal(source.reads)
                 woke = true
-            if source.then.is_some():
-                self.due.push(source)
+            source.fresh = source.fresh || reads
+            source.hung = source.hung || hung
+            self.calls(source)
             if writes && source.writers != 0:
                 wait_signal(source.writes)
                 woke = true

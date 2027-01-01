@@ -14,7 +14,7 @@
 # body decoder this one follows; and Go's `net/http`, whose count of a chunked body's
 # extra bytes closed CVE-2023-39326.
 use std.cmp.min
-use std.collections.Set
+use std.collections.{Map, Set}
 use std.mem.replace
 use std.rt.{bytes_at, bytes_index_set, bytes_len, bytes_slice, char_scalar, find_byte}
 use std.text.StringBuilder
@@ -382,6 +382,18 @@ fn fields_of(text: string, from: usize) -> Result[List[(string, string)], Fault]
     .Ok(fields)
 
 # The text without the spaces and tabs at its ends, which are the only ones that count.
+## The fields with names in lowercase, those of one name together in their order, as each
+## host gives them.
+pub fn grouped(fields: &List[(string, string)]) -> List[(string, string)]:
+    let mut places = Map::[string, usize].new()
+    let mut out: List[(usize, (string, string))] = []
+    for (name, value) in fields:
+        name := name.to_ascii_lowercase()
+        next := places.len()
+        out.push((*places.get_or_insert(name, next), (name, value)))
+    out.sort_by_key(fn(field): field._0)
+    [for (_, field) in out => field]
+
 fn trimmed(text: string, from: usize, to: usize) -> string:
     let (start, end) = (from, to)
     while start < end && is_blank(bytes_at(text, start)):

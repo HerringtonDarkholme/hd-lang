@@ -48,6 +48,8 @@ pub(crate) enum Rt {
     Child,
     /// A name that a native program looks up itself (`names::look_up`).
     Names,
+    /// The file to close once the program is to stop (`names::tell_stop`).
+    Stop,
     /// Whether this host runs a step in an instance of its own.
     StepMode,
     /// A step's run in an instance of its own: its `.start`, or its
@@ -124,7 +126,8 @@ impl Kind {
                 | Rt::StepMode
                 | Rt::Idle
                 | Rt::Child
-                | Rt::Names,
+                | Rt::Names
+                | Rt::Stop,
             ) => Record::Skip,
             Self::Rt(Rt::Step { finish: true }) => Record::Finish,
             Self::Rt(Rt::Block) => Record::Block,
@@ -196,7 +199,14 @@ impl Kind {
             },
             Self::Host { finish: true, .. } => int_or_native_buf(),
             Self::Rt(
-                Rt::Abort | Rt::Stderr | Rt::Stdout | Rt::Panic | Rt::Fact | Rt::Child | Rt::Names,
+                Rt::Abort
+                | Rt::Stderr
+                | Rt::Stdout
+                | Rt::Panic
+                | Rt::Fact
+                | Rt::Child
+                | Rt::Names
+                | Rt::Stop,
             ) => results.is_empty(),
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => pair(),
             Self::Fixture { method, finish } if !finish && method.is_waiting() => pair(),
@@ -318,7 +328,7 @@ impl Kind {
 
 /// The imports no host trait owns (`rt.rs`).
 #[rustfmt::skip]
-const RUNTIME: [(&str, &str, Kind); 22] = [
+const RUNTIME: [(&str, &str, Kind); 23] = [
     ("hd:rt", "block", Kind::Rt(Rt::Block)),
     ("hd:rt", "abort", Kind::Rt(Rt::Abort)),
     ("hd:rt", "stderr", Kind::Rt(Rt::Stderr)),
@@ -337,6 +347,7 @@ const RUNTIME: [(&str, &str, Kind); 22] = [
     ("hd:rt", "idle", Kind::Rt(Rt::Idle)),
     ("hd:rt", "child", Kind::Rt(Rt::Child)),
     ("hd:rt", "names", Kind::Rt(Rt::Names)),
+    ("hd:rt", "stop", Kind::Rt(Rt::Stop)),
     ("hd:prim", "string_lower", Kind::Prim(Prim::Lower)),
     ("hd:prim", "string_upper", Kind::Prim(Prim::Upper)),
     ("hd:prim", "snapshot_update", Kind::Prim(Prim::SnapshotUpdate)),

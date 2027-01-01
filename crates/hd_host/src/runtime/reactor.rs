@@ -587,6 +587,19 @@ impl Reactor {
         ))
     }
 
+    /// Calls `then` once when the program is asked to stop (SIGTERM), as long as the
+    /// result is there.
+    pub(crate) fn terminate(
+        &self,
+        then: impl FnOnce() + Send + 'static,
+    ) -> Result<hd_run::signals::Subscription, String> {
+        let kind = hd_run::signals::Kind::Terminate;
+        match &self.signal_domain {
+            Some(domain) => Ok(domain.wait(kind, then)),
+            None => hd_run::signals::wait(kind, then),
+        }
+    }
+
     /// An operation whose work is `work`, run as a task on the `hd-io`
     /// runtime, which starts on the first call. The task delivers its
     /// `Done` into the inbox, to complete at the next `due`; ending the

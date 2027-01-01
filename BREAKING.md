@@ -29,6 +29,13 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- `serve!` on the `native` engine is hd's own code now, not the host's (#3384). It
+  answers 400, as Node's already did, to a request with no `Host`, with both
+  `Content-Length` and `Transfer-Encoding`, with `chunked` twice, or whose lines end
+  with a line feed alone, and 501 to a transfer coding it does not know; the client has
+  to send what [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112.html) asks. A body
+  with a broken chunk gets 400, not 500. A header byte above 127 is the character of
+  its number, as on Node. An answer to `HEAD` says the `Content-Length`.
 - `std.http` requests of a program on the `native` engine are hd's own code now, not
   the host's (#3384). An answer whose head ends its lines with a line feed alone is
   `HttpError.Connect`, as it already was on Node; the server has to send CR LF

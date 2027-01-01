@@ -134,7 +134,8 @@ program calls them.
 | `host_child` | `(process: i32, runs: bool) -> void` | tells the host that a child process which the program started itself runs, or was reaped; the host kills the groups that are left when the program ends; only `std.rt.process` calls it |
 | `host_idle` | `(watch: i32) -> i64` | what the host has for a program that is about to wait for the system itself: 0 if something is there now, else the nanoseconds until its next deadline, or a negative number for none; the next delivery then writes to the open file `watch`, once; only `std.rt.reactor` calls it |
 | `host_names` | `(name: string, to: i32) -> void` | has the host look up `name` on a thread of its own, write its addresses to the open file `to`, and close that; only `std.rt.names` calls it |
-| `host_scope` | `(capability: string) -> string` | what the program may reach by calls of the host capability that std makes itself: `*` for everything, or `=` and the entries of its grant, a NUL before each; empty where the host keeps every call, as for a journal, a replay or a test case's directory. Only std's own providers call it, and they check each call against it |
+| `host_stop` | `(to: i32) -> void` | has the host close the open file `to` once the system asks the program to stop (SIGTERM), which then does not end the program; only `std.rt.names` calls it |
+| `host_scope` | `(capability: string) -> string` | what the program may reach by calls of the host capability that std makes itself: `*` for everything, or `=` and the entries of its grant, a NUL before each; empty where the host keeps every call, as for a journal, a replay or a test case's directory. For `HD_SERVER_PORT` it is `=` and the variable's text, or empty if that isn't set. Only std's own providers call it, and they check each call against it |
 
 **Test-runner hooks.** `std.testing` reaches the test runner through the
 host capabilities `TestRunner` and `TestExecution`
