@@ -3,74 +3,57 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
-  (import "fixture" "COUNT" (global $COUNT (mut i32)))
+  (import "fixture" "binding" (global $binding (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $held (result i32) (local $r i32) (local $t0 i32) (local $t1 i32)
+  (func $held (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 20 |     r := &mut TOTAL.value
-    block
-      i32.const 24 ;; &TOTAL
-      i32.const 4
-      i32.sub
-      local.tee $t0
-      i32.load $heap
-      i32.const 4128768
-      i32.and
-      local.get $t1
-      i32.ne
-      if
-        call $rt:panic'1
-        unreachable
-      end
-      i32.const 24 ;; &TOTAL
-      local.get $r
-      if
-        local.get $r
-        local.get $r
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-        local.get $t1
-        i32.const 2097152
-        i32.sub
-        local.set $t1
-      end
-      local.get $t0
-      local.tee $r
-      local.get $r
-      i32.load $heap
-      i32.const 2097152
-      i32.add
-      i32.store $heap
-      local.get $t1
-      i32.const 2097152
-      i32.add
-      local.set $t1
-    ;; 21 |     add()
-      call $add
-    ;; 22 |     *r
-      i32.load $heap
-      local.get $r
-      if
-        local.get $r
-        local.get $r
-        i32.load $heap
-        i32.const 2097152
-        i32.sub
-        i32.store $heap
-        local.get $t1
-        i32.const 2097152
-        i32.sub
-        local.set $t1
-        i32.const 0
-        local.set $r
-      end
-    ;; 20 |     r := &mut TOTAL.value
-      i32.const 0
-      local.set $r
-      local.set $r
+    i32.const 24 ;; &TOTAL
+    i32.const 4
+    i32.sub
+    local.tee $t0
+    i32.load $heap
+    i32.const 4128768
+    i32.and
+    if
+      call $rt:panic'1
+      unreachable
     end
-    local.get $r
+    local.get $t1
+    if
+      local.get $t1
+      local.get $t1
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+    end
+    local.get $t0
+    local.set $t1
+    local.get $t0
+    local.get $t0
+    i32.load $heap
+    i32.const 2097152
+    i32.add
+    i32.store $heap
+    ;; 21 |     add()
+    call $add
+    ;; 22 |     *r
+    i32.const 24 ;; &TOTAL
+    i32.load $heap
+    local.set $t2
+    local.get $t0
+    if
+      local.get $t1
+      local.get $t1
+      i32.load $heap
+      i32.const 2097152
+      i32.sub
+      i32.store $heap
+      i32.const 0
+      local.set $t1
+    ;; 20 |     r := &mut TOTAL.value
+    end
+    local.get $t2
   )
   (func $add (local $t0 i32)
     ;; 17 |     TOTAL.value = TOTAL.value + 1
@@ -113,16 +96,16 @@
   )
   (func $bump
     ;; 14 |     COUNT = COUNT + 1
-    global.get $COUNT
+    global.get $binding
     i32.const 2147483646
     i32.gt_s
     if
       call $rt:panic'3
       unreachable
     end
-    global.get $COUNT
+    global.get $binding
     i32.const 1
     i32.add
-    global.set $COUNT
+    global.set $binding
   )
 )

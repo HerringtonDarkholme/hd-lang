@@ -29,11 +29,14 @@ mod windows;
 #[cfg(target_os = "windows")]
 use windows as platform;
 
+mod segments;
+
 pub use platform::page_size;
 pub(crate) use platform::{
     Map, Running, SharedBacking, futex_wait, futex_wake, prepare_stack, prepare_traps,
     reset_stack_guard,
 };
+pub(crate) use segments::{Mapping, Segments};
 
 /// What `hd_platform` says: the system in the low byte, and the machine in the
 /// next (`lib/std/rt/sys.hd`).
@@ -57,13 +60,17 @@ extern "C" fn no_such_function() -> ! {
 }
 
 /// The address of C's function `name`, as the system's linker knows it, or of one
-/// that stops the process if it knows none. `hd_platform` is the engine's own.
+/// that stops the process if it knows none. `hd_platform` and `hd_segment` are the
+/// engine's own.
 ///
 /// cost: one lookup by name in the libraries that the process has, or in a list of
 /// some forty names where those are part of a static executable.
 pub(crate) fn c_function(name: &str) -> usize {
     if name == "hd_platform" {
         return hd_platform as *const () as usize;
+    }
+    if name == "hd_segment" {
+        return segments::hd_segment as *const () as usize;
     }
     #[cfg(target_env = "musl")]
     if let Some(address) = static_symbols::address(name) {

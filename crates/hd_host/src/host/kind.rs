@@ -196,20 +196,18 @@ impl Kind {
     /// `.finish`.
     fn host(module: &str, name: &str) -> Option<Kind> {
         let target = Trait::from_key(module.strip_prefix("hd:")?)?;
-        METHODS.iter().find_map(|method| {
-            if method.trait_ != target {
-                return None;
-            }
-            let finish = if method.waits {
-                match name.rsplit_once('.')? {
-                    (base, "start") if base == method.name => false,
-                    (base, "finish") if base == method.name => true,
-                    _ => return None,
-                }
-            } else {
-                (name == method.name).then_some(false)?
-            };
-            Some(Kind::Host { method, finish })
+        // A name is split once, not once a method: a start looks up each import.
+        let (base, finish) = match (name.strip_suffix(".start"), name.strip_suffix(".finish")) {
+            (Some(base), _) => (base, Some(false)),
+            (_, Some(base)) => (base, Some(true)),
+            _ => (name, None),
+        };
+        let method = METHODS.iter().find(|method| {
+            method.trait_ == target && method.waits == finish.is_some() && method.name == base
+        })?;
+        Some(Kind::Host {
+            method,
+            finish: finish.unwrap_or(false),
         })
     }
 

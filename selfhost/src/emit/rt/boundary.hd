@@ -22,7 +22,7 @@ use pkg.emit.layout.{Flat, HEADER, Is, Leaf}
 use pkg.emit.rt.count.{count, counts}
 use pkg.emit.rt.object.new_helper
 use pkg.emit.rt.program.{CYCLIC, Program}
-use pkg.emit.rt.text.{copy_in, copy_out, narrow_length, reply_at, room}
+use pkg.emit.rt.text.{copy_in, copy_out, narrow_length, room}
 use pkg.emit.sym.{
     CallRes,
     Counted,
@@ -202,7 +202,7 @@ pub fn host_call(
     ptr := if p.memory64: I64 else: I32
     let mut params: List[u8] = [ptr]
     params.extend(arg_classes(args, ptr))
-    let mut b = p.build("rt:$module/$method", params, result_classes(res))
+    let mut b = p.build_to("rt:$module/$method", params, result_classes(res), room_of(res))
     let mut given = b.params()
     _ := given.remove(0)
     passed := pass_args(&mut b, args, &given)
@@ -241,13 +241,20 @@ pub fn release_owned(
     if p.tools:
         b.note_counts(first, Note { action: .Release, subject: "host arguments", reason: .LastUse })
 
+# The bytes of a result kept by address, else 0.
+fn room_of(res: &CallRes) -> u32:
+    match res:
+        .Buf(t) => stored(t).unwrap_or(0)
+        _ => 0
+
 ## Decodes the result of type `t` at the buffer's start. One kept by address goes
-## in this function's frame: the caller copies the value before it calls more.
+## where this function's own result does, which its caller copies before it calls
+## more unless it says where that is.
 pub fn receive(b: &mut Rt, t: &LTy) -> List[u32]:
     start := b.number(0)
     match stored(t):
         .Some(size) =>
-            at := b.room(size)
+            at := b.result_room(size)
             _ := b.ask(with_parts(.Dec(t.clone())), &[start, at], .I32)
             [at]
         .None =>
@@ -272,10 +279,17 @@ pub fn handle_slot(
     all.extend(params.clone())
     if ctx:
         all.push(ptr)
-    let mut b = p.build("rt:handle_slot", all, results.clone())
+    # The slot gives what the host method does.
+    room := match inner:
+        .Shaped(of) =>
+            match &*of:
+                .HostCall(_, _, _, res, _) => room_of(res)
+                _ => 0
+        _ => 0
+    let mut b = p.build_to("rt:handle_slot", all, results.clone(), room)
     let mut args = b.params().slice(0, params.len() + 1)
     args.insert(1, b.load(.I32, args[0], 0))
-    b.give(&b.call(.Helper(inner.clone()), &args, &types(results)))
+    b.give(&b.call_to(.Helper(inner.clone()), &args, &types(results), room))
     b.finish()
 
 # The buffer.
@@ -309,6 +323,14 @@ fn enc_at_addr(b: &mut Rt, at: u32) -> u32:
     if b.os_memory:
         base := b.global(.ExchangePtr, b.reference())
         b.address(b.pair(.Add, base, b.widen(at)))
+    else:
+        b.exchange(at)
+
+# The address in the decode/reply buffer at offset `at` (`I32`).
+fn dec_at_addr(b: &mut Rt, at: u32) -> u32:
+    if b.os_memory:
+        reply := b.f.add(.ReplyPtr, .Some(.Ptr), &[])
+        b.f.add(.Offset, .Some(.Ptr), &[reply, b.long_of(at)])
     else:
         b.exchange(at)
 
@@ -362,7 +384,7 @@ pub fn leb_get(p: &Program) -> Unit:
     size := buffer_size(&mut b)
     b.leave(b.pair(.LessEqualU, size, b.get(at)), malformed)
     pos := b.get(at)
-    byte := b.f.add(.LoadU, .Some(.I32), &[reply_at(&mut b, pos)], size=1)
+    byte := b.f.add(.LoadU, .Some(.I32), &[dec_at_addr(&mut b, pos)], size=1)
     last := b.with(.Equal, b.get(shift), 63)
     more := b.pair(.LessU, b.number(1), byte)
     b.leave(b.pair(.And, last, more), malformed)
@@ -683,7 +705,7 @@ impl['a] Codec['a]:
     fn dec_float(&mut self, ty: Ty, bytes: u32) -> u32:
         self.check_room(self.number(bytes))
         pos := self.here()
-        from := reply_at(&mut self.Rt, pos)
+        from := dec_at_addr(&mut self.Rt, pos)
         x := self.f.add(.LoadU, .Some(ty), &[from], size=u8(bytes))
         self.skip(bytes)
         x

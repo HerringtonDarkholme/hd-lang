@@ -2,63 +2,55 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $first (param $xs i32) (param $seed i32) (param $n i32) (result i32) (local $t2 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $x i32)
+  (func $first (param $xs i32) (param $seed i32) (param $n i32) (result i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $x i32) (local $i i32)
     ;; 8 |     for i in 0..n:
     local.get $n
-    local.tee $t0
+    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $value
+    local.tee $i
     local.get $xs
     i32.load $heap
     local.set $xs
-    local.tee $t1
-    local.get $value
-    i32.ge_u
+    local.get $n
+    local.set $t1
+    local.get $n
+    i32.le_u
     if
-      local.get $value
+      local.get $i
       local.set $t1
     end
-    block
-      loop
-        block
-          block
-            local.get $t2
-            local.get $t1
-            i32.ge_u
-            br_if 3
-            local.get $t2
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $t2
+    loop
+      local.get $t2
+      local.get $t1
+      i32.lt_u
+      if
+        local.get $t2
+        local.tee $i
+        i32.const 1
+        i32.add
+        local.set $t2
     ;; 9 |         let x = xs[i]
-            local.get $xs
-            local.get $value
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.set $x
-            local.get $value
-            local.get $n
-            local.get $x
-            local.get $seed
-            i32.lt_s
-            select
-            local.set $n
-            local.get $x
-            local.get $seed
-            local.get $x
-            local.get $seed
-            i32.lt_s
-            select
-            local.set $seed
+        local.get $xs
+        local.get $i
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.tee $x
+    ;; 10 |         if x < best:
+        local.get $seed
+        i32.ge_s
+        br_if 1
+    ;; 11 |             best = x
+        local.get $x
+        local.set $seed
+    ;; 12 |             winner = i
+        local.get $i
+        local.set $n
+    ;; 10 |         if x < best:
+        br 1
     ;; 8 |     for i in 0..n:
-            br 1
-          end
-        end
-        br 0
       end
     end
     local.get $t2
@@ -68,66 +60,59 @@
     ;; 9 |         let x = xs[i]
       call $rt:panic
       unreachable
-    ;; 8 |     for i in 0..n:
+    ;; 6 |     let mut best = seed
     end
-    ;; 13 |     winner
     local.get $n
   )
-  (func $last (param $xs i32) (param $seed i32) (param $n i32) (result i32) (local $t2 i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $x i32)
+  (func $last (param $xs i32) (param $seed i32) (param $n i32) (result i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $x i32) (local $i i32)
     ;; 18 |     for i in 0..n:
     local.get $n
-    local.tee $t0
+    local.set $t0
     local.get $xs
     i32.load $heap offset=8
-    local.set $value
+    local.tee $i
     local.get $xs
     i32.load $heap
     local.set $xs
-    local.tee $t1
-    local.get $value
-    i32.ge_u
+    local.get $n
+    local.set $t1
+    local.get $n
+    i32.le_u
     if
-      local.get $value
+      local.get $i
       local.set $t1
     end
-    block
-      loop
-        block
-          block
-            local.get $t2
-            local.get $t1
-            i32.ge_u
-            br_if 3
-            local.get $t2
-            local.tee $value
-            i32.const 1
-            i32.add
-            local.set $t2
+    loop
+      local.get $t2
+      local.get $t1
+      i32.lt_u
+      if
+        local.get $t2
+        local.tee $i
+        i32.const 1
+        i32.add
+        local.set $t2
     ;; 19 |         let x = xs[i]
-            local.get $xs
-            local.get $value
-            i32.const 4
-            i32.mul
-            i32.add
-            i32.load $heap
-            local.tee $x
+        local.get $xs
+        local.get $i
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.load $heap
+        local.tee $x
     ;; 20 |         if x <= best:
-            local.get $seed
-            i32.le_s
-            if
+        local.get $seed
+        i32.gt_s
+        br_if 1
     ;; 21 |             best = x
-              local.get $x
-              local.set $seed
+        local.get $x
+        local.set $seed
     ;; 22 |             winner = i
-              local.get $value
-              local.set $n
+        local.get $i
+        local.set $n
     ;; 20 |         if x <= best:
-            end
+        br 1
     ;; 18 |     for i in 0..n:
-            br 1
-          end
-        end
-        br 0
       end
     end
     local.get $t2
@@ -137,9 +122,8 @@
     ;; 19 |         let x = xs[i]
       call $rt:panic
       unreachable
-    ;; 18 |     for i in 0..n:
+    ;; 16 |     let mut best = seed
     end
-    ;; 23 |     winner
     local.get $n
   )
 )

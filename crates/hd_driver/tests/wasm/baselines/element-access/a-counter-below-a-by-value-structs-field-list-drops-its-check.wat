@@ -2,20 +2,13 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total (param $bag.xs.buffer.ptr i32) (param $bag.xs.buffer.capacity i32) (param $bag.xs.len i32) (result i64) (local $s i64) (local $t4 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 v128)
+  (func $total (param $bag.xs.buffer.ptr i32) (param $bag.xs.buffer.capacity i32) (param $bag.xs.len i32) (result i64) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $s i64) (local $t2 v128)
     ;; 12 |     for i in 0..bag.xs.len():
     local.get $bag.xs.len
-    local.get $bag.xs.len
-    i32.ge_u
-    if
-    end
     i32.const 0
     local.get $bag.xs.len
-    i32.lt_u
-    local.set $t0
-    local.get $bag.xs.len
     i32.const 0
-    local.get $t0
+    i32.gt_u
     select
     i32.const 0
     i32.sub
@@ -23,13 +16,11 @@
     i32.const 2
     i32.ge_u
     if
-      i32.const 0
-      local.get $bag.xs.len
-      i32.lt_u
-      local.set $t1
       local.get $bag.xs.len
       i32.const 0
-      local.get $t1
+      local.get $bag.xs.len
+      i32.const 0
+      i32.gt_u
       select
       i32.const 0
       i32.sub
@@ -39,20 +30,16 @@
       if
         local.get $t1
         local.get $t0
-        i32.lt_u
-        local.set $t2
-        local.get $t1
         local.get $t0
-        local.get $t2
+        local.get $t1
+        i32.gt_u
         select
         local.set $t0
-        i32.const 0
-        local.get $bag.xs.len
-        i32.lt_u
-        local.set $t1
         local.get $bag.xs.len
         i32.const 0
-        local.get $t1
+        local.get $bag.xs.len
+        i32.const 0
+        i32.gt_u
         select
         i32.const 0
         i32.sub
@@ -62,63 +49,57 @@
         if
           local.get $t1
           local.get $t0
-          i32.lt_u
-          local.set $t2
-          local.get $t1
           local.get $t0
-          local.get $t2
+          local.get $t1
+          i32.gt_u
           select
           local.set $t0
           v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-          local.set $t3
-          block
-            loop
-              local.get $t3
-              local.get $bag.xs.buffer.ptr
-              local.get $t4
-              i32.const 8
-              i32.mul
-              i32.add
-              v128.load $heap
-              local.get $t4
-              i32.const 2
-              i32.add
-              local.set $t4
-              i64x2.add
-              local.set $t3
-              local.get $t0
-              i32.const 2
-              i32.sub
-              local.tee $t1
-              local.set $t0
-              local.get $t1
-              i32.const 2
-              i32.lt_u
-              br_if 1
-              br 0
-            end
+          local.set $t2
+          loop
+            local.get $t2
+            local.get $bag.xs.buffer.ptr
+            local.get $t3
+            i32.const 8
+            i32.mul
+            i32.add
+            v128.load $heap
+            local.get $t3
+            i32.const 2
+            i32.add
+            local.set $t3
+            i64x2.add
+            local.set $t2
+            local.get $t0
+            i32.const 2
+            i32.sub
+            local.tee $t0
+            i32.const 2
+            i32.ge_u
+            br_if 0
           end
-          local.get $t3
-          local.get $t3
+          i64.const 0
+          local.get $t2
+          local.get $t2
           v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
           i8x16.swizzle
           i64x2.add
           i64x2.extract_lane 0
+          i64.add
           local.set $s
         end
       end
     end
-    block
-      loop
-        local.get $t4
-        local.get $bag.xs.len
-        i32.ge_u
-        br_if 1
-        local.get $t4
+    loop
+      local.get $t3
+      local.get $bag.xs.len
+      i32.lt_u
+      if
+        local.get $t3
         local.tee $t0
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t3
     ;; 13 |         s = s + bag.xs[i]
         local.get $s
         local.get $bag.xs.buffer.ptr
@@ -130,17 +111,16 @@
         i64.add
         local.set $s
     ;; 12 |     for i in 0..bag.xs.len():
-        br 0
+        br 1
       end
     end
-    local.get $t4
+    local.get $t3
     local.get $bag.xs.len
     i32.lt_u
     if
     ;; 13 |         s = s + bag.xs[i]
       call $rt:panic
       unreachable
-    ;; 12 |     for i in 0..bag.xs.len():
     end
     ;; ...
   )

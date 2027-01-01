@@ -815,8 +815,9 @@ tests:
         assert_equal(l.read_ptr(at - STATIC_BASE), u64(l.resolve(&zero(far)) + 3))
         # High 4 bytes were overwritten with zero, not left as 0xFF.
         assert_equal(l.word(at - STATIC_BASE + 4), 0)
-        assert_equal(d.read(&DataAddr { data: near, offset: 4 }, 4).unwrap().pointers, [
-            (-4, DataAddr { data: far, offset: 3 }),
-        ])
+        assert_equal(
+            d.read(&DataAddr { data: near, offset: 4 }, 4).unwrap().pointers,
+            [(-4, DataAddr { data: far, offset: 3 })],
+        )
         l.mark(&[zero(near)])
         assert(l.chunks.all(fn(c): c.live))

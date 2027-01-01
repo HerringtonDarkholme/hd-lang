@@ -17,9 +17,8 @@
     i32.add
   )
   (func $observed (param $value i32) (result i32)
-    ;; 28 |     let mut state = State { word: value, salt: +7 }
-    local.get $value
     ;; 29 |     observe(&state)
+    local.get $value
     i32.const 7
     i32.const 0
     call_indirect $table0 (param i32 i32) (result i32)
@@ -53,15 +52,13 @@
     local.get $t0
     i32.const 7
     i32.store $heap offset=12
-    ;; 33 |     first := &state
-    local.get $t0
-    i32.const 8
-    i32.add
-    ;; 34 |     second := &state
-    local.get $t0
-    i32.const 8
-    i32.add
     ;; 35 |     first is second
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $t0
+    i32.const 8
+    i32.add
     i32.eq
     ;; 32 |     let mut state = State { word: value, salt: +7 }
     local.get $t0

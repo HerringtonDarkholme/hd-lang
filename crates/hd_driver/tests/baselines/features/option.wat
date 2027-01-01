@@ -8,18 +8,18 @@
   (func $question (param $o.0 i32) (param $o.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 14 |     s := o?
     local.get $o.0
+    i32.eqz
     if
-    else
       i32.const 0
       i32.const 0
       return
     end
-    ;; 15 |     .Some(s + "!")
+    local.get $o.0
     local.get $o.1
+    ;; 15 |     .Some(s + "!")
     i32.const 1
     i32.add
     local.set $t0
-    local.get $o.0
     local.get $o.1
     local.get $t0
     i32.const 0
@@ -29,35 +29,33 @@
     i32.add
     i32.const 33
     i32.store8 $heap
+    ;; 14 |     s := o?
     local.get $o.0
+    ;; 15 |     .Some(s + "!")
     global.get $heap_floor
     i32.ge_u
     if
       local.get $o.0
       call $rt:release_ref
     end
+    ;; 14 |     s := o?
     local.get $t1
     local.get $t0
   )
   (func $unwrap (param $o.0 i32) (param $o.1 i32) (result i32)
-    ;; 9 |     match o:
-    block
     ;; 10 |         .Some(s) => s.len()
-      local.get $o.0
-      i32.eqz
-      br_if 0
+    local.get $o.0
+    if (result i32)
       local.get $o.1
     ;; 9 |     match o:
-      return
+    else
+      i32.const 0
     end
-    i32.const 0
   )
   (func $or_default (param $o.0 i32) (param $o.1 i32) (result i32 i32)
     ;; 18 |     o.unwrap_or("none")
-    block
-      local.get $o.0
-      i32.eqz
-      br_if 0
+    local.get $o.0
+    if (result i32)
       local.get $o.0
       global.get $heap_floor
       i32.ge_u
@@ -65,11 +63,14 @@
         local.get $o.0
         call $retain
       end
-      local.get $o.0
       local.get $o.1
-      return
+    else
+      i32.const 266 ;; &"none"
+      local.set $o.0
+      i32.const 4
     end
-    i32.const 266 ;; &"none"
-    i32.const 4
+    local.set $o.1
+    local.get $o.0
+    local.get $o.1
   )
 )

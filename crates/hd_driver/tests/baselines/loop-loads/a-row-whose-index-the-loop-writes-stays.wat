@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $diagonal (param $a i32) (param $n i32) (result f64) (local $total f64) (local $r i32) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $diagonal (param $a i32) (param $n i32) (result f64) (local $r i32) (local $t1 i32) (local $t0 i32) (local $k i32) (local $self i32) (local $total f64)
     ;; 8 |     for k in 0..n:
     local.get $a
     i32.load $heap offset=8
@@ -10,17 +10,18 @@
     local.get $a
     i32.load $heap
     local.set $a
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $n
+      i32.lt_u
+      if
         local.get $t1
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
+        local.tee $self
         i32.const 1
         i32.add
         local.set $t1
+        local.get $self
+        local.set $k
     ;; 9 |         total += a[r][k]
         local.get $r
         local.get $t0
@@ -34,33 +35,34 @@
         i32.const 12
         i32.mul
         i32.add
-        local.set $r
-        local.get $value
-        local.get $r
+        local.tee $self
+        local.get $k
+        local.get $self
         i32.load $heap offset=8
         i32.ge_u
         if
           call $rt:panic
           unreachable
         end
-        local.get $total
-        local.get $r
         i32.load $heap
-        local.get $value
+        local.get $k
         i32.const 8
         i32.mul
         i32.add
+        local.set $self
+        local.get $total
+        local.get $self
         f64.load $heap
         f64.add
         local.set $total
     ;; 10 |         r = k
-        local.get $value
+        local.get $k
         local.set $r
     ;; 8 |     for k in 0..n:
-        br 0
+        br 1
+    ;; 6 |     let mut total = 0.0
       end
     end
-    ;; 11 |     total
     local.get $total
   )
 )

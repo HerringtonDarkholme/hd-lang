@@ -6,81 +6,79 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32 i32 i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $run (param $t0 i32) (param $t2 i32) (param $t4 i32) (param $tape i32) (result i32) (local $sum i32) (local $front i32) (local $t6 i32) (local $t3 i32) (local $t1 i32) (local $t5 i32)
+  (func $run (param $names.buffer.ptr i32) (param $names.buffer.capacity i32) (param $names.len i32) (param $tape i32) (result i32) (local $sum i32) (local $t3 i32) (local $t4 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 27 |     total(&names, tape)
-    local.get $t0
-    local.tee $t1
-    local.get $t2
-    local.set $t3
-    local.get $t4
-    local.tee $t5
+    local.get $names.buffer.ptr
     local.set $t0
+    local.get $names.buffer.capacity
+    local.set $t1
+    local.get $names.len
     local.set $t2
+    local.get $t0
+    local.set $names.buffer.ptr
+    local.get $t2
+    local.set $names.buffer.capacity
     local.get $tape
     i32.load $heap offset=4
-    local.set $t4
-    block
-      loop
-        local.get $t0
-        i32.eqz
-        br_if 1
-        local.get $t2
-        local.tee $front
+    local.set $names.len
+    loop
+      local.get $names.buffer.capacity
+      if
+        local.get $names.buffer.ptr
+        local.tee $t3
         i32.const 8
         i32.add
-        local.set $t2
-        local.get $t0
+        local.set $names.buffer.ptr
+        local.get $names.buffer.capacity
         i32.const 1
         i32.sub
-        local.set $t0
+        local.set $names.buffer.capacity
         local.get $sum
         local.get $tape
         i32.load $heap
-        local.get $t4
+        local.get $names.len
         i32.eq
         i32.add
         local.set $sum
         local.get $tape
         local.get $tape
         i32.load $heap
-        local.get $front
+        local.get $t3
         i32.load $heap offset=4
         i32.add
         i32.store $heap
-        br 0
+        br 1
       end
     end
-    block
-      loop
-        local.get $t6
-        local.get $t5
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.get $t6
+    loop
+      local.get $t4
+      local.get $t2
+      i32.lt_u
+      if
+        local.get $t0
+        local.get $t4
         i32.const 8
         i32.mul
         i32.add
         i32.load $heap
-        local.tee $t0
+        local.tee $names.buffer.ptr
         global.get $heap_floor
         i32.ge_u
         if
-          local.get $t0
+          local.get $names.buffer.ptr
           call $rt:release_ref
         end
-        local.get $t6
+        local.get $t4
         i32.const 1
         i32.add
-        local.set $t6
-        br 0
+        local.set $t4
+        br 1
       end
     end
-    local.get $t3
+    local.get $t1
     if
+      local.get $t0
       local.get $t1
-      local.get $t3
       i32.const 8
       i32.mul
       call $free_room
@@ -95,38 +93,36 @@
     i32.load $heap offset=4
     i32.eq
   )
-  (func $run_element (param $groups.buffer.ptr i32) (param $groups.buffer.capacity i32) (param $groups.len i32) (param $tape i32) (result i32) (local $sum i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $front i32)
+  (func $run_element (param $groups.buffer.ptr i32) (param $groups.buffer.capacity i32) (param $groups.len i32) (param $tape i32) (result i32) (local $t0 i32) (local $t1 i32) (local $sum i32) (local $t2 i32) (local $t3 i32)
     ;; 30 |     total(&groups[0], tape)
-    i32.const 0
     local.get $groups.len
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic
       unreachable
     end
     local.get $groups.buffer.ptr
     i32.load $heap
+    local.set $t0
     local.get $groups.buffer.ptr
     i32.load $heap offset=8
-    local.set $t0
     local.set $t1
     local.get $tape
     i32.load $heap offset=4
     local.set $t2
-    block
-      loop
+    loop
+      local.get $t1
+      if
         local.get $t0
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.tee $front
+        local.tee $t3
         i32.const 8
         i32.add
-        local.set $t1
-        local.get $t0
+        local.set $t0
+        local.get $t1
         i32.const 1
         i32.sub
-        local.set $t0
+        local.set $t1
         local.get $sum
         local.get $tape
         i32.load $heap
@@ -137,11 +133,11 @@
         local.get $tape
         local.get $tape
         i32.load $heap
-        local.get $front
+        local.get $t3
         i32.load $heap offset=4
         i32.add
         i32.store $heap
-        br 0
+        br 1
       end
     end
     local.get $groups.buffer.ptr
@@ -150,24 +146,22 @@
     call $rt:release_spilled
     local.get $sum
   )
-  (func $total (param $items i32) (param $tape i32) (result i32) (local $sum i32) (local $t0 i32) (local $t1 i32) (local $front i32)
+  (func $total (param $items i32) (param $tape i32) (result i32) (local $t0 i32) (local $sum i32) (local $t1 i32) (local $t2 i32)
     ;; 20 |     for item in items:
     local.get $items
     i32.load $heap
+    local.set $t0
     local.get $items
     i32.load $heap offset=8
     local.set $items
-    local.set $t0
     local.get $tape
     i32.load $heap offset=4
     local.set $t1
-    block
-      loop
-        local.get $items
-        i32.eqz
-        br_if 1
+    loop
+      local.get $items
+      if
         local.get $t0
-        local.tee $front
+        local.tee $t2
         i32.const 8
         i32.add
         local.set $t0
@@ -175,9 +169,8 @@
         i32.const 1
         i32.sub
         local.set $items
-    ;; 22 |             sum += 1
-        local.get $sum
     ;; 21 |         if tape.full():
+        local.get $sum
         local.get $tape
         i32.load $heap
         local.get $t1
@@ -189,15 +182,15 @@
         local.get $tape
         local.get $tape
         i32.load $heap
-        local.get $front
+        local.get $t2
         i32.load $heap offset=4
         i32.add
         i32.store $heap
     ;; 20 |     for item in items:
-        br 0
+        br 1
       end
     end
-    ;; 24 |     sum
+    ;; 19 |     let mut sum = 0
     local.get $sum
   )
 )

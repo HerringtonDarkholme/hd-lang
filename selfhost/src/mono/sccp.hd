@@ -498,7 +498,8 @@ impl Values:
             return .Some(.Scalar(convert(from, to, bits, facts.usize_bits)?))
         if op == P_SELECT && n == 3:
             return match self.word(b, b.extra[at]):
-                .Some(.Scalar(bits)) => self.word(b, b.extra[at + (if bits != 0: 1 else: 2)])
+                .Some(.Scalar(bits)) =>
+                    self.word(b, b.extra[at + (if bits != 0: 1 else: 2)])
                 _ => .None
         if n != 2:
             return .None

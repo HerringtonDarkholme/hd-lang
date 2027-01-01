@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
+  (import "fixture" "table0" (table $table0 0 funcref))
   (func $apply (param $f i32) (param $x i32) (result i32)
     ;; 7 |     f(x)
     local.get $f

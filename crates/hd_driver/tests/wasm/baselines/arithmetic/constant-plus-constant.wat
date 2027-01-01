@@ -3,7 +3,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $label (param $name.0 i32) (param $name.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $label (param $name.0 i32) (param $name.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 7 |     "id " + name
     i32.const 3
     local.get $name.1
@@ -13,13 +13,12 @@
     call $rt:new
     local.tee $t1
     local.tee $t2
-    local.tee $t3
     i32.const 32
     i32.store8 $heap offset=2
-    local.get $t3
+    local.get $t2
     i32.const 25705
     i32.store16 $heap align=1
-    local.get $t2
+    local.get $t1
     i32.const 3
     i32.add
     local.get $name.0

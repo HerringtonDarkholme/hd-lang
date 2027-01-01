@@ -9,7 +9,7 @@ use pkg.emit.direct
 use pkg.emit.emitter.Em
 use pkg.emit.layout.{COUNTED, INPUT_THIN, INPUT_TRANSFER}
 use pkg.emit.place.memory
-use pkg.emit.request.{Adapts, CallKind, Inst, ROW_PARAMS, SUSPENDS, Target}
+use pkg.emit.request.{Adapts, CallKind, Inst, OS_MEMORY, ROW_PARAMS, SUSPENDS, Target}
 use pkg.emit.sym.{Counted, Part, Sym}
 use pkg.emit.type_counts.{ALL, REST, THIN}
 use pkg.emit.unit.Func
@@ -49,7 +49,7 @@ fn beside(em: &mut Em, inst: &Inst, call: Inst) -> Result[Callee, string]:
     key := call.key
     em.function(call)?
     # It is a worker itself if its result lies in memory: only the adapter calls it.
-    gives := em.census.gives_there
+    gives := em.makes.gives_there
     let to: Sym = if gives: .Part(key, Part.Indirect) else: .Inst(key)
     id := em.code.symbol(to.clone())
     f := replace(&mut em.code.f, Func { memory64: em.link.cx.wasm64 })
@@ -97,6 +97,9 @@ pub fn write(em: &mut Em, inst: Inst, gives: Adapts) -> Result[void, string]:
         results = (*em.classes_of(to.ret)?).clone()
         if em.link.cx.is_block(to.ret):
             a.room = memory(em, to.ret)?.size
+            if em.link.on(OS_MEMORY):
+                params.push(address)
+                results = []
         if gives.borrowed_result:
             a.result = counts(em, to.ret, ALL, true)?
     f := Func { name: inst.name, params, results, memory64: em.link.cx.wasm64 }

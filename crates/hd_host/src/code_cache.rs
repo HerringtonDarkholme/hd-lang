@@ -40,6 +40,7 @@ use hd_base::SliceSort as _;
 use std::hash::{Hash as _, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
 
 use hd_base::{Hash128, HashMap, StableHasher};
 use hd_cache::{EntryKind, decode_entry, encode_entry, is_whole};
@@ -118,33 +119,50 @@ impl Packs for hd_cache::MemoryStore {
 struct Installed {
     packs: Option<Arc<dyn Packs>>,
     holders: usize,
+    /// The packs that reach the store while their programs run ([`compile`]).
+    writes: Vec<JoinHandle<()>>,
 }
 
 static INSTALLED: Mutex<Installed> = Mutex::new(Installed {
     packs: None,
     holders: 0,
+    writes: Vec::new(),
 });
 
 static HITS: AtomicU64 = AtomicU64::new(0);
 static COMPILED: AtomicU64 = AtomicU64::new(0);
 static TRANSLATED: AtomicU64 = AtomicU64::new(0);
 
-/// Keeps the code cache installed; the last one to drop removes it.
+/// Waits for the packs that are still written.
+fn join(writes: Vec<JoinHandle<()>>) {
+    for write in writes {
+        if let Err(panic) = write.join() {
+            std::panic::resume_unwind(panic);
+        }
+    }
+}
+
+/// Keeps the code cache installed; the last one to drop removes it, once it has
+/// every pack.
 #[must_use = "the code cache stays installed only while this lives"]
 pub struct CodeCache(());
 
 impl Drop for CodeCache {
     fn drop(&mut self) {
-        let removed = {
+        let (removed, writes) = {
             let mut installed = INSTALLED.lock().unwrap_or_else(PoisonError::into_inner);
             installed.holders -= 1;
             if installed.holders == 0 {
-                installed.packs.take()
+                (
+                    installed.packs.take(),
+                    std::mem::take(&mut installed.writes),
+                )
             } else {
-                None
+                (None, Vec::new())
             }
         };
         // The store settles outside the lock.
+        join(writes);
         drop(removed);
     }
 }
@@ -261,7 +279,19 @@ pub(crate) fn compile(
     let Some(packs) = installed() else {
         return compile_module(engine, wasm, None);
     };
-    let (module, stats) = compile_with(&*packs, engine, program, wasm);
+    // One pack is written at a time, and none that this compile may read.
+    let mut installed = INSTALLED.lock().unwrap_or_else(PoisonError::into_inner);
+    let writes = std::mem::take(&mut installed.writes);
+    drop(installed);
+    join(writes);
+    let (salt, key) = place_of(engine, program, wasm);
+    let (module, pack) = with_pack(&*packs, key, |pack| {
+        compile_module(engine, wasm, Some(pack))
+    });
+    let stats = pack.stats;
+    if module.is_ok() && pack.dirty {
+        write_behind(packs, key, salt, pack);
+    }
     drop(hd_base::trace::span("phase", || {
         let CodeCacheStats {
             hits,
@@ -273,6 +303,32 @@ pub(crate) fn compile(
     module
 }
 
+/// Writes `pack` on a thread of its own, so that the program runs meanwhile, as
+/// rustc's work products reach the disk beside its next work. A run that is
+/// killed, or has no thread, loses the pack alone, and the next one compiles.
+fn write_behind(packs: Arc<dyn Packs>, key: Hash128, salt: Hash128, pack: Pack) {
+    // cost: one thread for each module that is compiled, one at a time.
+    let thread = std::thread::Builder::new().name("code".to_owned());
+    if let Ok(write) = thread.spawn(move || packs.write(&key, &pack.encode(key, salt))) {
+        let mut installed = INSTALLED.lock().unwrap_or_else(PoisonError::into_inner);
+        installed.writes.push(write);
+    }
+}
+
+/// The salt and the key of the pack of `program`, or of `wasm`'s very bytes.
+fn place_of(
+    engine: &hd_engine::Engine,
+    program: Option<Hash128>,
+    wasm: &[u8],
+) -> (Hash128, Hash128) {
+    let salt = salt(engine);
+    let key = match program {
+        Some(program) => pack_key("program", salt, &program.0.to_le_bytes()),
+        None => pack_key("clpack", salt, wasm),
+    };
+    (salt, key)
+}
+
 /// [`compile`] over `packs`, with this compile's counts. `program` has no say
 /// in whether a function hits: it only says where to look.
 pub fn compile_with(
@@ -281,14 +337,12 @@ pub fn compile_with(
     program: Option<Hash128>,
     wasm: &[u8],
 ) -> (hd_engine::Result<hd_engine::Module>, CodeCacheStats) {
-    let salt = salt(engine);
-    let key = match program {
-        Some(program) => pack_key("program", salt, &program.0.to_le_bytes()),
-        None => pack_key("clpack", salt, wasm),
-    };
-    with_pack(packs, key, salt, |pack| {
-        compile_module(engine, wasm, Some(pack))
-    })
+    let (salt, key) = place_of(engine, program, wasm);
+    let (module, pack) = with_pack(packs, key, |pack| compile_module(engine, wasm, Some(pack)));
+    if module.is_ok() && pack.dirty {
+        packs.write(&key, &pack.encode(key, salt));
+    }
+    (module, pack.stats)
 }
 
 /// The release image of `wasm` on `engine`, over the pack of `artifact`, with
@@ -302,19 +356,22 @@ pub fn precompile_with(
 ) -> (hd_engine::Result<Vec<u8>>, CodeCacheStats) {
     let salt = salt(engine);
     let key = pack_key("release", salt, artifact);
-    with_pack(packs, key, salt, |pack| {
+    let (image, pack) = with_pack(packs, key, |pack| {
         hd_engine::Module::with_store(engine, wasm, pack)?.serialize()
-    })
+    });
+    if image.is_ok() && pack.dirty {
+        packs.write(&key, &pack.encode(key, salt));
+    }
+    (image, pack.stats)
 }
 
-/// Runs `compile` with pack `key` open, then writes the pack again if
-/// `compile` succeeded and the pack is not as it was.
+/// Runs `compile` with pack `key` open, which the caller writes again if it is
+/// dirty.
 fn with_pack<T>(
     packs: &dyn Packs,
     key: Hash128,
-    salt: Hash128,
     compile: impl FnOnce(&mut Pack) -> hd_engine::Result<T>,
-) -> (hd_engine::Result<T>, CodeCacheStats) {
+) -> (hd_engine::Result<T>, Pack) {
     let mut pack = (packs.read(&key))
         .and_then(|bytes| Pack::decode(&bytes, key))
         .unwrap_or_default();
@@ -322,10 +379,7 @@ fn with_pack<T>(
     HITS.fetch_add(pack.stats.hits, Ordering::Relaxed);
     COMPILED.fetch_add(pack.stats.compiled, Ordering::Relaxed);
     TRANSLATED.fetch_add(pack.stats.translated, Ordering::Relaxed);
-    if compiled.is_ok() && pack.dirty {
-        packs.write(&key, &pack.encode(key, salt));
-    }
-    (compiled, pack.stats)
+    (compiled, pack)
 }
 
 /// [`compile`] for a module hd built itself (the property engine,

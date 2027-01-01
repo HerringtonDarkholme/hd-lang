@@ -852,16 +852,20 @@ fn render_checked_tir(
     for (m, own_b, bodies_b, frames_b) in &front.tir_render:
         if bodies_b == 0 || frames_b == 0:
             continue
-        bodies_bytes := host.blob_read(bodies_b)
         frames_bytes := host.blob_read(frames_b)
-        let mut br = reader(bodies_bytes)
+        # Its key, its profile's flag and its hash are before where each body is.
+        let mut br = reader(host.blob_scan_batch(&[(bodies_b, 33u8)]))
+        if br.u8() == 0:
+            continue
         let mut fr = reader(frames_bytes)
         _ := fr.count()
         own_mh := module_path_hash(front.modules[m].path)
         for _ in 0..br.count():
             _ := br.hash()
             of := br.u8()
-            let (b_at, b_len) = br.blob_span()
+            _ := br.hash()
+            let (index_at, index_len) = (br.u32(), br.u32())
+            let (b_at, b_len) = (br.u32(), br.u32())
             path := fr.str()
             _ := fr.str()
             _ := fr.u8()
@@ -883,8 +887,10 @@ fn render_checked_tir(
             tv.hash(own_mh)
             tv.u32(own_b)
             tv.u32(bodies_b)
-            tv.len(b_at)
-            tv.len(b_len)
+            tv.u32(b_at)
+            tv.u32(b_len)
+            tv.u32(index_at)
+            tv.u32(index_len)
             tv.u8(0)
             tv.len(0)
             let text = match host.stage_call_leaf(SLOT_TIR_VIEW, &tv.bytes):

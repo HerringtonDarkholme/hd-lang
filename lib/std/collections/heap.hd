@@ -26,7 +26,7 @@ use std.meta.inline
 use std.rt.{AsSpan, Ptr, address_of, needs_drop}
 use std.mem.{replace, swap, take}
 use std.format.DebugWriter
-use std.iter.FromIterator
+use std.iter.{FromIterator, FromListLiteral}
 
 # A binary max-heap (spec/std/collections.md#heap), as Rust's `BinaryHeap`.
 # `items` holds only live elements in heap order: each parent is at least
@@ -189,6 +189,14 @@ impl[T < Ord] FromIterator[T] for Heap[T]:
                 .None => break
         heap.rebuild()
         heap
+
+# A heap of the written items (r-std-collections.heap.literal).
+impl[T < Ord] FromListLiteral[T] for Heap[T]:
+    fn literal_with_capacity(capacity: usize) -> Heap[T]:
+        Heap::with_capacity(capacity)
+
+    fn literal_push(&mut self, item: T) -> void:
+        self.push(item)
 
 # The elements in heap order, which the spec leaves unspecified
 # (r-std-format.debug.std-types.sequences).

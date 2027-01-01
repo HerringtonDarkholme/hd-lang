@@ -289,7 +289,9 @@ fn has_js_only_host(program: &Program) -> bool:
     program.host_packages.any(fn(hp):
         hp.declarations.as_ref()
             .and_then(fn(d): d.providers.as_ref())
-            .is_some_and(fn(list): list.iter().any(fn(p): !p.binds_c()))
+            .is_some_and(fn(list):
+                list.iter().any(fn(p): !p.binds_c())
+            )
     )
 
 ## Has the compiler take what a loader found from the time `started` on.

@@ -171,9 +171,10 @@ of things reuses these rules; a new kind becomes a new generic rule in
 ### 3.1 The table
 
 `pipeline(native, optimized)` of `selfhost/src/opt/pipeline.hd` picks the row.
-V8 and the browser use the two rows below; `native` uses the same rows with the
-`INLINE_COUNTS` flag, which emits the count fast paths inline (`docs/compiler/wasm.md` §23.30).
-The engine `native` limits `cold_spill` to an unconditional loop with one
+V8 and the browser use the two rows below; `native` uses the same rows, and
+its lowering puts the count fast paths in place in an optimized build
+(`Names.in_place` of `selfhost/src/emit/direct.hd`). The engine `native`
+limits `cold_spill` to an unconditional loop with one
 candidate root among sibling loops. It keeps the address if a loop
 using that root makes another returning call, excluding intrinsics.
 The fields would compete for callee-saved registers across the call
@@ -182,9 +183,8 @@ live together. A conditional loop could skip the work that would repay
 the frame setup. The optimized `native` row
 also inlines readers
 of lent local places and functions taking shared inputs with `LOCAL_READERS` (`docs/compiler/tir-v2.md`,
-"The inliner"), and writes a float times 2.0 of a
-local's value as an add with `DOUBLE_ADD`, all of which V8 runs
-slower. The optimized V8 row has `REENTER`, which moves a loop that would
+"The inliner"), which V8 runs slower. The optimized V8 row has
+`REENTER`, which moves a loop that would
 stay in Liftoff's code into a function that V8 can enter again
 (`docs/compiler/wasm.md` §23.45); `native` compiles once.
 
@@ -193,8 +193,8 @@ here without that prefix.
 
 | Level | Flags | Knobs | Engine |
 | --- | --- | --- | --- |
-| dev | none (`native`: `INLINE_COUNTS`) | none | V8 tiers by itself; QBE |
-| optimized | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `MUL_DIVIDE`, `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (V8: and `REENTER`; `native`: and `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | the same |
+| dev | none | none | V8 tiers by itself; QBE |
+| optimized | `PLAN`, `CONST_FOLD`, `SROA`, `KNOWN_CTOR`, `SUMMARIES`, `ARG_PROMOTE`, `SELECT` (§10), `MUL_DIVIDE`, `RELEASE_PROOFS`, `TAIL_CALLS`, `FACT_PROOFS`, `EMIT_OPTIMIZED` (V8: and `REENTER`; `native`: and `LOCAL_READERS`) | `max_insts` 64, `max_depth` 2 (§8), `cold_spill` | the same |
 
 Code generation is shared by every target (§4), except that inlining:
 `native` runs the inline form of the count helpers faster than a call of
@@ -232,7 +232,7 @@ them stays in code (docs/compiler/tiering.md §6.2).
 The link's cleanup of emitted Wasm bodies is `selfhost/src/wasm_opt`
 (docs/compiler/wasm.md §23.45), whose `module.hd` holds the order of its
 passes. The link's request carries the flags that it reads:
-`EMIT_OPTIMIZED`, `INLINE_COUNTS`, `DOUBLE_ADD` and `REENTER`.
+`EMIT_OPTIMIZED` and `REENTER`.
 
 ## 4. Shared Code Generation
 
@@ -271,8 +271,7 @@ refactor can prove its output byte-identical.
    writes still runs on every engine.
 4. A knob or pass list may differ per target when the E8 rule says so
    (docs/compiler/back-half.md §12.8); only V8's `REENTER` and `native`'s
-   `INLINE_COUNTS`, `LOCAL_READERS`, `DOUBLE_ADD` and
-   `cold_spill` differ.
+   `LOCAL_READERS` and `cold_spill` differ.
 
 ## 8. Inline Budget
 

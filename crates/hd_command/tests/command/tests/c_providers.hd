@@ -91,7 +91,10 @@ it("binds every row of the value table and destroys at the close", timeout=10min
     assert(at.has!("build/release/$exe_name"), "missing standalone build/release/$exe_name")
     standalone := at.through!("${at.root.join("build/release/$exe_name")}", []).run!().unwrap()
     exits(&standalone, 0)
-    assert_equal((standalone.stdout, standalone.stderr), (ran.stdout, ran.stderr))
+    # Its `usize` is the machine's, as in a Wasm64 module, where C's `size_t` is a
+    # list's element (`cli.target.select`).
+    sizes := ran.stdout + "sizes 5000000003 2 4 10000000000\n"
+    assert_equal((standalone.stdout, standalone.stderr), (sizes, ran.stderr))
     # Moving the package moves its C provider library: rebuilding must detect
     # the changed path in `StandaloneConfig.config_key`, repack, and run from
     # the new location while the old path no longer exists.
@@ -101,12 +104,23 @@ it("binds every row of the value table and destroys at the close", timeout=10min
     exits(&moved.hd!(["build", "--release", "--engine", "native"]), 0)
     moved_ran := moved.through!("${moved.root.join("build/release/$exe_name")}", []).run!().unwrap()
     exits(&moved_ran, 0)
-    assert_equal((moved_ran.stdout, moved_ran.stderr), (ran.stdout, ran.stderr))
+    assert_equal((moved_ran.stdout, moved_ran.stderr), (sizes, ran.stderr))
     rename!(moved_root, at.root).unwrap()
+    # On Linux the runtime without the network can be a static executable, which
+    # opens no library: a program with one is refused it.
+    if $.use(Sys).os().is_ok_and(fn(os): os == "linux"):
+        offline := at.root.join("hd-runtime-offline")
+        write_text!(offline, "not read").unwrap()
+        refused := at.command!(["build", "--release", "--engine", "native"])
+            .env("HD_RUNTIME", "$offline")
+            .run!()
+            .unwrap()
+        exits(&refused, 101)
+        assert(refused.stderr.contains("or a C library"), refused.stderr)
     # A Wasm64 module's addresses, lengths and `usize`s are 64-bit
     # (`cli.target.engines`).
     wide := at.hd!(["run", "--target", "wasm64"])
-    assert_equal(wide.stdout, ran.stdout + "sizes 5000000003 2 4 10000000000\n", wide.stderr)
+    assert_equal(wide.stdout, sizes, wide.stderr)
     # A trap still closes the instance, and `destroy` runs.
     at.write!([("src/main.hd", at.read!("src/main.hd") + "    panic(\"boom\")\n")])
     trapped := at.hd!(["run"])
@@ -190,7 +204,9 @@ it("binds the copied library of an installed command", timeout=10minutes):
         # The package, its library included, is gone at invocation.
         rename!(source, away).unwrap()
         ran := home.hd!(["--installed", "$store", "probe_app", "--"])
-        assert_equal((ran.status, ran.stdout, ran.stderr), (0, want, "probe destroyed\n"))
+        # The native artifact's `usize` has 64 bits (`cli.target.select`).
+        sizes := if format == "native": "sizes 5000000003 2 4 10000000000\n" else: ""
+        assert_equal((ran.status, ran.stdout, ran.stderr), (0, want + sizes, "probe destroyed\n"))
         rename!(away, source).unwrap()
     assert(stat!(copies[0]).unwrap().is_none(), "the replaced copy stays")
     write_bytes!(copies[1], [read_bytes!(copies[1]).unwrap()..., 0]).unwrap()

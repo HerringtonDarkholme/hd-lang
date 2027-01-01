@@ -9,6 +9,8 @@ fn make() -> (fn!(string) -> usize $ Clock):
     fn!(text: string) -> usize $ Clock:
 > app/main/make
 >   retain string (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 >   release string (last use)
 > app/main/make
 >   release string (cancelled)
@@ -17,10 +19,8 @@ fn make() -> (fn!(string) -> usize $ Clock):
 > app/main/make
 >   retain string (stored)
 >   retain counted reference (stored)
-> app/main/make
->   retain counted reference (stored)
         sleep!(ms(1))
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release string (last use)
+>   release counted reference (last use)
         text.len()

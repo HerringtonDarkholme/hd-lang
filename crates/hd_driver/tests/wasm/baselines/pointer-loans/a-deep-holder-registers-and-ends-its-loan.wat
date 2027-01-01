@@ -7,14 +7,16 @@
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
+  (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 173 |                                                                                                                                                                         r: &p.value,
     local.get $p
     i32.const 4
     i32.sub
     local.tee $t0
+    local.set $t1
+    local.get $t0
     i32.load $heap
-    local.tee $t1
+    local.tee $t2
     i32.const 2031616
     i32.and
     i32.const 2031616
@@ -24,12 +26,12 @@
       call $loan_share
     else
       local.get $t0
-      local.get $t1
+      local.get $t2
       i32.const 65536
       i32.add
       i32.store $heap
-    end
     ;; 132 |     view := View40 {
+    end
     local.get $p
     ;; 215 |     alias.value = "changed"
     local.get $alias
@@ -59,39 +61,40 @@
     end
     ;; 216 |     *view.inner
     i32.load $heap
+    local.tee $alias
     ;; 132 |     view := View40 {
     local.get $p
     ;; 216 |     *view.inner
     i32.load $heap offset=4
     local.set $p
-    local.tee $alias
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $alias
+      local.get $t0
       call $retain
     end
-    local.get $t0
+    local.get $t1
     if
-      local.get $t0
+      local.get $t1
       i32.load $heap
-      local.tee $t1
+      local.tee $t0
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $t0
+        local.get $t1
         call $loan_unshare
       else
-        local.get $t0
         local.get $t1
+        local.get $t0
         i32.const 65536
         i32.sub
         i32.store $heap
       end
-    end
     ;; 132 |     view := View40 {
+    end
     local.get $alias
     local.get $p
   )

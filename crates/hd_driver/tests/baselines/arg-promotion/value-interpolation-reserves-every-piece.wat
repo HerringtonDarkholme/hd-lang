@@ -3,7 +3,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $render (param $n i64) (result i32 i32) (local $at i32) (local $t0 i32) (local $t1 i32)
+  (func $render (param $n i64) (result i32 i32) (local $t0 i32) (local $result.1 i32) (local $at i32)
     ;; 7 |     "w${n}"
     local.get $n
     call $unsigned_width
@@ -11,49 +11,47 @@
     i32.const 1
     local.get $at
     i32.add
-    local.tee $t0
+    local.tee $result.1
     i32.const 280 ;; &""
-    local.set $t1
+    local.set $t0
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $t0
     end
-    local.get $t1
+    local.get $t0
     i32.const 119
     i32.store8 $heap
-    local.get $t1
+    local.get $t0
     i32.const 1
     i32.add
     local.get $at
     i32.add
     local.set $at
-    block
-      loop
-        local.get $at
-        i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $n
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $n
-        i64.const 10
-        i64.div_u
-        local.tee $n
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $at
+      i32.const 1
+      i32.sub
+      local.tee $at
+      local.get $n
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $n
+      i64.const 10
+      i64.div_u
+      local.tee $n
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $t1
     local.get $t0
+    local.get $result.1
   )
 )

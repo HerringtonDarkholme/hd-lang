@@ -97,10 +97,8 @@ pub fn link(input: Input) -> Result[Linked, string]:
     module.verify(&mut l.m, &"emission")
     settings := Settings {
         open: input.open,
-        inline_counts: input.inline_counts,
         acyclic: l.p.acyclic,
         skipped,
-        double: input.double,
         reenters: input.reenters && !input.native && input.session.is_none() && !l.p.checked(),
         limits: Limits { width: wide.WIDTH, locals: wide.MAX_LOCALS },
         # These read every body after the passes.
@@ -137,7 +135,10 @@ pub fn link(input: Input) -> Result[Linked, string]:
                     # here on.
                     l.reach()
                     session.import(&mut l, previous)?
-                    session.relocate(&mut l)
+                    # On the system's memory each module's data has a base of its
+                    # own, which the engine knows.
+                    if !input.os_memory:
+                        session.relocate(&mut l)
                     module.verify(&mut l.m, &"the session's imports")
                 .None => pass
         .None => pass
@@ -304,8 +305,7 @@ fn entry(l: &mut Linker, input: &Input) -> Result[List[u32], string]:
             # later one: their state has one owner.
             for key in l.p.rt_insts.clone():
                 l.retained.push(l.name(&.Inst(key)))
-            # The static data of a later module, which std's heap does not own. Of a
-            # native one the host owns it.
+            # The static data of a later module, which std's heap does not own.
             if epoch.previous.is_none() && !input.os_memory:
                 l.exports.push(("hd.session.alloc", l.name(&.Helper(.Alloc))))
         .None => pass
@@ -489,23 +489,6 @@ tests:
             module := link(request([sum], 1, optimized)).unwrap().wasm
             code := sections(&module).find(fn(s): s._0 == "10").unwrap()._1
             assert_equal(code.slice(2, code.len()), body)
-
-    it("a count is a call, or its fast path where the engine asks for it"):
-        ran := fn(inline_counts: bool) -> string:
-            let mut input = request(
-                [unit("a", [.Helper(.ReleaseKnown)], [], "i32 8; I32Load 0 2 0; release #0")],
-                1,
-                true,
-            )
-            input.insts.push(Inst { key: key(6), row: 0, unit: unit("release", [], [], "") })
-            input.inline_counts = inline_counts
-            let mut l = linker(&mut input, &runtime(false))
-            _ := merge(&mut l, &mut input).unwrap()
-            l.exports.push(("a", 0))
-            optimize(&mut l, &Settings { inline_counts: input.inline_counts })
-            body(&l, 0)
-        assert(!ran(false).contains("I32Store"))
-        assert(ran(true).contains("I32Store"))
 
     it("the same input always gives the same bytes"):
         for optimized in [false, true]:

@@ -20,12 +20,11 @@
     call $variable
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[usize]"
+    call $"println[usize]"
   )
   (func $once (param $seed i32) (result i32)
-    ;; 10 |     let total = seed
-    local.get $seed
     ;; 12 |         total = total * 10 + index
+    local.get $seed
     i32.const 10
     i32.mul
     ;; 16 |         total += index
@@ -39,13 +38,11 @@
   )
   (func $variable (param $stop i32) (result i32) (local $index i32) (local $total i32)
     ;; 34 |     while index < stop:
-    block
-      loop
-        local.get $index
-        local.get $stop
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $index
+      local.get $stop
+      i32.lt_u
+      if
     ;; 35 |         index += 1
         local.get $index
         i32.const 1
@@ -57,16 +54,15 @@
         i32.add
         local.set $total
     ;; 34 |     while index < stop:
-        br 0
+        br 1
+    ;; 32 |     let index: usize = 0
       end
     end
-    ;; 37 |     total
     local.get $total
   )
   (func $empty (param $seed i32) (result i32)
-    ;; 22 |     let total = seed
-    local.get $seed
     ;; 24 |         total += 1
+    local.get $seed
     i32.const 1
     i32.add
   )
@@ -92,12 +88,11 @@
     call $variable
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[usize]"
+    call $"println[usize]"
   )
   (func $once (param $seed i32) (result i32)
-    ;; 10 |     let total = seed
-    local.get $seed
     ;; 12 |         total = total * 10 + index
+    local.get $seed
     i32.const 10
     i32.mul
     ;; 16 |         total += index
@@ -111,13 +106,11 @@
   )
   (func $variable (param $stop i32) (result i32) (local $index i32) (local $total i32)
     ;; 34 |     while index < stop:
-    block
-      loop
-        local.get $index
-        local.get $stop
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $index
+      local.get $stop
+      i32.lt_u
+      if
     ;; 35 |         index += 1
         local.get $index
         i32.const 1
@@ -129,16 +122,15 @@
         i32.add
         local.set $total
     ;; 34 |     while index < stop:
-        br 0
+        br 1
+    ;; 32 |     let index: usize = 0
       end
     end
-    ;; 37 |     total
     local.get $total
   )
   (func $empty (param $seed i32) (result i32)
-    ;; 22 |     let total = seed
-    local.get $seed
     ;; 24 |         total += 1
+    local.get $seed
     i32.const 1
     i32.add
   )

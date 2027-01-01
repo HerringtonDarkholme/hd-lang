@@ -4,8 +4,6 @@
   (func $both#2 (param $env i32) (param $r i32) (param $ctx i32)
     ;; ...
     ;; 32 |             r[0] = mark.write(r)
-    i32.const 4
-    ;; ...
     i32.const 1
     local.get $r
     call $"impl Mark.write"

@@ -14,9 +14,8 @@
     local.get $b
     i32x4.lt_u
   )
-  (func $halves_i32 (param $a v128) (param $b v128) (result v128) (local $t0 v128) (local $t1 i32) (local $t2 i64)
+  (func $halves_i32 (param $a v128) (param $b v128) (result v128) (local $t1 i32) (local $t2 i32) (local $t0 v128) (local $t3 v128)
     ;; 54 |     a / b
-    local.get $a
     local.get $b
     v128.const i32x4 0xffffffff 0xffffffff 0x00000000 0x00000000
     i32x4.eq
@@ -25,71 +24,62 @@
     local.get $b
     local.get $t0
     v128.bitselect
-    local.set $b
-    i32x4.extract_lane 0
-    local.get $b
+    local.tee $b
+    local.get $a
     i32x4.extract_lane 0
     local.set $t1
-    i64.extend_i32_s
-    local.get $t1
-    i64.extend_i32_s
+    i32x4.extract_lane 0
     local.tee $t2
-    i64.eqz
+    i32.eqz
     if
       call $rt:panic'1
       unreachable
     end
+    local.get $t1
+    i32.const -2147483648
+    i32.eq
     local.get $t2
-    i64.div_s
-    local.tee $t2
-    i64.const 2147483647
-    i64.gt_s
-    local.get $t2
-    i64.const -2147483648
-    i64.lt_s
-    i32.or
+    i32.const -1
+    i32.eq
+    i32.and
     if
       call $rt:panic'2
       unreachable
     end
     local.get $a
+    local.get $t1
     local.get $t2
-    i32.wrap_i64
+    i32.div_s
     i32x4.replace_lane 0
+    local.set $t3
     local.get $a
     i32x4.extract_lane 1
+    local.tee $t1
     local.get $b
     i32x4.extract_lane 1
-    local.set $t1
-    i64.extend_i32_s
-    local.get $t1
-    i64.extend_i32_s
     local.tee $t2
-    i64.eqz
+    i32.eqz
     if
       call $rt:panic'1
       unreachable
     end
+    i32.const -2147483648
+    i32.eq
     local.get $t2
-    i64.div_s
-    local.tee $t2
-    i64.const 2147483647
-    i64.gt_s
-    local.get $t2
-    i64.const -2147483648
-    i64.lt_s
-    i32.or
+    i32.const -1
+    i32.eq
+    i32.and
     if
       call $rt:panic'2
       unreachable
     end
-    local.get $t2
-    i32.wrap_i64
-    i32x4.replace_lane 1
-    local.set $b
     local.get $a
     i32x4.neg
-    local.get $b
+    local.get $t3
+    local.get $t1
+    local.get $t2
+    i32.div_s
+    i32x4.replace_lane 1
     local.get $t0
     v128.bitselect
   )
@@ -146,18 +136,17 @@
   )
   (func $least_u64 (param $a v128) (param $b v128) (result v128) (local $t0 v128)
     ;; 39 |     a.simd_min(b)
-    local.get $a
     v128.const i32x4 0x00000000 0x80000000 0x00000000 0x80000000
-    local.tee $t0
+    local.set $t0
+    local.get $a
+    local.get $b
+    local.get $a
+    local.get $t0
     v128.xor
     local.get $b
     local.get $t0
     v128.xor
     i64x2.lt_s
-    local.set $t0
-    local.get $a
-    local.get $b
-    local.get $t0
     v128.bitselect
   )
   (func $shift_u8_by_4 (param $a v128) (result v128)
@@ -251,6 +240,12 @@
     local.get $b
     i32x4.add
     local.set $t0
+    local.get $a
+    i32.const 31
+    i32x4.shr_s
+    v128.const i32x4 0x7fffffff 0x7fffffff 0x7fffffff 0x7fffffff
+    v128.xor
+    local.get $t0
     local.get $b
     local.get $t0
     v128.xor
@@ -260,14 +255,6 @@
     v128.and
     i32.const 31
     i32x4.shr_s
-    local.set $b
-    local.get $a
-    i32.const 31
-    i32x4.shr_s
-    v128.const i32x4 0x7fffffff 0x7fffffff 0x7fffffff 0x7fffffff
-    v128.xor
-    local.get $t0
-    local.get $b
     v128.bitselect
   )
   (func $times_u64 (param $a v128) (param $b v128) (result v128)
@@ -285,12 +272,13 @@
   )
   (func $pick_u32 (param $a v128) (param $at v128) (result v128)
     ;; 66 |     a.swizzle_dyn(at)
-    local.get $a
     local.get $at
     v128.const i32x4 0x00000000 0x01010101 0x02020202 0x03030303
     i8x16.swizzle
-    local.tee $a
+    local.set $at
     local.get $a
+    local.get $at
+    local.get $at
     v128.const i32x4 0x03030303 0x03030303 0x03030303 0x03030303
     i8x16.gt_u
     v128.or

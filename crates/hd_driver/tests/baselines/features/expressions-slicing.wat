@@ -11,7 +11,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $list_full (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32) (local $t0 i32)
+  (func $list_full (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32)
     ;; 17 |     xs.slice(0, xs.len())
     global.get $stack
     global.get $stack_limit
@@ -31,22 +31,20 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $xs.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $xs.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $xs.len
     i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
     local.get $t0
     i32.const 8
     i32.add
     i32.const 0
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.slice[string]"
     local.get $t0
     i32.const 8
@@ -61,7 +59,7 @@
     i32.add
     global.set $stack
   )
-  (func $list_slice_len (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32)
+  (func $list_slice_len (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t0 i32)
     ;; 20 |     xs.slice(0, 2).len()
     global.get $stack
     global.get $stack_limit
@@ -81,13 +79,13 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $xs.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $xs.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $xs.len
     i32.store $heap offset=16
     local.get $t0
     i32.const 8
@@ -95,9 +93,7 @@
     i32.const 0
     i32.const 2
     call $"impl[T < Clone] List[T] #2.slice[string]"
-    local.tee $t1
-    local.set $t2
-    local.get $t1
+    local.tee $xs.buffer.ptr
     call $rt:release_spilled
     local.get $t0
     i32.const 8
@@ -107,7 +103,7 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
-    local.get $t2
+    local.get $xs.buffer.ptr
     local.get $t0
     i32.const 24
     i32.add
@@ -115,103 +111,100 @@
   )
   (func $str_slice (param $s.0 i32) (param $s.1 i32) (result i32 i32)
     ;; 8 |     s.slice(1, 3)
-    i32.const 3
     local.get $s.1
-    i32.gt_u
+    i32.const 3
+    i32.lt_u
     if
       i32.const 0
       call_indirect $table0 
       unreachable
     end
     block
+      local.get $s.1
+      i32.const 1
+      i32.gt_u
+      if
+        local.get $s.0
+        i32.load8_u $heap offset=1
+        i32.const 192
+        i32.and
+        i32.const 128
+        i32.eq
+        br_if 1
+      end
       block
-        i32.const 1
         local.get $s.1
-        i32.lt_u
+        i32.const 3
+        i32.gt_u
         if
           local.get $s.0
-          i32.load8_u $heap offset=1
+          i32.load8_u $heap offset=3
           i32.const 192
           i32.and
           i32.const 128
           i32.eq
           br_if 1
         end
-        i32.const 3
-        local.get $s.1
-        i32.lt_u
-        i32.eqz
-        br_if 1
         local.get $s.0
-        i32.load8_u $heap offset=3
-        i32.const 192
-        i32.and
-        i32.const 128
-        i32.eq
-        i32.eqz
-        br_if 1
+        i32.const 1
+        i32.add
+        i32.const 504 ;; &""
+        i32.const 1
+        select
+        local.tee $s.0
+        global.get $heap_floor
+        i32.ge_u
+        if
+          local.get $s.0
+          call $retain
+        end
+        local.get $s.0
+        i32.const 2
+        return
       end
-      i32.const 1
-      call_indirect $table0 
-      unreachable
     end
-    local.get $s.0
     i32.const 1
-    i32.add
-    i32.const 504 ;; &""
-    i32.const 1
-    select
-    local.tee $s.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $s.0
-      call $retain
-    end
-    local.get $s.0
-    i32.const 2
+    call_indirect $table0 
+    unreachable
   )
   (func $str_slice_len (param $s.0 i32) (param $s.1 i32) (param $n i32) (result i32)
     ;; 11 |     s.slice(0, n).len()
-    block
-      i32.const 0
+    local.get $n
+    i32.const 0
+    i32.lt_u
+    if
+    else
       local.get $n
-      i32.gt_u
-      i32.eqz
+      local.get $s.1
+      i32.le_u
       if
         local.get $n
         local.get $s.1
-        i32.gt_u
-        i32.eqz
-        br_if 1
-      end
-      i32.const 0
-      call_indirect $table0 
-      unreachable
-    end
-    local.get $n
-    local.get $s.1
-    i32.lt_u
-    if
-      local.get $s.0
-      local.get $n
-      i32.add
-      i32.load8_u $heap
-      i32.const 192
-      i32.and
-      i32.const 128
-      i32.eq
-      if
-        i32.const 1
-        call_indirect $table0 
-        unreachable
+        i32.lt_u
+        if
+          local.get $s.0
+          local.get $n
+          i32.add
+          i32.load8_u $heap
+          i32.const 192
+          i32.and
+          i32.const 128
+          i32.eq
+          if
+            i32.const 1
+            call_indirect $table0 
+            unreachable
+          end
+        end
+        local.get $n
+        return
       end
     end
-    local.get $n
     i32.const 0
-    i32.sub
+    call_indirect $table0 
+    unreachable
   )
-  (func $list_slice (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32 i32) (local $t0 i32)
+  (func $list_slice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t0 i32)
     ;; 14 |     xs.slice(1, xs.len())
     global.get $stack
     global.get $stack_limit
@@ -231,22 +224,20 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $xs.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $xs.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $xs.len
     i32.store $heap offset=16
-    local.get $t0
-    i32.load $heap offset=16
-    local.set $t1
     local.get $t0
     i32.const 8
     i32.add
     i32.const 1
-    local.get $t1
+    local.get $t0
+    i32.load $heap offset=16
     call $"impl[T < Clone] List[T] #2.slice[string]"
     local.get $t0
     i32.const 8

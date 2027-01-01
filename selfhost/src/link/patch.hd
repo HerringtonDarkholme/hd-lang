@@ -82,11 +82,12 @@ enum New:
     Moved(by: List[(u32, i64)])
 
 ## An instance's unit: the key that the store has it under, the instance's type
-## arguments, and where its bytes are among the link's.
+## arguments, where its bytes are among the link's, and the types they name.
 pub struct Place:
     pub key: Hash128?
     pub args: u32
     pub bytes: (usize, usize)
+    pub tys: List[u32]
 
 ## What the store is to keep of a link of the instances `insts`, whose units are
 ## at `places`, in a program whose hash is `program` but for these. Then the
@@ -113,10 +114,8 @@ fn stood(
     insts: &List[Inst],
     places: &List[Place],
 ) -> Linked?:
-    let (at, len) = units.made(&[keys._0])[0]
-    if len == 0:
-        return .None
-    form := units.bytes.slice(at, at + len)
+    let mut kept = units.earlier_link(keys._0)?
+    form := kept.rest()
     hash := xxh3_128(&form)
     let mut form = new_in(form, [])
     let before: Head = read(&mut form)?
@@ -126,13 +125,12 @@ fn stood(
     old := units.earlier(
         &[for k in &others => (before.units[*k]._0, places[*k].args, before.units[*k]._1)],
     )?
-    let (at, _) = units.made(&[keys._1])[0]
+    new := units.read(&[for k in &others => (places[*k].bytes, &places[*k].tys)])?
+    let base: Base? = read(&mut In { r: units.earlier_link(keys._1)?, tys: [] })
     let mut source = new_in(replace(&mut units.bytes, []), [])
-    source.r.seek(at)
-    let base: Base? = read(&mut source)
     let mut changes: List[Change] = []
-    for (k, old) in others.into_iter().zip(old):
-        changes.push(Change { at: k, key: insts[k].key, old, new: &insts[k].unit })
+    for ((k, old), new) in others.into_iter().zip(old).zip(&new):
+        changes.push(Change { at: k, key: insts[k].key, old, new })
     module := match base:
         .Some(base) if base.head == hash => patch(base, &changes, &mut source)
         _ => .None

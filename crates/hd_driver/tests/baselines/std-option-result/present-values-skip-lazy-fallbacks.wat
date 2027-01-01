@@ -2,22 +2,14 @@
 == @build: release
 (module
   (func $result (param $value i32) (result i32)
-    ;; 10 |     present.unwrap_or_else(fn(error: string) -> i32: 99)
-    block
-      local.get $value
-      return
-    end
-    unreachable
+    ;; 9 |     let present: Result[i32, string] = .Ok(value)
+    local.get $value
   )
 )
 == @build: release checked
 (module
   (func $result (param $value i32) (result i32)
-    ;; 10 |     present.unwrap_or_else(fn(error: string) -> i32: 99)
-    block
-      local.get $value
-      return
-    end
-    unreachable
+    ;; 9 |     let present: Result[i32, string] = .Ok(value)
+    local.get $value
   )
 )

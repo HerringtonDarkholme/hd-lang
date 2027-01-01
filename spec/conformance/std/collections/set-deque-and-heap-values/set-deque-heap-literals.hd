@@ -1,0 +1,38 @@
+# test: a list literal builds a set, a deque or a heap where one is expected
+# Spec std/collections Set, Deque and Heap: std-collections.set.literal, std-collections.deque.literal, std-collections.heap.literal.
+use std.collections.{Deque, Heap, Set}
+
+struct Visit:
+    seen: Set[u32] = []
+
+fn size(words: Set[string]) -> usize:
+    words.len()
+
+tests:
+    use std.testing.assert_equal
+
+    it("a set holds each item once, in the order of the first"):
+        let few: Set[u32] = [3, 1, 3]
+        let order: List[u32] = few.into_iter().collect()
+        assert_equal(order, [3, 1], reason="written items")
+        let rests: Set[usize] = [for i in 0..10 => i % 3]
+        assert_equal(rests.len(), 3, reason="a comprehension")
+        let more: Set[usize] = [9, rests...]
+        assert_equal(more.len(), 4, reason="a spread")
+
+    it("an empty literal, in each place that expects a set"):
+        let mut seen: Set[string] = []
+        assert(seen.insert("a"), reason="a new set")
+        assert_equal(size([]), 0, reason="an argument")
+        assert_equal(size(["a", "b", "a"]), 2, reason="an argument with items")
+        assert_equal(Visit {}.seen.len(), 0, reason="a field's default")
+
+    it("a deque and a heap"):
+        let mut queue: Deque[string] = ["a", "b"]
+        assert_equal(queue.pop_front(), .Some("a"), reason="front first")
+        let mut heap: Heap[i32] = [3, 9, 4]
+        assert_equal(
+            [heap.pop(), heap.pop(), heap.pop(), heap.pop()],
+            [.Some(9), .Some(4), .Some(3), .None],
+            reason="largest first",
+        )

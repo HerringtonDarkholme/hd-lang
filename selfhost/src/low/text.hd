@@ -16,7 +16,7 @@ use pkg.low.loan
 use pkg.low.lower.{At, Lower}
 use pkg.low.own
 use pkg.tir.body.{READ_BORROW, is_const}
-use pkg.tir.count.{AT_OPERATION, PART_PLACE, PLACE_EMPTIED, PLACE_LEFT, STORE_CHECKS}
+use pkg.tir.count.{AT_OPERATION, PART_PLACE, PLACE_EMPTIED, PLACE_LEFT, R_OVERWRITTEN, STORE_CHECKS}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool.STRING
@@ -141,6 +141,7 @@ fn take_place(
     l.branch(same, yes, no)
     l.place(yes)
     if !borrowed:
+        l.program.because(R_OVERWRITTEN)
         count(l, u32(STRING), &text, false, false)?
     vacate(l, &at, t)?
     l.jump(after)

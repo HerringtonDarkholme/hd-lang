@@ -55,6 +55,7 @@ functions! {
     getrandom
     linkat
     lseek
+    madvise
     mkdirat
     mmap
     munmap

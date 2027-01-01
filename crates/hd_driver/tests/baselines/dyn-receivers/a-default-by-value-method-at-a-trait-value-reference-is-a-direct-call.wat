@@ -15,36 +15,34 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $"Steps.count[&mut Steps]" (param $self.0 i32) (param $self.1 i32) (result i32) (local $found i32)
     ;; 15 |         while cursor.step():
-    block
-      loop
+    loop
+      local.get $self.0
+      global.get $heap_floor
+      i32.ge_u
+      if
         local.get $self.0
+        call $retain
+      end
+      local.get $self.0
+      call $"impl Steps for Down.step"
+      local.get $self.0
+      global.get $heap_floor
+      i32.ge_u
+      if
         local.get $self.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $self.0
-          call $retain
-        end
-        call $"impl Steps for Down.step"
-        local.get $self.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $self.0
-          call $rt:release_ref
-        end
-        i32.eqz
-        br_if 1
+        call $rt:release_ref
+      end
+      if
     ;; 16 |             found = found + 1
         local.get $found
         i32.const 1
         i32.add
         local.set $found
     ;; 15 |         while cursor.step():
-        br 0
+        br 1
       end
     end
-    ;; 17 |         found
+    ;; 13 |         let mut cursor = self
     local.get $found
   )
   (func $"impl Steps for Down.step" (param $self i32) (result i32) (local $t0 i32)
@@ -57,9 +55,8 @@
     ;; 26 |             return false
       i32.const 0
       return
-    ;; 25 |         if self.left == 0:
-    end
     ;; 27 |         self.left -= 1
+    end
     local.get $self
     local.get $t0
     i32.const 1
@@ -68,7 +65,7 @@
     ;; 25 |         if self.left == 0:
     i32.const 1
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $block i32) (local $remaining i64) (local $at i32) (local $t1 i32) (local $t2 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t2 i32) (local $result.1 i32) (local $t0 i32) (local $at i32) (local $remaining i64)
     ;; 35 |     let mut down = Down { left: 3, items: ["d${1}"] }
     global.get $stack
     global.get $stack_limit
@@ -86,28 +83,27 @@
     global.set $stack
     i32.const 16
     call $alloc
-    local.tee $block
+    local.tee $at
     i32.const 1
     i32.store $heap
-    local.get $block
+    local.get $at
     i32.const 0
     i32.store $heap offset=4
-    local.get $block
+    local.get $at
     i32.const 8
     i32.add
-    local.set $block
+    local.set $t1
     i64.const 1
-    local.tee $remaining
     call $unsigned_width
     local.set $at
     i32.const 1
     local.get $at
     i32.add
-    local.tee $t1
+    local.tee $result.1
     i32.const 24 ;; &""
     local.set $t2
     if
-      local.get $t1
+      local.get $result.1
       i32.const 0
       call $rt:new
       local.set $t2
@@ -118,47 +114,47 @@
     local.get $t2
     i32.const 1
     i32.add
+    i64.const 1
+    local.set $remaining
     local.get $at
     i32.add
     local.set $at
-    block
-      loop
-        local.get $at
-        i32.const 1
-        i32.sub
-        local.tee $at
-        local.get $remaining
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $remaining
-        i64.const 10
-        i64.div_u
-        local.tee $remaining
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $at
+      i32.const 1
+      i32.sub
+      local.tee $at
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $block
+    local.get $t1
     local.get $t2
     i32.store $heap
-    local.get $block
     local.get $t1
+    local.get $result.1
     i32.store $heap offset=4
+    local.get $t0
+    local.get $t1
     local.get $t0
     i64.const 0
     i64.store $heap
     local.get $t0
     i32.const 3
     i32.store $heap offset=8
-    local.get $t0
-    local.get $block
     i32.store $heap offset=12
     local.get $t0
     i32.const 1
@@ -177,18 +173,19 @@
     local.get $t0
     i32.const 12
     i32.add
-    local.tee $block
+    local.tee $at
     call $"impl[T] Drop for List[T].drop[string]"
-    local.get $block
+    local.get $at
     call $"impl[T] Drop for Buffer[T].drop[string]"
     i32.add
     local.get $provider0
     local.get $provider0.vtable
+    call $"println[usize]"
+    ;; 35 |     let mut down = Down { left: 3, items: ["d${1}"] }
     local.get $t0
     i32.const 24 ;; &""
     i32.add
     global.set $stack
-    return_call $"println[usize]"
   )
   (func $counted (param $items.0 i32) (param $items.1 i32) (result i32)
     ;; 32 |     Steps::count(items)

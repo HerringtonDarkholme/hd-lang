@@ -14,7 +14,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $use_first (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $t0 i32) (local $t4 i32)
+  (func $use_first (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 28 |     first_len(&xs) + checksum(&xs)
     global.get $stack
     global.get $stack_limit
@@ -34,23 +34,23 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $xs.buffer.ptr
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $xs.buffer.capacity
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $xs.len
     i32.store $heap offset=16
-    block
+    local.get $t0
+    i32.load $heap offset=16
+    i32.eqz
+    if
+    else
       local.get $t0
       i32.load $heap offset=16
-      i32.eqz
-      br_if 0
       i32.const 0
-      local.get $t0
-      i32.load $heap offset=16
-      i32.ge_u
+      i32.le_u
       if
         call $rt:panic'2
         unreachable
@@ -58,9 +58,9 @@
       local.get $t0
       i32.load $heap offset=8
       i32.load $heap offset=4
-      local.set $t4
+      local.set $t1
     end
-    local.get $t4
+    local.get $t1
     local.get $t0
     i32.const 8
     i32.add
@@ -89,12 +89,11 @@
     ;; 24 |         return 0
       i32.const 0
       return
-    ;; 23 |     if xs.len() == 0:
-    end
     ;; 25 |     xs[0].len()
-    i32.const 0
+    end
     local.get $t0
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic'2
       unreachable
@@ -103,7 +102,7 @@
     i32.load $heap
     i32.load $heap offset=4
   )
-  (func $unexpected (param $at i32) (result i32 i32) (local $t0 i64) (local $t1 i32) (local $t2 i32)
+  (func $unexpected (param $at i32) (result i32 i32) (local $t1 i32) (local $result.1 i32) (local $t0 i64)
     ;; 12 |     "unexpected byte at $at"
     local.get $at
     i64.extend_i32_u
@@ -113,36 +112,36 @@
     i32.const 19
     local.get $at
     i32.add
-    local.tee $t1
+    local.tee $result.1
     i32.const 400 ;; &""
-    local.set $t2
+    local.set $t1
     if
-      local.get $t1
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t2
+      local.set $t1
     end
-    local.get $t2
+    local.get $t1
     i64.const 2338600898281109858
     i64.store $heap offset=11 align=1
-    local.get $t2
+    local.get $t1
     i64.const 2334102057442963576
     i64.store $heap offset=3 align=1
-    local.get $t2
+    local.get $t1
     i64.const 2334400046547625061
     i64.store $heap offset=8 align=1
-    local.get $t2
+    local.get $t1
     i64.const 8386658464824651381
     i64.store $heap align=1
-    local.get $t2
+    local.get $t1
     i32.const 19
     local.get $t0
     local.get $at
     call $"impl StringBuilder.room_unsigned"
-    local.get $t2
     local.get $t1
+    local.get $result.1
   )
-  (func $check (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $at i32) (result i32 i32) (local $t0 i32)
+  (func $check (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $at i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 31 |     if at >= xs.len():
     local.get $at
     local.get $xs.len
@@ -159,9 +158,8 @@
       call $rt:release_spilled
     ;; 32 |         return unexpected(at)
       return
-    ;; 31 |     if at >= xs.len():
-    end
     ;; 33 |     xs[at]
+    end
     local.get $xs.buffer.ptr
     local.get $at
     i32.const 8
@@ -169,14 +167,15 @@
     i32.add
     local.tee $at
     i32.load $heap
+    local.tee $t0
     local.get $at
     i32.load $heap offset=4
     local.set $at
-    local.tee $t0
+    local.tee $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $t1
       call $retain
     end
     ;; 31 |     if at >= xs.len():
@@ -185,24 +184,21 @@
     local.get $xs.len
     call $rt:release_spilled
     local.get $t0
-    ;; 33 |     xs[at]
     local.get $at
   )
-  (func $checksum (param $xs i32) (result i32) (local $n i32) (local $t0 i32) (local $front i32)
+  (func $checksum (param $xs i32) (result i32) (local $t0 i32) (local $n i32) (local $t1 i32)
     ;; 17 |     for x in xs:
     local.get $xs
     i32.load $heap
+    local.set $t0
     local.get $xs
     i32.load $heap offset=8
     local.set $xs
-    local.set $t0
-    block
-      loop
-        local.get $xs
-        i32.eqz
-        br_if 1
+    loop
+      local.get $xs
+      if
         local.get $t0
-        local.tee $front
+        local.tee $t1
         i32.const 8
         i32.add
         local.set $t0
@@ -212,15 +208,15 @@
         local.set $xs
     ;; 18 |         n += x.len()
         local.get $n
-        local.get $front
+        local.get $t1
         i32.load $heap offset=4
         i32.add
         local.set $n
     ;; 17 |     for x in xs:
-        br 0
+        br 1
       end
     end
-    ;; 19 |     n
+    ;; 16 |     let mut n = 0
     local.get $n
   )
 )

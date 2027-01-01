@@ -202,7 +202,6 @@ std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/collections.map/impl[K < Eq & Hash, V] Drop for Map[K, V].drop#0 [string, string]
 std/path_windows_internal/prefix#0
-std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
 std/rt.alloc/reclaim#0
@@ -246,10 +245,10 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[std.collections.map.MapSlot[s
 std/rt.alloc/release_value#0 [std.host.HostError]
 std/rt.alloc/release_value#0 [std.host.ScriptedSys]
 rt:hd:Console/write_sync
-rt:panic#0
 rt:str
 rt:panic_with
 rt:release_known
+rt:panic#0
 rt:panic#1
 rt:release_ref
 rt:panic#2

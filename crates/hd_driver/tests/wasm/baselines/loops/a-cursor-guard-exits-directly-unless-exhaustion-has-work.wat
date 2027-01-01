@@ -20,90 +20,76 @@
       i32.const 0
       i32.const 0
       return
-    ;; 24 |         if self.current >= self.limit:
+    ;; 27 |         self.current = old + 1
     end
-    ;; 27 |         self.current = old + 1
     local.get $self
-    ;; 26 |         old := self.current
     local.get $t0
-    ;; 27 |         self.current = old + 1
     i32.const 1
     i32.add
     i32.store $heap offset=4
     ;; 24 |         if self.current >= self.limit:
     i32.const 1
-    ;; 26 |         old := self.current
     local.get $t0
   )
-  (func $observed (param $limit i32) (param $exhausted i32) (result i32) (local $result i32) (local $pos.current i32) (local $old i32)
+  (func $observed (param $limit i32) (param $exhausted i32) (result i32) (local $result i32) (local $pos.current'1 i32) (local $pos.current'2 i32)
     ;; 38 |     let mut pos = Position { limit: limit, current: 1 }
     i32.const 1
-    local.set $pos.current
-    ;; 39 |     while true:
+    local.set $pos.current'1
+    ;; 40 |         let .Some(item) = pos.next() else:
     loop
-    ;; 40 |         let .Some(item) = pos.next() else:
-      block
-        block
-          local.get $pos.current
-          local.get $limit
-          i32.ge_u
-          br_if 0
-          local.get $pos.current
-          local.tee $old
-          i32.const 1
-          i32.add
-          local.set $pos.current
-          br 1
-        end
-        block
-    ;; 41 |             result += exhausted()
-          local.get $result
-          local.get $exhausted
-          i32.const 0
-          local.get $exhausted
-          i32.load $heap
-          call_indirect $table0 (param i32 i32) (result i32)
-          i32.add
-    ;; 42 |             break
-          return
-    ;; 40 |         let .Some(item) = pos.next() else:
-        end
-      end
+      local.get $pos.current'1
+      local.get $limit
+      i32.lt_u
+      if
+        local.get $pos.current'1
+        local.tee $pos.current'2
+        i32.const 1
+        i32.add
+        local.set $pos.current'1
     ;; 43 |         result += item
-      local.get $result
-      local.get $old
-      i32.add
-      local.set $result
+        local.get $result
+    ;; 40 |         let .Some(item) = pos.next() else:
+        local.get $pos.current'2
+    ;; 43 |         result += item
+        i32.add
+        local.set $result
     ;; 39 |     while true:
-      br 0
+        br 1
+    ;; 41 |             result += exhausted()
+      end
     end
-    unreachable
+    local.get $result
+    local.get $exhausted
+    i32.const 0
+    local.get $exhausted
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    i32.add
   )
-  (func $sum (param $limit i32) (result i32) (local $result i32) (local $t0 i32) (local $old i32)
+  (func $sum (param $limit i32) (result i32) (local $result i32) (local $t0 i32) (local $t1 i32)
     ;; 32 |     for item in Window { start: 1, limit: limit }:
     i32.const 1
     local.set $t0
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $limit
+      i32.lt_u
+      if
         local.get $t0
-        local.get $limit
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $old
+        local.tee $t1
         i32.const 1
         i32.add
         local.set $t0
     ;; 33 |         result += item
         local.get $result
-        local.get $old
+        local.get $t1
         i32.add
         local.set $result
     ;; 32 |     for item in Window { start: 1, limit: limit }:
-        br 0
+        br 1
+    ;; 31 |     let result: usize = 0
       end
     end
-    ;; 34 |     result
     local.get $result
   )
 )

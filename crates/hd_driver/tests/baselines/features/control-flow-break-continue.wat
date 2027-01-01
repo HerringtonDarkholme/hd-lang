@@ -10,7 +10,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $until_long (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32) (local $t.0 i32)
+  (func $until_long (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t.0 i32) (local $n i32) (local $t0 i32)
     ;; 8 |     let n: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -29,12 +29,10 @@
     local.get $t0
     i64.const 0
     i64.store $heap
+    ;; 9 |     for x in xs:
     local.get $t0
-    ;; 9 |     for x in xs:
     local.get $xs.buffer.ptr
-    ;; 8 |     let n: usize = 0
     i32.store $heap offset=8
-    ;; 9 |     for x in xs:
     local.get $t0
     local.get $xs.buffer.capacity
     i32.store $heap offset=12
@@ -51,8 +49,7 @@
         i32.add
         call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
         local.set $xs.buffer.ptr
-        local.set $xs.buffer.capacity
-        local.get $xs.buffer.capacity
+        local.tee $xs.buffer.capacity
         i32.eqz
         br_if 1
         local.get $xs.buffer.ptr
@@ -86,6 +83,9 @@
             call $rt:release_ref
           end
           local.get $xs.buffer.capacity
+          i32.eqz
+          br_if 1
+          local.get $xs.buffer.capacity
           global.get $heap_floor
           i32.ge_u
           if
@@ -93,14 +93,13 @@
             call $rt:release_ref
           end
           br 1
-    ;; 11 |         if t.len() < 3:
-        end
     ;; 13 |         if t.len() > 9:
+        end
         local.get $xs.len
         i32.const 9
-        i32.gt_u
+        i32.le_u
         if
-    ;; 14 |             break
+    ;; 15 |         n += t.len()
           local.get $t.0
           global.get $heap_floor
           i32.ge_u
@@ -108,6 +107,14 @@
             local.get $t.0
             call $rt:release_ref
           end
+          local.get $n
+          local.get $xs.len
+          i32.add
+          local.set $n
+    ;; 9 |     for x in xs:
+          local.get $xs.buffer.capacity
+          i32.eqz
+          br_if 1
           local.get $xs.buffer.capacity
           global.get $heap_floor
           i32.ge_u
@@ -115,22 +122,19 @@
             local.get $xs.buffer.capacity
             call $rt:release_ref
           end
-          br 2
-    ;; 13 |         if t.len() > 9:
+          br 1
+    ;; 14 |             break
         end
-    ;; 15 |         n += t.len()
-        local.get $n
-        local.get $xs.len
+      end
+      local.get $t.0
+      global.get $heap_floor
+      i32.ge_u
+      if
         local.get $t.0
-        global.get $heap_floor
-        i32.ge_u
-        if
-          local.get $t.0
-          call $rt:release_ref
-        end
-        i32.add
-        local.set $n
-    ;; 9 |     for x in xs:
+        call $rt:release_ref
+      end
+      local.get $xs.buffer.capacity
+      if
         local.get $xs.buffer.capacity
         global.get $heap_floor
         i32.ge_u
@@ -138,7 +142,7 @@
           local.get $xs.buffer.capacity
           call $rt:release_ref
         end
-        br 0
+    ;; 9 |     for x in xs:
       end
     end
     local.get $t0
@@ -149,9 +153,8 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
-    ;; 16 |     n
-    local.get $n
     ;; 8 |     let n: usize = 0
+    local.get $n
     local.get $t0
     i32.const 24
     i32.add

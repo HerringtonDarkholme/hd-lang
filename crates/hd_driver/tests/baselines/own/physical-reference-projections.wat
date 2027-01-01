@@ -12,25 +12,20 @@
     local.get $b
     i32.eq
   )
-  (func $"impl Probes.variant" (param $value i32) (result i32)
-    ;; 39 |         match value:
-    block
-      block
+  (func $"impl Probes.variant" (param $value i32) (result i32) (local $t0 i32)
     ;; 40 |             .Empty => 0
-        local.get $value
-        i32.load $heap
-        i32.eqz
-        br_if 0
-        br 1
-    ;; 39 |         match value:
-      end
-      i32.const 0
-      return
-    end
-    ;; 42 |                 borrowed := &text.label
     local.get $value
+    i32.load $heap
+    i32.eqz
+    if
     ;; 43 |                 borrowed.len()
-    i32.load $heap offset=4
+    else
+      local.get $value
+      i32.load $heap offset=4
+    ;; 39 |         match value:
+      local.set $t0
+    end
+    local.get $t0
   )
   (func $"impl Probes.captured_copy#1" (param $env i32) (param $ctx i32) (result i32)
     ;; 53 |         fn() -> usize:
@@ -43,7 +38,7 @@
       local.get $ctx
       call $retain
     end
-    ;; 54 |             borrowed := &value
+    ;; 55 |             borrowed.len()
     local.get $env
     i32.load $heap offset=8
     ;; 53 |         fn() -> usize:
@@ -56,9 +51,8 @@
     end
   )
   (func $"impl Probes.reborrow" (param $value i32) (result i32)
-    ;; 29 |         borrowed := &*value
-    local.get $value
     ;; 30 |         Probes::same(borrowed, value)
+    local.get $value
     local.get $value
     return_call $"impl Probes.same"
   )
@@ -97,22 +91,21 @@
     i32.add
     i32.const 33
     i32.store8 $heap
-    local.get $t0
-    local.get $t0
-    local.get $value.0
     ;; 49 |         borrowed.len() + copy.len()
+    local.get $value.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $value.0
       call $rt:release_ref
     end
+    local.get $t0
+    local.get $t0
     i32.add
   )
   (func $"impl Probes.pointer" (param $value i32) (result i32)
-    ;; 34 |         borrowed := &value.label
-    local.get $value
     ;; 35 |         borrowed.len()
+    local.get $value
     i32.load $heap offset=4
   )
 )

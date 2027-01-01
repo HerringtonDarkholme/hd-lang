@@ -6,21 +6,15 @@
     ;; 9 |     match node.next:
     local.get $node
     i32.load $heap
-    local.set $node
-    block
-      block
-        block
+    local.tee $node
     ;; 10 |         .None => 1
-          local.get $node
-          br_if 1
-          br 0
+    i32.eqz
+    if
     ;; 9 |     match node.next:
-          unreachable
-        end
-        i32.const 1
-        return
-      end
+      i32.const 1
+      local.set $node
     ;; 11 |         .Some(next) => 1 + depth(next)
+    else
       local.get $node
       call $depth
       local.tee $node

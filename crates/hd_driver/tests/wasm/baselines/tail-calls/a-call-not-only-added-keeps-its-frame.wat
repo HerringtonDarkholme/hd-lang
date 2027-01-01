@@ -4,7 +4,6 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
   (func $noisy (param $n i64) (param $provider0 i32) (param $provider0.vtable i32) (result i64)
     ;; 22 |     if n == 0:
@@ -14,9 +13,8 @@
     ;; 23 |         return 0
       i64.const 0
       return
-    ;; 22 |     if n == 0:
-    end
     ;; 24 |     noisy(n - 1) + tick(n)
+    end
     local.get $n
     i64.const 1
     i64.sub
@@ -29,26 +27,24 @@
     call $tick
     i64.add
   )
-  (func $tick (param $n i64) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $value'1 i64) (local $width i32) (local $value'2 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
+  (func $tick (param $n i64) (param $provider0 i32) (param $provider0.vtable i32) (result i64) (local $width i32) (local $result.0 i32) (local $destination i32) (local $result.1 i32) (local $remaining i64)
     ;; 27 |     println("tick $n")
     local.get $n
-    local.tee $value'1
-    local.tee $value'2
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'2
+      local.get $n
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'2
+      local.get $n
     end
     call $unsigned_width
-    local.get $value'1
+    local.get $n
     i64.const 0
     i64.lt_s
     i32.add
@@ -56,22 +52,22 @@
     i32.const 5
     local.get $width
     i32.add
-    local.tee $t0
+    local.tee $result.1
     i32.const 24 ;; &""
-    local.set $t1
+    local.set $result.0
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $result.0
     end
-    local.get $t1
+    local.get $result.0
     i32.const 32
     i32.store8 $heap offset=4
-    local.get $t1
+    local.get $result.0
     i32.const 1801677172
     i32.store $heap align=1
-    local.get $t1
+    local.get $result.0
     i32.const 5
     i32.add
     local.set $destination
@@ -89,34 +85,32 @@
     else
       local.get $n
     end
-    local.set $value'1
+    local.set $remaining
     local.get $destination
     local.get $width
     i32.add
     local.set $width
-    block
-      loop
-        local.get $width
-        i32.const 1
-        i32.sub
-        local.tee $width
-        local.get $value'1
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'1
-        i64.const 10
-        i64.div_u
-        local.tee $value'1
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $width
+      i32.const 1
+      i32.sub
+      local.tee $width
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     local.get $n
     i64.const 0
@@ -126,44 +120,45 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t1
-    local.get $t0
+    local.get $result.0
+    local.get $result.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t1
-    global.get $heap_floor
-    i32.ge_u
+    local.get $result.0
     if
-      local.get $t1
-      call $rt:release_known
+      local.get $result.0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $result.0
+        call $rt:release_known
+      end
     end
-    ;; 28 |     n
     local.get $n
   )
   (func $halves (param $n i64) (result f64) (local $t0 f64)
     ;; 13 |     if n == 0: 0.0 else: 0.5 + halves(n - 1)
     local.get $n
     i64.eqz
-    if (result f64)
-      f64.const 0x0p+0
+    if
     else
+      f64.const 0x1p-1
       local.get $n
       i64.const 1
       i64.sub
       call $halves
-      local.set $t0
-      f64.const 0x1p-1
-      local.get $t0
       f64.add
+      local.set $t0
     end
+    local.get $t0
   )
-  (func $small (param $n i32) (result i32)
+  (func $small (param $n i32) (result i32) (local $t0 i32)
     ;; 36 |     if n == 0: 0 else: 1 + small(n - 1)
     local.get $n
     i32.eqz
-    if (result i32)
-      i32.const 0
+    if
     else
       i32.const 1
       local.get $n
@@ -173,14 +168,15 @@
       call $small
       i32.add
       i32.extend8_s
+      local.set $t0
     end
+    local.get $t0
   )
-  (func $less (param $n i64) (result i64)
+  (func $less (param $n i64) (result i64) (local $t0 i64)
     ;; 19 |     if n == 0: 0 else: less(n - 1) - 1
     local.get $n
     i64.eqz
-    if (result i64)
-      i64.const 0
+    if
     else
       local.get $n
       i64.const 1
@@ -188,7 +184,9 @@
       call $less
       i64.const 1
       i64.sub
+      local.set $t0
     end
+    local.get $t0
   )
   (func $powers (param $n i64) (result i64)
     ;; 16 |     if n == 0: 1 else: 2 * powers(n - 1)
@@ -209,27 +207,20 @@
     ;; 31 |     match cell.next:
     local.get $cell
     i32.load $heap offset=8
-    local.set $next
-    block
-      block
+    local.tee $next
     ;; 32 |         .None => cell.value
-        local.get $next
-        i32.eqz
-        br_if 0
-        br 1
-    ;; 31 |     match cell.next:
-      end
-    ;; 32 |         .None => cell.value
+    i32.eqz
+    if (result i64)
       local.get $cell
       i64.load $heap
-    ;; 31 |     match cell.next:
-      return
-    end
     ;; 33 |         .Some(next) => total(next) + cell.value
-    local.get $next
-    call $total
-    local.get $cell
-    i64.load $heap
-    i64.add
+    else
+      local.get $next
+      call $total
+      local.get $cell
+      i64.load $heap
+      i64.add
+    ;; 31 |     match cell.next:
+    end
   )
 )

@@ -3,127 +3,88 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $classify (param $value i32) (result i32)
-    ;; 4 |     match value:
-    block
-      block
-        block
-          block
     ;; 5 |         0 => 7
-            local.get $value
-            i32.eqz
-            br_if 0
-    ;; 6 |         1 => 8
-            local.get $value
-            i32.const 1
-            i32.eq
-            i32.eqz
-            br_if 2
-            br 1
+    local.get $value
+    i32.eqz
+    if
     ;; 4 |     match value:
-            unreachable
-          end
-          i32.const 7
-          return
-        end
+      i32.const 7
+      local.set $value
+    ;; 6 |         1 => 8
+    else
+      local.get $value
+      i32.const 1
+      i32.eq
+      if
+    ;; 4 |     match value:
         i32.const 8
-        return
+        local.set $value
+      else
+        i32.const 9
+        local.set $value
       end
-      i32.const 9
-      return
     end
     local.get $value
   )
-  (func $text (param $value.0 i32) (param $value.1 i32) (result i32) (local $t2 i32) (local $t1 i32) (local $t0 i32)
-    ;; 10 |     match value:
-    block
-      block
-        block
-          block
-            block
+  (func $text (param $value.0 i32) (param $value.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 11 |         "first" => 7
-              local.get $value.0
-              local.get $value.1
-              i32.const 231 ;; &"first"
-              i32.const 5
-              drop
-              local.set $t0
-              local.set $t1
-              local.tee $t2
-              local.get $t1
-              i32.const 5
-              i32.eq
-              local.set $t1
-              local.get $t0
-              local.get $t1
-              select
-              local.set $t2
-              local.get $t1
-              local.get $t2
-              i32.load $heap align=1
-              i32.const 1936877926
-              i32.eq
-              i32.and
-              local.get $t2
-              i32.load $heap offset=1 align=1
-              i32.const 1953722985
-              i32.eq
-              i32.and
-              if
-                br 1
-              else
-    ;; 12 |         "second" => 8
-                local.get $value.0
-                local.get $value.1
-                i32.const 236 ;; &"second"
-                i32.const 6
-                drop
-                local.set $value.1
-                local.set $t0
-                local.tee $t1
-                local.get $t0
-                i32.const 6
-                i32.eq
-                local.set $t0
-                local.get $value.1
-                local.get $t0
-                select
-                local.set $t1
-                local.get $t0
-                local.get $t1
-                i32.load $heap align=1
-                i32.const 1868785011
-                i32.eq
-                i32.and
-                local.get $t1
-                i32.load $heap offset=2 align=1
-                i32.const 1684959075
-                i32.eq
-                i32.and
-                if
-                  br 3
-                else
-                  br 4
-                end
-    ;; 11 |         "first" => 7
-              end
-    ;; 10 |     match value:
-              unreachable
-            end
-            i32.const 7
-            local.set $value.1
-            br 2
-          end
-          i32.const 8
-          local.set $value.1
-          br 1
-        end
-        i32.const 9
-        local.set $value.1
-        br 0
-      end
-      local.get $value.0
-      call $rt:release_ref
-    end
     local.get $value.1
+    i32.const 5
+    i32.eq
+    local.set $t0
+    local.get $value.0
+    i32.const 231 ;; &"first"
+    local.get $t0
+    select
+    local.set $t1
+    local.get $t0
+    local.get $t1
+    i32.load $heap
+    i32.const 1936877926
+    i32.eq
+    i32.and
+    local.get $t1
+    i32.load $heap offset=1
+    i32.const 1953722985
+    i32.eq
+    i32.and
+    if
+    ;; 10 |     match value:
+      i32.const 7
+      local.set $t0
+    ;; 12 |         "second" => 8
+    else
+      local.get $value.1
+      i32.const 6
+      i32.eq
+      local.set $t1
+      local.get $value.0
+      i32.const 236 ;; &"second"
+      local.get $t1
+      select
+      local.set $t0
+      local.get $t1
+      local.get $t0
+      i32.load $heap
+      i32.const 1868785011
+      i32.eq
+      i32.and
+      local.get $t0
+      i32.load $heap offset=2
+      i32.const 1684959075
+      i32.eq
+      i32.and
+      if
+    ;; 10 |     match value:
+        i32.const 8
+        local.set $t0
+      else
+        i32.const 9
+        local.set $t0
+      end
+    end
+    local.get $value.0
+    call $rt:release_ref
+    local.get $t0
   )
 )

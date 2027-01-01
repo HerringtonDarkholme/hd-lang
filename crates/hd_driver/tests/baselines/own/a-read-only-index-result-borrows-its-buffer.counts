@@ -55,7 +55,7 @@ fn after_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
 >   release *mut app.main.Names (last use)
 >   release *mut app.main.Names (last use)
     alias.second = "fresh"
->   release counted reference (overwritten)
+>   release string (overwritten)
     churn := alias.first + "!"
     println(churn)
     if *seen.text == "beta": 100 else: 1000
@@ -124,7 +124,7 @@ fn after_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
 >   release *mut app.main.Names (last use)
 >   release *mut app.main.Names (last use)
     alias.second = "fresh"
->   release counted reference (overwritten)
+>   release string (overwritten)
     churn := alias.first + "!"
     println(churn)
     if *seen.text == "beta": 100 else: 1000
@@ -186,7 +186,7 @@ fn after_alias(source: *mut Names, alias: *mut Names) -> usize $ Console:
 >   retain app.main.Names [first.0, second.0] (stored)
 >   release *mut app.main.Names (last use)
     alias.second = "fresh"
->   release counted reference (overwritten)
+>   release string (overwritten)
     churn := alias.first + "!"
     println(churn)
 >   release string (last use)

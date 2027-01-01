@@ -3,11 +3,10 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $noisy (param $c i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32)
-    ;; 22 |     match c:
-    block
     ;; 23 |         .Red =>
-      local.get $c
-      br_if 0
+    local.get $c
+    i32.eqz
+    if (result i32)
     ;; 24 |             println("red")
       i32.const 364 ;; &"red"
       i32.const 3
@@ -16,67 +15,50 @@
       call $"println[string]"
     ;; 22 |     match c:
       i32.const 1
-      return
+    else
+      i32.const 0
     end
-    i32.const 0
   )
   (func $pick (param $c i32) (param $k i32) (result i32)
-    ;; 29 |     match c:
-    block
     ;; 30 |         .Red => k
-      local.get $c
-      br_if 0
-      local.get $k
+    local.get $c
+    i32.eqz
+    if (result i32)
     ;; 29 |     match c:
-      return
+      local.get $k
+    else
+      i32.const 0
     end
-    i32.const 0
   )
   (func $spread (param $c i32) (result i32)
-    ;; 40 |     match c:
-    local.get $c
     ;; 41 |         .Red => 1000000
-    i32.const 2
-    i32.shl
     i32.const 340 ;; &bytes[24]
+    local.get $c
+    i64.extend_i32_u
+    i64.const 4
+    i64.mul
+    i32.wrap_i64
     i32.add
     i32.load $heap
   )
-  (func $width (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (result i32)
-    ;; 34 |     match s:
-    block
-      block
-        block
+  (func $width (param $s.0 i32) (param $s.1 i32) (param $s.2 i32) (result i32) (local $t0 i32)
     ;; 35 |         .Dot => 0
-          block
-            block
-              block
-                local.get $s.0
-                i32.eqz
-                br_if 3
-                local.get $s.0
-                i32.const 1
-                i32.eq
-                br_if 0
-                br 1
-              end
-              br 3
-            end
-    ;; 37 |         .Box(w, _) => w
-            local.get $s.1
-    ;; 35 |         .Dot => 0
-            return
-          end
-    ;; 34 |     match s:
-        end
-        i32.const 0
-        return
-      end
+    local.get $s.0
+    i32.eqz
+    if
+    else
+      local.get $s.0
+      i32.const 1
+      i32.eq
+      if (result i32)
     ;; 36 |         .Line(n) => n
-      local.get $s.1
+        local.get $s.1
     ;; 34 |     match s:
-      return
+      else
+        local.get $s.1
+      end
+      local.set $t0
     end
-    unreachable
+    local.get $t0
   )
 )

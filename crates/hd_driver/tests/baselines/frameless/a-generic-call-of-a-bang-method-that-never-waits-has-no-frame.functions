@@ -2,6 +2,7 @@
 == @build: dev
 std/console/println#0 [string]
 std/rt.alloc/init_classes#0
+std/rt.alloc/grown#0
 std/rt.bytes/write_signed_sized#0
 std/rt.alloc/release_acyclic#0
 app/main/main#0
@@ -12,14 +13,13 @@ std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/text/impl StringBuilder.value_new#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
-std/rt.alloc/extend#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0

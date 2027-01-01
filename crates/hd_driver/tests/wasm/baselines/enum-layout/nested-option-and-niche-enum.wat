@@ -12,50 +12,35 @@
     i32.const 1
     local.get $x
   )
-  (func $read_a_ref (param $a i32) (result i32) (local $y i32)
-    ;; 28 |     match a:
-    block
-      block
-        block
-          block
+  (func $read_a_ref (param $a i32) (result i32) (local $t0 i32)
     ;; 29 |         .Maybe(.Some(x)) => x
-            local.get $a
-            i32.load $heap
-            local.set $y
-            block
-              block
-                block
-                  local.get $y
-                  i32.eqz
-                  br_if 4
-                  local.get $y
-                  i32.const 2
-                  i32.eq
-                  br_if 0
-                  br 1
-                end
+    local.get $a
+    i32.load $heap
+    local.tee $t0
+    i32.eqz
+    if
+    ;; 28 |     match a:
+      i32.const 1
+      local.set $a
+    ;; 29 |         .Maybe(.Some(x)) => x
+    else
+      local.get $t0
+      i32.const 2
+      i32.lt_u
+      if
+        local.get $a
+        i32.load $heap offset=4
+    ;; 28 |     match a:
+        local.set $a
     ;; 31 |         .Must(y) => y
-                local.get $a
-                i32.load $heap offset=4
-                local.set $y
-    ;; 29 |         .Maybe(.Some(x)) => x
-                br 4
-              end
-              local.get $a
-              i32.load $heap offset=4
-              local.set $y
-              br 1
-            end
+      else
+        local.get $a
+        i32.load $heap offset=4
     ;; 28 |     match a:
-            unreachable
-          end
-          br 2
-        end
-        i32.const 1
-        return
+        local.set $a
       end
     end
-    local.get $y
+    local.get $a
   )
   (func $load (param $slot i32) (result i32 i32)
     ;; 40 |     slot[0]
@@ -68,124 +53,87 @@
     i32.load $heap offset=4
   )
   (func $read_a (param $a.0 i32) (param $a.1 i32) (result i32)
-    ;; 22 |     match a:
-    block
-      block
-        block
-          block
     ;; 23 |         .Maybe(.Some(x)) => x
-            block
-              block
-                block
-                  local.get $a.0
-                  i32.eqz
-                  br_if 4
-                  local.get $a.0
-                  i32.const 2
-                  i32.eq
-                  br_if 0
-                  br 1
-                end
-                br 4
-              end
-              br 1
-            end
+    local.get $a.0
+    i32.eqz
+    if
     ;; 22 |     match a:
-            unreachable
-          end
-          br 2
-        end
-        i32.const 1
-        return
+      i32.const 1
+      local.set $a.0
+    ;; 23 |         .Maybe(.Some(x)) => x
+    else
+      local.get $a.0
+      i32.const 2
+      i32.lt_u
+      if
+        local.get $a.1
+    ;; 22 |     match a:
+        local.set $a.0
+      else
+        local.get $a.1
+        local.set $a.0
       end
     end
-    local.get $a.1
+    local.get $a.0
   )
   (func $twice (param $v.0 i32) (param $v.1 i32) (result i32)
-    ;; 13 |     match v:
-    block
-      block
-        block
-          block
     ;; 14 |         .Some(.Some(x)) => x
-            block
-              local.get $v.0
-              i32.eqz
-              br_if 2
-              local.get $v.0
-              i32.const 2
-              i32.eq
-              br_if 3
-              br 1
-            end
+    local.get $v.0
+    i32.eqz
+    if
     ;; 13 |     match v:
-            unreachable
-          end
-          br 2
-        end
-        i32.const 1
-        return
+      i32.const 1
+      local.set $v.0
+    ;; 14 |         .Some(.Some(x)) => x
+    else
+      local.get $v.0
+      i32.const 2
+      i32.lt_u
+      if
+        local.get $v.1
+    ;; 13 |     match v:
+        local.set $v.0
+      else
+        i32.const 0
+        local.set $v.0
       end
-      i32.const 0
-      return
     end
-    local.get $v.1
+    local.get $v.0
   )
-  (func $store (param $slot i32) (param $v.0 i32) (param $v.1 i32) (local $size i32) (local $t1 i32) (local $t0 i32)
+  (func $store (param $slot i32) (param $v.0 i32) (param $v.1 i32) (local $size'1 i32) (local $size'2 i32)
     ;; 37 |     slot.push(v)
-    block
-      block
-        block
-          local.get $slot
-          call $"impl[T] List[T].len[i32??]"
-          local.set $size
-          local.get $slot
-          call $"impl[T] Buffer[T].capacity[i32??]"
-          local.set $t0
-          i32.const 0
-          local.set $t1
-          local.get $t0
-          local.get $size
-          i32.le_u
-          if
-            local.get $slot
-            i32.const 1
-            call_indirect $table0 (param i32)
-            i32.const 0
-            local.set $t0
-          end
-          local.get $slot
-          local.get $size
-          call $"impl[T] Buffer[T].at[i32??]"
-          local.set $t0
-          i32.const 0
-          local.set $t1
-          local.get $t0
-          local.get $v.0
-          i32.store $heap
-          local.get $t0
-          local.get $v.1
-          i32.store $heap offset=4
-          local.get $size
-          i32.const -2
-          i32.gt_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $size
-          i32.const 1
-          i32.add
-          local.set $v.0
-          local.get $slot
-          i32.load $heap offset=8
-          local.set $v.1
-          local.get $slot
-          local.get $v.0
-          i32.store $heap offset=8
-          br 0
-        end
-      end
+    local.get $slot
+    call $"impl[T] List[T].len[i32??]"
+    local.tee $size'1
+    local.get $slot
+    call $"impl[T] Buffer[T].capacity[i32??]"
+    i32.ge_u
+    if
+      local.get $slot
+      i32.const 0
+      call_indirect $table0 (param i32)
     end
+    local.get $slot
+    local.get $size'1
+    call $"impl[T] Buffer[T].at[i32??]"
+    local.tee $size'2
+    local.get $v.0
+    i32.store $heap
+    local.get $size'2
+    local.get $v.1
+    i32.store $heap offset=4
+    local.get $size'1
+    local.tee $size'2
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $slot
+    local.get $size'2
+    i32.const 1
+    i32.add
+    i32.store $heap offset=8
   )
 )

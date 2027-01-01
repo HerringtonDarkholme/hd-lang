@@ -10,9 +10,8 @@
     ;; 8 |         return true
       i32.const 1
       return
-    ;; 7 |     if n == 0:
-    end
     ;; 9 |     odd(n - 1)
+    end
     local.get $n
     i64.const -9223372036854775807
     i64.lt_s
@@ -49,15 +48,13 @@
   (func $odd (param $n i64) (result i32)
     ;; 12 |     if n == 0:
     local.get $n
-    i64.const 0
-    i64.eq
+    i64.eqz
     if
     ;; 13 |         return false
       i32.const 0
       return
-    ;; 12 |     if n == 0:
-    end
     ;; 14 |     return even(n - 1)
+    end
     local.get $n
     i64.const -9223372036854775807
     i64.lt_s
@@ -69,9 +66,6 @@
     i64.const 1
     i64.sub
     call $even
-    return
-    ;; 12 |     if n == 0:
-    unreachable
   )
 )
 == @build: release
@@ -84,9 +78,8 @@
     ;; 8 |         return true
       i32.const 1
       return
-    ;; 7 |     if n == 0:
-    end
     ;; 9 |     odd(n - 1)
+    end
     local.get $n
     i64.const 1
     i64.sub
@@ -94,23 +87,17 @@
   )
   (func $countdown (param $n i64)
     ;; 17 |     if n > 0:
-    loop
-      local.get $n
-      i64.const 0
-      i64.gt_s
-      if
+    local.get $n
+    i64.const 0
+    i64.gt_s
+    if
     ;; 18 |         countdown(n - 1)
-        local.get $n
-        i64.const 1
-        i64.sub
-        local.set $n
-        br 1
+      local.get $n
+      i64.const 1
+      i64.sub
+      call $countdown
     ;; 17 |     if n > 0:
-      end
-    ;; (no span)
-      return
     end
-    unreachable
   )
   (func $odd (param $n i64) (result i32)
     ;; 12 |     if n == 0:
@@ -120,9 +107,8 @@
     ;; 13 |         return false
       i32.const 0
       return
-    ;; 12 |     if n == 0:
-    end
     ;; 14 |     return even(n - 1)
+    end
     local.get $n
     i64.const 1
     i64.sub

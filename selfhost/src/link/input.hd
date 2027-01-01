@@ -37,12 +37,8 @@ pub struct Input:
     ## (`pkg.emit.direct`).
     pub native: bool = false
     pub optimized: bool = false
-    ## What an optimized build for this engine wants (`Settings` of
-    ## `pkg.wasm_opt.module`): a count's fast path in place, and a sum for a
-    ## float times 2.0, and the loops of functions that are entered only a few
-    ## times in functions of their own.
-    pub inline_counts: bool = false
-    pub double: bool = false
+    ## Whether the loops of functions that are entered only a few times go in
+    ## functions of their own (`Settings` of `pkg.wasm_opt.module`).
     pub reenters: bool = false
     ## Whether the names of the functions go in the compact section.
     pub release: bool = false

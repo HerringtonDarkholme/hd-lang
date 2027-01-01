@@ -8,10 +8,9 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $alignment i32) (local $t0 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t1 i32) (local $destination i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $width i32) (local $destination i32) (local $t0 i32) (local $result.1 i32) (local $value i64) (local $remaining i64)
     ;; 20 |     let empty: List[i64] = List.new()
     global.get $stack
     global.get $stack_limit
@@ -27,18 +26,129 @@
     i32.sub
     local.tee $t0
     global.set $stack
+    local.get $t0
+    i64.const 0
+    i64.store $heap offset=24
+    local.get $t0
     i32.const 8
-    local.set $alignment
-    block
-      block
-        br 1
+    i32.store $heap offset=32
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=36
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=40
+    ;; 21 |     println("${fold(&empty)}")
+    local.get $t0
+    i32.const 32
+    i32.add
+    call $fold
+    local.tee $value
+    local.get $t0
+    i32.const 32
+    i32.add
+    call $"impl[T] Drop for Buffer[T].drop[i64]"
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value
+    end
+    call $unsigned_width
+    local.get $value
+    i64.const 0
+    i64.lt_s
+    i32.add
+    local.tee $width
+    local.tee $result.1
+    i32.const 24 ;; &""
+    local.set $destination
+    if
+      local.get $result.1
+      i32.const 0
+      call $rt:new
+      local.set $destination
+    end
+    local.get $value
+    i64.const 0
+    i64.lt_s
+    if (result i64)
+      i64.const 0
+      local.get $value
+      i64.const 1
+      i64.add
+      i64.sub
+      i64.const 1
+      i64.add
+    else
+      local.get $value
+    end
+    local.set $remaining
+    local.get $destination
+    local.get $width
+    i32.add
+    local.set $width
+    loop
+      local.get $width
+      i32.const 1
+      i32.sub
+      local.tee $width
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
+    end
+    local.get $value
+    i64.const 0
+    i64.lt_s
+    if
+      local.get $destination
+      i32.const 45
+      i32.store8 $heap
+    end
+    local.get $destination
+    local.get $result.1
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
+    ;; 22 |     let mut some: List[i64] = List.new()
+    local.get $destination
+    if
+      local.get $destination
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $destination
+        call $rt:release_known
       end
     end
+    ;; 20 |     let empty: List[i64] = List.new()
     local.get $t0
     i64.const 0
     i64.store $heap
+    ;; 22 |     let mut some: List[i64] = List.new()
     local.get $t0
-    local.get $alignment
+    i32.const 8
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -46,273 +156,140 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=16
-    ;; 21 |     println("${fold(&empty)}")
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $fold
-    local.get $t0
-    i32.const 8
-    i32.add
-    call $"impl[T] Drop for Buffer[T].drop[i64]"
-    local.tee $value'1
-    local.tee $value'2
-    local.tee $value'3
-    i64.const 0
-    i64.lt_s
-    if (result i64)
-      i64.const 0
-      local.get $value'3
-      i64.const 1
-      i64.add
-      i64.sub
-      i64.const 1
-      i64.add
-    else
-      local.get $value'3
-    end
-    call $unsigned_width
-    local.get $value'2
-    i64.const 0
-    i64.lt_s
-    i32.add
-    local.tee $alignment
-    local.tee $t1
-    i32.const 24 ;; &""
-    local.set $destination
-    if
-      local.get $t1
-      i32.const 0
-      call $rt:new
-      local.set $destination
-    end
-    local.get $value'1
-    i64.const 0
-    i64.lt_s
-    if (result i64)
-      i64.const 0
-      local.get $value'1
-      i64.const 1
-      i64.add
-      i64.sub
-      i64.const 1
-      i64.add
-    else
-      local.get $value'1
-    end
-    local.set $value'2
-    local.get $destination
-    local.get $alignment
-    i32.add
-    local.set $alignment
-    block
-      loop
-        local.get $alignment
-        i32.const 1
-        i32.sub
-        local.tee $alignment
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
-        i64.eqz
-        br_if 1
-        br 0
-      end
-    end
-    local.get $value'1
-    i64.const 0
-    i64.lt_s
-    if
-      local.get $destination
-      i32.const 45
-      i32.store8 $heap
-    end
-    local.get $destination
-    local.get $t1
-    local.get $provider0
-    local.get $provider0.vtable
-    call $"println[string]"
-    ;; 22 |     let mut some: List[i64] = List.new()
-    local.get $destination
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $destination
-      call $rt:release_known
-    end
-    i32.const 8
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
-    ;; 20 |     let empty: List[i64] = List.new()
-    local.get $t0
-    i64.const 0
-    i64.store $heap offset=24
-    local.get $t0
-    ;; 22 |     let mut some: List[i64] = List.new()
-    local.get $alignment
-    ;; 20 |     let empty: List[i64] = List.new()
-    i32.store $heap offset=32
-    ;; 22 |     let mut some: List[i64] = List.new()
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=36
-    local.get $t0
-    i32.const 0
-    i32.store $heap offset=40
     ;; 23 |     some.push(1)
     local.get $t0
-    i32.load $heap offset=40
-    local.set $alignment
+    i32.load $heap offset=16
+    local.tee $width
     local.get $t0
-    i32.load $heap offset=36
-    local.get $alignment
-    i32.le_u
+    i32.load $heap offset=12
+    i32.ge_u
     if
       local.get $t0
-      i32.const 32
+      i32.const 8
       i32.add
       i32.const 0
       call_indirect $table0 (param i32)
     end
     local.get $t0
-    i32.load $heap offset=32
-    local.get $alignment
+    i32.load $heap offset=8
+    local.get $width
     i32.const 8
     i32.mul
     i32.add
     i64.const 1
     i64.store $heap
     local.get $t0
-    local.get $alignment
+    local.get $width
     i32.const 1
     i32.add
-    i32.store $heap offset=40
+    i32.store $heap offset=16
     ;; 24 |     some.push(2)
     local.get $t0
-    i32.load $heap offset=40
-    local.set $alignment
+    i32.load $heap offset=16
+    local.tee $width
     local.get $t0
-    i32.load $heap offset=36
-    local.get $alignment
-    i32.le_u
+    i32.load $heap offset=12
+    i32.ge_u
     if
       local.get $t0
-      i32.const 32
+      i32.const 8
       i32.add
       i32.const 0
       call_indirect $table0 (param i32)
     end
     local.get $t0
-    i32.load $heap offset=32
-    local.get $alignment
+    i32.load $heap offset=8
+    local.get $width
     i32.const 8
     i32.mul
     i32.add
     i64.const 2
     i64.store $heap
     local.get $t0
-    local.get $alignment
+    local.get $width
     i32.const 1
     i32.add
-    i32.store $heap offset=40
+    i32.store $heap offset=16
     ;; 25 |     println("${fold(&some)}")
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $fold
+    local.tee $value
     local.get $t0
-    i32.const 32
+    i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[i64]"
-    local.tee $value'1
-    local.tee $value'2
-    local.tee $value'3
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'3
+      local.get $value
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'3
+      local.get $value
     end
     call $unsigned_width
-    local.get $value'2
+    local.get $value
     i64.const 0
     i64.lt_s
     i32.add
-    local.tee $alignment
-    local.tee $t1
+    local.tee $width
+    local.tee $result.1
     i32.const 24 ;; &""
     local.set $destination
     if
-      local.get $t1
+      local.get $result.1
       i32.const 0
       call $rt:new
       local.set $destination
     end
-    local.get $value'1
+    local.get $value
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'1
+      local.get $value
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'1
+      local.get $value
     end
-    local.set $value'2
+    local.set $remaining
     local.get $destination
-    local.get $alignment
+    local.get $width
     i32.add
-    local.set $alignment
-    block
-      loop
-        local.get $alignment
-        i32.const 1
-        i32.sub
-        local.tee $alignment
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    local.set $width
+    loop
+      local.get $width
+      i32.const 1
+      i32.sub
+      local.tee $width
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $value'1
+    local.get $value
     i64.const 0
     i64.lt_s
     if
@@ -321,17 +298,21 @@
       i32.store8 $heap
     end
     local.get $destination
-    local.get $t1
+    local.get $result.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 20 |     let empty: List[i64] = List.new()
     local.get $destination
-    global.get $heap_floor
-    i32.ge_u
     if
       local.get $destination
-      call $rt:release_known
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $destination
+        call $rt:release_known
+      end
     end
     local.get $t0
     i32.const 48
@@ -346,7 +327,7 @@
     local.get $x
     i64.add
   )
-  (func $fold (param $xs i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $fold (param $xs i32) (result i64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $s i64)
     ;; 14 |     let mut s: i64 = 7
     i64.const 7
     local.set $s
@@ -357,21 +338,20 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    block
-      loop
+    loop
+      local.get $t1
+      local.get $t0
+      i32.lt_u
+      if
         local.get $t1
-        local.get $t0
-        i32.ge_u
-        br_if 1
-        local.get $t1
-        local.tee $value
+        local.tee $t2
         i32.const 1
         i32.add
         local.set $t1
     ;; 16 |         s = mix(s, xs[i])
         local.get $s
         local.get $xs
-        local.get $value
+        local.get $t2
         i32.const 8
         i32.mul
         i32.add
@@ -379,10 +359,10 @@
         call $mix
         local.set $s
     ;; 15 |     for i in 0..xs.len():
-        br 0
+        br 1
+    ;; 14 |     let mut s: i64 = 7
       end
     end
-    ;; 17 |     s
     local.get $s
   )
 )

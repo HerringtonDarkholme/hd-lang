@@ -22,7 +22,7 @@ fn helper!() -> string:
 >   release counted reference (last use)
     let mut sink = Sink { text: "" }
     sink() = "helper"
->   release counted reference (overwritten)
+>   release string (overwritten)
     text_of(&sink)
 
 @inline(.Never)
@@ -36,7 +36,7 @@ pub fn main!() -> void $ Console:
 > app/main/main
 >   release Suspend[string] (last use)
     sink() = "kept"
->   release counted reference (overwritten)
+>   release string (overwritten)
     println(sink.text)
     _ := helper()
 
@@ -46,14 +46,12 @@ fn pause!() -> void:
 > app/main/pause
 >   release counted reference (last use)
 > app/main/pause
->   retain counted reference (stored)
-> app/main/pause
 >   release Suspend[()] (last use)
 > app/main/pause
 >   release counted reference (last use)
     step!()
 >   retain counted reference (stored)
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[()] (cancelled)

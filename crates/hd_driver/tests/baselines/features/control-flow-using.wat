@@ -14,7 +14,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $"impl Disposable for Res.dispose" (param $self'1 i32) (local $self'2 i32) (local $value.0 i32) (local $size i32) (local $t0 i32)
+  (func $"impl Disposable for Res.dispose" (param $self'1 i32) (local $value.0 i32) (local $size i32) (local $self'2 i32) (local $self'3 i32)
     ;; 16 |         self.log.push(self.name)
     local.get $self'1
     i32.load $heap offset=8
@@ -31,53 +31,55 @@
     end
     local.get $self'1
     i32.load $heap
+    local.tee $value.0
     local.get $self'1
     i32.load $heap offset=4
     local.set $self'1
-    local.tee $value.0
+    local.tee $self'3
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $value.0
+      local.get $self'3
       call $retain
     end
     local.get $self'2
+    local.set $self'3
+    local.get $self'2
     i32.load $heap offset=8
-    local.set $size
+    local.tee $size
     local.get $self'2
     i32.load $heap offset=4
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
-      local.get $self'2
+      local.get $self'3
       i32.const 0
       call_indirect $table0 (param i32)
     end
-    local.get $self'2
+    local.get $self'3
     i32.load $heap
     local.get $size
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t0
+    local.tee $self'2
     local.get $value.0
     i32.store $heap
-    local.get $t0
+    local.get $self'2
     local.get $self'1
     i32.store $heap offset=4
-    local.get $self'2
+    local.get $self'3
     local.get $size
     i32.const 1
     i32.add
     i32.store $heap offset=8
-    local.get $self'2
+    local.get $self'3
     if
-      local.get $self'2
+      local.get $self'3
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $self'2
+        local.get $self'3
         call $rt:release_known
       end
     end
@@ -95,10 +97,9 @@
         call $retain_known
       end
     end
-    local.get $a.1
-    ;; 20 |     using second = Res { name: b, log: log }
-    local.get $b.1
     ;; 21 |     first.name.len() + second.name.len()
+    local.get $a.1
+    local.get $b.1
     i32.add
     ;; 19 |     using first = Res { name: a, log: log }
     global.get $forbid
@@ -134,12 +135,7 @@
     local.get $log
     call $rt:release_known
   )
-  (func $by_ref (param $r i32) (result i32) (local $self.1 i32) (local $t0 i32) (local $t1 i32)
-    ;; 29 |     using held = r
-    local.get $r
-    ;; 30 |     held.name.len()
-    i32.load $heap offset=4
-    local.set $self.1
+  (func $by_ref (param $r i32) (result i32) (local $t0 i32) (local $self.1 i32) (local $t1 i32) (local $t2 i32)
     ;; 29 |     using held = r
     global.get $forbid
     i32.const 1
@@ -148,26 +144,33 @@
     local.get $r
     i32.load $heap offset=8
     local.tee $t0
+    ;; 30 |     held.name.len()
+    local.get $r
+    i32.load $heap offset=4
+    local.set $self.1
+    ;; 29 |     using held = r
+    local.tee $t1
     if
-      local.get $t0
+      local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t0
+        local.get $t1
         call $retain_known
       end
     end
     local.get $r
     i32.load $heap
+    local.tee $t1
     local.get $r
     i32.load $heap offset=4
     local.set $r
-    local.tee $t1
+    local.tee $t2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t2
       call $retain
     end
     local.get $t0
@@ -189,10 +192,9 @@
     i32.const -1
     i32.add
     global.set $forbid
-    ;; 30 |     held.name.len()
     local.get $self.1
   )
-  (func $per_round (param $log i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (local $t0 i32) (local $t1 i32)
+  (func $per_round (param $log i32) (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (local $size i32) (local $t0 i32)
     ;; 24 |     for x in xs:
     global.get $stack
     global.get $stack_limit
@@ -223,17 +225,17 @@
     local.get $t0
     local.get $xs.len
     i32.store $heap offset=20
-    block
-      loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
-        local.set $xs.buffer.ptr
-        local.tee $xs.buffer.capacity
-        i32.eqz
-        br_if 1
-        local.get $xs.buffer.capacity
+    loop
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
+      local.set $xs.buffer.ptr
+      local.tee $xs.buffer.capacity
+      local.set $xs.len
+      local.get $xs.buffer.capacity
+      if
+        local.get $xs.len
     ;; 25 |         using r = Res { name: x, log: log }
         local.get $log
         if
@@ -250,14 +252,13 @@
         i32.const 1
         i32.add
         global.set $forbid
-        local.set $xs.buffer.capacity
-        local.get $log
-        i32.load $heap offset=8
         local.set $xs.len
         local.get $log
+        i32.load $heap offset=8
+        local.tee $size
+        local.get $log
         i32.load $heap offset=4
-        local.get $xs.len
-        i32.le_u
+        i32.ge_u
         if
           local.get $log
           i32.const 0
@@ -265,18 +266,18 @@
         end
         local.get $log
         i32.load $heap
-        local.get $xs.len
+        local.get $size
         i32.const 8
         i32.mul
         i32.add
-        local.tee $t1
-        local.get $xs.buffer.capacity
-        i32.store $heap
-        local.get $t1
+        local.tee $xs.buffer.capacity
         local.get $xs.buffer.ptr
+        local.get $xs.buffer.capacity
+        local.get $xs.len
+        i32.store $heap
         i32.store $heap offset=4
         local.get $log
-        local.get $xs.len
+        local.get $size
         i32.const 1
         i32.add
         i32.store $heap offset=8
@@ -287,7 +288,7 @@
         local.get $log
         call $rt:release_known
     ;; 24 |     for x in xs:
-        br 0
+        br 1
       end
     end
     local.get $t0

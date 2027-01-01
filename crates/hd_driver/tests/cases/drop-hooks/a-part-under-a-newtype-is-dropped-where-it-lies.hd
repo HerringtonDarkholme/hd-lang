@@ -1,0 +1,107 @@
+# @dump: stdout
+# @build: std checked | std release checked
+# A value under a newtype runs the hook of each of its parts on that part, not
+# on what lies at the newtype's start: of a pair, of a value kept by address, of
+# an enum's payload, through two newtypes, and as a field of another value.
+use std.meta.inline
+use std.rt.Drop
+
+let gone: string = ""
+
+struct Part:
+    id: string
+
+impl !Copy for Part
+
+impl Drop for Part:
+    fn drop(&mut self) -> void:
+        gone = "${gone} ${self.id}"
+
+struct Pair:
+    name: string
+    part: Part
+
+impl !Copy for Pair
+
+struct Wide:
+    names: (string, string, string, string, string, string)
+    more: (string, string, string, string, string, string)
+    part: Part
+    last: string
+
+impl !Copy for Wide
+
+enum Either:
+    Nothing
+    Both(string, Part)
+
+impl !Copy for Either
+
+type Named(Pair)
+
+type Again(Named)
+
+type Broad(Wide)
+
+type Chosen(Either)
+
+struct Holder:
+    first: string
+    named: Named
+    chosen: Chosen
+
+impl !Copy for Holder
+
+@inline(.Never)
+fn pair(x: i32) -> Pair:
+    Pair { name: "name${x}", part: Part { id: "pair${x}" } }
+
+@inline(.Never)
+fn wide(x: i32) -> Wide:
+    s := "s${x}"
+    Wide {
+        names: (s, s, s, s, s, s),
+        more: (s, s, s, s, s, s),
+        part: Part { id: "wide${x}" },
+        last: s,
+    }
+
+@inline(.Never)
+fn both(x: i32) -> Either:
+    .Both("name${x}", Part { id: "both${x}" })
+
+@inline(.Never)
+fn named(x: i32) -> usize:
+    w := Named(pair(x))
+    Pair(w).name.len()
+
+@inline(.Never)
+fn again(x: i32) -> usize:
+    w := Again(Named(pair(x)))
+    Pair(Named(w)).name.len()
+
+@inline(.Never)
+fn broad(x: i32) -> usize:
+    w := Broad(wide(x))
+    Wide(w).last.len()
+
+@inline(.Never)
+fn chosen(x: i32) -> i32:
+    _w := Chosen(both(x))
+    x
+
+@inline(.Never)
+fn holder(x: i32) -> usize:
+    h := Holder { first: "first${x}", named: Named(pair(x)), chosen: Chosen(both(x)) }
+    h.first.len()
+
+pub fn main() -> void $ Console:
+    println("${named(1)}${gone}")
+    gone = ""
+    println("${again(2)}${gone}")
+    gone = ""
+    println("${broad(3)}${gone}")
+    gone = ""
+    println("${chosen(4)}${gone}")
+    gone = ""
+    println("${holder(5)}${gone}")

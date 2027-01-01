@@ -6,7 +6,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $same (param $right i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32) (local $left i32) (local $t0 i32)
+  (func $same (param $left.0 i32) (param $left.1 i32) (param $right.0 i32) (param $right.1 i32) (result i32) (local $t0 i32)
     ;; 7 |     left == right
     global.get $stack
     global.get $stack_limit
@@ -24,61 +24,55 @@
     global.set $stack
     local.get $t0
     i64.const 0
-    i64.store $heap
+    i64.store $heap offset=16
     local.get $t0
-    i32.const 8
-    i32.add
-    local.tee $left
-    local.get $right
-    i32.store $heap
-    local.get $left
-    local.get $t1
-    i32.store $heap offset=4
+    local.get $left.0
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $left.1
+    i32.store $heap offset=28
     local.get $t0
     i64.const 0
-    i64.store $heap offset=16
+    i64.store $heap
+    i32.const 1
+    local.set $left.0
+    local.get $t0
+    local.get $right.0
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $right.1
+    i32.store $heap offset=12
     local.get $t0
     i32.const 24
     i32.add
-    local.tee $right
-    local.get $t2
-    i32.store $heap
-    local.get $right
-    local.get $t3
-    i32.store $heap offset=4
-    block
-      local.get $left
-      local.get $right
-      call $"impl[T < UnionType] Eq for T by Structure.eq[i32 | string]"
-      local.set $t1
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t2
-      local.get $left
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T < UnionType] Eq for T by Structure.eq[i32 | string]"
+    local.set $left.1
+    i32.const 1
+    if
+      local.get $t0
+      i32.load $heap offset=24
+      local.tee $right.0
       if
-        local.get $left
-        i32.load $heap
-        local.get $left
-        i32.load $heap offset=4
-        local.set $left
+        local.get $right.0
         call $rt:release_ref
       end
-      i32.const 0
-      local.set $left
-      local.get $right
-      if
-        local.get $right
-        i32.load $heap
-        local.get $right
-        i32.load $heap offset=4
-        local.set $right
-        call $rt:release_ref
-      end
-      i32.const 0
-      local.set $right
     end
-    local.get $t1
+    local.get $left.0
+    if
+      local.get $t0
+      i32.load $heap offset=8
+      local.tee $left.0
+      if
+        local.get $left.0
+        call $rt:release_ref
+      end
+    end
+    i32.const 0
+    local.set $left.0
+    local.get $left.1
     local.get $t0
     i32.const 32
     i32.add

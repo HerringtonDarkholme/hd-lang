@@ -27,10 +27,10 @@
   )
   (func $write (param $n i32) (param $i i32) (param $s.0 i32) (param $s.1 i32) (local $t0 i32)
     ;; 24 |     n[i] = s
-    local.get $i
     local.get $n
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -64,10 +64,10 @@
   )
   (func $"impl Index[usize] for Names.index" (param $self i32) (param $key i32) (result i32)
     ;; 14 |         &self.items[key]
-    local.get $key
     local.get $self
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $key
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -81,10 +81,10 @@
   )
   (func $"impl IndexSet[usize, string] for Names.index_set" (param $self i32) (param $key i32) (param $value.0 i32) (param $value.1 i32) (local $t0 i32)
     ;; 18 |         self.items[key] = value
-    local.get $key
     local.get $self
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $key
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -118,9 +118,9 @@
   )
   (func $generic_first (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32)
     ;; 30 |     first(xs).len()
-    i32.const 0
     local.get $xs.len
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic
       unreachable

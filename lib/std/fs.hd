@@ -3272,9 +3272,9 @@ struct OsWriter[W]:
 struct OsTree:
     pass
 
-# `name`, whose C text is at `start`, as the file system has it.
-fn os_stored(at: &file.Directory, start: usize, name: string) -> string:
-    match file.stored_name(at.number, start):
+# `name`, whose C text is `raw`, as the file system has it.
+fn os_stored(at: &file.Directory, raw: &rt.Buffer[u8], name: string) -> string:
+    match file.stored_name(at.number, raw.at(0).address):
         .Some(found) => string::from_utf8(found).unwrap_or(name)
         .None => name
 
@@ -3288,16 +3288,15 @@ impl sandbox.Tree[file.Directory] for OsTree:
     # Cost: one system call for a directory, and two for anything else.
     fn look(&mut self, at: &file.Directory, name: string) -> sandbox.Look[file.Directory]:
         raw := file.c_path(name)
-        start := raw.at(0).address
         error := match file.open_directory(.Some(at.number), &raw):
-            .Ok(opened) => return .Dir(opened, os_stored(at, start, name))
+            .Ok(opened) => return .Dir(opened, os_stored(at, &raw, name))
             .Err(error) => error
         # A link is no directory to an open that follows none.
         if -error != file.ENOTDIR && -error != file.too_many_links():
             return if -error == file.ENOENT: .Missing else: .Failed(u32(-error))
-        match file.link_target_at(at.number, start):
+        match file.link_target_at(at.number, raw.at(0).address):
             .Ok(target) => .Link(string::from_utf8_lossy(target))
-            .Err(error) if -error == file.EINVAL => .Other(os_stored(at, start, name))
+            .Err(error) if -error == file.EINVAL => .Other(os_stored(at, &raw, name))
             .Err(error) if -error == file.ENOENT => .Missing
             .Err(error) => .Failed(u32(-error))
 

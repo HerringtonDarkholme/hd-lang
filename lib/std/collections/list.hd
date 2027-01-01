@@ -1486,7 +1486,7 @@ impl[T < Clone] List[T]:
             _ := previous
 
     ## Returns a new list of copies of the elements from index `start` up to
-    ## `end`.
+    ## `end`, or to the end of the list.
     ##
     ## # Panics
     ##
@@ -1496,8 +1496,9 @@ impl[T < Clone] List[T]:
     ##
     ## ```hd
     ## assert_equal([1, 2, 3, 4].slice(1, 3), [2, 3])
+    ## assert_equal([1, 2, 3, 4].slice(1), [2, 3, 4])
     ## ```
-    pub fn slice(&self, start: usize, end: usize) -> List[T]:
+    pub fn slice(&self, start: usize, end: usize = self.len) -> List[T]:
         if start > end || end > self.len:
             panic_with("index-out-of-bounds", "list slice out of bounds")
         self.cloned(start, end - start)
@@ -2342,12 +2343,13 @@ tests:
         assert_equal(units.len(), 1)
 
     it("growth sizing handles the address-space boundary without allocating"):
+        half := usize(1) << (8 * size_of::[usize]() - 1)
         for (current, minimum, expected) in [
             (0, 1, 4),
             (8, 9, 16),
             (8, 1000, 1000),
-            (0x80000000, 0x80000001, 0x80000001),
-            (0xfffffffe, 0xffffffff, 0xffffffff),
+            (half, half + 1, half + 1),
+            (half + (half - 2), half + (half - 1), half + (half - 1)),
         ]:
             assert_equal(growth_capacity(current, minimum), expected)
 

@@ -5,6 +5,7 @@ std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/rt.cycle/drain#0
 std/rt.cycle/suspect#0
+std/rt.alloc/grown#0
 std/rt.alloc/release_known#0
 std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
@@ -25,7 +26,6 @@ std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
-std/rt.alloc/extend#0
 std/rt.cycle/release#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -34,12 +34,10 @@ std/rt.cycle/collection_due#0
 std/rt.cycle/drop_root#0
 std/rt.cycle/mark#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [Result[string, app.main.IoError]]
 rt:dyn_trap
 rt:handle_slot#0
 rt:handle_slot#1
@@ -48,14 +46,13 @@ rt:hd:Files/open.drive
 rt:release_known
 rt:panic#0
 rt:panic_with
-rt:frame_ensure
+rt:frame
 rt:release_ref
 rt:cancel_child
 rt:panic#1
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
-rt:frame
 rt:entry_init
 rt:collect_poll
 rt:wake_mark
@@ -88,7 +85,7 @@ rt:dec#3
 rt:entry_poll
 rt:root_start
 rt:panic#7
-rt:alloc_class/5
+rt:alloc_class/4
 rt:host_cancel
 rt:free_class_loaded
 rt:memory_fill/0/0

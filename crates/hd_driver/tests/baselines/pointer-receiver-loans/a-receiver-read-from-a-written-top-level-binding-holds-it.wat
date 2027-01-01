@@ -7,102 +7,85 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $main (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $t3 i32)
     ;; 23 |     _ := source.text(replace)
-    block
-      i32.const 24 ;; &source
-      i32.const 4
-      i32.sub
-      i32.const 24 ;; &source
+    i32.const 24 ;; &source
+    i32.const 4
+    i32.sub
+    local.set $t0
+    i32.const 24 ;; &source
+    i32.load $heap
+    local.tee $t1
+    call $retain_known
+    i32.const 0
+    if
+      local.get $t2
       i32.load $heap
-      local.tee $t0
-      call $retain_known
-      local.get $t1
-      if
-        local.get $t1
-        i32.load $heap
-        local.tee $t2
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t1
-          call $loan_unshare
-        else
-          local.get $t1
-          local.get $t2
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-        local.get $t3
-        i32.const 65536
-        i32.sub
-        local.set $t3
-      end
-      local.tee $t1
-      i32.load $heap
-      local.tee $t2
+      local.tee $t3
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $t1
-        call $loan_share
-      else
-        local.get $t1
         local.get $t2
-        i32.const 65536
-        i32.add
-        i32.store $heap
-      end
-      local.get $t3
-      i32.const 65536
-      i32.add
-      local.set $t3
-      i32.const 344 ;; &vtable[replace#adapter]
-      local.set $t2
-      local.get $t0
-      local.get $t2
-      call $"impl Held.text"
-      local.set $t2
-      local.get $t1
-      if
-        local.get $t1
-        i32.load $heap
-        local.tee $t2
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t1
-          call $loan_unshare
-        else
-          local.get $t1
-          local.get $t2
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
+        call $loan_unshare
+      else
+        local.get $t2
         local.get $t3
         i32.const 65536
         i32.sub
-        local.set $t3
-        i32.const 0
-        local.set $t1
+        i32.store $heap
       end
-      call $rt:release_ref
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t2
-      local.get $t0
-      call $rt:release_known
-      i32.const 0
-      local.set $t0
     end
+    local.get $t0
+    local.set $t2
+    local.get $t0
+    i32.load $heap
+    local.tee $t3
+    i32.const 2031616
+    i32.and
+    i32.const 2031616
+    i32.eq
+    if
+      local.get $t0
+      call $loan_share
+    else
+      local.get $t0
+      local.get $t3
+      i32.const 65536
+      i32.add
+      i32.store $heap
+    end
+    local.get $t1
+    i32.const 344 ;; &vtable[replace#adapter]
+    call $"impl Held.text"
+    drop
+    local.set $t0
+    local.get $t2
+    if
+      local.get $t2
+      i32.load $heap
+      local.tee $t3
+      i32.const 2031616
+      i32.and
+      i32.const 2031616
+      i32.eq
+      if
+        local.get $t2
+        call $loan_unshare
+      else
+        local.get $t2
+        local.get $t3
+        i32.const 65536
+        i32.sub
+        i32.store $heap
+      end
+      i32.const 0
+      local.set $t2
+    end
+    local.get $t0
+    call $rt:release_ref
+    local.get $t1
+    call $rt:release_known
   )
 )

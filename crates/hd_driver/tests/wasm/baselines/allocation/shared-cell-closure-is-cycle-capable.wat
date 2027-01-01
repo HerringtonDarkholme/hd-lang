@@ -8,17 +8,15 @@
     i32.load $heap offset=4
     i32.load $heap
   )
-  (func $shared (param $seed i32) (result i32) (local $count i32)
-    block
-      ;; ...
+  (func $shared (param $seed i32) (result i32) (local $read.1'1 i32) (local $read.1'2 i32)
+    ;; ...
     ;; 8 |     read := fn() -> i32: count
-      local.get $count
-      call $retain_known
-      i32.const 5
-      local.get $count
-      local.set $seed
-      ;; ...
-    end
+    local.get $read.1'1
+    call $retain_known
+    i32.const 4
+    local.set $seed
+    local.get $read.1'1
+    local.set $read.1'2
     ;; ...
   )
 )

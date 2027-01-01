@@ -81,7 +81,10 @@ it("runs tests and durable steps", timeout=5minutes):
 it("stops a durable run that goes on with hd resume", timeout=5minutes):
     native()
     at := place!("waits", [("main.hd", program!("native_engine/waits.hd"))])
-    let mut run = held!(&at, ["--engine", "native", "--durable", "main.hd"], ["before"], rows=3)
+    # One whose program is a Wasm module, as those that hd 0.0.16 started: the program
+    # of a run on the machine's memory goes on with no engine but `native`.
+    how := ["--engine", "native", "--target", "wasm32", "--durable", "main.hd"]
+    let mut run = held!(&at, how, ["before"], rows=3)
     run.stop!()
     # Which engine goes on shows only here: both do the same.
     config := ".hd/runs/${run.id}/run.json"

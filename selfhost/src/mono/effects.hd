@@ -112,13 +112,7 @@ pub fn scanner[F < FnMut(u32) -> bool](
                         dead[k] = dead[k] || os_dead[k]
         .None => pass
     subs := subs_of(b)
-    Scanner {
-        asked,
-        guarded,
-        dead,
-        rows: buckets(b.sub_root.len(), &subs),
-        subs,
-    }
+    Scanner { asked, guarded, dead, rows: buckets(b.sub_root.len(), &subs), subs }
 
 impl Scanner:
     ## The requests of sub-body `own`, or with `.None` of every

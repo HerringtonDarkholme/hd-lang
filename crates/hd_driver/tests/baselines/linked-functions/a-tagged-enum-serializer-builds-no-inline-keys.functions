@@ -25,7 +25,6 @@ std/rt.memory/free_room#0
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/encoding.serde/lowercase_first#0
-std/encoding.json/WalkChecks.wide#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/encoding.json/push_escaped_from#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.CheckedFrame]
@@ -34,7 +33,6 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].begin_wr
 std/rt.scan/bytes_index_pair#0
 app/main/Shape.structure handle 1 1#1
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.meta.Facts]
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 app/main/derive Serialize for Shape.serialize#0 [std.encoding.json.TextWriter[std.encoding.json.ObservedText, std.encoding.json.CompactLayout]]
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter[P, L].end_variant#0 [std.encoding.json.ObservedText, std.encoding.json.CompactLayout]
@@ -201,8 +199,8 @@ std/text/searcher#0
 std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [(string, *std.meta.Inspectable)]
 std/encoding.serde/lowercase_name#0
 std/int_text_internal/write_decimal_large#0
-std/encoding.serde/uppercase_name#0
 std/encoding.serde/separated_variant_name#0
+std/encoding.serde/uppercase_name#0
 std/text/maximal_suffix#0
 std/int_text_internal/write_unsigned_decimal#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [(string, *std.meta.Inspectable)]
@@ -224,9 +222,9 @@ rt:panic#7
 rt:panic#8
 rt:panic#9
 rt:to_buf
-rt:panic#10
 rt:drop
 rt:new/class-2
+rt:panic#10
 rt:type_info#0
 rt:panic#11
 rt:type_info#1

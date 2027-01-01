@@ -2,16 +2,17 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $direct (param $buf i32) (local $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 v128) (local $t4 v128) (local $t5 v128) (local $t6 i32) (local $t7 f64)
+  (func $direct (param $buf i32) (local $i i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t3 v128) (local $t4 v128)
     ;; 17 |     while i < buf.len():
     local.get $buf
     i32.load $heap offset=8
     local.tee $t0
+    local.set $t1
     local.get $buf
     i32.load $heap
     local.tee $buf
-    local.set $t1
-    local.tee $t2
+    local.set $t2
+    local.get $t0
     i32.const 16
     i32.ge_u
     if
@@ -21,52 +22,48 @@
       f64.const 0x1p+0
       f64x2.splat
       local.set $t4
-      block
-        loop
-          local.get $buf
-          local.get $i
-          i32.const 8
-          i32.mul
-          i32.add
-          v128.load $heap
-          local.get $t3
-          f64x2.mul
-          local.get $t4
-          f64x2.add
-          local.set $t5
-          local.get $buf
-          local.get $i
-          i32.const 8
-          i32.mul
-          i32.add
-          local.get $t5
-          v128.store $heap
-          local.get $i
-          i32.const 2
-          i32.add
-          local.set $i
-          local.get $t2
-          i32.const 2
-          i32.sub
-          local.tee $t6
-          local.set $t2
-          local.get $t6
-          i32.const 2
-          i32.lt_u
-          br_if 1
-          br 0
-        end
+      loop
+        local.get $buf
+        local.get $i
+        i32.const 8
+        i32.mul
+        i32.add
+        local.get $buf
+        local.get $i
+        i32.const 8
+        i32.mul
+        i32.add
+        v128.load $heap
+        local.get $t3
+        f64x2.mul
+        local.get $t4
+        f64x2.add
+        v128.store $heap
+        local.get $i
+        i32.const 2
+        i32.add
+        local.set $i
+        local.get $t0
+        i32.const 2
+        i32.sub
+        local.tee $t0
+        i32.const 2
+        i32.ge_u
+        br_if 0
       end
     end
-    block
-      loop
-        local.get $i
-        local.get $t0
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $t1
+      i32.lt_u
+      if
     ;; 18 |         buf[i] = buf[i] * 0.5 + 1.0
-        local.get $t1
+        local.get $t2
+        local.get $i
+        i32.const 8
+        i32.mul
+        i32.add
+        local.get $t2
         local.get $i
         i32.const 8
         i32.mul
@@ -76,13 +73,6 @@
         f64.mul
         f64.const 0x1p+0
         f64.add
-        local.set $t7
-        local.get $t1
-        local.get $i
-        i32.const 8
-        i32.mul
-        i32.add
-        local.get $t7
         f64.store $heap
     ;; 19 |         i += 1
         local.get $i
@@ -90,16 +80,17 @@
         i32.add
         local.set $i
     ;; 17 |     while i < buf.len():
-        br 0
+        br 1
+    ;; 16 |     let mut i = 0
       end
     end
   )
   (func $put (param $buf i32) (param $i i32) (param $v f64)
     ;; 13 |     buf[i] = v
-    local.get $i
     local.get $buf
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable

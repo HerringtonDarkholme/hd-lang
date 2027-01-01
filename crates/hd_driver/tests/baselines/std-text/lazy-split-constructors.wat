@@ -5,77 +5,51 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $split_cursor (param $text.0 i32) (param $text.1 i32) (param $separator.0 i32) (param $separator.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i64) (local $t1 i32) (local $t0 i32)
+  (func $split_cursor (param $text.0 i32) (param $text.1 i32) (param $separator.0 i32) (param $separator.1'1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t5 i32) (local $separator.1'2 i32) (local $t2 i64)
     ;; 13 |     text.split(separator)
-    block
-      local.get $separator.1
-      i32.eqz
-      if
-        i32.const 0
-        i32.const 0
-        i32.const 0
-        i64.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 2
-        local.set $separator.1
-        local.set $t0
-        local.set $t1
-        local.set $t2
-        local.set $t3
-        local.set $t4
-        local.set $t5
-        br 1
-      end
-      local.get $separator.1
+    local.get $separator.1'1
+    i32.eqz
+    if
+      i32.const 2
+      local.set $separator.1'2
+    else
+      local.get $separator.1'1
       i32.const 1
       i32.eq
       if
+        local.get $separator.1'1
         i32.const 0
-        local.get $separator.1
-        i32.ge_u
+        i32.le_u
         if
           call $rt:panic
           unreachable
         end
         local.get $separator.0
         i32.load8_u $heap
-        local.tee $separator.1
-        local.get $separator.1
-        i64.extend_i32_u
-        i64.const 4294967295
-        i64.and
-        i32.wrap_i64
-        i32.const 0
-        i64.const 0
-        i32.const 0
-        i32.const 0
-        i32.const 3
-        local.set $separator.1
+        local.tee $separator.1'1
         local.set $t0
+        local.get $separator.1'1
         local.set $t1
+        i32.const 3
+        local.set $separator.1'2
+      else
+        local.get $separator.0
+        local.get $separator.1'1
+        i32.const 0
+        local.set $separator.0
+        call $searcher
         local.set $t2
+        local.set $separator.1'2
+        local.set $separator.1'1
         local.set $t3
         local.set $t4
+        local.tee $t1
+        i32.const 255
+        i32.and
+        local.set $t0
+        local.get $separator.1'1
         local.set $t5
-        br 1
       end
-      local.get $separator.0
-      i32.const 0
-      local.set $separator.0
-      local.get $separator.1
-      call $searcher
-      local.set $t2
-      local.set $separator.1
-      local.set $t0
-      local.set $t1
-      local.set $t3
-      local.tee $t4
-      i64.extend_i32_u
-      i64.const 255
-      i64.and
-      i32.wrap_i64
-      local.set $t5
     end
     local.get $separator.0
     global.get $heap_floor
@@ -86,13 +60,13 @@
     end
     local.get $text.0
     local.get $text.1
-    local.get $t5
-    local.get $t4
-    local.get $t3
-    local.get $t2
-    local.get $t1
     local.get $t0
-    local.get $separator.1
+    local.get $t1
+    local.get $t4
+    local.get $t2
+    local.get $t3
+    local.get $t5
+    local.get $separator.1'2
     i32.const 0
     i32.const 0
   )
@@ -102,18 +76,16 @@
     local.get $text.1
     i32.const 0
   )
-  (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)
+  (func $line_cursor (param $text.0 i32) (param $text.1 i32) (result i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 16 |     text.lines()
-    local.get $text.0
-    local.get $text.1
     i32.const 78 ;; &"\n"
     i32.load8_u $heap
-    local.tee $text.0
+    local.tee $t0
+    local.set $t1
     local.get $text.0
-    i64.extend_i32_u
-    i64.const 4294967295
-    i64.and
-    i32.wrap_i64
+    local.get $text.1
+    local.get $t1
+    local.get $t0
     i32.const 0
     i64.const 0
     i32.const 0

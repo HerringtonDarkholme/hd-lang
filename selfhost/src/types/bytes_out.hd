@@ -101,6 +101,13 @@ impl BytesOut:
         Simd::[u64, 2]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, self.at)
         self.at += 8
 
+    ## Two numbers of eight bytes, in one store.
+    @inline
+    pub fn pair(&mut self, a: u64, b: u64) -> void:
+        self.need(16)
+        Simd::[u64, 2]::splat(a).with_lane(1, b).bitcast::[u8, 16]().store(&mut self.bytes, self.at)
+        self.at += 16
+
     ## A length.
     pub fn len(&mut self, n: usize) -> void:
         self.u32(u32(n))

@@ -18,37 +18,36 @@
     local.get $n
     call $make
     local.set $n
-    local.set $t0
-    local.get $n
-    i32.const 1
-    i32.add
-    local.get $t0
+    local.tee $t0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $t0
       call $rt:release_ref
     end
+    local.get $n
+    i32.const 1
+    i32.add
   )
-  (func $named (param $n i32) (result i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
+  (func $named (param $n i32) (result i32) (local $t0 i32) (local $result.1 i32) (local $destination i32) (local $value'2 i64) (local $value'1 i64)
     ;; 39 |     Name("n${n}").width()
     local.get $n
     i64.extend_i32_s
     local.tee $value'1
-    local.tee $value'2
-    local.tee $value'3
+    local.set $value'2
+    local.get $value'1
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'3
+      local.get $value'1
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'3
+      local.get $value'1
     end
     call $unsigned_width
     local.get $value'2
@@ -59,19 +58,19 @@
     i32.const 1
     local.get $n
     i32.add
-    local.tee $t0
+    local.tee $result.1
     i32.const 280 ;; &""
-    local.set $t1
+    local.set $t0
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $t0
     end
-    local.get $t1
+    local.get $t0
     i32.const 110
     i32.store8 $heap
-    local.get $t1
+    local.get $t0
     i32.const 1
     i32.add
     local.set $destination
@@ -94,29 +93,27 @@
     local.get $n
     i32.add
     local.set $n
-    block
-      loop
-        local.get $n
-        i32.const 1
-        i32.sub
-        local.tee $n
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $n
+      i32.const 1
+      i32.sub
+      local.tee $n
+      local.get $value'2
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'2
+      i64.const 10
+      i64.div_u
+      local.tee $value'2
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     local.get $value'1
     i64.const 0
@@ -127,35 +124,39 @@
       i32.store8 $heap
     end
     local.get $t0
+    if
+      local.get $t0
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t0
+        call $rt:release_known
+      end
+    end
+    local.get $result.1
     i32.const 1
     i32.add
-    local.get $t1
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t1
-      call $rt:release_known
-    end
   )
-  (func $make (param $n i32) (result i32 i32) (local $value'1 i64) (local $value'2 i64) (local $value'3 i64) (local $t0 i32) (local $t1 i32) (local $destination i32)
+  (func $make (param $n i32) (result i32 i32) (local $t0 i32) (local $result.1 i32) (local $destination i32) (local $value'2 i64) (local $value'1 i64)
     ;; 15 |     Text { s: "x${n}" }
     local.get $n
     i64.extend_i32_s
     local.tee $value'1
-    local.tee $value'2
-    local.tee $value'3
+    local.set $value'2
+    local.get $value'1
     i64.const 0
     i64.lt_s
     if (result i64)
       i64.const 0
-      local.get $value'3
+      local.get $value'1
       i64.const 1
       i64.add
       i64.sub
       i64.const 1
       i64.add
     else
-      local.get $value'3
+      local.get $value'1
     end
     call $unsigned_width
     local.get $value'2
@@ -166,19 +167,19 @@
     i32.const 1
     local.get $n
     i32.add
-    local.tee $t0
+    local.tee $result.1
     i32.const 280 ;; &""
-    local.set $t1
+    local.set $t0
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t1
+      local.set $t0
     end
-    local.get $t1
+    local.get $t0
     i32.const 120
     i32.store8 $heap
-    local.get $t1
+    local.get $t0
     i32.const 1
     i32.add
     local.set $destination
@@ -201,29 +202,27 @@
     local.get $n
     i32.add
     local.set $n
-    block
-      loop
-        local.get $n
-        i32.const 1
-        i32.sub
-        local.tee $n
-        local.get $value'2
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $value'2
-        i64.const 10
-        i64.div_u
-        local.tee $value'2
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    loop
+      local.get $n
+      i32.const 1
+      i32.sub
+      local.tee $n
+      local.get $value'2
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $value'2
+      i64.const 10
+      i64.div_u
+      local.tee $value'2
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     local.get $value'1
     i64.const 0
@@ -233,8 +232,8 @@
       i32.const 45
       i32.store8 $heap
     end
-    local.get $t1
     local.get $t0
+    local.get $result.1
   )
   (func $param (param $t.s.0 i32) (param $t.s.1 i32) (result i32)
     ;; 30 |     t.size()
@@ -242,13 +241,19 @@
     i32.const 1
     i32.add
   )
-  (func $twice (param $n i32) (result i32) (local $t.s.0 i32)
+  (func $twice (param $n i32) (result i32) (local $t0 i32)
     ;; 25 |     let t = make(n)
     local.get $n
     call $make
     local.set $n
+    local.tee $t0
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $t0
+      call $rt:release_ref
+    end
     ;; 26 |     let a = t.size()
-    local.set $t.s.0
     local.get $n
     i32.const 1
     i32.add
@@ -256,13 +261,6 @@
     local.get $n
     i32.const 1
     i32.add
-    local.get $t.s.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t.s.0
-      call $rt:release_ref
-    end
     i32.add
   )
 )

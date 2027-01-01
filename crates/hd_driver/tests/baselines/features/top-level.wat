@@ -6,91 +6,89 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $init.init (local $remaining i64) (local $at'1 i32) (local $at'2 i32) (local $t0 i32) (local $t1 i32)
+  (func $init.init (local $result.1 i32) (local $t0 i32) (local $t1 i32) (local $at i32) (local $remaining i64)
     ;; 6 | greeting := "hello ${1}"
     i64.const 1
-    local.tee $remaining
     call $unsigned_width
-    local.set $at'1
+    local.set $at
     i32.const 6
-    local.get $at'1
+    local.get $at
     i32.add
-    local.tee $at'2
+    local.tee $t0
     i32.const 296 ;; &""
-    local.set $t0
+    local.set $result.1
     if
-      local.get $at'2
+      local.get $t0
       i32.const 0
       call $rt:new
-      local.set $t0
+      local.set $result.1
     end
-    local.get $t0
+    local.get $result.1
     i32.const 8303
     i32.store16 $heap offset=4 align=1
-    local.get $t0
+    local.get $result.1
     i32.const 1819043176
     i32.store $heap align=1
-    local.get $t0
+    local.get $result.1
     i32.const 6
     i32.add
-    local.get $at'1
+    i64.const 1
+    local.set $remaining
+    local.get $at
     i32.add
-    local.set $at'1
-    block
-      loop
-        local.get $at'1
-        i32.const 1
-        i32.sub
-        local.tee $at'1
-        local.get $remaining
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $remaining
-        i64.const 10
-        i64.div_u
-        local.tee $remaining
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    local.set $at
+    loop
+      local.get $at
+      i32.const 1
+      i32.sub
+      local.tee $at
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
     end
     i32.const 16 ;; &greeting
-    local.get $t0
+    local.get $result.1
     i32.store $heap
     i32.const 16 ;; &greeting
-    local.get $at'2
+    local.get $t0
     i32.store $heap offset=4
     ;; 8 | names := ["a${1}", "b"]
     i32.const 24 ;; &names
     call $alloc
-    local.tee $at'1
+    local.tee $at
     i32.const 1
     i32.store $heap
-    local.get $at'1
+    local.get $at
     i32.const 0
     i32.store $heap offset=4
-    local.get $at'1
+    local.get $at
     i32.const 8
     i32.add
-    local.set $at'1
+    local.set $t0
     i64.const 1
-    local.tee $remaining
     call $unsigned_width
-    local.set $at'2
+    local.set $at
     i32.const 1
-    local.get $at'2
+    local.get $at
     i32.add
-    local.tee $t0
+    local.tee $result.1
     i32.const 296 ;; &""
     local.set $t1
     if
-      local.get $t0
+      local.get $result.1
       i32.const 0
       call $rt:new
       local.set $t1
@@ -101,50 +99,50 @@
     local.get $t1
     i32.const 1
     i32.add
-    local.get $at'2
+    i64.const 1
+    local.set $remaining
+    local.get $at
     i32.add
-    local.set $at'2
-    block
-      loop
-        local.get $at'2
-        i32.const 1
-        i32.sub
-        local.tee $at'2
-        local.get $remaining
-        i64.const 10
-        i64.rem_u
-        i32.wrap_i64
-        i32.const 255
-        i32.and
-        i32.const 48
-        i32.add
-        i32.store8 $heap
-        local.get $remaining
-        i64.const 10
-        i64.div_u
-        local.tee $remaining
-        i64.eqz
-        br_if 1
-        br 0
-      end
+    local.set $at
+    loop
+      local.get $at
+      i32.const 1
+      i32.sub
+      local.tee $at
+      local.get $remaining
+      i64.const 10
+      i64.rem_u
+      i32.wrap_i64
+      i32.const 255
+      i32.and
+      i32.const 48
+      i32.add
+      i32.store8 $heap
+      local.get $remaining
+      i64.const 10
+      i64.div_u
+      local.tee $remaining
+      i64.const 0
+      i64.ne
+      br_if 0
     end
-    local.get $at'1
+    local.get $t0
     local.get $t1
     i32.store $heap
-    local.get $at'1
     local.get $t0
+    local.get $result.1
     i32.store $heap offset=4
-    local.get $at'1
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $at'2
+    local.tee $at
     i32.const 304 ;; &"b"
     i32.store $heap
-    local.get $at'2
+    local.get $at
     i32.const 1
     i32.store $heap offset=4
     i32.const 24 ;; &names
-    local.get $at'1
+    local.get $t0
     i32.store $heap
     i32.const 24 ;; &names
     i32.const 2
@@ -153,22 +151,20 @@
     i32.const 2
     i32.store $heap offset=8
   )
-  (func $copy_top (result i32 i32) (local $t1 i32) (local $t0 i32)
+  (func $copy_top (result i32 i32) (local $t0 i32)
     ;; 14 |     greeting
     i32.const 16 ;; &greeting
     i32.load $heap
+    local.tee $t0
     i32.const 16 ;; &greeting
     i32.load $heap offset=4
-    local.set $t0
-    local.tee $t1
+    local.get $t0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t1
+      local.get $t0
       call $retain
     end
-    local.get $t1
-    local.get $t0
   )
   (func $read_top (result i32)
     ;; 11 |     greeting.len() + names.len()

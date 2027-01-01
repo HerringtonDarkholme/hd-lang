@@ -8,146 +8,148 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $q.b.0 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $text.0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $offset i32) (local $l.a.1 i32) (local $l.a.0 i32) (local $result.1 i32) (local $r.a.1 i32) (local $result.0 i32) (local $t0 i32)
     ;; 17 |     q := Pair { a: "x" + "y", b: "z" + "w" }
     i32.const 2
     i32.const 0
     call $rt:new
-    local.tee $t0
-    local.tee $q.b.0
+    local.tee $l.a.1
     i32.const 120
     i32.store8 $heap
-    local.get $q.b.0
+    local.get $l.a.1
     i32.const 121
     i32.store8 $heap offset=1
     i32.const 2
     i32.const 0
     call $rt:new
-    local.tee $q.b.0
-    local.tee $t1
+    local.tee $l.a.0
     i32.const 122
     i32.store8 $heap
-    local.get $t1
+    local.get $l.a.0
     i32.const 119
     i32.store8 $heap offset=1
-    local.get $t0
     ;; 18 |     let (l, r) = dup(&q)
+    local.get $l.a.1
     i32.const 2
-    local.get $q.b.0
+    local.get $l.a.0
     i32.const 2
     call $dup'1
-    local.set $t1
-    local.set $text.0
+    local.set $result.1
+    local.set $offset
     drop
-    local.set $t2
+    local.set $r.a.1
     drop
-    local.set $t3
-    local.set $t4
-    ;; 17 |     q := Pair { a: "x" + "y", b: "z" + "w" }
+    local.set $result.0
+    local.set $t0
+    local.get $l.a.1
+    call $rt:release_ref
+    local.get $l.a.0
+    call $rt:release_ref
+    local.tee $l.a.0
     local.get $t0
-    ;; 18 |     let (l, r) = dup(&q)
-    call $rt:release_ref
-    local.get $q.b.0
-    call $rt:release_ref
+    local.get $r.a.1
     ;; 19 |     println("${l.a}${r.b}")
-    local.tee $t0
     i32.const 0
     call $rt:release_ref
     ;; 18 |     let (l, r) = dup(&q)
-    local.get $t3
+    local.get $result.0
     ;; 19 |     println("${l.a}${r.b}")
     call $rt:release_ref
     ;; 18 |     let (l, r) = dup(&q)
-    local.get $t4
-    local.get $t1
-    local.get $t2
+    local.get $result.1
     ;; 19 |     println("${l.a}${r.b}")
+    local.set $l.a.1
     call $rt:release_ref
     i32.const 0
     call $rt:release_ref
+    local.get $l.a.1
     i32.add
-    local.set $q.b.0
+    local.set $result.1
     ;; 18 |     let (l, r) = dup(&q)
-    local.get $t4
+    local.get $t0
     ;; 19 |     println("${l.a}${r.b}")
-    local.get $q.b.0
+    local.get $result.1
     i32.const 0
     call $text_after
-    local.tee $t2
-    local.get $t0
+    local.tee $result.0
+    local.get $l.a.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $l.a.0
       call $rt:release_ref
     end
     ;; 18 |     let (l, r) = dup(&q)
-    local.get $t4
+    local.get $t0
     ;; 19 |     println("${l.a}${r.b}")
     i32.add
-    local.get $text.0
-    local.get $t1
+    local.get $offset
+    local.get $l.a.1
     call $rt:memory_copy/0/0
-    local.get $text.0
+    local.get $offset
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $text.0
+      local.get $offset
       call $rt:release_ref
     end
-    local.get $t2
-    local.get $q.b.0
+    local.get $result.0
+    local.get $result.1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 17 |     q := Pair { a: "x" + "y", b: "z" + "w" }
-    local.get $t2
+    local.get $result.0
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $result.0
       call $rt:release_ref
     end
   )
-  (func $dup'2 (param $p i32) (result i32 i32 i32 i32 i32 i32 i32 i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32)
+  (func $dup'2 (param $p i32) (result i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t4 i32)
     ;; 14 |     (*p, *p)
     local.get $p
     i32.load $heap
+    local.tee $t0
     local.get $p
     i32.load $heap offset=4
+    local.tee $t1
     local.get $p
     i32.load $heap offset=8
+    local.tee $t2
     local.get $p
     i32.load $heap offset=12
-    local.set $t0
-    local.set $t1
-    local.set $t2
-    local.tee $t3
+    local.set $t3
+    local.set $t4
+    drop
     call $retain
-    local.get $t1
+    local.get $t4
     call $retain
     local.get $p
     i32.load $heap
+    local.tee $t5
     local.get $p
     i32.load $heap offset=4
+    local.tee $t6
     local.get $p
     i32.load $heap offset=8
+    local.tee $t7
     local.get $p
     i32.load $heap offset=12
     local.set $p
     local.set $t4
-    local.set $t5
-    local.tee $t6
+    drop
     call $retain
     local.get $t4
     call $retain
-    local.get $t3
-    local.get $t2
-    local.get $t1
     local.get $t0
-    local.get $t6
+    local.get $t1
+    local.get $t2
+    local.get $t3
     local.get $t5
-    local.get $t4
+    local.get $t6
+    local.get $t7
     local.get $p
   )
   (func $dup'1 (param $p.a.0 i32) (param $p.a.1 i32) (param $p.b.0 i32) (param $p.b.1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32)

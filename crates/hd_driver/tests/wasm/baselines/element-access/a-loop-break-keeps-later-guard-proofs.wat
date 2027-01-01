@@ -10,12 +10,11 @@
     local.get $items
     i32.load $heap
     local.set $items
-    block
-      loop
-        local.get $t1
-        local.get $rounds
-        i32.ge_u
-        br_if 1
+    loop
+      local.get $t1
+      local.get $rounds
+      i32.lt_u
+      if
         local.get $t1
         i32.const 1
         i32.add
@@ -23,18 +22,16 @@
     ;; 21 |         first := checked_after_loop(items, index, turns)
         i32.const 0
         local.set $cursor
-        block
-          loop
-            local.get $cursor
-            local.get $turns
-            i32.lt_u
-            i32.eqz
-            br_if 1
+        loop
+          local.get $cursor
+          local.get $turns
+          i32.lt_u
+          if
             local.get $cursor
             i32.const 1
             i32.add
             local.set $cursor
-            br 0
+            br 1
           end
         end
         local.get $key
@@ -44,9 +41,7 @@
           call $rt:panic
           unreachable
         end
-    ;; 22 |         total += first + items[index]
         local.get $total
-    ;; 21 |         first := checked_after_loop(items, index, turns)
         local.get $cursor
         local.get $items
         local.get $key
@@ -66,31 +61,29 @@
         i32.add
         local.set $total
     ;; 20 |     for _ in 0..rounds:
-        br 0
+        br 1
+    ;; 18 |     index := key
       end
     end
-    ;; 23 |     total
     local.get $total
   )
   (func $checked_after_loop (param $items i32) (param $key i32) (param $turns i32) (result i32) (local $cursor i32)
     ;; 13 |     while cursor < turns:
-    block
-      loop
-        local.get $cursor
-        local.get $turns
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $cursor
+      local.get $turns
+      i32.lt_u
+      if
     ;; 14 |         cursor += 1
         local.get $cursor
         i32.const 1
         i32.add
         local.set $cursor
     ;; 13 |     while cursor < turns:
-        br 0
+        br 1
+    ;; 15 |     i32(cursor) + items[key]
       end
     end
-    ;; 15 |     i32(cursor) + items[key]
     local.get $key
     local.get $items
     i32.load $heap offset=8

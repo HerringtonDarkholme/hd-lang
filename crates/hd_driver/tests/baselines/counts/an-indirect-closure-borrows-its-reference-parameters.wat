@@ -19,8 +19,8 @@
       i32.const 228 ;; &vtable[difference#1]
     else
       i32.const 240 ;; &vtable[difference#2]
-    end
     ;; 13 |     apply(by, left, right)
+    end
     local.get $left
     local.get $right
     call $apply

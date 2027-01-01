@@ -21,7 +21,17 @@
 //! vmctx + 88    RECORDS      (*mut u64, profile counters or 0)
 //! vmctx + 1024  RESULTS      (16 KiB multi-value spill area)
 //! vmctx + 17408 SLOTS        (globals, tables, imported functions: 16 B each)
+//! vmctx + n     ENTRIES      (the functions that typed code calls by number:
+//!                             8 B each, from a multiple of 4096)
+//! vmctx + 256 MiB on         the parts of modules that share the context
 //! ```
+//!
+//! A module that imports another's table, as each later input of a REPL session
+//! does, shares that one's context, so that a call between the two is one of
+//! the module's own. Its part holds its instance's number, its records and its
+//! `.rodata` base, then its slots, at an offset that its code holds
+//! (`layout::end`). Only a module whose table others can have gets a context with
+//! the addresses for that, of which just the parts in use have memory.
 //!
 //! Prior art: V8's `IsolateData` (rooted in `kRootRegister`) and Wasmtime's
 //! `VMContext` (compact per-instance buffer with known positive offsets).
@@ -32,6 +42,8 @@
 use std::alloc::{Layout as AllocLayout, alloc_zeroed, dealloc};
 use std::ptr::NonNull;
 
+use crate::layout::{BESIDE_CONTEXT, CONTEXT};
+use crate::os::Map;
 use crate::{Error, OutOfMemory, Result};
 
 /// Fixed positive byte offsets from `r15`/`x28` inside a [`VmCtx`].
@@ -53,6 +65,10 @@ pub const RESULTS_SIZE: usize = crate::layout::RESULTS_SIZE.cast_unsigned() as u
 pub const SLOTS_OFFSET: usize = RESULTS + RESULTS_SIZE;
 /// Stride in bytes of each per-module slot (16 bytes for `v128` / pair alignment).
 pub const SLOT_STRIDE: usize = 16;
+/// The bytes of a function that typed code calls by number.
+pub const TYPED_ENTRY: usize = crate::layout::TYPED_ENTRY.cast_unsigned() as usize;
+/// What the place of the first of those is a multiple of.
+pub const ENTRIES_ALIGN: usize = 4096;
 /// Cache-line alignment of the `VmCtx` allocation.
 pub const ALIGN: usize = 64;
 
@@ -77,25 +93,95 @@ const _: () = {
 /// tables, and imported functions inside its [`VmCtx`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VmCtxLayout {
+    /// Where the module's part starts in another's context, or 0 in its own.
+    pub from: usize,
+    /// The places of the instance's number, its records and its `.rodata`.
+    pub instance: usize,
+    pub records: usize,
+    pub rodata: usize,
     pub globals_offset: usize,
     pub globals_count: usize,
     pub tables_offset: usize,
     pub tables_count: usize,
     pub functions_offset: usize,
     pub functions_count: usize,
+    /// The code addresses of the table that only typed code calls through
+    /// (`Meta::typed`), eight bytes each.
+    pub entries_offset: usize,
     pub total_size: usize,
 }
 
 impl VmCtxLayout {
     /// Computes the compact slot layout for a module with the given counts.
     ///
+    /// The `typed` functions that code calls by number are in the context
+    /// itself, so that a call loads the address in one instruction, as V8 loads
+    /// a builtin from `IsolateData`. They start at a multiple of 4096, which
+    /// arm64 adds in one instruction and which an edit seldom moves.
+    ///
     /// Cost: O(1).
     #[must_use]
-    pub fn new(globals: usize, tables: usize, imported_funcs: usize) -> Option<VmCtxLayout> {
-        let globals_offset = SLOTS_OFFSET;
+    pub fn new(
+        globals: usize,
+        tables: usize,
+        imported_funcs: usize,
+        typed: Option<usize>,
+    ) -> Option<VmCtxLayout> {
+        let own = VmCtxLayout {
+            instance: INSTANCE_ID,
+            records: RECORDS,
+            rodata: RODATA_BASE,
+            ..VmCtxLayout::default()
+        };
+        let layout = own.with_slots(SLOTS_OFFSET, globals, tables, imported_funcs, typed)?;
+        (layout.total_size <= BESIDE_CONTEXT.cast_unsigned() as usize).then_some(layout)
+    }
+
+    /// The layout of a module with the given counts that shares another's
+    /// context, where its part starts at `from` (`layout::end`).
+    ///
+    /// Cost: O(1).
+    #[must_use]
+    pub fn beside(
+        from: usize,
+        globals: usize,
+        tables: usize,
+        imported_funcs: usize,
+    ) -> Option<VmCtxLayout> {
+        let own = VmCtxLayout {
+            from,
+            instance: from,
+            records: from + 8,
+            rodata: from + SLOT_STRIDE,
+            ..VmCtxLayout::default()
+        };
+        own.with_slots(
+            from + 2 * SLOT_STRIDE,
+            globals,
+            tables,
+            imported_funcs,
+            None,
+        )
+    }
+
+    fn with_slots(
+        self,
+        globals_offset: usize,
+        globals: usize,
+        tables: usize,
+        imported_funcs: usize,
+        typed: Option<usize>,
+    ) -> Option<VmCtxLayout> {
         let tables_offset = globals_offset.checked_add(globals.checked_mul(SLOT_STRIDE)?)?;
         let functions_offset = tables_offset.checked_add(tables.checked_mul(SLOT_STRIDE)?)?;
         let raw_end = functions_offset.checked_add(imported_funcs.checked_mul(SLOT_STRIDE)?)?;
+        let (entries_offset, raw_end) = match typed {
+            Some(count) => {
+                let from = raw_end.checked_next_multiple_of(ENTRIES_ALIGN)?;
+                (from, from.checked_add(count.checked_mul(TYPED_ENTRY)?)?)
+            }
+            None => (raw_end, raw_end),
+        };
         let total_size = raw_end.checked_next_multiple_of(ALIGN)?;
         isize::try_from(total_size).is_ok().then_some(VmCtxLayout {
             globals_offset,
@@ -104,7 +190,9 @@ impl VmCtxLayout {
             tables_count: tables,
             functions_offset,
             functions_count: imported_funcs,
+            entries_offset,
             total_size,
+            ..self
         })
     }
 
@@ -136,10 +224,13 @@ impl VmCtxLayout {
     }
 }
 
-/// Compact heap-allocated VM context buffer for one native-pointer instance.
+/// Compact VM context of one native-pointer instance, and of those whose modules
+/// share it.
 pub struct VmCtx {
     ptr: NonNull<u8>,
     layout: AllocLayout,
+    /// The addresses, if other modules may share them.
+    map: Option<Map>,
 }
 
 // SAFETY: the buffer is uniquely owned by this `VmCtx` and accessed only while
@@ -163,7 +254,35 @@ impl VmCtx {
         // SAFETY: `layout.size() >= SLOTS_OFFSET > 0`.
         let raw = unsafe { alloc_zeroed(layout) };
         let ptr = NonNull::new(raw).ok_or_else(|| OutOfMemory::new(size))?;
-        Ok(VmCtx { ptr, layout })
+        Ok(VmCtx {
+            ptr,
+            layout,
+            map: None,
+        })
+    }
+
+    /// A `VmCtx` of `size` bytes with room for those of other modules.
+    ///
+    /// Cost: O(size), and addresses alone for the room.
+    pub fn with_room(size: usize) -> Result<VmCtx> {
+        let room = CONTEXT.cast_unsigned() as usize;
+        let layout = AllocLayout::from_size_align(room, ALIGN)
+            .map_err(|_| Error::msg("invalid VmCtx layout"))?;
+        let map = Map::reserve(room)?;
+        map.open(0, size)?;
+        let ptr = NonNull::new(map.first()).ok_or_else(|| OutOfMemory::new(room))?;
+        Ok(VmCtx {
+            ptr,
+            layout,
+            map: Some(map),
+        })
+    }
+
+    /// Takes the part of another module.
+    pub fn open(&self, part: &VmCtxLayout) -> Result<()> {
+        let map = self.map.as_ref();
+        let map = map.ok_or_else(|| Error::msg("a context that no other module may share"))?;
+        map.open(part.from, part.total_size - part.from)
     }
 
     /// Allocates a `VmCtx` sized for `layout`.
@@ -229,6 +348,9 @@ impl VmCtx {
 
 impl Drop for VmCtx {
     fn drop(&mut self) {
+        if self.map.is_some() {
+            return;
+        }
         // SAFETY: `self.ptr` was allocated with `self.layout` by `alloc_zeroed`.
         unsafe { dealloc(self.ptr.as_ptr(), self.layout) };
     }
@@ -241,12 +363,15 @@ mod tests {
 
     #[test]
     fn vmctx_is_compact_aligned_and_zeroed() -> Result<()> {
-        let layout = VmCtxLayout::new(4, 2, 3).expect("valid layout");
+        let layout = VmCtxLayout::new(4, 2, 3, None).expect("valid layout");
         assert_eq!(layout.globals_offset, SLOTS_OFFSET);
         assert_eq!(layout.global_offset(3), SLOTS_OFFSET + 48);
         assert_eq!(layout.tables_offset, SLOTS_OFFSET + 64);
         assert_eq!(layout.functions_offset, SLOTS_OFFSET + 96);
         assert!(layout.total_size() < 64 << 10, "VmCtx must stay compact");
+        let typed = VmCtxLayout::new(4, 1, 3, Some(5)).expect("valid layout");
+        assert_eq!(typed.entries_offset, 5 * ENTRIES_ALIGN);
+        assert_eq!(typed.total_size(), 5 * ENTRIES_ALIGN + ALIGN);
 
         let ctx = VmCtx::for_layout(&layout)?;
         assert_eq!((ctx.as_ptr() as usize) % ALIGN, 0);

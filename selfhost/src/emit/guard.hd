@@ -57,12 +57,7 @@ fn decided(map: &Map[u32, Implies], v: u32, g: bool) -> bool?:
     if map.is_empty() || v == NONE || is_const(v):
         return .None
     f := map.get(&v)?
-    if f.on_true == .Some(!g):
-        .Some(false)
-    else if f.on_false == .Some(!g):
-        .Some(true)
-    else:
-        .None
+    if f.on_true == .Some(!g): .Some(false) else if f.on_false == .Some(!g): .Some(true) else: .None
 
 impl Guards:
     ## The guards of no body.
@@ -82,13 +77,13 @@ impl Guards:
                                 if key == "threads_reachable":
                                     f[*i] = Implies { on_true: .Some(true), on_false: .Some(false) }
                                 else if key == "mem_is_os":
-                                    os[*i] = Implies { on_true: .Some(true), on_false: .Some(false) }
+                                    os[*i] = Implies {
+                                        on_true: .Some(true),
+                                        on_false: .Some(false),
+                                    }
                         _ => pass
                 _ => pass
-        Guards {
-            implied: propagate(b, rows, f),
-            os_implied: propagate(b, rows, os),
-        }
+        Guards { implied: propagate(b, rows, f), os_implied: propagate(b, rows, os) }
 
     pub fn any(&self) -> bool:
         !self.implied.is_empty() || !self.os_implied.is_empty()

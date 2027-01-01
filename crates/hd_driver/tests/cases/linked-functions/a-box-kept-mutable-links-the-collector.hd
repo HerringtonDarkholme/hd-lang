@@ -1,0 +1,18 @@
+# @dump: functions
+# @build: release program
+# `tie` keeps the `*mut Ring` that `box` makes, so a ring that exists can be
+# changed to hold itself, though `loose` weakens its own at once
+# (`docs/compiler/wasm.md` §23.28): `rt:collect` is linked.
+struct Ring:
+    next: (*Ring)? = .None
+
+fn tie() -> *Ring:
+    ring := box(Ring {})
+    ring.next = .Some(ring)
+    ring
+
+fn loose(of: *Ring) -> *Ring:
+    box(Ring { next: .Some(of) })
+
+pub fn main() -> void $ Console:
+    println("${loose(tie()).next.is_some()}")

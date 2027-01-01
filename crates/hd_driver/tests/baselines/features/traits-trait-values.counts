@@ -26,7 +26,7 @@ impl Greet for User:
     fn rename(&mut self, n: string) -> void:
         self.name = n
 > app/main/impl Greet for User.rename
->   release counted reference (overwritten)
+>   release string (overwritten)
 
 fn boxed(u: User) -> *dyn Greet:
     box(u)
@@ -43,5 +43,5 @@ fn local_mut(u: User, n: string) -> usize:
 >   release app.main.User [name.0] (last use)
     through_mut(&mut v, n)
 >   retain counted reference (conservative: source call)
->   release counted reference (overwritten)
+>   release string (overwritten)
 >   release string (last use)

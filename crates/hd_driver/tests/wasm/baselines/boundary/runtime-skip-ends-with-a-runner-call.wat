@@ -3,13 +3,11 @@
   (import "fixture" "skip" (func $skip (param i32 i32 i32 i32)))
   (func $stop (param $reason.0 i32) (param $reason.1 i32) (param $provider0 i32) (param $provider0.vtable i32)
     ;; 7 |     skip(reason)
-    block
-      local.get $reason.0
-      local.get $reason.1
-      local.get $provider0
-      local.get $provider0.vtable
-      call $skip
-      unreachable
-    end
+    local.get $reason.0
+    local.get $reason.1
+    local.get $provider0
+    local.get $provider0.vtable
+    call $skip
+    unreachable
   )
 )

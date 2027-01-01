@@ -17,7 +17,7 @@ ordinary hd over the language tier:
 - the conversion of a `DateTime` to another fixed offset, and its calendar
   arithmetic;
 - the ordinal, weekday, and ISO week of a `Date`;
-- the serialization opt-in of `Duration`, `Timestamp`, and `Instant`.
+- the serialization opt-in of `Duration`, `Timestamp`, `Instant`, and `Date`.
 
 The language tier keeps the suffix mechanism
 ([Literal Suffixes](../lang/05-expressions.md#literal-suffixes)):
@@ -417,7 +417,7 @@ pub struct Date:
 4. r[std-time.date.fields] `month` counts from 1, January, to 12, and `day` counts from 1.
 5. r[std-time.date.of-timestamp] `t.date()` returns the UTC date of the day that contains `t`.
 6. r[std-time.date.before-epoch] A timestamp before the epoch belongs to the day that contains it, so the timestamp of `-1` milliseconds falls on 1969-12-31.
-7. r[std-time.date.traits] `Date` implements `Eq`, which compares the three fields, and `Debug`.
+7. r[std-time.date.traits] `Date` implements `Eq`, which compares the three fields, `Debug`, [`Display`](#r-std-time.date.display) and [`Parse`](#r-std-time.date.parse).
 8. r[std-time.date.utc-only] `std.time` has no local time and no time-zone type. A fixed offset appears only in parsed text, by [`std-time.rfc3339.parse.offset`](#r-std-time.rfc3339.parse.offset).
 
 | Milliseconds | `date()` |
@@ -566,6 +566,21 @@ fn day_text(millis: i64) -> string:
 2. r[std-time.date.iso8601.year] The year is written as [`std-time.rfc3339.text.year`](#r-std-time.rfc3339.text.year) writes it, so `-0001-01-01` is the first day of 2 BC.
 3. r[std-time.date.iso8601.fields] The month and day are the fields, padded to two digits. A `Date` literal that holds a day that does not exist is written as it is. `to_iso8601` never panics.
 4. r[std-time.date.iso8601.same-date] `t.date().to_iso8601()` is the first ten characters of `t.to_rfc3339()` for a year from 0 to 9999.
+5. r[std-time.date.display] `Date` implements `Display`, and `"$d"` is `d.to_iso8601()`.
+
+`impl Parse for Date` reads the same text:
+
+```text complete std/time/dates/time-date-parse.hd
+use std.time.{Date, ParseTimeError}
+
+fn due(text: string) -> Result[Date, ParseTimeError]:
+    text.parse::[Date]()  # "2026-10-03"
+```
+
+1. r[std-time.date.parse] `std.time` declares `impl Parse for Date` with `type Error = ParseTimeError`. `text` must hold the year, month and day of [Parsing RFC 3339](#parsing-rfc-3339), each in its range, and nothing before or after them.
+2. r[std-time.date.parse.errors] The errors are those of a timestamp: the first from the left, by [`std-time.parse-error.order`](#r-std-time.parse-error.order). A character after the day gives `InvalidCharacter(10)`.
+3. r[std-time.date.parse.round-trip] For every real day `d` whose year is 0 to 9999, `d.to_string().parse::[Date]()` is `.Ok(d)`.
+4. r[std-time.date.parse.no-panic] The `Parse` impl of `Date` never panics.
 
 ### Layouts
 
@@ -740,7 +755,7 @@ See also: [Decode Errors](encoding.md#decode-errors),
 
 `Duration` gives its [serialization opt-in](../lang/14-annotations.md#serialization)
 as exact ISO 8601 duration text, `Instant` as whole milliseconds, and
-`Timestamp` as RFC 3339 text:
+`Timestamp` as RFC 3339 text. A `Date` is its ISO 8601 text:
 
 ```text complete std/time/serialization/time-serde-forms.hd
 use std.encoding.json.{encode, JsonWriteError}
@@ -767,7 +782,7 @@ The ISO duration grammar uses ASCII digits and uppercase unit markers:
 | Seconds | `digits ("." digits)? "S"` |
 | Digits | One or more ASCII decimal digits |
 
-1. r[std-time.serde.impls] `Duration`, `Timestamp`, and `Instant` each implement `std.encoding.Serialize` and `std.encoding.Deserialize`.
+1. r[std-time.serde.impls] `Duration`, `Timestamp`, `Instant`, and `Date` each implement `std.encoding.Serialize` and `std.encoding.Deserialize`.
 2. r[std-time.serde.duration-iso.write] A `Duration` writes ISO `PT` text using whole hours, remaining minutes, and remaining seconds, marked `H`, `M`, and `S`, in that order.
 3. r[std-time.serde.duration-iso.fraction] Writing preserves all nanoseconds in the seconds' decimal fraction, omitting trailing fractional zeros and the decimal point for an integer second.
 4. r[std-time.serde.duration-iso.zero] Writing omits zero components, except that a zero duration writes `PT0S`.
@@ -779,6 +794,7 @@ The ISO duration grammar uses ASCII digits and uppercase unit markers:
 10. r[std-time.serde.duration-iso.read] A `Duration` reads `PT` followed by at least one grammar component, with `"Duration"` as `expected`.
 11. r[std-time.serde.duration-iso.exact] ISO duration text must be unsigned, grammatical, and exactly representable in `0..=i64::MAX` nanoseconds; violations are decode errors naming `Duration`.
 12. r[std-time.serde.duration-go.read] A `Duration` also reads text accepted by its [Go-style `Parse`](#duration-parsing); other text is a decode error naming `Duration`.
+13. r[std-time.serde.date-text] A `Date` writes the text of [`to_iso8601`](#r-std-time.date.iso8601), and reads the text that [`Parse` for `Date`](#r-std-time.date.parse) accepts, with `"Date"` as `expected`. A text the parser rejects is a decode error naming `Date`.
 
 > **Why.** ISO text preserves every nanosecond when durations cross a
 > serialization boundary. Only fixed time units appear; 48 hours writes

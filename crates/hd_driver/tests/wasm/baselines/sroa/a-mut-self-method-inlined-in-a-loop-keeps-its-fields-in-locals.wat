@@ -5,59 +5,54 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $build (param $n i64) (result i32 i32 i32) (local $alignment i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $i i64) (local $xs i32)
+  (func $build (param $n i64) (result i32 i32 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t0 i32) (local $i i64)
     ;; 8 |     let mut xs: List[i64] = List::[i64].new()
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 8
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 8
+    i32.const 16
     i32.sub
-    local.tee $xs
+    local.tee $t0
     global.set $stack
     i32.const 8
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
+    local.set $xs.buffer.ptr
     ;; 10 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 11 |         xs.push(i)
-        local.get $xs.buffer.capacity
         local.get $xs.len
-        i32.le_u
+        local.get $xs.buffer.capacity
+        i32.ge_u
         if
-          local.get $xs
-          local.get $alignment
-          i32.store $heap
-          local.get $xs
+          local.get $t0
+          local.get $xs.buffer.ptr
+          i32.store $heap offset=8
+          local.get $t0
           local.get $xs.buffer.capacity
-          i32.store $heap offset=4
-          local.get $xs
+          i32.store $heap offset=12
+          local.get $t0
+          i32.const 8
+          i32.add
           i32.const 0
           call_indirect $table0 (param i32)
-          local.get $xs
-          i32.load $heap
-          local.get $xs
-          i32.load $heap offset=4
+          local.get $t0
+          i32.load $heap offset=8
+          local.get $t0
+          i32.load $heap offset=12
           local.set $xs.buffer.capacity
-          local.set $alignment
+          local.set $xs.buffer.ptr
         end
-        local.get $alignment
+        local.get $xs.buffer.ptr
         local.get $xs.len
         i32.const 8
         i32.mul
@@ -74,16 +69,16 @@
         i64.add
         local.set $i
     ;; 10 |     while i < n:
-        br 0
+        br 1
+    ;; 13 |     xs
       end
     end
-    ;; 13 |     xs
-    local.get $alignment
+    local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
     ;; 8 |     let mut xs: List[i64] = List::[i64].new()
-    local.get $xs
-    i32.const 8
+    local.get $t0
+    i32.const 16
     i32.add
     global.set $stack
   )

@@ -10,13 +10,13 @@ use pkg.wasm_opt.constant
 use pkg.wasm_opt.facts.Env
 use pkg.wasm_opt.locals
 
-## Runs them on `f`; `double` says whether `x * 2.0` becomes `x + x`.
-pub fn run(f: &mut Func, env: &Env, double: bool) -> void:
-    _ := literals(f, env, double)
+## Runs them on `f`.
+pub fn run(f: &mut Func, env: &Env) -> void:
+    _ := literals(f, env)
     # The first sweep brings more literals to their reads.
-    locals.sweeps(f, env, fn(f): literals(f, env, double))
+    locals.sweeps(f, env, fn(f): literals(f, env))
 
 ## Folds the constants of `f`, and drops the blocks that no branch names.
-pub fn literals(f: &mut Func, env: &Env, double: bool) -> bool:
-    folds := constant.run(f, &[], double)
+pub fn literals(f: &mut Func, env: &Env) -> bool:
+    folds := constant.run(f, &[])
     blocks.run(f, env) || folds

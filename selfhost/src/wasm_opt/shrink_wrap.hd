@@ -1,7 +1,7 @@
 ## Rule 26: shrink-wraps the local-stack frame.
 ##
 ## A function's frame is reserved at entry, its address in one local, the
-## frame base, and given back at every way out (`pkg.emit.frame`). When every
+## frame base, and given back at every way out (`pkg.low.wasm`). When every
 ## use of the base stands in one part of the body that some path skips, as an
 ## inlined callee's closure environment under an `if`, that reservation and
 ## its stack check run on every call for nothing. The frame is then reserved

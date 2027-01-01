@@ -4,13 +4,11 @@
     ;; 22 |     before(&pair, &mut out) + out
     i64.const 1
     local.set $out
-    block
-      loop
-        local.get $i
-        local.get $pair.a
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $pair.a
+      i64.lt_s
+      if
         local.get $out
         local.get $pair.b
         i64.add
@@ -19,7 +17,7 @@
         i64.const 1
         i64.add
         local.set $i
-        br 0
+        br 1
       end
     end
     local.get $out

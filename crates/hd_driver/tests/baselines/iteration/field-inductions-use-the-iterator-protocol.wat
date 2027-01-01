@@ -7,30 +7,29 @@
     local.get $self.limit
     local.get $self.start
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $result'1 i32) (local $t0 i32) (local $old i32) (local $result'2 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $result'1 i32) (local $t0 i32) (local $item i32) (local $result'2 i32)
     ;; 47 |     println(user_total(6))
     i32.const 1
     local.set $t0
-    block
-      loop
+    loop
+      local.get $t0
+      i32.const 6
+      i32.lt_u
+      if
         local.get $t0
-        i32.const 6
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $old
+        local.tee $item
         i32.const 1
         i32.add
         local.set $t0
-        local.get $old
+        local.get $item
         i32.const 3
         i32.eq
-        br_if 0
+        br_if 1
         local.get $result'1
-        local.get $old
+        local.get $item
         i32.add
         local.set $result'1
-        br 0
+        br 1
       end
     end
     local.get $result'1
@@ -46,26 +45,25 @@
     ;; 49 |     println(user_total(0))
     i32.const 1
     local.set $result'1
-    block
-      loop
+    loop
+      local.get $result'1
+      i32.const 0
+      i32.lt_u
+      if
         local.get $result'1
-        i32.const 0
-        i32.ge_u
-        br_if 1
-        local.get $result'1
-        local.tee $t0
+        local.tee $item
         i32.const 1
         i32.add
         local.set $result'1
-        local.get $t0
+        local.get $item
         i32.const 3
         i32.eq
-        br_if 0
+        br_if 1
         local.get $result'2
-        local.get $t0
+        local.get $item
         i32.add
         local.set $result'2
-        br 0
+        br 1
       end
     end
     local.get $result'2
@@ -77,7 +75,7 @@
     call $user_total
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[usize]"
+    call $"println[usize]"
   )
   (func $"impl Iterator[usize] for Position.next" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 24 |         if self.current >= self.limit:
@@ -92,51 +90,46 @@
       i32.const 0
       i32.const 0
       return
-    ;; 24 |         if self.current >= self.limit:
+    ;; 27 |         self.current = old + 1
     end
-    ;; 27 |         self.current = old + 1
     local.get $self
-    ;; 26 |         old := self.current
     local.get $t0
-    ;; 27 |         self.current = old + 1
     i32.const 1
     i32.add
     i32.store $heap offset=4
     ;; 24 |         if self.current >= self.limit:
     i32.const 1
-    ;; 26 |         old := self.current
     local.get $t0
   )
-  (func $user_total (param $limit i32) (result i32) (local $result i32) (local $t0 i32) (local $old i32)
+  (func $user_total (param $limit i32) (result i32) (local $result i32) (local $t0 i32) (local $item i32)
     ;; 32 |     for item in Window { start: 1, limit: limit }:
     i32.const 1
     local.set $t0
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $limit
+      i32.lt_u
+      if
         local.get $t0
-        local.get $limit
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $old
+        local.tee $item
         i32.const 1
         i32.add
         local.set $t0
     ;; 33 |         if item == 3:
-        local.get $old
+        local.get $item
         i32.const 3
         i32.eq
-        br_if 0
+        br_if 1
     ;; 35 |         result += item
         local.get $result
-        local.get $old
+        local.get $item
         i32.add
         local.set $result
     ;; 32 |     for item in Window { start: 1, limit: limit }:
-        br 0
+        br 1
+    ;; 31 |     let result: usize = 0
       end
     end
-    ;; 36 |     result
     local.get $result
   )
 )

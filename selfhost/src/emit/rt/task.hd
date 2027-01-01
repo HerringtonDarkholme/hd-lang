@@ -10,7 +10,7 @@
 ## still waits is one table lookup.
 use pkg.emit.code.{I32, I64}
 use pkg.emit.layout.{HEADER, Leaf}
-use pkg.emit.rt.boundary.{arg_classes, classes, pass_args, receive, release_owned}
+use pkg.emit.rt.boundary.{arg_classes, classes, pass_args, receive, release_owned, stored}
 use pkg.emit.rt.count.count
 use pkg.emit.rt.entry.Root
 use pkg.emit.rt.frame.{
@@ -83,6 +83,12 @@ pub fn result_classes(res: &HostRes) -> List[u8]:
         .Tags => [I32, I32]
         .Buf(t) => classes(t)
 
+# The bytes of a result kept by address, else 0.
+fn room_of(res: &HostRes) -> u32:
+    match res:
+        .Buf(t) => stored(t).unwrap_or(0)
+        _ => 0
+
 impl['a] HostLeaf['a]:
     fn poll(&self, blocking: bool) -> Sym:
         .Helper(
@@ -127,10 +133,7 @@ impl['a] HostLeaf['a]:
             .Buf(t) => receive(b, t)
 
 fn buffer_byte(b: &mut Rt, at: u32) -> u32:
-    from := if b.os_memory:
-        b.f.add(.ReplyPtr, .Some(.Ptr), &[])
-    else:
-        b.exchange(b.number(0))
+    from := if b.os_memory: b.f.add(.ReplyPtr, .Some(.Ptr), &[]) else: b.exchange(b.number(0))
     b.f.add(.LoadU, .Some(.I32), &[from], imm=u64(at), size=1)
 
 ## The leaves of a leaf's arguments, from the frame's start.
@@ -158,9 +161,10 @@ fn fill(
     b.store(at, F_SAVED, b.number(0xFFFF_FFFF))
     b.write_leaves(at, &placed(leaf.area), given)
 
-## The values that a poll or a drive gives for results `tys` it does not have.
-fn zeros(b: &mut Rt, tys: &List[Ty]) -> List[u32]:
-    [for ty in tys => b.f.number(*ty, 0)]
+## The values that a drive gives after its frame for the results it does not have.
+fn zeros(b: &mut Rt) -> List[u32]:
+    tys := b.f.results.slice(1, b.f.results.len())
+    [for ty in &tys => b.f.number(*ty, 0)]
 
 ## `rt:MODULE/METHOD(data, arguments) -> frame`: a leaf not yet started. It
 ## outlives its caller, so it takes a count of each borrowed argument, and
@@ -191,7 +195,8 @@ pub fn host_poll(p: &Program, blocking: bool, leaf: &HostLeaf) -> Unit:
     ptr := p.pointer()
     results := result_classes(leaf.res)
     what := if blocking: "block_poll" else: "poll"
-    let mut b = p.build("rt:${*leaf.module}/${*leaf.method}.$what", [ptr], answer(&results))
+    name := "rt:${*leaf.module}/${*leaf.method}.$what"
+    let mut b = p.build_to(name, [ptr], answer(&results), room_of(leaf.res))
     frame := b.param(0)
     check_poll(&mut b)
     before := guard(&mut b)
@@ -251,7 +256,8 @@ pub fn host_drive(p: &Program, blocking: bool, leaf: &HostLeaf, counts: &HostCou
     let mut returns: List[u8] = [ptr]
     returns.extend(results.clone())
     what := if blocking: "block_drive" else: "drive"
-    let mut b = p.build("rt:${*leaf.module}/${*leaf.method}.$what", params, returns)
+    name := "rt:${*leaf.module}/${*leaf.method}.$what"
+    let mut b = p.build_to(name, params, returns, room_of(leaf.res))
     passed := b.params().slice(0, storage)
     given := passed.slice(1, storage)
     let (wait, said) = leaf.start(&mut b, &given)
@@ -285,7 +291,7 @@ pub fn host_drive(p: &Program, blocking: bool, leaf: &HostLeaf, counts: &HostCou
     else:
         b.run(.WakeRegister, &[said])
     let mut waits = [at]
-    waits.extend(zeros(&mut b, &types(&results)))
+    waits.extend(zeros(&mut b))
     b.give(&waits)
     b.place(completed)
     let mut vs = [b.size(0)]
@@ -311,7 +317,7 @@ pub fn drive(
         takes.push(ptr)
     let mut returns: List[u8] = [ptr]
     returns.extend(results.clone())
-    let mut b = p.build(if blocking: "rt:block_drive" else: "rt:drive", takes, returns)
+    let mut b = p.build_to(if blocking: "rt:block_drive" else: "rt:drive", takes, returns, room)
     given := b.params().slice(0, params.len())
     tys := types(results)
     let ready = match cold:
@@ -322,11 +328,11 @@ pub fn drive(
         _ => false
     if ready:
         let mut vs = [b.size(0)]
-        vs.extend(b.call(.Helper(cold.clone()), &given, &tys))
+        vs.extend(b.call_to(.Helper(cold.clone()), &given, &tys, room))
         b.give(&vs)
         return b.finish()
     at := b.ask(cold.clone(), &given, b.reference())
-    let mut got = call_poll(&mut b, at, &tys)
+    let mut got = call_poll(&mut b, at, &tys, room)
     waits := b.then(got.remove(0))
     got = b.hold(got, room)
     b.run(.ReleaseRef, &[at])
@@ -334,7 +340,7 @@ pub fn drive(
     b.give(&got)
     b.place(waits)
     let mut vs = [at]
-    vs.extend(zeros(&mut b, &tys))
+    vs.extend(zeros(&mut b))
     b.give(&vs)
     b.finish()
 
@@ -400,7 +406,7 @@ pub fn root_poll(p: &Program, r: &Root) -> Unit:
     call_cancel(&mut b, root)
     b.jump(waits)
     b.place(polls)
-    let mut got = call_poll(&mut b, root, &types(r.results))
+    let mut got = call_poll(&mut b, root, &types(r.results), r.room)
     b.leave(got.remove(0), ready)
     b.place(waits)
     if p.idle:
@@ -513,17 +519,17 @@ pub fn cleanup_cancel(p: &Program) -> Unit:
 
 ## `rt:pending_cold() -> frame`: a task that never completes, for std's
 ## `timeout!`. Nothing wakes it, so its poll registers nothing.
-pub fn pending_cold(p: &Program, results: &List[u8]) -> Unit:
+pub fn pending_cold(p: &Program, results: &List[u8], room: u32) -> Unit:
     let mut b = p.build("rt:pending_cold", [], [p.pointer()])
     at := new_zeroed(&mut b, p, Zeroed { size: F_SAVED, glue: .None })
-    set_slot(&mut b, at, F_POLL, .Helper(with_parts(.PendingPoll(results.clone()))))
+    set_slot(&mut b, at, F_POLL, .Helper(with_parts(.PendingPoll(results.clone(), room))))
     set_cancel(&mut b, p, at, .Helper(.PendingCancel))
     b.give(&[at])
     b.finish()
 
-pub fn pending_poll(p: &Program, results: &List[u8]) -> Unit:
+pub fn pending_poll(p: &Program, results: &List[u8], room: u32) -> Unit:
     ptr := p.pointer()
-    let mut b = p.build("rt:pending_poll", [ptr], answer(results))
+    let mut b = p.build_to("rt:pending_poll", [ptr], answer(results), room)
     _ := b.ask(.PollCheck, &[b.param(0)], .I32)
     pending(&mut b, .None)
     b.finish()

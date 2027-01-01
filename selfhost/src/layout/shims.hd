@@ -90,9 +90,8 @@ pub fn in_place(cx: &mut Cx, t: u32, release: bool, portion: u32) -> bool:
     hooked(cx, t, release, portion) || cx.is_block(t)
 
 ## A part a shim counts: its value, or, in an in-place shim, its place under
-## the parameter, as the steps a read of it takes. Those step into each
-## newtype layer, while the path beside it, for an in-place `Ref`, takes none
-## (the emitter's places strip newtypes).
+## the parameter, as the steps a read of it takes. Those, and the path beside
+## it for an in-place `Ref`, step into each newtype layer.
 enum Src:
     Val(v: u32)
     At(link: u32)
@@ -235,24 +234,25 @@ impl['a, F < FnMut(&mut Cx, u32) -> Way] Writer['a, F]:
     fn whole(&mut self, t: u32, src: Src) -> void:
         let u = t
         let v = src
+        let path = WHOLE
         while self.cx.strip(u) != u && self.cx.is_value(u):
             let .Some(inner) = self.cx.newtype(u) else:
                 break
-            # A place's type is its base already: no step in the path.
             v = self.field(&v, 0, inner)
+            path = self.step(path, PROJ_FIELD)
             u = inner
         # A base that is one address (a newtype's string) is a statement;
         # this shim's own type, or a product, opens.
         if self.way(u) == .Address:
-            self.part(Part { ty: u, owner: v, field: .None, path: WHOLE })
+            self.part(Part { ty: u, owner: v, field: .None, path })
             return
         match self.cx.variants(u):
             .Some(vs) =>
                 r := self.val(&v, u)
-                self.switch(r, vs)
+                self.switch(r, path, vs)
             .None =>
                 let mut stack: List[Part] = []
-                self.open(u, v, WHOLE, &mut stack)
+                self.open(u, v, path, &mut stack)
                 self.drain(stack)
 
     fn way(&mut self, t: u32) -> Way:
@@ -271,23 +271,24 @@ impl['a, F < FnMut(&mut Cx, u32) -> Way] Writer['a, F]:
                 .None => p.owner
             self.one(p.ty, v, p.path, &mut stack)
 
-    # A product's counted parts, in place, the first on top. A place's type
-    # is its newtype's base already, so `path` takes no step for a layer.
+    # A product's counted parts, in place, the first on top, under each of its
+    # newtype layers.
     fn open(&mut self, t: u32, src: Src, path: u32, stack: &mut List[Part]) -> void:
         let owner = src
-        match owner:
-            .At(link) =>
-                let at = link
-                for _ in &newtype_layers(self.cx, t):
-                    at = self.step(at, PROJ_FIELD)
-                owner = .At(at)
-            .Val(_) => pass
+        let under = path
+        let inner = t
+        while true:
+            let .Some(base) = self.cx.newtype(inner) else:
+                break
+            owner = self.field(&owner, 0, base)
+            under = self.step(under, PROJ_FIELD)
+            inner = base
         parts := self.cx.parts_of(t)
         let mut k = parts.len()
         while k > 0:
             k -= 1
             if self.way(parts[k]) != .Nothing:
-                here := self.step(path, PROJ_FIELD | word(k))
+                here := self.step(under, PROJ_FIELD | word(k))
                 stack.push(
                     Part { ty: parts[k], owner: owner.clone(), field: .Some(word(k)), path: here },
                 )
@@ -320,8 +321,9 @@ impl['a, F < FnMut(&mut Cx, u32) -> Way] Writer['a, F]:
         info := self.b.record(&[0, 0, 0, reason])
         _ := self.b.emit(if self.release: RELEASE else: RETAIN, v, info, VOID, NONE)
 
-    # One switch, with a case for each variant that has a counted payload.
-    fn switch(&mut self, v: u32, variants: &List[List[u32]]) -> void:
+    # One switch on `v`, which lies at `path`, with a case for each variant that
+    # has a counted payload.
+    fn switch(&mut self, v: u32, path: u32, variants: &List[List[u32]]) -> void:
         let mut cases: List[u32] = []
         for k in 0..variants.len():
             fields := &variants[k]
@@ -338,9 +340,9 @@ impl['a, F < FnMut(&mut Cx, u32) -> Way] Writer['a, F]:
                 # The read takes no count: the shim's statements are its
                 # counts.
                 p := self.b.payload(v, word(k), word(j), READ_BORROW, f, NONE)
-                variant := self.step(WHOLE, PROJ_VARIANT | word(k))
-                path := self.step(variant, PROJ_FIELD | word(j))
-                self.part(Part { ty: f, owner: .Val(p), field: .None, path })
+                variant := self.step(path, PROJ_VARIANT | word(k))
+                here := self.step(variant, PROJ_FIELD | word(j))
+                self.part(Part { ty: f, owner: .Val(p), field: .None, path: here })
             cases.push(word(k))
             cases.push(self.b.close_block(case, NONE, VOID, NONE))
         if cases.is_empty():
@@ -452,6 +454,41 @@ tests:
                     "%6 block 0, 1, 2, 3, 4, 5",
                 ],
             )
+
+    it("a part with a hook behind a newtype is named under the newtype"):
+        let mut c = cx(false)
+        s := u32(STRING)
+        held := dropped(&mut c, 22, [s])
+        both := tuple(&mut c, &[s, held])
+        named := newtype(&mut c, 21, both)
+        lines := shown(&release(&mut c, named).unwrap())
+        places := [for l in &lines if l.contains(" ref ") || l.contains(" read ") => l.clone()]
+        assert_equal(
+            places.slice(places.len() - 2, places.len()),
+            ["%4 read [*\$0 .0 .0]", "%6 ref [*\$0 .0 .1]"],
+        )
+        either := enum_of(&mut c, 20, [[], [held]])
+        sum := newtype(&mut c, 23, either)
+        there := shown(&release(&mut c, sum).unwrap())
+        assert_equal(there.iter().filter(fn(l): l.contains("ref [*\$0 .0 as .1 .0]")).count(), 1)
+
+    it("a newtype in a product in values opens under its layer"):
+        let mut c = cx(false)
+        s := u32(STRING)
+        pair := tuple(&mut c, &[s, s])
+        named := newtype(&mut c, 21, pair)
+        whole := tuple(&mut c, &[s, named])
+        assert_equal(
+            shown(&release(&mut c, whole).unwrap()).slice(3, 9),
+            [
+                "%3 read [%0 .1]",
+                "%4 read [%3 .0]",
+                "%5 read [%4 .0]",
+                "%6 count %5 for 0",
+                "%7 read [%4 .1]",
+                "%8 count %7 for 0",
+            ],
+        )
 
     it("a value kept by address is read where it lies, each part on its own"):
         let mut c = cx(false)

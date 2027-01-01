@@ -6,74 +6,54 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $after_a_call (param $page i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32)
+  (func $after_a_call (param $page i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 22 |     page.text += mark(page)
-    block
-      local.get $page
-      i32.load $heap
-      local.get $page
-      i32.load $heap offset=4
-      local.set $t0
-      local.tee $t1
-      call $retain
-      local.get $page
-      call $mark
-      local.set $t2
-      local.set $t3
-      local.get $t1
-      local.set $t4
+    local.get $page
+    i32.load $heap
+    local.set $t0
+    local.get $page
+    i32.load $heap offset=4
+    local.set $t1
+    local.get $t0
+    call $retain
+    local.get $page
+    call $mark
+    local.set $t2
+    local.set $t3
+    local.get $page
+    i32.load $heap
+    local.get $t0
+    i32.eq
+    if
       local.get $t0
-      local.set $t5
-      local.get $page
-      i32.load $heap
-      local.get $t4
-      i32.eq
-      if
-        local.get $t4
-        call $rt:release_ref
-        local.get $page
-        i32.const 0
-        i32.store $heap
-        local.get $page
-        i32.const 0
-        i32.store $heap offset=4
-      end
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-      local.get $t4
-      local.get $t5
-      local.get $t3
-      local.get $t2
-      call $str_append
-      local.set $t4
-      local.set $t5
-      local.get $t3
       call $rt:release_ref
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      local.get $t1
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
       local.get $page
-      i32.load $heap
-      local.get $page
-      i32.load $heap offset=4
-      local.set $t0
-      local.get $page
-      local.get $t5
+      i32.const 0
       i32.store $heap
       local.get $page
-      local.get $t4
+      i32.const 0
       i32.store $heap offset=4
-      call $rt:release_ref
     end
+    local.get $t0
+    local.get $t1
+    local.get $t3
+    local.get $t2
+    call $str_append
+    local.set $t0
+    local.set $t1
+    local.get $t3
+    call $rt:release_ref
+    local.get $page
+    i32.load $heap
+    local.set $t2
+    local.get $page
+    local.get $t1
+    i32.store $heap
+    local.get $page
+    local.get $t0
+    i32.store $heap offset=4
+    local.get $t2
+    call $rt:release_ref
   )
   (func $plain (param $page i32) (param $more.0 i32) (param $more.1 i32)
     ;; 19 |     page.text += more
@@ -104,73 +84,52 @@
       call $rt:panic
       unreachable
     end
+    local.get $page
     local.get $t0
     i32.const 1
     i32.add
-    local.set $t0
-    local.get $page
-    local.get $t0
     i32.store $heap offset=8
     i32.const 265 ;; &"!"
     i32.const 1
   )
-  (func $chain (param $page i32) (param $more.0 i32) (param $more.1 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $chain (param $page i32) (param $more.0 i32) (param $more.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 25 |     page.text = page.text + more + "\n"
-    block
-      local.get $page
-      i32.load $heap
-      local.get $page
-      i32.load $heap offset=4
-      local.set $t0
-      local.set $t1
-      local.get $more.0
-      i32.const 0
-      local.get $more.1
-      i32.add
-      i32.const 1
-      i32.add
-      local.set $t2
-      local.get $more.1
-      local.get $t2
-      i32.const 0
-      call $text_after
-      local.tee $t3
-      local.get $more.1
-      i32.add
-      local.tee $more.1
-      i32.const 10
-      i32.store8 $heap
-      local.get $more.1
-      i32.const 1
-      i32.add
-      local.set $more.1
-      local.get $t1
-      local.get $t0
-      local.get $t3
-      local.get $t2
-      call $str_append
-      local.set $more.1
-      local.set $t0
-      local.get $t3
-      call $rt:release_ref
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      local.get $page
-      i32.load $heap
-      local.set $t1
-      local.get $page
-      i32.load $heap offset=4
-      local.set $t1
-      local.get $page
-      local.get $t0
-      i32.store $heap
-      local.get $page
-      local.get $more.1
-      i32.store $heap offset=4
-      local.get $more.0
-      call $rt:release_ref
-    end
+    local.get $more.1
+    i32.const 1
+    i32.add
+    local.set $t0
+    local.get $page
+    i32.load $heap
+    local.set $t1
+    local.get $page
+    i32.load $heap offset=4
+    local.set $t2
+    local.get $more.0
+    local.get $more.1
+    local.get $t0
+    i32.const 0
+    call $text_after
+    local.tee $t3
+    local.get $more.1
+    i32.add
+    i32.const 10
+    i32.store8 $heap
+    local.get $t1
+    local.get $t2
+    local.get $t3
+    local.get $t0
+    call $str_append
+    local.set $t0
+    local.set $t2
+    local.get $t3
+    call $rt:release_ref
+    local.get $page
+    local.get $t2
+    i32.store $heap
+    local.get $page
+    local.get $t0
+    i32.store $heap offset=4
+    local.get $more.0
+    call $rt:release_ref
   )
 )

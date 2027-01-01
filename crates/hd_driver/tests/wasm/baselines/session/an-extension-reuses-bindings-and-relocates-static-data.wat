@@ -7,33 +7,27 @@
   (import "fixture" "app/$repl2/ratio" (global $app/$repl2/ratio (mut i32)))
   (import "fixture" "app/$repl2/precise" (global $app/$repl2/precise (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $app/$repl2/init.init (local $t0 i32) (local $t1 i32)
+  (func $app/$repl2/init.init (local $t0 i32)
     ;; 7 | counter = counter + 3
     global.get $app/$repl1/counter
     i32.load $heap
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     i32.const 2147483644
     i32.gt_s
     if
       call $rt:panic
       unreachable
     end
+    global.get $app/$repl1/counter
     local.get $t0
     i32.const 3
     i32.add
-    local.set $t0
-    global.get $app/$repl1/counter
-    local.set $t1
-    local.get $t1
-    local.get $t0
     i32.store $heap
     ;; 8 | let extra = "extension"
     global.get $app/$repl2/extra
-    local.set $t0
-    local.get $t0
+    local.tee $t0
     global.get $session_data
-    i32.const 116
+    i32.const 78
     i32.add
     i32.store $heap
     local.get $t0
@@ -41,14 +35,10 @@
     i32.store $heap offset=4
     ;; 9 | let ratio: f32 = 1.5
     global.get $app/$repl2/ratio
-    local.set $t0
-    local.get $t0
     f32.const 0x1.8p+0
     f32.store $heap
     ;; 10 | let precise: f64 = 2.5
     global.get $app/$repl2/precise
-    local.set $t0
-    local.get $t0
     f64.const 0x1.4p+1
     f64.store $heap
   )

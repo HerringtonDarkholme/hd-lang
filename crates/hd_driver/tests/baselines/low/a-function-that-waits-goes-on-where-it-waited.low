@@ -23,216 +23,215 @@ b1:
 b2:
   %5 = get.i32 $v0
   %6 = load.i32 heap[%5] + 8
+  set.i32 $v5, %6
   %7 = get.i32 $v0
   %8 = load.i32 heap[%7] + 12
   %9 = and.i32 %8, 8
-  branch %9, b18, b3
+  branch %9, b17, b3
 b3:
-  %10 = get.i32 $v0
-  %11 = load.i32 heap[%10] + 16
-  set.i32 $v7, %11
-  %12, %13 = call read(%11, 0, 0, 0)
-  set.i64 $v8, %12
-  set.i32 $v9, %13
-  jump b9
+  %10 = get.i32 $v5
+  %11 = get.i32 $v0
+  %12 = load.i32 heap[%11] + 16
+  set.i32 $v7, %12
+  %13, %14 = call read(%12, 0, 0, 0)
+  set.i64 $v8, %13
+  set.i32 $v9, %14
+  branch %14, b9, b32
 b4:
-  %14 = slot 8 align 8
-  set.ptr $v6, %14
+  %15 = slot 8 align 8
+  set.ptr $v6, %15
   jump b5
 b5:
   branch $p0, b6, b7
 b6:
-  %15 = load.i32 heap[$p0] + 24
-  set.i32 $v10, %15
-  %16 = load.i32 heap[$p0] + 28
-  set.i32 $v11, %16
+  %16 = load.i32 heap[$p0] + 24
+  set.i32 $v10, %16
+  %17 = load.i32 heap[$p0] + 28
+  set.i32 $v11, %17
   jump b8
 b7:
   set.i32 $v10, $p1
   set.i32 $v11, $p2
   jump b8
 b8:
-  %17 = get.i32 $v10
-  %18 = get.ptr $v6
-  store.i32 %18, %17
-  %19 = get.i32 $v11
-  store.i32 %18 + 4, %19
-  %20 = get.i32 $v10
-  %21 = get.i32 $v11
+  %18 = get.i32 $v10
+  %19 = get.ptr $v6
+  store.i32 %19, %18
+  %20 = get.i32 $v11
+  store.i32 %19 + 4, %20
+  %21 = get.i32 $v10
+  %22 = get.i32 $v11
   set.i32 $v7, 0
-  %22, %23 = call read(0, 1, %20, %21)
-  set.i64 $v8, %22
-  set.i32 $v9, %23
-  jump b9
+  %23, %24 = call read(0, 1, %21, %22)
+  set.i64 $v8, %23
+  set.i32 $v9, %24
+  branch %24, b9, b32
 b9:
-  %24 = get.i32 $v9
-  branch %24, b10, b34
-b10:
   %25 = get.i32 $v9
   %26 = load.i32 heap[%25] + 12
   %27 = and.i32 %26, 8
-  branch %27, b11, b24
-b11:
+  set.i32 $v4, %25
+  set.i32 $v5, 1
+  branch %27, b10, b23
+b10:
   %28 = get.i32 $v0
-  branch %28, b13, b12
-b12:
+  branch %28, b12, b11
+b11:
   %29 = call rt:frame()
   set.i32 $v0, %29
   set.i32 $v2, 1
   store.i32 heap[%29] + 12, 128
   jump b13
-b13:
+b12:
   %30 = get.i32 $v2
-  branch %30, b14, b17
-b14:
+  branch %30, b13, b16
+b13:
   %31 = get.ptr $v6
   %32 = load.i32 %31
   set.i32 $v10, %32
   %33 = get.i32 @heap_floor
   %34 = less_u.i32 %32, %33
-  branch %34, b16, b15
-b15:
+  branch %34, b15, b14
+b14:
   call retain(%32)
+  jump b15
+b15:
+  set.i32 $v2, 0
   jump b16
 b16:
-  set.i32 $v2, 0
+  %35 = get.i32 $v0
+  %36 = get.i32 $v4
+  store.i32 heap[%35] + 16, %36
+  %37 = get.i32 $v0
+  %38 = load.i32 heap[%37] + 12
+  %39 = or.i32 %38, 24
+  store.i32 heap[%37] + 12, %39
   jump b17
 b17:
-  %35 = get.i32 $v0
-  store.i32 heap[%35] + 16, %25
-  %36 = get.i32 $v0
-  %37 = load.i32 heap[%36] + 12
-  %38 = or.i32 %37, 24
-  store.i32 heap[%36] + 12, %38
-  jump b18
-b18:
-  %39 = get.i32 $v0
-  %40 = call rt:cancel_child(%39)
+  %40 = get.i32 $v5
   %41 = get.i32 $v0
-  %42 = load.i32 heap[%41] + 16
-  branch %40, b19, b20
-b19:
-  set.i32 $v4, %42
-  set.i32 $v5, 1
-  jump b25
-b20:
-  branch %42, b21, b23
-b21:
+  %42 = call rt:cancel_child(%41)
   %43 = get.i32 $v0
-  store.i32 heap[%43] + 16, 0
-  %44 = get.i32 @heap_floor
-  %45 = less_u.i32 %42, %44
-  branch %45, b23, b22
-b22:
-  call rt:release_ref(%42)
+  %44 = load.i32 heap[%43] + 16
+  branch %42, b18, b19
+b18:
+  set.i32 $v4, %44
+  set.i32 $v5, 1
   jump b23
-b23:
+b19:
+  branch %44, b20, b22
+b20:
+  %45 = get.i32 $v0
+  store.i32 heap[%45] + 16, 0
+  %46 = get.i32 @heap_floor
+  %47 = less_u.i32 %44, %46
+  branch %47, b22, b21
+b21:
+  call rt:release_ref(%44)
+  jump b22
+b22:
   set.i32 $v3, 1
   set.i64 $v12, 0
-  jump b38
+  jump b36
+b23:
+  %48 = get.i32 $v0
+  branch %48, b25, b24
 b24:
-  set.i32 $v4, %25
-  set.i32 $v5, 1
-  jump b25
-b25:
-  %46 = get.i32 $v0
-  branch %46, b27, b26
-b26:
-  %47 = call rt:frame()
-  set.i32 $v0, %47
+  %49 = call rt:frame()
+  set.i32 $v0, %49
   set.i32 $v2, 1
-  store.i32 heap[%47] + 12, 128
-  jump b27
+  store.i32 heap[%49] + 12, 128
+  jump b26
+b25:
+  %50 = get.i32 $v2
+  branch %50, b26, b29
+b26:
+  %51 = get.ptr $v6
+  %52 = load.i32 %51
+  set.i32 $v10, %52
+  %53 = get.i32 @heap_floor
+  %54 = less_u.i32 %52, %53
+  branch %54, b28, b27
 b27:
-  %48 = get.i32 $v2
-  branch %48, b28, b31
+  call retain(%52)
+  jump b28
 b28:
-  %49 = get.ptr $v6
-  %50 = load.i32 %49
-  set.i32 $v10, %50
-  %51 = get.i32 @heap_floor
-  %52 = less_u.i32 %50, %51
-  branch %52, b30, b29
-b29:
-  call retain(%50)
-  jump b30
-b30:
   set.i32 $v2, 0
+  jump b29
+b29:
+  branch $p0, b31, b30
+b30:
+  %55 = get.i32 $v0
+  %56 = get.ptr $v6
+  copy heap[%55] + 24, %56, 8
   jump b31
 b31:
-  branch $p0, b33, b32
-b32:
-  %53 = get.i32 $v0
-  %54 = get.ptr $v6
-  copy heap[%53] + 24, %54, 8
-  jump b33
-b33:
-  %55 = get.i32 $v0
-  %56 = get.i32 $v4
-  store.i32 heap[%55] + 16, %56
-  %57 = get.i32 $v5
-  store.i32 heap[%55] + 8, %57
-  %58 = load.i32 heap[%55] + 12
-  %59 = and.i32 %58, -129
-  %60 = get.i32 $v1
-  %61 = or.i32 %59, %60
-  store.i32 heap[%55] + 12, %61
-  %62 = get.i32 $v0
-  return 0, %62
-b34:
-  %63 = get.i32 $v7
-  branch %63, b35, b37
-b35:
+  %57 = get.i32 $v0
+  %58 = get.i32 $v4
+  store.i32 heap[%57] + 16, %58
+  %59 = get.i32 $v5
+  store.i32 heap[%57] + 8, %59
+  %60 = load.i32 heap[%57] + 12
+  %61 = and.i32 %60, -129
+  %62 = get.i32 $v1
+  %63 = or.i32 %61, %62
+  store.i32 heap[%57] + 12, %63
   %64 = get.i32 $v0
-  store.i32 heap[%64] + 16, 0
-  %65 = get.i32 @heap_floor
-  %66 = less_u.i32 %63, %65
-  branch %66, b37, b36
+  return 0, %64
+b32:
+  %65 = get.i32 $v7
+  branch %65, b33, b35
+b33:
+  %66 = get.i32 $v0
+  store.i32 heap[%66] + 16, 0
+  %67 = get.i32 @heap_floor
+  %68 = less_u.i32 %65, %67
+  branch %68, b35, b34
+b34:
+  call rt:release_ref(%65)
+  jump b35
+b35:
+  %69 = get.i64 $v8
+  set.i64 $v12, %69
+  jump b36
 b36:
-  call rt:release_ref(%63)
-  jump b37
+  %70 = get.i64 $v12
+  %71 = get.i32 $v0
+  %72 = get.i32 $v3
+  branch %72, b37, b38
 b37:
-  %67 = get.i64 $v8
-  set.i64 $v12, %67
-  jump b38
+  %73 = load.i32 heap[%71] + 12
+  %74 = or.i32 %73, 64
+  store.i32 heap[%71] + 12, %74
+  %75 = load.i32 heap[%71] + 12
+  %76 = and.i32 %75, -17
+  store.i32 heap[%71] + 12, %76
+  %77 = load.i32 heap[%71] + 12
+  %78 = and.i32 %77, -129
+  %79 = get.i32 $v1
+  %80 = or.i32 %78, %79
+  store.i32 heap[%71] + 12, %80
+  return 0, %71
 b38:
-  %68 = get.i64 $v12
-  %69 = get.i32 $v0
-  %70 = get.i32 $v3
-  branch %70, b39, b40
+  branch %71, b39, b42
 b39:
-  %71 = load.i32 heap[%69] + 12
-  %72 = or.i32 %71, 64
-  store.i32 heap[%69] + 12, %72
-  %73 = load.i32 heap[%69] + 12
-  %74 = and.i32 %73, -17
-  store.i32 heap[%69] + 12, %74
-  %75 = load.i32 heap[%69] + 12
-  %76 = and.i32 %75, -129
-  %77 = get.i32 $v1
-  %78 = or.i32 %76, %77
-  store.i32 heap[%69] + 12, %78
-  return 0, %69
+  %81 = get.i32 $v2
+  branch %81, b40, b41
 b40:
-  branch %69, b41, b44
+  call rt:free_frame(%71)
+  jump b42
 b41:
-  %79 = get.i32 $v2
-  branch %79, b42, b43
+  %82 = load.i32 heap[%71] + 12
+  %83 = or.i32 %82, 64
+  store.i32 heap[%71] + 12, %83
+  %84 = load.i32 heap[%71] + 12
+  %85 = and.i32 %84, -129
+  %86 = get.i32 $v1
+  %87 = or.i32 %85, %86
+  store.i32 heap[%71] + 12, %87
+  jump b42
 b42:
-  call rt:free_frame(%69)
-  jump b44
-b43:
-  %80 = load.i32 heap[%69] + 12
-  %81 = or.i32 %80, 64
-  store.i32 heap[%69] + 12, %81
-  %82 = load.i32 heap[%69] + 12
-  %83 = and.i32 %82, -129
-  %84 = get.i32 $v1
-  %85 = or.i32 %83, %84
-  store.i32 heap[%69] + 12, %85
-  jump b44
-b44:
-  return %68, 0
+  return %70, 0
 function first.poll(i32 $p0) -> (i32, i64)
 b0:
   # 15 |     read!(1)

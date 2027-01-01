@@ -46,7 +46,7 @@ struct Stepper:
 fn reset(stepper: &mut Stepper) -> void:
     stepper.step = fn(value: i64) -> i64: value
 > app/main/reset
->   release counted reference (overwritten)
+>   release fn(i64) -> i64 (overwritten)
 
 fn written(rounds: i64) -> void $ Console:
     let seen: usize = 0

@@ -19,7 +19,6 @@
   )
   (func $"impl Vec2.renamed" (param $self.name.0 i32) (param $self.name.1 i32) (param $self.x i64) (param $n.0 i32) (param $n.1 i32) (result i32 i32 i64)
     ;; 21 |         self.name = n
-    local.get $n.0
     local.get $self.name.0
     global.get $heap_floor
     i32.ge_u
@@ -27,8 +26,8 @@
       local.get $self.name.0
       call $rt:release_ref
     end
+    local.get $n.0
     local.get $n.1
-    ;; 22 |         self
     local.get $self.x
   )
   (func $make (param $s.0 i32) (param $s.1 i32) (result i32 i32 i64)
@@ -43,19 +42,14 @@
     i32.load $heap offset=4
   )
   (func $mut_self (param $v.name.0 i32) (param $v.name.1 i32) (param $v.x i64) (param $n.0 i32) (param $n.1 i32) (result i32)
-    ;; 45 |     w := v.renamed(n)
-    local.get $n.0
     ;; 46 |     w.name.len() + v.name.len()
+    local.get $n.0
     global.get $heap_floor
     i32.ge_u
     if
       local.get $n.0
       call $rt:release_ref
     end
-    ;; 45 |     w := v.renamed(n)
-    local.get $n.1
-    ;; 46 |     w.name.len() + v.name.len()
-    local.get $v.name.1
     local.get $v.name.0
     global.get $heap_floor
     i32.ge_u
@@ -63,14 +57,16 @@
       local.get $v.name.0
       call $rt:release_ref
     end
+    local.get $n.1
+    local.get $v.name.1
     i32.add
   )
   (func $element_receiver (param $xs i32) (param $i i32)
     ;; 34 |     xs[i].shift(1)
-    local.get $i
     local.get $xs
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable

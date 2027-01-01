@@ -3,27 +3,27 @@
   (import "fixture" "repeat_from[i32]" (func $"repeat_from[i32]" (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $"impl[T < Clone] List[T] #2.fill[i32]" (param $t0 i32) (param $t2 i32) (local $t1 i32)
-    block
     ;; (no span)
-      local.get $t0
-      i32.load $heap offset=8
-      local.tee $t1
-      i32.eqz
-      br_if 0
-      local.get $t0
-      i32.load $heap
-      local.get $t2
-      i32.store $heap
-      local.get $t0
-      i32.const 0
-      local.get $t1
-      return_call $"repeat_from[i32]"
+    local.get $t0
+    i32.load $heap offset=8
+    local.tee $t1
+    i32.eqz
+    if
+      return
     end
+    local.get $t0
+    i32.load $heap
+    local.get $t2
+    i32.store $heap
+    local.get $t0
+    i32.const 0
+    local.get $t1
+    call $"repeat_from[i32]"
   )
   (func $fill (param $items i32) (param $value i32)
     ;; 7 |     items.fill(value)
     local.get $items
     local.get $value
-    return_call $"impl[T < Clone] List[T] #2.fill[i32]"
+    call $"impl[T < Clone] List[T] #2.fill[i32]"
   )
 )

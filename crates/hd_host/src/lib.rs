@@ -91,7 +91,7 @@ pub use run::{Captured, Sample, run_captured, run_captured_with_profile, run_was
 pub use run::{RunOptions, run_native};
 pub use runtime::io::io_started;
 #[cfg(feature = "compiler")]
-pub use session::{NativeSession, Ran, SESSION_DATA_BASE, SessionInfo, Stopper, relocate_64};
+pub use session::{NativeSession, Ran, SessionInfo, Stopper};
 #[cfg(feature = "compiler")]
 pub use stage::{Resident, SendBindings, Stage};
 #[cfg(feature = "compiler")]

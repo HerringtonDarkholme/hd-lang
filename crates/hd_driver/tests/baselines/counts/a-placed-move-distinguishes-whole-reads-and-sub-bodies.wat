@@ -19,7 +19,7 @@
     local.get $value.0
     local.get $value.1
   )
-  (func $projected (param $t1 i32) (param $t2 i32) (result i32 i32) (local $value i32) (local $t0 i32)
+  (func $projected (param $value.text.0 i32) (param $value.text.1 i32) (result i32 i32) (local $t0 i32)
     ;; 27 |     _ := same(&value, &value)
     global.get $stack
     global.get $stack_limit
@@ -39,41 +39,36 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $value.text.0
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $value.text.1
+    i32.store $heap offset=12
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $value
-    local.get $t1
-    i32.store $heap
-    local.get $value
-    local.get $t2
-    i32.store $heap offset=4
-    block
-      local.get $value
-      local.get $value
-      i32.const 3
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.set $t1
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t1
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 2
+    call_indirect $table0 (param i32 i32) (result i32)
+    drop
     ;; 28 |     value.text
-      local.get $value
-      i32.load $heap
-      local.get $value
-      i32.load $heap offset=4
-      local.set $t1
-      local.get $value
-      i32.const 0
-      i32.store $heap
-      local.get $value
-      i32.const 0
-      i32.store $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $value.text.0
+    local.get $t0
+    i32.load $heap offset=12
+    local.set $value.text.1
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
     ;; 27 |     _ := same(&value, &value)
-      local.set $t2
-    end
-    local.get $t2
-    local.get $t1
+    local.get $value.text.0
+    local.get $value.text.1
     local.get $t0
     i32.const 16
     i32.add
@@ -83,53 +78,45 @@
     ;; 31 |     fn(value: string) -> string:
     i32.const 192 ;; &vtable[nested#1]
   )
-  (func $nested#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32)
+  (func $nested#1 (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32)
     ;; 31 |     fn(value: string) -> string:
-    local.get $t0
+    local.get $value.0
     call $retain
     i32.const 8
     i32.const 1
     call $rt:new/class-1
     local.tee $env
-    local.get $t0
+    local.get $value.0
     i32.store $heap
     local.get $env
-    local.get $t1
+    local.get $value.1
     i32.store $heap offset=4
-    block
     ;; 32 |         _ := same(&value, &value)
-      local.get $env
-      local.get $env
-      i32.const 4
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.set $t0
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t0
-    ;; 33 |         value
-      local.get $env
-      i32.load $heap
-      local.get $env
-      i32.load $heap offset=4
-      local.set $t0
-      local.get $env
-      i32.const 0
-      i32.store $heap
-      local.get $env
-      i32.const 0
-      i32.store $heap offset=4
-    ;; 31 |     fn(value: string) -> string:
-      local.get $env
-      call $rt:release_known
-      i32.const 0
-      local.set $env
-      local.set $env
-    end
     local.get $env
-    local.get $t0
+    local.get $env
+    i32.const 3
+    call_indirect $table0 (param i32 i32) (result i32)
+    drop
+    ;; 33 |         value
+    local.get $env
+    i32.load $heap
+    local.set $value.0
+    local.get $env
+    i32.load $heap offset=4
+    local.set $value.1
+    local.get $env
+    i32.const 0
+    i32.store $heap
+    local.get $env
+    i32.const 0
+    i32.store $heap offset=4
+    ;; 31 |     fn(value: string) -> string:
+    local.get $env
+    call $rt:release_known
+    local.get $value.0
+    local.get $value.1
   )
-  (func $copied (param $t1 i32) (param $t2 i32) (result i32 i32 i32 i32) (local $t3 i32) (local $value i32) (local $t0 i32)
+  (func $copied (param $value.0 i32) (param $value.1 i32) (result i32 i32 i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 21 |     _ := same(&value, &value)
     global.get $stack
     global.get $stack_limit
@@ -149,56 +136,52 @@
     i64.const 0
     i64.store $heap
     local.get $t0
+    local.get $value.0
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $value.1
+    i32.store $heap offset=12
+    local.get $t0
     i32.const 8
     i32.add
-    local.tee $value
-    local.get $t1
-    i32.store $heap
-    local.get $value
-    local.get $t2
-    i32.store $heap offset=4
-    block
-      local.get $value
-      local.get $value
-      i32.const 4
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.set $t1
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t1
+    local.get $t0
+    i32.const 8
+    i32.add
+    i32.const 3
+    call_indirect $table0 (param i32 i32) (result i32)
+    drop
     ;; 22 |     first := keep(value)
-      local.get $value
-      i32.load $heap
-      local.get $value
-      i32.load $heap offset=4
-      local.set $t1
-      local.tee $t2
-      call $retain
-      local.get $t2
-      local.get $t1
-      i32.const 5
-      call_indirect $table0 (param i32 i32) (result i32 i32)
-      local.set $t1
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $value.0
+    local.get $t0
+    i32.load $heap offset=12
+    local.set $value.1
+    local.get $value.0
+    call $retain
+    local.get $value.0
+    local.get $value.1
+    i32.const 4
+    call_indirect $table0 (param i32 i32) (result i32 i32)
+    local.set $value.1
+    local.set $value.0
     ;; 23 |     (first, value)
-      local.get $value
-      i32.load $heap
-      local.get $value
-      i32.load $heap offset=4
-      local.set $t2
-      local.set $t3
-      local.get $value
-      i32.const 0
-      i32.store $heap
-      local.get $value
-      i32.const 0
-      i32.store $heap offset=4
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $t1
+    local.get $t0
+    i32.load $heap offset=12
+    local.set $t2
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=8
+    local.get $t0
+    i32.const 0
+    i32.store $heap offset=12
     ;; 21 |     _ := same(&value, &value)
-      local.set $value
-    end
-    local.get $value
+    local.get $value.0
+    local.get $value.1
     local.get $t1
-    local.get $t3
     local.get $t2
     local.get $t0
     i32.const 16

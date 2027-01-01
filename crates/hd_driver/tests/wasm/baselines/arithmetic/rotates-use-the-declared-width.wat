@@ -12,22 +12,12 @@
   (func $right16 (param $value i32) (param $count i32) (result i32)
     ;; 10 |     value.rotate_right(count)
     local.get $value
-    i32.const 65535
-    i32.and
-    local.tee $value
-    local.get $count
-    i32.const 15
-    i32.and
-    local.tee $count
-    i32.shr_u
     local.get $value
     i32.const 16
-    local.get $count
-    i32.sub
-    i32.const 15
-    i32.and
     i32.shl
     i32.or
+    local.get $count
+    i32.rotr
     i32.const 65535
     i32.and
   )
@@ -46,7 +36,6 @@
   )
   (func $ordinary_shift (param $value i32) (param $count i32) (result i32)
     ;; 25 |     value << count
-    local.get $value
     local.get $count
     i32.const 32
     i32.ge_u
@@ -54,6 +43,7 @@
       call $rt:panic
       unreachable
     end
+    local.get $value
     local.get $count
     i32.shl
   )
@@ -69,19 +59,17 @@
     i32.const 255
     i32.and
     local.tee $value
-    local.get $count
-    i32.const 7
-    i32.and
-    local.tee $count
-    i32.shl
     local.get $value
     i32.const 8
-    local.get $count
-    i32.sub
-    i32.const 7
-    i32.and
-    i32.shr_u
+    i32.shl
     i32.or
+    local.tee $value
+    local.get $value
+    i32.const 16
+    i32.shl
+    i32.or
+    local.get $count
+    i32.rotl
     i32.extend8_s
   )
 )
@@ -97,22 +85,12 @@
   (func $right16 (param $value i32) (param $count i32) (result i32)
     ;; 10 |     value.rotate_right(count)
     local.get $value
-    i32.const 65535
-    i32.and
-    local.tee $value
-    local.get $count
-    i32.const 15
-    i32.and
-    local.tee $count
-    i32.shr_u
     local.get $value
     i32.const 16
-    local.get $count
-    i32.sub
-    i32.const 15
-    i32.and
     i32.shl
     i32.or
+    local.get $count
+    i32.rotr
     i32.const 65535
     i32.and
   )
@@ -133,6 +111,8 @@
     ;; 25 |     value << count
     local.get $value
     local.get $count
+    i32.const 31
+    i32.and
     i32.shl
   )
   (func $left32 (param $value i32) (param $count i32) (result i32)
@@ -147,19 +127,17 @@
     i32.const 255
     i32.and
     local.tee $value
-    local.get $count
-    i32.const 7
-    i32.and
-    local.tee $count
-    i32.shl
     local.get $value
     i32.const 8
-    local.get $count
-    i32.sub
-    i32.const 7
-    i32.and
-    i32.shr_u
+    i32.shl
     i32.or
+    local.tee $value
+    local.get $value
+    i32.const 16
+    i32.shl
+    i32.or
+    local.get $count
+    i32.rotl
     i32.extend8_s
   )
 )

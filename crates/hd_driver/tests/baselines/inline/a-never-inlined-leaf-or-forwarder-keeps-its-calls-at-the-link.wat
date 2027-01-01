@@ -11,7 +11,7 @@
     i32.add
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i32]"
+    call $"println[i32]"
   )
   (func $seven (param $x i32) (result i32)
     ;; 11 |     7
@@ -35,7 +35,7 @@
     i32.add
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[i32]"
+    call $"println[i32]"
   )
   (func $seven (param $x i32) (result i32)
     ;; 11 |     7

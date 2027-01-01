@@ -621,6 +621,7 @@ pub fn main() -> void $ Console:
 6. r[std-iter.range-step.bounded-end] Bounded and inclusive stepping yields only source items, stops at the source's end, and stays exhausted without overflowing or wrapping.
 7. r[std-iter.range-step.unbounded-overflow] Unbounded stepping keeps the source's [overflow rule](../lang/06-control-flow.md#r-flow.for.range.from-overflow): stepping beyond the integer maximum panics in debug and test builds, and wraps in release. Panic: `integer-overflow`.
 8. r[std-iter.range-step.work] Each `next` does constant work independent of the stride and numeric span, with constant-size cursor storage.
+9. r[std-iter.range-rev] `Range[T]`, for every `T < Integer`, has `rev(self) -> Rev[RangeIter[T], T]`. `(a..b).rev()` is `(a..b).into_iter().rev()`: the range's integers from the last to the first.
 
 > **Why.** The adapter selects every `step`th source item; it does not add
 > an end to an unbounded range. Bounded ranges must stop without wrapping,
@@ -683,6 +684,7 @@ fn first_error(values: List[i32]) -> Result[i32, string]:
 | r[std-iter.eq] `eq` | `fn eq[J < Iterable[T]](self, other: J) -> bool` for `T < Eq` | whether both yield equal items, as many of each |
 | r[std-iter.cmp] `cmp` | `fn cmp[J < Iterable[T]](self, other: J) -> Ordering` for `T < Ord` | the lexicographic order of the items of `self` against those of `other` |
 | r[std-iter.is-sorted] `is_sorted` | `fn is_sorted(self) -> bool` for `T < PartialOrd` | whether each item is less than or equal to the next |
+| r[std-iter.join] `join` | `fn join(self, separator: string) -> string` for `T < Display` | the text of each item, in order, with `separator` between neighbours; `""` for no items |
 
 1. r[std-iter.stops-early] `nth`, `try_fold`, and `find_map` take `&mut self` and stop at the item that decides the answer, so the items after it stay unread. `eq`, `cmp`, and `is_sorted` also stop at the first item that decides it.
 2. r[std-iter.min-by.order] `min_by` and `max_by` call `compare(&best, &item)`, with the best item so far first, as Rust's do.

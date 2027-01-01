@@ -205,8 +205,6 @@
       call $rt:panic'1
       unreachable
     end
-    local.get $s.1
-    i32.div_u
     local.get $s.0
     global.get $heap_floor
     i32.ge_u
@@ -214,12 +212,15 @@
       local.get $s.0
       call $rt:release_ref
     end
+    local.get $s.1
+    i32.div_u
     i32.add
-    local.get $t0
-    i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
     local.tee $s.0
+    local.get $t0
+    i32.load $heap offset=8
+    local.set $s.1
     i32.const 1
     i32.add
     local.get $s.0
@@ -243,10 +244,7 @@
       call $rt:panic'1
       unreachable
     end
-    local.get $s.0
-    i32.div_u
-    local.set $s.0
-    local.tee $s.1
+    local.get $s.1
     global.get $heap_floor
     i32.ge_u
     if
@@ -254,6 +252,7 @@
       call $rt:release_ref
     end
     local.get $s.0
+    i32.div_u
     i32.add
     local.get $n
     i32.load $heap offset=4

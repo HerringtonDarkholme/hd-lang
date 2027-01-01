@@ -7,61 +7,42 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $borrowed (param $x i32) (param $t0 i32)
     ;; 44 |     return x._0
-    block
-      i32.const 1
-      local.get $t0
-      local.get $x
-      i32.const 72
-      memory.copy $heap $heap
-      drop
-      return
-    end
+    local.get $t0
+    local.get $x
+    i32.const 72
+    memory.copy $heap $heap
   )
   (func $copied (param $x i32) (param $t0 i32)
     ;; 25 |     return x._0
-    block
-      local.get $t0
-      local.get $x
-      i32.const 72
-      memory.copy $heap $heap
-      local.get $t0
-      call $"retain_value[(string, string, string, string, string, string, string, string, string)]"
-      return
-    end
+    local.get $t0
+    local.get $x
+    i32.const 72
+    memory.copy $heap $heap
+    local.get $t0
+    call $"retain_value[(string, string, string, string, string, string, string, string, string)]"
   )
   (func $moved (param $x i32) (param $t0 i32) (local $t1 i32)
     ;; 22 |     return x._0
-    block
-      i32.const 1
-      local.get $t0
-      local.get $x
-      i32.const 72
-      memory.copy $heap $heap
+    local.get $t0
+    local.get $x
+    i32.const 72
+    memory.copy $heap $heap
+    i32.const 1
+    if
+      local.get $t1
       if
-        local.get $t1
-        if
-          local.get $x
-          call $"release_value[((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string))]"
-        else
-          local.get $x
-          i32.const 72
-          i32.add
-          call $"release_value[(string, string, string, string, string, string, string, string, string)]"
-        end
+        local.get $x
+        call $"release_value[((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string))]"
+      else
+        local.get $x
+        i32.const 72
+        i32.add
+        call $"release_value[(string, string, string, string, string, string, string, string, string)]"
       end
-      return
     end
   )
   (func $explicit (param $x i32) (param $t0 i32)
     ;; 15 |     return x._0
-    local.get $t0
-    local.get $x
-    i32.const 128
-    memory.copy $heap $heap
-    return
-  )
-  (func $implicit (param $x i32) (param $t0 i32)
-    ;; 12 |     x._0
     local.get $t0
     local.get $x
     i32.const 128
@@ -76,61 +57,42 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $borrowed (param $x i32) (param $t0 i32)
     ;; 44 |     return x._0
-    block
-      i32.const 1
-      local.get $t0
-      local.get $x
-      i32.const 72
-      memory.copy $heap $heap
-      drop
-      return
-    end
+    local.get $t0
+    local.get $x
+    i32.const 72
+    memory.copy $heap $heap
   )
   (func $copied (param $x i32) (param $t0 i32)
     ;; 25 |     return x._0
-    block
-      local.get $t0
-      local.get $x
-      i32.const 72
-      memory.copy $heap $heap
-      local.get $t0
-      call $"retain_value[(string, string, string, string, string, string, string, string, string)]"
-      return
-    end
+    local.get $t0
+    local.get $x
+    i32.const 72
+    memory.copy $heap $heap
+    local.get $t0
+    call $"retain_value[(string, string, string, string, string, string, string, string, string)]"
   )
   (func $moved (param $x i32) (param $t0 i32) (local $t1 i32)
     ;; 22 |     return x._0
-    block
-      i32.const 1
-      local.get $t0
-      local.get $x
-      i32.const 72
-      memory.copy $heap $heap
+    local.get $t0
+    local.get $x
+    i32.const 72
+    memory.copy $heap $heap
+    i32.const 1
+    if
+      local.get $t1
       if
-        local.get $t1
-        if
-          local.get $x
-          call $"release_value[((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string))]"
-        else
-          local.get $x
-          i32.const 72
-          i32.add
-          call $"release_value[(string, string, string, string, string, string, string, string, string)]"
-        end
+        local.get $x
+        call $"release_value[((string, string, string, string, string, string, string, string, string), (string, string, string, string, string, string, string, string, string))]"
+      else
+        local.get $x
+        i32.const 72
+        i32.add
+        call $"release_value[(string, string, string, string, string, string, string, string, string)]"
       end
-      return
     end
   )
   (func $explicit (param $x i32) (param $t0 i32)
     ;; 15 |     return x._0
-    local.get $t0
-    local.get $x
-    i32.const 128
-    memory.copy $heap $heap
-    return
-  )
-  (func $implicit (param $x i32) (param $t0 i32)
-    ;; 12 |     x._0
     local.get $t0
     local.get $x
     i32.const 128
@@ -175,14 +137,6 @@
     local.get $x
     i32.const 128
     memory.copy $heap $heap
-    return
-  )
-  (func $implicit (param $x i32) (param $t0 i32)
-    ;; 12 |     x._0
-    local.get $t0
-    local.get $x
-    i32.const 128
-    memory.copy $heap $heap
   )
 )
 == @build: release checked
@@ -219,14 +173,6 @@
   )
   (func $explicit (param $x i32) (param $t0 i32)
     ;; 15 |     return x._0
-    local.get $t0
-    local.get $x
-    i32.const 128
-    memory.copy $heap $heap
-    return
-  )
-  (func $implicit (param $x i32) (param $t0 i32)
-    ;; 12 |     x._0
     local.get $t0
     local.get $x
     i32.const 128

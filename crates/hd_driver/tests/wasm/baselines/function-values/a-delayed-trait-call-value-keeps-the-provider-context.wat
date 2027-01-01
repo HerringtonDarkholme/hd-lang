@@ -6,8 +6,8 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "invoke[fn(i32) -> i32 $ Console, i32, i32, {open row}]" (func $"invoke[fn(i32) -> i32 $ Console, i32, i32, {open row}]" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
-  (func $inferred#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32)
+  (import "fixture" "table0" (table $table0 11 funcref))
+  (func $inferred#1 (param $env i32) (param $t0 i32) (param $t2 i32) (param $ctx i32) (result i32) (local $t1 i32)
     ;; 15 |     invoke(Fn::call, logged, +15)
     local.get $ctx
     i64.const 6502919983801278103
@@ -15,64 +15,61 @@
     local.tee $env
     i32.load $heap offset=24
     local.set $ctx
+    local.get $t0
+    i32.load $heap
+    local.set $t0
     local.get $env
     i32.load $heap offset=28
     local.set $env
-    block
-      local.get $t0
-      i32.load $heap
-      local.tee $t0
-      local.get $t1
-      i32.const 1
-      i32.const 0
-      call $rt:ctx_new
-      local.tee $t1
-      i64.const 6502919983801278103
-      i64.store $heap offset=16
-      local.get $t1
-      local.get $ctx
-      i32.store $heap offset=24
-      local.get $t1
-      local.get $env
-      i32.store $heap offset=28
-      local.get $ctx
-      call $retain
-      local.get $t1
-      local.get $t0
-      i32.load $heap
-      call_indirect $table0 (param i32 i32 i32) (result i32)
-      local.get $t1
-      call $rt:release_ref
-      local.set $env
-    end
+    i32.const 1
+    i32.const 0
+    call $rt:ctx_new
+    local.tee $t1
+    i64.const 6502919983801278103
+    i64.store $heap offset=16
+    local.get $t1
+    local.get $ctx
+    i32.store $heap offset=24
+    local.get $t1
     local.get $env
+    i32.store $heap offset=28
+    local.get $ctx
+    call $retain
+    local.get $t0
+    local.get $t2
+    local.get $t1
+    local.get $t0
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32) (result i32)
+    local.set $t0
+    local.get $t1
+    call $rt:release_ref
+    local.get $t0
   )
   (func $inferred (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t0 i32)
     ;; 15 |     invoke(Fn::call, logged, +15)
-    block
-      i32.const 512 ;; &vtable[inferred#1]
-      i32.const 524 ;; &vtable[logged#adapter]
-      i32.const 15
-      i32.const 1
-      i32.const 0
-      call $rt:ctx_new
-      local.tee $t0
-      i64.const 6502919983801278103
-      i64.store $heap offset=16
-      local.get $t0
-      local.get $provider0
-      i32.store $heap offset=24
-      local.get $t0
-      local.get $provider0.vtable
-      i32.store $heap offset=28
-      local.get $provider0
-      call $retain
-      local.get $t0
-      call $"invoke[fn(i32) -> i32 $ Console, i32, i32, {open row}]"
-      local.get $t0
-      call $rt:release_ref
-      local.set $provider0
-    end
+    i32.const 1
+    i32.const 0
+    call $rt:ctx_new
+    local.tee $t0
+    i64.const 6502919983801278103
+    i64.store $heap offset=16
+    local.get $t0
+    local.get $provider0
+    i32.store $heap offset=24
+    local.get $t0
+    local.get $provider0.vtable
+    i32.store $heap offset=28
+    local.get $provider0
+    call $retain
+    i32.const 512 ;; &vtable[inferred#1]
+    i32.const 524 ;; &vtable[logged#adapter]
+    i32.const 15
+    local.get $t0
+    call $"invoke[fn(i32) -> i32 $ Console, i32, i32, {open row}]"
+    local.set $provider0
+    local.get $t0
+    call $rt:release_ref
     local.get $provider0
   )
 )

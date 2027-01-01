@@ -5,49 +5,46 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $truncate (param $values i32) (param $keep i32) (local $index'1 i32) (local $index'2 i32)
+  (func $truncate (param $values i32) (param $keep i32) (local $index i32) (local $t0 i32)
     ;; 8 |     values.truncate(keep)
-    block
-      loop
-        local.get $values
-        i32.load $heap offset=8
-        local.get $keep
-        i32.gt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $values
+      i32.load $heap offset=8
+      local.get $keep
+      i32.gt_u
+      if
         local.get $values
         i32.load $heap offset=8
         i32.const 1
         i32.sub
-        local.tee $index'1
-        local.set $index'2
+        local.set $index
         local.get $values
         i32.load $heap
-        local.get $index'2
+        local.get $index
         i32.const 8
         i32.mul
         i32.add
         i32.load $heap
-        local.tee $index'2
+        local.tee $t0
         global.get $heap_floor
         i32.ge_u
         if
-          local.get $index'2
+          local.get $t0
           call $rt:release_ref
         end
         local.get $values
-        local.get $index'1
+        local.get $index
         i32.store $heap offset=8
-        br 0
+        br 1
       end
     end
   )
   (func $replace (param $values i32) (param $value.0 i32) (param $value.1 i32) (local $t0 i32)
     ;; 11 |     values[0] = value
-    i32.const 0
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 0
+    i32.le_u
     if
       call $rt:panic
       unreachable

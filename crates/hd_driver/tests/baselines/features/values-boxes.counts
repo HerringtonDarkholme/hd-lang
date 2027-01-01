@@ -34,6 +34,6 @@ fn shared(s: string, t: string) -> usize:
     h := Holder { point: b }
 >   retain *mut app.main.Point (stored)
     b.name = t
->   release counted reference (overwritten)
+>   release string (overwritten)
 >   release *mut app.main.Point (last use)
     h.point.name.len()

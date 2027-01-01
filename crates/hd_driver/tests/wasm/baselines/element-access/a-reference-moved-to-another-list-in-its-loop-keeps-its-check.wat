@@ -3,16 +3,14 @@
   (import "fixture" "depth" (func $depth (param i64) (result i64)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $total (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $i i32) (local $self i32)
+  (func $total (param $xs i32) (param $ys i32) (result i64) (local $i i32) (local $s i64)
     ;; 16 |     while i < r.len():
-    block
-      loop
-        local.get $i
-        local.get $xs
-        i32.load $heap offset=8
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $xs
+      i32.load $heap offset=8
+      i32.lt_u
+      if
     ;; 17 |         s = s + depth(3)
         local.get $s
         i64.const 3
@@ -20,18 +18,17 @@
         i64.add
     ;; 18 |         r = ys
         local.get $ys
-        local.tee $xs
+        local.set $xs
     ;; 19 |         s = s + r[i]
-        local.set $self
         local.get $i
-        local.get $self
+        local.get $ys
         i32.load $heap offset=8
         i32.ge_u
         if
           call $rt:panic
           unreachable
         end
-        local.get $self
+        local.get $ys
         i32.load $heap
         local.get $i
         i32.const 8
@@ -46,7 +43,7 @@
         i32.add
         local.set $i
     ;; 16 |     while i < r.len():
-        br 0
+        br 1
       end
     end
     ;; ...

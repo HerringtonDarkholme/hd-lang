@@ -3,63 +3,43 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $recursive (result i32)
-    ;; 6 |     sum := fn(n: i32) -> i32:
-    i32.const 276 ;; &vtable[recursive#1]
-    ;; ...
-    i32.const 276 ;; &vtable[recursive#1]
-    ;; ...
-    i32.const 276 ;; &vtable[recursive#1]
-  )
-  (func $recursive#1 (param $env i32) (param $n i32) (param $ctx i32) (result i32) (local $t0 i64)
-    ;; 6 |     sum := fn(n: i32) -> i32:
-    block
+  (func $recursive#1 (param $env i32) (param $n i32) (param $ctx i32) (result i32) (local $t1 i32) (local $t0 i64)
     ;; 7 |         if n == 0: 0 else: n + sum(n - 1)
+    local.get $n
+    i32.eqz
+    if
+    else
       local.get $n
-      i32.const 0
-      i32.eq
+      i32.const -2147483647
+      i32.lt_s
       if
-        i32.const 0
-        local.set $ctx
-      else
-        local.get $n
-        local.get $env
-        local.get $n
-        i32.const -2147483647
-        i32.lt_s
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $n
-        i32.const 1
-        i32.sub
-        i32.const 0
-        local.get $env
-        i32.load $heap
-        call_indirect $table0 (param i32 i32 i32) (result i32)
-        local.set $ctx
-        i64.extend_i32_s
-        local.get $ctx
-        i64.extend_i32_s
-        i64.add
-        local.tee $t0
-        i64.const 2147483647
-        i64.gt_s
-        local.get $t0
-        i64.const -2147483648
-        i64.lt_s
-        i32.or
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t0
-        i32.wrap_i64
-        local.set $ctx
+        call $rt:panic
+        unreachable
+      end
+      local.get $n
+      i64.extend_i32_s
+      local.get $env
+      local.get $n
+      i32.const 1
+      i32.sub
+      i32.const 0
+      local.get $env
+      i32.load $heap
+      call_indirect $table0 (param i32 i32 i32) (result i32)
+      i64.extend_i32_s
+      i64.add
+      local.tee $t0
+      i32.wrap_i64
+      local.tee $t1
+      i64.extend_i32_s
+      local.get $t0
+      i64.ne
+      if
+        call $rt:panic
+        unreachable
       end
     ;; 6 |     sum := fn(n: i32) -> i32:
     end
-    local.get $ctx
+    local.get $t1
   )
 )

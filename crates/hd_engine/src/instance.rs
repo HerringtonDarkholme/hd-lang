@@ -648,9 +648,39 @@ impl Instance {
                 tables.push(table.table);
             }
         }
-        for ty in inner.meta.tables.iter().skip(tables.len()) {
-            core.tables.push(TableData::new(ty)?);
-            tables.push(u32::try_from(core.tables.len() - 1)?);
+        let shared = match tables.first() {
+            Some(table) if inner.meta.is_beside() => {
+                let context = core.tables[*table as usize].context;
+                Some(context.ok_or_else(|| {
+                    Error::msg("a module for OS memory has the table of one for a memory")
+                })?)
+            }
+            _ => None,
+        };
+        let vmctx_idx = match shared {
+            Some(vmctx_idx) => {
+                core.vmctxs[vmctx_idx as usize].open(vmctx_layout)?;
+                vmctx_idx
+            }
+            None => {
+                // Another module can share the context if it can have the table.
+                let is_table = |(_, place): &(_, _)| matches!(place, meta::Extern::Table(_));
+                let vmctx = if inner.meta.exports.iter().any(is_table) {
+                    VmCtx::with_room(vmctx_layout.total_size())?
+                } else {
+                    VmCtx::for_layout(vmctx_layout)?
+                };
+                core.add_vmctx(vmctx)?
+            }
+        };
+        // The one that only typed code calls through is in the `VmCtx`.
+        if inner.meta.typed.is_none() {
+            for ty in inner.meta.tables.iter().skip(tables.len()) {
+                let mut table = TableData::new(ty)?;
+                table.context = Some(vmctx_idx);
+                core.tables.push(table);
+                tables.push(u32::try_from(core.tables.len() - 1)?);
+            }
         }
 
         // Instantiate `.rodata` (or reuse the parent thread's shared mapping),
@@ -660,18 +690,19 @@ impl Instance {
         let rodata = if let Some(shared) = core.shared_rodata.clone() {
             shared
         } else {
-            Arc::new(
-                inner
-                    .rodata
-                    .instantiate_with_rw(inner.rodata_rw_offset, |func| {
-                        inner.function_addr(func)
-                    })?,
-            )
+            let functions = |func| inner.function_addr(func);
+            let mut rodata = inner
+                .rodata
+                .instantiate_with_rw(inner.rodata_rw_offset, functions)?;
+            rodata.segments = Arc::clone(&core.segments);
+            Arc::new(rodata)
         };
         let rodata_base = rodata.base() as u64;
 
-        let vmctx = VmCtx::for_layout(vmctx_layout)?;
-        let vmctx_idx = core.add_vmctx(vmctx, index, inner.records(), rodata_base)?;
+        let vmctx = &core.vmctxs[vmctx_idx as usize];
+        vmctx.set(vmctx_layout.instance, index.into());
+        vmctx.set(vmctx_layout.records, inner.records());
+        vmctx.set(vmctx_layout.rodata, rodata_base);
 
         // Initialize globals into `VmCtx` slots.
         let mut imported_globals = given.iter().filter_map(|g| match g {
@@ -723,6 +754,14 @@ impl Instance {
             let Some((table, offset)) = &element.active else {
                 continue;
             };
+            if inner.meta.typed.is_some() {
+                let vmctx = &core.vmctxs[vmctx_idx as usize];
+                for (k, (func, _)) in element.items.iter().flatten().enumerate() {
+                    let place = vmctx_layout.entries_offset + vmctx::TYPED_ENTRY * k;
+                    vmctx.set(place, core.code_of(index, *func));
+                }
+                continue;
+            }
             let offset = match eval_constant(
                 &core.instances[index as usize].globals,
                 offset,
@@ -954,14 +993,22 @@ fn link_native<T: 'static>(
         };
         let own = u32::try_from(c_functions.len() + funcs.len())?;
         funcs.push(func);
+        let place = layout.function_offset(own as usize);
+        let context = ContextBacking::VmCtx(vmctx_idx);
         let host = match func.place {
             Place::Host(host) => Arc::clone(&store.hosts[host as usize]),
-            Place::Code { .. } => Arc::new(HostFunc {
-                ty: func.type_in(store),
-                run: Run::Other(func),
-            }),
+            Place::Code { instance, known } => {
+                if store.core.instances[instance as usize].backing == context {
+                    let entry = store.core.entry_of_known(instance, known);
+                    store.core.vmctxs[vmctx_idx as usize].set(place, entry.code);
+                    continue;
+                }
+                Arc::new(HostFunc {
+                    ty: func.type_in(store),
+                    run: Run::Other(func),
+                })
+            }
         };
-        let place = layout.function_offset(own as usize);
         let vmctx = &store.core.vmctxs[vmctx_idx as usize];
         vmctx.set(place, module.0.function(own) as u64);
         vmctx.set(place + 8, store.links.len() as u64);

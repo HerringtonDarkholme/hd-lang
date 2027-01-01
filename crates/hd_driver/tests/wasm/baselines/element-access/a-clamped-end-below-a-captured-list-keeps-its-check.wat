@@ -2,38 +2,38 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $captured (param $n i32) (result i32) (local $capacity i32) (local $alignment i32) (local $t0 i32) (local $found i32) (local $t7 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $t6 v128) (local $t5 v128) (local $t4 v128) (local $t3 v128) (local $t9 v128) (local $t8 v128)
+  (func $captured (param $n i32) (result i32) (local $t0 i32) (local $size'1 i32) (local $found i32) (local $size'2 i32) (local $t7 i32) (local $t6 i32) (local $t1 i32) (local $t2 v128) (local $t3 v128) (local $t4 v128) (local $t5 v128) (local $t8 v128)
     ;; ...
+    if
+      ;; ...
     ;; 17 |     for x in 0..e:
-    local.get $capacity
-    local.tee $n
+    end
+    local.get $size'1
+    local.set $n
+    local.get $size'1
     local.get $t0
     i32.ge_u
     if
       local.get $t0
       local.set $n
     end
+    local.get $size'1
     i32.const 0
-    local.get $capacity
-    i32.lt_u
-    local.set $value
-    local.get $capacity
+    local.get $size'1
     i32.const 0
-    local.get $value
+    i32.gt_u
     select
     i32.const 0
     i32.sub
-    local.tee $value
+    local.tee $size'2
     i32.const 16
     i32.ge_u
     if
-      i32.const 0
-      local.get $n
-      i32.lt_u
-      local.set $t1
       local.get $n
       i32.const 0
-      local.get $t1
+      local.get $n
+      i32.const 0
+      i32.gt_u
       select
       i32.const 0
       i32.sub
@@ -42,21 +42,17 @@
       i32.ge_u
       if
         local.get $t1
-        local.get $value
-        i32.lt_u
-        local.set $t2
+        local.get $size'2
+        local.get $size'2
         local.get $t1
-        local.get $value
-        local.get $t2
+        i32.gt_u
         select
-        local.set $value
-        i32.const 0
-        local.get $t0
-        i32.lt_u
-        local.set $t1
+        local.set $size'2
         local.get $t0
         i32.const 0
-        local.get $t1
+        local.get $t0
+        i32.const 0
+        i32.gt_u
         select
         i32.const 0
         i32.sub
@@ -65,127 +61,116 @@
         i32.ge_u
         if
           local.get $t1
-          local.get $value
-          i32.lt_u
-          local.set $found
+          local.get $size'2
+          local.get $size'2
           local.get $t1
-          local.get $value
-          local.get $found
+          i32.gt_u
           select
           local.set $found
           v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
-          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
+          local.set $t2
           v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
           local.set $t3
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
           local.set $t4
+          v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000
           local.set $t5
-          local.set $t6
-          block
-            loop
-              local.get $t6
-              local.get $alignment
-              local.get $t7
-              i32.add
-              v128.load $heap
-              local.tee $t6
-              i16x8.extend_low_i8x16_u
-              i32x4.extend_low_i16x8_u
-              local.get $t6
-              i16x8.extend_low_i8x16_u
-              i32x4.extend_high_i16x8_u
-              local.get $t6
-              i16x8.extend_high_i8x16_u
-              i32x4.extend_low_i16x8_u
-              local.get $t6
-              i16x8.extend_high_i8x16_u
-              i32x4.extend_high_i16x8_u
-              local.set $t6
-              local.set $t8
-              local.set $t9
-              local.get $t7
-              i32.const 16
-              i32.add
-              local.set $t7
-              i32x4.add
-              local.get $t5
-              local.get $t9
-              i32x4.add
-              local.get $t4
-              local.get $t8
-              i32x4.add
-              local.get $t3
-              local.get $t6
-              i32x4.add
-              local.set $t3
-              local.set $t4
-              local.set $t5
-              local.set $t6
-              local.get $found
-              i32.const 16
-              i32.sub
-              local.tee $value
-              local.set $found
-              local.get $value
-              i32.const 16
-              i32.lt_u
-              br_if 1
-              br 0
-            end
+          loop
+            local.get $t6
+            local.get $t7
+            i32.add
+            v128.load $heap
+            local.set $t8
+            local.get $t7
+            i32.const 16
+            i32.add
+            local.set $t7
+            local.get $t3
+            local.get $t8
+            i16x8.extend_low_i8x16_u
+            i32x4.extend_high_i16x8_u
+            i32x4.add
+            local.get $t4
+            local.get $t8
+            i16x8.extend_high_i8x16_u
+            i32x4.extend_low_i16x8_u
+            i32x4.add
+            local.set $t4
+            local.get $t5
+            local.get $t8
+            i16x8.extend_high_i8x16_u
+            i32x4.extend_high_i16x8_u
+            i32x4.add
+            local.set $t5
+            local.get $t2
+            local.get $t8
+            i16x8.extend_low_i8x16_u
+            i32x4.extend_low_i16x8_u
+            i32x4.add
+            local.set $t2
+            local.set $t3
+            local.get $found
+            i32.const 16
+            i32.sub
+            local.tee $found
+            i32.const 16
+            i32.ge_u
+            br_if 0
           end
-          local.get $t6
+          local.get $t2
           local.get $t4
           i32x4.add
+          local.get $t3
           local.get $t5
-          local.get $t3
           i32x4.add
           i32x4.add
-          local.tee $t3
-          local.get $t3
+          local.tee $t5
+          local.get $t5
           v128.const i32x4 0x0b0a0908 0x0f0e0d0c 0x13121110 0x17161514
           i8x16.swizzle
           i32x4.add
-          local.tee $t3
-          local.get $t3
+          local.set $t5
+          i32.const 0
+          local.get $t5
+          local.get $t5
           v128.const i32x4 0x07060504 0x0b0a0908 0x0f0e0d0c 0x13121110
           i8x16.swizzle
           i32x4.add
           i32x4.extract_lane 0
+          i32.add
           local.set $found
         end
       end
     end
-    block
-      loop
+    loop
+      local.get $t7
+      local.get $n
+      i32.lt_u
+      if
         local.get $t7
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t7
-        local.tee $value
+        local.tee $size'2
         i32.const 1
         i32.add
         local.set $t7
     ;; 18 |         found += usize(counts[x])
         local.get $found
-        local.get $alignment
-        local.get $value
+        local.get $t6
+        local.get $size'2
         i32.add
         i32.load8_u $heap
         i32.add
         local.set $found
     ;; 17 |     for x in 0..e:
-        br 0
+        br 1
       end
     end
     local.get $t7
-    local.get $capacity
+    local.get $size'1
     i32.lt_u
     if
     ;; 18 |         found += usize(counts[x])
       call $rt:panic
       unreachable
-    ;; 17 |     for x in 0..e:
     end
     ;; ...
   )
