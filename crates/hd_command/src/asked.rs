@@ -24,7 +24,7 @@ use hd_driver::{CachePlace, Host, WasmTarget};
 use hd_project::{MemorySources, SourceEntry, SourceSet};
 
 use crate::disk::DiskSources;
-use crate::repl::Desk;
+use crate::repl::{Desk, Job};
 use crate::{Wall, lock, stdlib, test_cmd, test_run};
 
 pub(crate) mod build;
@@ -209,6 +209,10 @@ fn without_stages_threaded(
     Some(match kind {
         #[cfg(feature = "native")]
         "durable" => durable::run(r, desk),
+        // What a REPL's session asks of the host where the program builds its
+        // inputs (`selfhost/src/unified/repl_desk.hd`).
+        #[cfg(feature = "native")]
+        "guest" => desk.answer(Job::Guest(r.rest().to_vec())),
         "bytes" => build::bytes(r),
         // The files that this `hd` holds for the doc pages: the templates and `DOC_ASSETS`.
         "page-files" => whole(r).map(|()| {
@@ -269,7 +273,7 @@ fn compiled(kind: &str, mut r: Reader<'_>, desk: &Desk) -> Result<Vec<u8>, Strin
             let set_ids: Vec<usize> = (0..r.count()).map(|_| number(&mut r)).collect();
             whole(&r).and_then(|()| desk.open(engine, terminal, &set_ids))
         }
-        "repl" => desk.answer(r.rest().to_vec()),
+        "repl" => desk.answer(Job::Session(r.rest().to_vec())),
         // `compiler`: the parts of this toolchain that a cached result depends
         // on, whether results are kept, and active runtime compiler flags.
         "compiler" => whole(&r).and_then(|()| {

@@ -1,7 +1,7 @@
 ## The REPL (`cli.repl`): `hd` on a terminal, and `hd --repl [--engine NAME]
 ## FILE`, a session whose inputs are the lines of FILE. Its rules are
 ## [`pkg.lsp.repl`]; the engine's session, which holds the inputs and the record
-## of their host calls, is the driver's (`crates/hd_command/src/repl.rs`).
+## of their host calls, is [`pkg.command.session`]'s.
 ##
 ## Cost: two jobs of the compiler for each input, its build and its run.
 use pkg.command.engine.{Engine, chosen}

@@ -376,7 +376,10 @@ terminal REPL runs on `native`; a scripted session (`hd --repl FILE`)
 takes `--engine` and also runs on Node (`cli.repl.script.engine`). Its
 rules are `selfhost/src/lsp/repl.hd`, which says what to read, build and run
 next. `repl.rs` holds the session, on a thread of its own, and `prompt.rs` the
-terminal's line editor. On a build that runs programs on Node the program that
+terminal's line editor. Where `hd` compiles in its own process
+(`src/bin/hd_native.hd`) `selfhost/src/unified/repl_desk.hd` has the sources,
+the builds and what each leaves, and `repl.rs` runs what the job `guest` hands
+it. On a build that runs programs on Node the program that
 an input runs has the standard streams of `hd` through that program, since
 those of `hd --launcher` carry its answers.
 

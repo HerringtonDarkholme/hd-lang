@@ -70,7 +70,18 @@ pub(crate) struct Desk {
 }
 
 /// A job, and where its answer goes: none to the one that ends the session.
-type Asked = (Vec<u8>, mpsc::Sender<Result<Option<Vec<u8>>, String>>);
+type Asked = (Job, mpsc::Sender<Result<Option<Vec<u8>>, String>>);
+
+/// A job of the program `hd`.
+pub(crate) enum Job {
+    /// To keep the inputs of a session, and to build and run them
+    /// (`selfhost/src/command/session.hd`).
+    Session(Vec<u8>),
+    /// To run what the program has built itself
+    /// (`selfhost/src/unified/repl_desk.hd`).
+    #[cfg(feature = "native")]
+    Guest(Vec<u8>),
+}
 
 struct Running {
     jobs: mpsc::Sender<Asked>,
@@ -148,7 +159,12 @@ impl Desk {
                 #[cfg(not(feature = "native"))]
                 let _ = start.send(Ok(()));
                 for (job, answer) in asked {
-                    if answer.send(shell.answer(&job)).is_err() {
+                    let answered = match &job {
+                        Job::Session(job) => shell.answer(job),
+                        #[cfg(feature = "native")]
+                        Job::Guest(job) => shell.guest(job),
+                    };
+                    if answer.send(answered).is_err() {
                         return;
                     }
                 }
@@ -168,7 +184,7 @@ impl Desk {
     }
 
     /// The answer to a job of the session, which `close` ends.
-    pub(crate) fn answer(&self, job: Vec<u8>) -> Result<Vec<u8>, String> {
+    pub(crate) fn answer(&self, job: Job) -> Result<Vec<u8>, String> {
         let ended = || "the session ended".to_owned();
         let answer = {
             let running = lock(&self.running);
@@ -288,25 +304,19 @@ impl Shell {
             #[cfg(feature = "native")]
             "run" => {
                 let (live, before) = (numbers(&mut r).pop(), numbers(&mut r).pop());
-                match self.run(live, before) {
-                    Ok(ran) => {
-                        out.u8(1);
-                        put_ran(&mut out, ran);
-                    }
-                    Err(why) => {
-                        out.u8(0);
-                        out.str(&why);
-                    }
-                }
-                self.put_state(&mut out)?;
-                // The input's output that ends without a line ending shows
-                // before the next prompt.
-                let _ = std::io::stdout().flush();
+                let built = self.built.as_ref().ok_or("nothing is built")?;
+                let sources: Vec<(u32, &str)> = (self.inputs.iter())
+                    .filter(|(n, _)| before.is_none_or(|before| **n < before))
+                    .map(|(n, text)| (*n, text.as_str()))
+                    .collect();
+                let session = self.session.as_mut().ok_or(ON_NODE)?;
+                run(&mut **session, &built.wasm, &sources, live, &mut out);
             }
             #[cfg(feature = "native")]
             "clear" => {
-                self.session()?.clear()?;
-                self.put_state(&mut out)?;
+                let session = self.session.as_mut().ok_or(ON_NODE)?;
+                session.clear()?;
+                put_state(&mut **session, &mut out);
             }
             "load" => {
                 let set_ids: Vec<usize> = (0..r.count()).map(|_| number(&mut r)).collect();
@@ -334,22 +344,33 @@ impl Shell {
         Err("a malformed job for the session".to_owned())
     }
 
+    /// The answer to a job about inputs that the program built; `close` has
+    /// none.
     #[cfg(feature = "native")]
-    fn session(&mut self) -> Result<&mut dyn Session, String> {
-        let session = self.session.as_mut();
-        session
-            .map(|session| &mut **session as &mut dyn Session)
-            .ok_or_else(|| "internal: the session runs on Node".to_owned())
-    }
-
-    /// Whether the record of host calls has room, and whether it became full
-    /// since this was asked last.
-    #[cfg(feature = "native")]
-    fn put_state(&mut self, out: &mut Writer) -> Result<(), String> {
-        let session = self.session()?;
-        out.u8(session.recording().into());
-        out.u8(session.take_journal_notice().into());
-        Ok(())
+    fn guest(&mut self, job: &[u8]) -> Result<Option<Vec<u8>>, String> {
+        let session = self.session.as_mut().ok_or(ON_NODE)?;
+        let mut r = Reader::new(job);
+        let mut out = Writer::default();
+        match r.str() {
+            "run" => {
+                let live = numbers(&mut r).pop();
+                let sources: Vec<(u32, &str)> =
+                    (0..r.count()).map(|_| (r.u32(), r.str())).collect();
+                let module = r.rest();
+                if !r.ok() {
+                    return Err("a malformed job for the session".to_owned());
+                }
+                run(&mut **session, module, &sources, live, &mut out);
+            }
+            "clear" => {
+                asked::whole(&r)?;
+                session.clear()?;
+                put_state(&mut **session, &mut out);
+            }
+            "close" => return asked::whole(&r).map(|()| None),
+            kind => return Err(format!("a session has no guest's job `{kind}`")),
+        }
+        Ok(Some(out.bytes))
     }
 
     /// Puts input `number` among the session's sources.
@@ -437,20 +458,6 @@ impl Shell {
         Ok(answer)
     }
 
-    /// Runs the last build: replays the inputs before `before`, or all, and
-    /// then runs input `live`.
-    #[cfg(feature = "native")]
-    fn run(&mut self, live: Option<u32>, before: Option<u32>) -> Result<hd_host::Ran, String> {
-        let built = self.built.as_ref().ok_or("nothing is built")?;
-        let sources: Vec<(u32, &str)> = (self.inputs.iter())
-            .filter(|(n, _)| before.is_none_or(|before| **n < before))
-            .map(|(n, text)| (*n, text.as_str()))
-            .collect();
-        let session = self.session.as_mut();
-        let session = session.ok_or("internal: the session runs on Node")?;
-        session.run(&built.wasm, &sources, live)
-    }
-
     /// Puts the session over its reloaded package source sets.
     fn load(&mut self, set_ids: &[usize]) -> Result<(), String> {
         let (mut root, deps) = load_sets(set_ids, &self.cwd)?;
@@ -514,6 +521,43 @@ impl Shell {
         }
         None
     }
+}
+
+#[cfg(feature = "native")]
+const ON_NODE: &str = "internal: the session runs on Node";
+
+/// Replays `sources` in `module`, the program of the last input, and then runs
+/// input `live`; into `out` what it did, and the state of the record.
+#[cfg(feature = "native")]
+fn run(
+    session: &mut dyn Session,
+    module: &[u8],
+    sources: &[(u32, &str)],
+    live: Option<u32>,
+    out: &mut Writer,
+) {
+    match session.run(module, sources, live) {
+        Ok(ran) => {
+            out.u8(1);
+            put_ran(out, ran);
+        }
+        Err(why) => {
+            out.u8(0);
+            out.str(&why);
+        }
+    }
+    put_state(session, out);
+    // The input's output that ends without a line ending shows before the next
+    // prompt.
+    let _ = std::io::stdout().flush();
+}
+
+/// Whether the record of host calls has room, and whether it became full since
+/// this was asked last.
+#[cfg(feature = "native")]
+fn put_state(session: &mut dyn Session, out: &mut Writer) {
+    out.u8(session.recording().into());
+    out.u8(session.take_journal_notice().into());
 }
 
 fn numbers(r: &mut Reader<'_>) -> Vec<u32> {

@@ -1,6 +1,7 @@
 ## The session of a REPL: the inputs, the program they build and the record of
 ## their host calls, which the driver and the engine hold in Rust
-## (`crates/hd_command/src/repl.rs`). The rules of the REPL say what to do with
+## (`crates/hd_command/src/repl.rs`), or in the program `hd_native`
+## [`pkg.unified.repl_desk`]. The rules of the REPL say what to do with
 ## it ([`pkg.lsp.repl`]).
 ##
 ## The job `session` starts one. It holds the engine, 1 for `native`, whether the

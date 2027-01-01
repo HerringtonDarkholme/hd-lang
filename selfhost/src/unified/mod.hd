@@ -1,6 +1,6 @@
 ## The compiler in one process: what a request of [`pkg.driver.request`] asks is
 ## answered by calls of the compiler's stages, on as many threads as it is given.
-pub use self.{blobs, board, cache, clerk, desk, host, inside, kv, sources, stages, works}
+pub use self.{blobs, board, cache, clerk, desk, host, inside, kv, repl_desk, sources, stages, works}
 
 use std.sync.Arc
 use pkg.cache.keys.toolchain_key
