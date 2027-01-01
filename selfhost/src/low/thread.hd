@@ -1,0 +1,539 @@
+## A branch on what a variable was just set to: the blocks that set it go where the
+## branch goes, and none makes a value only to test it. `if a or b` is two branches
+## then, as in C, where the lowering of `or` alone gives it a variable.
+##
+## A test is a block that only reads a variable and branches on it, and may put what it
+## read in one other, as `x := a or b` does before `if x`. A block that sets the
+## variable to a number and jumps to the test jumps to where that number leads, and one
+## that sets it to a value has the branch itself. This is LLVM's `JumpThreading` for the
+## case that costs no copied code, but for setting that one other variable. A test that
+## code comes back to stays, as a loop whose rounds start in two places has no one block
+## to go by.
+##
+## What reads the test's value after it, as `if x != 0` does whose body is about `x`,
+## reads the variable again: it has the same value until code comes to the test once
+## more, if each block that sets it goes to the test alone.
+##
+## Cost: O(instructions), and nothing is written for a function without a test.
+use pkg.low.func.{Func, NO_VALUE, Op}
+use std.cmp.min
+
+# A block that only tests a variable, and where 1 and 0 lead.
+struct Test:
+    # Its number, and that of the value that it reads.
+    home: u32
+    value: u32
+    var_: u32
+    yes: u32
+    no: u32
+    # Its `Branch`, whether that tests the variable for 0, and whether it has to
+    # compare for it, as the variable is no condition by its type.
+    at: usize
+    turned: bool
+    compares: bool
+
+# What becomes of the value of each test: whether another block reads it, and the
+# instruction that puts it in another variable, or `NO_VALUE`. With how often each
+# variable is read.
+struct Uses:
+    after: List[bool]
+    into: List[u32]
+    reads: List[u32]
+
+# What a block does in place of its jump to a test: the value that it sets the
+# variable to, the test, and where the value leads if that is known.
+struct End:
+    value: u32
+    test: u32
+    to: u32?
+
+## Has each block of `f` that a test follows go where the test leads.
+pub fn run(f: &mut Func) -> void:
+    n := f.blocks.len()
+    let first: usize = 0
+    while first < n && test(f, first).is_none():
+        first += 1
+    if first == n:
+        return
+    let mut asked: List[Test?] = [for b in 0..n => if b < first: .None else: test(f, b)]
+    let mut left: List[u32] = List::filled(n, 0)
+    for b in 0..n:
+        let (yes, no) = f.next[b]
+        for to in [yes, no]:
+            if to != NO_VALUE:
+                left[usize(to)] += 1
+                if usize(to) <= b:
+                    asked[usize(to)] = .None
+    let mut ends: List[End?] = [for b in 0..n => end_of(f, &asked, b)]
+    let mut some: List[bool] = List::filled(n, false)
+    for end in ends.iter():
+        match end:
+            .Some(end) => some[usize(end.test)] = true
+            .None => pass
+    if !some.contains(&true):
+        return
+    for b in first..n:
+        if !some[b]:
+            asked[b] = .None
+    let mut uses = only_there(f, &mut asked)
+    let changes = false
+    for b in 0..n:
+        let .Some(end) = ends[b] else:
+            continue
+        if asked[usize(end.test)].is_some():
+            left[usize(end.test)] -= 1
+            changes = true
+        else:
+            ends[b] = .None
+    if changes:
+        thread(f, &asked, &mut uses, &left, &ends)
+
+# How block `b` of `f` ends, if it sets the variable of a test and jumps there.
+fn end_of(f: &Func, asked: &List[Test?], b: usize) -> End?:
+    let (to, other) = f.next[b]
+    if to == NO_VALUE || other != NO_VALUE || f.op[f.block_end(b) - 1] != .Jump:
+        return .None
+    t := asked[usize(to)]?
+    v := held(f, b, t.var_)?
+    if f.op[usize(v)] != .Const:
+        return .Some(End { value: v, test: to, to: .None })
+    .Some(End { value: v, test: to, to: .Some(if f.imm[usize(v)] != 0: t.yes else: t.no) })
+
+# Block `b` of `f` as a test, if it is one.
+fn test(f: &Func, b: usize) -> Test?:
+    from := usize(f.blocks[b])
+    at := f.block_end(b) - 1
+    if b == 0 || f.op[from] != .Get || f.op[at] != .Branch:
+        return .None
+    let next = from + 1
+    while f.op[next] == .Set && usize(f.args[f.operands(next)._0]) == from:
+        next += 1
+    on := usize(f.args[f.operands(at)._0])
+    let (yes, no) = f.next[b]
+    home := u32(b)
+    value := u32(from)
+    var_ := u32(f.imm[from])
+    compares := f.ty[from] != .Some(.I32)
+    if on == from && at == next && !compares:
+        return .Some(Test { home, value, var_, yes, no, at, turned: false, compares })
+    # Whether the variable is 0, or is not, with that 0 before the comparison.
+    turned := f.op[on] == .Equal
+    if at != next + 2 || on != next + 1 || !turned && f.op[on] != .Unequal:
+        return .None
+    let (x, _) = f.operands(on)
+    if (
+        usize(f.args[x]) != from
+        || usize(f.args[x + 1]) != next
+        || f.op[next] != .Const
+        || f.imm[next] != 0
+    ):
+        return .None
+    let (yes, no) = if turned: (no, yes) else: (yes, no)
+    .Some(Test { home, value, var_, yes, no, at, turned, compares })
+
+# Leaves the tests whose values nothing else reads, and those whose variable can be
+# read in place of them, if they put it in one variable that is read at most.
+fn only_there(f: &Func, asked: &mut List[Test?]) -> Uses:
+    n := f.blocks.len()
+    let mut uses = Uses {
+        after: List::filled(n, false),
+        into: List::filled(n, NO_VALUE),
+        reads: List::filled(f.vars.len(), 0),
+    }
+    # The one block that each variable is set for, or `n` if there is none.
+    let mut sole: List[u32] = List::filled(f.vars.len(), NO_VALUE)
+    for b in 0..n:
+        let (to, other) = f.next[b]
+        for i in usize(f.blocks[b])..f.block_end(b):
+            if f.op[i] == .Get:
+                uses.reads[usize(f.imm[i])] += 1
+            else if f.op[i] == .Set:
+                x := usize(f.imm[i])
+                alone := other == NO_VALUE && (sole[x] == NO_VALUE || sole[x] == to)
+                sole[x] = if alone: to else: u32(n)
+    # The test that each value is of, and how often tests read those of their own.
+    let mut of: List[u32] = List::filled(f.op.len(), NO_VALUE)
+    let own: usize = 0
+    for b in 0..n:
+        let .Some(t) = asked[b] else:
+            continue
+        for i in usize(t.value)..t.at + 1:
+            of[i] = u32(b)
+            let (from, end) = f.operands(i)
+            own += end - from
+            if f.op[i] == .Set && uses.reads[usize(f.imm[i])] != 0:
+                if uses.into[b] != NO_VALUE:
+                    asked[b] = .None
+                uses.into[b] = u32(i)
+    let all: usize = 0
+    for v in f.args.iter():
+        if of[usize(*v)] != NO_VALUE:
+            all += 1
+    if all == own:
+        return uses
+    # The last block that sets each variable.
+    let mut set: List[u32] = List::filled(f.vars.len(), NO_VALUE)
+    for b in 0..n:
+        for i in usize(f.blocks[b])..f.block_end(b):
+            if f.op[i] == .Set:
+                set[usize(f.imm[i])] = u32(b)
+        for i in usize(f.blocks[b])..f.block_end(b):
+            let (from, end) = f.operands(i)
+            for k in from..end:
+                home := of[usize(f.args[k])]
+                if home == NO_VALUE || usize(home) == b:
+                    continue
+                let .Some(t) = asked[usize(home)] else:
+                    continue
+                x := usize(t.var_)
+                if f.args[k] != t.value || sole[x] != home || set[x] == u32(b):
+                    asked[usize(home)] = .None
+                uses.after[usize(home)] = true
+    uses
+
+# What block `b` of `f` sets variable `var_` to last.
+fn held(f: &Func, b: usize, var_: u32) -> u32?:
+    from := usize(f.blocks[b])
+    let i = f.block_end(b)
+    while i > from:
+        i -= 1
+        if f.op[i] == .Set && f.imm[i] == u64(var_):
+            return .Some(f.args[f.operands(i)._0])
+    .None
+
+# Where a block starts to do what a test does, for a value of its own.
+struct Turn:
+    at: usize
+    value: u32
+    test: Test
+
+# Ends the blocks of `f` as `ends` says, without the tests that nothing goes to any
+# more, and without what sets a variable that nothing reads then. What a block does in
+# place of its jump are copies of what the test does.
+fn thread(
+    f: &mut Func,
+    asked: &List[Test?],
+    uses: &mut Uses,
+    left: &List[u32],
+    ends: &List[End?],
+) -> void:
+    n := f.blocks.len()
+    let mut again = Again { of: [], last: [] }
+    let mut number: List[u32] = List::with_capacity(n)
+    let count: u32 = 0
+    for b in 0..n:
+        number.push(count)
+        match asked[b]:
+            .Some(t) =>
+                if uses.after[b]:
+                    again.note(t, f.op.len(), n)
+                else if left[b] == 0:
+                    uses.reads[usize(t.var_)] -= 1
+                if left[b] == 0:
+                    continue
+            .None => pass
+        count += 1
+    # The instruction that each new one is, or is a copy of, and the new number of each
+    # value, as a block may read one of a block after it.
+    let mut keep: List[u32] = List::with_capacity(f.op.len())
+    let mut moved: List[u32] = List::filled(f.op.len(), NO_VALUE)
+    let mut turns: List[Turn] = []
+    # The branches that go the other way round than that of their test.
+    let mut other: List[usize] = []
+    let mut blocks: List[u32] = List::with_capacity(usize(count))
+    let mut next: List[(u32, u32)] = List::with_capacity(usize(count))
+    for b in 0..n:
+        if left[b] == 0 && asked[b].is_some():
+            continue
+        blocks.push(u32(keep.len()))
+        let to = f.next[b]
+        last := f.block_end(b) - 1
+        for i in usize(f.blocks[b])..last + 1:
+            if f.op[i] == .Set && uses.reads[usize(f.imm[i])] == 0:
+                continue
+            if !again.of.is_empty():
+                let (from, end) = f.operands(i)
+                for k in from..end:
+                    if again.first(b, f.args[k]):
+                        keep.push(f.args[k])
+            if i < last || ends[b].is_none():
+                moved[i] = u32(keep.len())
+                keep.push(u32(i))
+        match ends[b]:
+            .Some(end) =>
+                t := asked[usize(end.test)].expect("ruled out: each end is made for a test")
+                if end.to.is_none() && !again.of.is_empty() && again.first(b, end.value):
+                    keep.push(end.value)
+                turns.push(Turn { at: keep.len(), value: end.value, test: t })
+                put := uses.into[usize(end.test)]
+                if put != NO_VALUE && uses.reads[usize(f.imm[usize(put)])] != 0:
+                    keep.push(put)
+                match end.to:
+                    .Some(k) =>
+                        keep.push(u32(last))
+                        to = (k, NO_VALUE)
+                    .None =>
+                        if t.compares:
+                            keep.push(u32(t.at - 2))
+                            keep.push(u32(t.at - 1))
+                        else if t.turned:
+                            other.push(keep.len())
+                        keep.push(u32(t.at))
+                        to = if t.compares: f.next[usize(end.test)] else: (t.yes, t.no)
+            .None => pass
+        next.push((block(&number, to._0), block(&number, to._1)))
+    let mut args: List[u32] = List::with_capacity(f.args.len() + turns.len())
+    let mut first: List[u32] = List::with_capacity(keep.len())
+    let mut known = [for i in keep.iter() => f.known[usize(*i)]]
+    let turn: usize = 0
+    for at in 0..keep.len():
+        i := usize(keep[at])
+        if turn < turns.len() && turns[turn].at == at:
+            # A copy of what the test does has this value in place of the test's.
+            t := turns[turn].test
+            moved[usize(t.value)] = moved[usize(turns[turn].value)]
+            moved[t.at - 1] = moved[usize(t.value)]
+            turn += 1
+        first.push(u32(args.len()))
+        let (from, end) = f.operands(i)
+        for k in from..end:
+            args.push(moved[usize(f.args[k])])
+        moved[i] = u32(at)
+    for at in other:
+        known[at] = 0
+    f.op = [for i in keep.iter() => f.op[usize(*i)]]
+    f.ty = [for i in keep.iter() => f.ty[usize(*i)]]
+    f.imm = [for i in keep.iter() => f.imm[usize(*i)]]
+    f.size = [for i in keep.iter() => f.size[usize(*i)]]
+    f.from = if f.from.is_empty(): [] else: [for i in keep.iter() => f.from[usize(*i)]]
+    f.known = known
+    f.first = first
+    f.args = args
+    f.blocks = blocks
+    f.next = next
+
+# The values of tests that are read from their variable again elsewhere: the block of
+# the test for each value, and the last block that read it again.
+struct Again:
+    of: List[u32]
+    last: List[u32]
+
+impl Again:
+    # Has the value of `t` read again, in a function of `values` in `blocks` blocks.
+    fn note(&mut self, t: Test, values: usize, blocks: usize) -> void:
+        if self.of.is_empty():
+            self.of = List::filled(values, NO_VALUE)
+            self.last = List::filled(blocks, NO_VALUE)
+        self.of[usize(t.value)] = t.home
+
+    # Whether block `b` has to read value `v` again, the first time that it is asked.
+    fn first(&mut self, b: usize, v: u32) -> bool:
+        home := self.of[usize(v)]
+        if home == NO_VALUE || usize(home) == b || self.last[usize(home)] == u32(b):
+            return false
+        self.last[usize(home)] = u32(b)
+        true
+
+# The new number of block `b`.
+fn block(number: &List[u32], b: u32) -> u32:
+    if b == NO_VALUE: b else: number[usize(b)]
+
+tests:
+    use pkg.low.func.Ty
+    use std.testing.{assert, assert_equal}
+
+    # The start of `if a or b:` for two parameters, with a test for 0 if `turned`: the
+    # way that `or` alone is lowered. Its ends are blocks 4 and 5, and block 3 reads
+    # variable 0 as its first value.
+    fn start(turned: bool) -> Func:
+        let mut f = Func { params: [.I32, .I32], results: [.I32] }
+        x := f.var_(.I32)
+        _ := f.block()
+        a := f.add(.Param, .Some(.I32), &[])
+        b := f.add(.Param, .Some(.I32), &[], imm=1)
+        f.branch(a, 1, 2)
+        _ := f.block()
+        one := f.number(.I32, 1)
+        _ := f.add(.Set, .None, &[one], imm=u64(x))
+        f.jump(3)
+        _ := f.block()
+        _ := f.add(.Set, .None, &[b], imm=u64(x))
+        f.jump(3)
+        _ := f.block()
+        on := f.add(.Get, .Some(.I32), &[], imm=u64(x))
+        if turned:
+            zero := f.number(.I32, 0)
+            is_zero := f.add(.Equal, .Some(.I32), &[on, zero])
+            f.branch(is_zero, 5, 4)
+        else:
+            f.branch(on, 4, 5)
+        f
+
+    # `if a or b: 7 else: 9`. `more` reads the variable once more.
+    fn either(turned: bool, more: bool) -> Func:
+        let mut f = start(turned)
+        for n in [u64(7), 9]:
+            _ := f.block()
+            let v = f.number(.I32, n)
+            if more:
+                v = f.add(.Get, .Some(.I32), &[], imm=0)
+            _ := f.add(.Return, .None, &[v])
+        f
+
+    fn count(f: &Func, op: Op) -> usize:
+        f.op.iter().filter(fn(o): *o == op).count()
+
+    it("two tests one after the other are two branches, with no variable"):
+        for turned in [false, true]:
+            let mut f = either(turned, false)
+            assert_equal(f.verify(), .None)
+            run(&mut f)
+            assert_equal(f.verify(), .None)
+            assert_equal((count(&f, .Branch), count(&f, .Set), count(&f, .Get)), (2, 0, 0))
+            assert_equal(
+                f.next,
+                [(1, 2), (3, NO_VALUE), (3, 4), (NO_VALUE, NO_VALUE), (NO_VALUE, NO_VALUE)],
+            )
+
+    it("a variable that is read again is set as before"):
+        let mut f = either(false, true)
+        run(&mut f)
+        assert_equal(f.verify(), .None)
+        assert_equal((count(&f, .Branch), count(&f, .Set), count(&f, .Get)), (2, 2, 2))
+
+    it("what reads the value of a test after it reads the variable again"):
+        for turned in [false, true]:
+            let mut f = start(turned)
+            on := f.blocks[3]
+            for _ in 0..2:
+                _ := f.block()
+                _ := f.add(.Return, .None, &[on])
+            assert_equal(f.verify(), .None)
+            run(&mut f)
+            assert_equal(f.verify(), .None)
+            assert_equal((count(&f, .Branch), count(&f, .Set), count(&f, .Get)), (2, 2, 2))
+            for b in [usize(3), 4]:
+                read := f.args[f.operands(f.block_end(b) - 1)._0]
+                assert_equal((read, f.op[usize(read)]), (f.blocks[b], .Get))
+
+    # `x := first(p)`, which gives 0 in one place and `p` in the other, and then
+    # `if x != 0: x else: 5`, for values of type `ty`. `twice` has the test put the
+    # value in two variables that are read.
+    fn named(ty: Ty, twice: bool) -> Func:
+        let mut f = Func { params: [.I32, ty], results: [ty], vars: [ty, ty, ty] }
+        _ := f.block()
+        a := f.add(.Param, .Some(.I32), &[])
+        p := f.add(.Param, .Some(ty), &[], imm=1)
+        f.branch(a, 1, 2)
+        _ := f.block()
+        none := f.number(ty, 0)
+        _ := f.add(.Set, .None, &[none], imm=0)
+        f.jump(3)
+        _ := f.block()
+        _ := f.add(.Set, .None, &[p], imm=0)
+        f.jump(3)
+        _ := f.block()
+        got := f.add(.Get, .Some(ty), &[], imm=0)
+        _ := f.add(.Set, .None, &[got], imm=1)
+        _ := f.add(.Set, .None, &[got], imm=2)
+        zero := f.number(ty, 0)
+        some := f.add(.Unequal, .Some(.I32), &[got, zero])
+        f.branch(some, 4, 5)
+        _ := f.block()
+        x := f.add(.Get, .Some(ty), &[], imm=1)
+        _ := f.add(.Return, .None, &[x])
+        _ := f.block()
+        let five = f.number(ty, 5)
+        if twice:
+            five = f.add(.Get, .Some(ty), &[], imm=2)
+        _ := f.add(.Return, .None, &[five])
+        assert_equal(f.verify(), .None)
+        f
+
+    it("a value that is named before its test is named where it is made"):
+        for ty in [Ty.I32, .I64, .Ptr]:
+            let mut f = named(ty, false)
+            run(&mut f)
+            assert_equal(f.verify(), .None)
+            assert_equal((count(&f, .Branch), count(&f, .Set), count(&f, .Get)), (2, 2, 1))
+            # Only a type that is no condition is compared with 0.
+            assert_equal(count(&f, .Unequal), if ty == .I32: 0 else: 1)
+            assert_equal(
+                f.next,
+                [(1, 2), (4, NO_VALUE), (3, 4), (NO_VALUE, NO_VALUE), (NO_VALUE, NO_VALUE)],
+            )
+
+    it("a test stays that puts its value in two variables"):
+        let mut f = named(.I32, true)
+        was := f.op.len()
+        run(&mut f)
+        assert_equal((f.op.len(), count(&f, .Branch)), (was, 2))
+
+    it("a test stays if its variable may have another value where its value is read"):
+        let mut f = start(false)
+        on := f.blocks[3]
+        _ := f.block()
+        _ := f.add(.Return, .None, &[on])
+        _ := f.block()
+        zero := f.number(.I32, 0)
+        _ := f.add(.Set, .None, &[zero], imm=0)
+        _ := f.add(.Return, .None, &[on])
+        assert_equal(f.verify(), .None)
+        was := f.op.len()
+        run(&mut f)
+        assert_equal((f.op.len(), count(&f, .Branch)), (was, 2))
+
+    it("a test that a branch leads to stays for that way"):
+        let mut f = either(false, false)
+        f.next[0] = (1, 3)
+        let mut set = Func {
+            params: f.params.clone(),
+            results: f.results.clone(),
+            vars: f.vars.clone(),
+        }
+        # The variable has a value before the branch.
+        let mut moved: List[u32] = List::filled(f.op.len(), NO_VALUE)
+        for b in 0..f.blocks.len():
+            _ := set.block()
+            for i in usize(f.blocks[b])..f.block_end(b):
+                if b == 0 && i + 1 == f.block_end(b):
+                    _ := set.add(.Set, .None, &[moved[1]], imm=0)
+                moved[i] = set.copy(&f, i, &moved)
+            set.next[b] = f.next[b]
+        run(&mut set)
+        assert_equal(set.verify(), .None)
+        assert_equal(count(&set, .Branch), 3)
+
+    it("a loop keeps the one test that its rounds start with"):
+        let mut f = Func { params: [.I32], results: [.I32] }
+        x := f.var_(.I32)
+        _ := f.block()
+        a := f.add(.Param, .Some(.I32), &[])
+        one := f.number(.I32, 1)
+        _ := f.add(.Set, .None, &[one], imm=u64(x))
+        f.jump(1)
+        _ := f.block()
+        on := f.add(.Get, .Some(.I32), &[], imm=u64(x))
+        f.branch(on, 2, 3)
+        _ := f.block()
+        _ := f.add(.Set, .None, &[a], imm=u64(x))
+        f.jump(1)
+        _ := f.block()
+        _ := f.add(.Return, .None, &[a])
+        was := f.op.len()
+        run(&mut f)
+        assert_equal((f.op.len(), count(&f, .Get)), (was, 1))
+
+    it("a block may read a value of one after it"):
+        let mut f = either(false, false)
+        # The way for 0 goes to a block that is before the one whose value it reads.
+        _ := f.block()
+        far := f.number(.I32, 5)
+        f.jump(5)
+        f.next[3] = (4, 6)
+        f.args[f.operands(usize(f.block_end(5)) - 1)._0] = far
+        assert_equal(f.verify(), .None)
+        run(&mut f)
+        assert_equal(f.verify(), .None)
+        read := f.args[f.operands(f.block_end(4) - 1)._0]
+        assert_equal((f.op[usize(read)], f.imm[usize(read)]), (.Const, 5))

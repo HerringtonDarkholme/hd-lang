@@ -9,14 +9,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $bound (param $u.name.0 i32) (param $u.name.1 i32) (result i32)
-    ;; 24 |     f() + f()
-    local.get $u.name.1
-    ;; 23 |     f := u::name_len
-    local.get $u.name.1
-    ;; (no span)
-    i32.add
-  )
   (func $"impl User.rename" (param $self i32) (param $n.0 i32) (param $n.1 i32)
     ;; 16 |         self.name = n
     local.get $self
@@ -54,12 +46,10 @@
     local.get $t0
     i64.const 0
     i64.store $heap
+    ;; 33 |     for u in us:
     local.get $t0
-    ;; 33 |     for u in us:
     local.get $us.buffer.ptr
-    ;; 31 |     g := fn(u: User) -> usize: u.name_len()
     i32.store $heap offset=8
-    ;; 33 |     for u in us:
     local.get $t0
     local.get $us.buffer.capacity
     i32.store $heap offset=12
@@ -69,16 +59,14 @@
     local.get $t0
     local.get $us.len
     i32.store $heap offset=20
-    block
-      loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[User]"
-        local.set $us.buffer.ptr
-        local.tee $us.buffer.capacity
-        i32.eqz
-        br_if 1
+    loop
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl[T] Iterator[T] for ListIntoIter[T].next[User]"
+      local.set $us.buffer.ptr
+      local.tee $us.buffer.capacity
+      if
     ;; 34 |         n += g(u)
         local.get $n
     ;; 33 |     for u in us:
@@ -88,13 +76,16 @@
         local.set $n
     ;; 33 |     for u in us:
         local.get $us.buffer.capacity
+        i32.eqz
+        br_if 1
+        local.get $us.buffer.capacity
         global.get $heap_floor
         i32.ge_u
         if
           local.get $us.buffer.capacity
           call $rt:release_ref
         end
-        br 0
+        br 1
       end
     end
     local.get $t0
@@ -105,9 +96,8 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[User]"
-    ;; 35 |     n
-    local.get $n
     ;; 31 |     g := fn(u: User) -> usize: u.name_len()
+    local.get $n
     local.get $t0
     i32.const 24
     i32.add
@@ -116,24 +106,5 @@
   (func $"impl User.name_len" (param $self.name.0 i32) (param $self.name.1 i32) (result i32)
     ;; 13 |         self.name.len()
     local.get $self.name.1
-  )
-  (func $bound_mut (param $u i32) (param $n.0 i32) (param $n.1 i32)
-    ;; 27 |     f := u::rename
-    local.get $u
-    ;; (no span)
-    i32.load $heap
-    local.get $u
-    local.get $n.0
-    i32.store $heap
-    local.get $u
-    local.get $n.1
-    i32.store $heap offset=4
-    local.tee $u
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $u
-      call $rt:release_ref
-    end
   )
 )

@@ -6,7 +6,8 @@
 # - `ns_deep: u8` (`0xFF` for no deep lookups, else `KvBoard` hash-map ns),
 # - `kind_deep: u8` (`EntryKind::Deep`),
 # - `sec_by_mod`: `count: u32`, then `(mod_hash: Hash128, blob_id: u32)*`,
-# - `body_blob: u32`, `body_off: u32`, `body_len: u32`, `has_deep_prefix: u8`,
+# - `body_blob: u32`, `body_off: u32`, `body_len: u32`, `index_off: u32`,
+#   `index_len: u32`, `has_deep_prefix: u8`,
 # - `kept`: `count: u32`, then `(call: u32, value: u32)*`.
 #
 # Reads the body slice and any needed module item sections directly from
@@ -61,6 +62,8 @@ fn run_job(host: &DriverHost, job: List[u8]) -> string:
     body_blob := r.u32()
     body_off := usize(r.u32())
     body_len := r.u32()
+    index_off := usize(r.u32())
+    index_len := usize(r.u32())
     has_deep_prefix := r.u8() != 0
     kept := [for _ in 0..r.count() => (r.u32(), r.u32())]
     if !r.ok():
@@ -68,7 +71,9 @@ fn run_job(host: &DriverHost, job: List[u8]) -> string:
     raw_body := if body_len == READ_ALL:
         host.blob_read(body_blob)
     else:
-        host.blob_read_slice(body_blob, body_off, usize(body_len))
+        host.blob_read_slices(
+            &[(body_blob, body_off, usize(body_len)), (body_blob, index_off, index_len)],
+        )
     let mut body_bytes: List[u8] = if has_deep_prefix:
         raw_body
     else:

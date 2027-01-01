@@ -3,9 +3,13 @@ use pkg.hash.xxh3.xxh3_128
 use pkg.modules.job.{FLAGS, answer_modules}
 use pkg.types.wire.{Reader, reader, writer}
 
-# The answer about the files of `files`, with the record that `record` has, and
+# The answer about the files of `files`, with the record that `record` has by
+# its slots, and
 # the places of the files whose text was read.
-fn asked(files: &List[(string, string)], record: List[u8]) -> (Reader, List[string]):
+fn asked(
+    files: &List[(string, string)],
+    record: *mut Map[string, List[u8]],
+) -> (Reader, List[string]):
     let mut w = writer()
     w.u8(FLAGS)
     w.len(1)
@@ -25,7 +29,7 @@ fn asked(files: &List[(string, string)], record: List[u8]) -> (Reader, List[stri
     answer := answer_modules(w.bytes, fn(request):
         words := [for word in request.split(" ") => word]
         if words[0] == "skims":
-            return record.clone()
+            return record.get(&words.get(2).unwrap_or("")).map_or([], fn(bytes): bytes.clone())
         read.push(words[1])
         texts[words[1].parse::[usize]().expect("a place")].to_utf8()
     )
@@ -34,25 +38,33 @@ fn asked(files: &List[(string, string)], record: List[u8]) -> (Reader, List[stri
 fn flags(r: &mut Reader) -> List[(u32, List[u8])]:
     [for _ in 0..r.count() => (r.u32(), [r.u8(), r.u8(), r.u8()])]
 
+# Keeps what the answer writes, and says how many entries those are.
+fn keep(r: &mut Reader, record: *mut Map[string, List[u8]]) -> usize:
+    n := r.count()
+    for _ in 0..n:
+        slot := r.str()
+        record[slot] = r.blob()
+    assert(r.ok() && r.at_end())
+    n
+
 it("gives what each file holds, and reads again only the text that changed"):
     let mut files: List[(string, string)] = [
         ("src/lib.hd", "## ```hd\n## one()\n## ```\npub fn one() -> i32: 1\n"),
         ("src/shop.hd", "fn two() -> i32: 2\n\ntests:\n    it(\"adds\"): pass\n"),
     ]
-    let (mut r, read) = asked(&files, [])
+    let record: *mut Map[string, List[u8]] = box({})
+    let (mut r, read) = asked(&files, record)
     first := flags(&mut r)
     assert_equal(&first, &[(0, [0, 1, 0]), (1, [1, 0, 0])])
     assert_equal(read, ["0", "1"])
-    assert_equal(r.count(), 1)
-    record := r.blob()
-    assert(r.ok() && r.at_end())
+    assert_equal(keep(&mut r, record), 2)
     # As they were: no text is read, and no record is written.
-    let (mut r, read) = asked(&files, record.clone())
+    let (mut r, read) = asked(&files, record)
     assert_equal(flags(&mut r), first)
     assert_equal(read, [])
-    assert_equal(r.count(), 0)
+    assert_equal(keep(&mut r, record), 0)
     files[1]._1 = "fn two() -> i32: 2\n"
     let (mut r, read) = asked(&files, record)
     assert_equal(flags(&mut r), [(0, [0, 1, 0]), (1, [0, 0, 0])])
     assert_equal(read, ["1"])
-    assert_equal(r.count(), 1)
+    assert_equal(keep(&mut r, record), 2)

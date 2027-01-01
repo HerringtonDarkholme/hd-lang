@@ -3,9 +3,9 @@
 //! writer thread has written it (`module.console.write-sync.never-suspends`).
 //! `write_error_sync` uses that same queue after prior standard output
 //! (`module.console.write-error-sync.raw`);
-//! `read_line` and `read_all` are pending until the reactor's reader thread
-//! has read the next line, or the rest, of standard input, so a program's
-//! other operations go on while it waits for input. `stdin`'s handle reads
+//! `read_line` and `read_all` are pending until the reactor has the next
+//! line, or the rest, of standard input, so a program's other operations go
+//! on while it waits for input. `stdin`'s handle reads
 //! the next bytes the same way, as soon as any arrive.
 
 use std::io::IsTerminal as _;
@@ -110,8 +110,14 @@ pub(crate) fn call(
                     stream,
                 })));
             }
-            // Normalize invalid UTF-8 through the text boundary.
-            let line = String::from_utf8_lossy(&line).into_owned().into_bytes();
+            // Normalize invalid UTF-8 through the text boundary. A native program's text
+            // is the rest of one whose start it wrote itself (`os_rest` of
+            // `lib/std/console.hd`), and may begin inside a character.
+            let line = if caller.data().is_native_memory() {
+                line
+            } else {
+                String::from_utf8_lossy(&line).into_owned().into_bytes()
+            };
             let to = if out { Stream::Out } else { Stream::Err };
             let result = caller
                 .data_mut()
@@ -162,8 +168,8 @@ pub(crate) fn call(
                 ),
             }
         }
-        // Make a completed prompt visible before asking the reader thread
-        // for input. Pending until that thread delivers the line.
+        // Make a completed prompt visible before the program waits for input.
+        // Pending until the reactor has the line.
         Id::ConsoleInputReadLine => {
             let host = caller.data_mut();
             host.flush();

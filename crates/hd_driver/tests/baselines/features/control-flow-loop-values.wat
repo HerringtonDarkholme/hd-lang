@@ -43,41 +43,42 @@
     local.get $xs.len
     i32.store $heap offset=20
     block
-      loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
-        local.set $xs.buffer.ptr
-        local.set $xs.buffer.capacity
-        block
-          block
-            local.get $xs.buffer.capacity
-            i32.eqz
-            br_if 0
-    ;; 9 |         if x.len() > 3:
-            local.get $xs.buffer.ptr
-            i32.const 3
-            i32.gt_u
-            br_if 3
-    ;; 8 |     for x in xs:
-            br 1
-          end
-          i32.const 376 ;; &"none"
-          i32.const 4
+      block
+        loop
+          local.get $t0
+          i32.const 8
+          i32.add
+          call $"impl[T] Iterator[T] for ListIntoIter[T].next[string]"
           local.set $xs.buffer.ptr
-          local.set $xs.buffer.capacity
-          br 2
-        end
-        local.get $xs.buffer.capacity
-        global.get $heap_floor
-        i32.ge_u
-        if
+          local.tee $xs.buffer.capacity
+          local.set $xs.len
           local.get $xs.buffer.capacity
-          call $rt:release_ref
+          i32.eqz
+          br_if 1
+          local.get $xs.buffer.ptr
+    ;; 9 |         if x.len() > 3:
+          i32.const 3
+          i32.le_u
+          if
+    ;; 8 |     for x in xs:
+            local.get $xs.len
+            global.get $heap_floor
+            i32.ge_u
+            if
+              local.get $xs.len
+              call $rt:release_ref
+            end
+            br 1
+    ;; 10 |             break x
+          end
         end
-        br 0
+        br 1
+    ;; 8 |     for x in xs:
       end
+      i32.const 376 ;; &"none"
+      local.set $xs.len
+      i32.const 4
+      local.set $xs.buffer.ptr
     end
     local.get $t0
     i32.const 8
@@ -87,7 +88,7 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
-    local.get $xs.buffer.capacity
+    local.get $xs.len
     local.get $xs.buffer.ptr
     local.get $t0
     i32.const 24
@@ -97,15 +98,16 @@
   (func $first_index (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $i i32) (local $t0 i32)
     ;; 16 |     while i < xs.len():
     block
-      local.get $xs.buffer.ptr
-      i32.const 4
-      i32.add
-      local.set $t0
-      loop
-        local.get $i
-        local.get $xs.len
-        i32.lt_u
-        if
+      block
+        local.get $xs.buffer.ptr
+        i32.const 4
+        i32.add
+        local.set $t0
+        loop
+          local.get $i
+          local.get $xs.len
+          i32.ge_u
+          br_if 1
     ;; 17 |         if xs[i].len() > 3:
           local.get $t0
           local.get $i
@@ -114,29 +116,25 @@
           i32.add
           i32.load $heap
           i32.const 3
-          i32.gt_u
+          i32.le_u
           if
-    ;; 18 |             break i
-            br 3
-    ;; 17 |         if xs[i].len() > 3:
-          end
     ;; 19 |         i += 1
-          local.get $i
-          i32.const 1
-          i32.add
-          local.set $i
+            local.get $i
+            i32.const 1
+            i32.add
+            local.set $i
     ;; 16 |     while i < xs.len():
-        else
-    ;; 21 |         xs.len()
-          local.get $xs.len
-    ;; 16 |     while i < xs.len():
-          local.set $i
-          br 2
+            br 1
+    ;; 18 |             break i
+          end
         end
-        br 0
+        br 1
+    ;; 16 |     while i < xs.len():
       end
-    end
+      local.get $xs.len
+      local.set $i
     ;; 15 |     let i: usize = 0
+    end
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
@@ -144,31 +142,26 @@
     local.get $i
   )
   (func $forever (param $s.0 i32) (param $s.1 i32) (result i32 i32)
-    ;; 25 |     while true:
-    loop
     ;; 26 |         if out.len() > 8:
+    loop
       local.get $s.1
       i32.const 8
-      i32.gt_u
+      i32.le_u
       if
-    ;; 27 |             return out
+    ;; 28 |         out += "!"
         local.get $s.0
         local.get $s.1
-        return
-    ;; 26 |         if out.len() > 8:
-      end
-    ;; 28 |         out += "!"
-      local.get $s.0
-      local.get $s.1
-      i32.const 380 ;; &"!"
-      i32.const 1
-      call $str_append
-      local.set $s.1
-      local.set $s.0
+        i32.const 380 ;; &"!"
+        i32.const 1
+        call $str_append
+        local.set $s.1
+        local.set $s.0
     ;; 25 |     while true:
-      br 0
+        br 1
+    ;; 27 |             return out
+      end
     end
-    ;; 24 |     let out = s
-    unreachable
+    local.get $s.0
+    local.get $s.1
   )
 )

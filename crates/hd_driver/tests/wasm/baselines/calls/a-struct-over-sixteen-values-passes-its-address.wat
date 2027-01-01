@@ -15,28 +15,24 @@
     ;; 32 | fn outer(t: Outer) -> i32: inner_sum(t.inner) + t.v
     local.get $t
     call $inner_sum
-    local.get $t
-    i32.load $heap offset=68
-    local.set $t
     i64.extend_i32_s
     local.get $t
+    i32.load $heap offset=68
     i64.extend_i32_s
     i64.add
     local.tee $t0
-    i64.const 2147483647
-    i64.gt_s
+    i32.wrap_i64
+    local.tee $t
+    i64.extend_i32_s
     local.get $t0
-    i64.const -2147483648
-    i64.lt_s
-    i32.or
+    i64.ne
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $t0
-    i32.wrap_i64
+    local.get $t
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i64) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t1 i64)
     ;; 35 |     let i = Inner { a: +1, b: +2, c: +3, d: +4, e: +5, f: +6, g: +7, h: +8, i: +9, j: +10, k: +11, l: +12, m: +13, n: +14, o: +15, p: +16, q: +17 }
     global.get $stack
     global.get $stack_limit
@@ -52,44 +48,40 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $t0
-      i32.const 460 ;; &bytes[68]
-      i32.const 68
-      memory.copy $heap $heap
+    local.get $t0
+    i32.const 460 ;; &bytes[68]
+    i32.const 68
+    memory.copy $heap $heap
     ;; 36 |     println("${outer(Outer { inner: i, v: +100 })}")
-      local.get $t0
-      i32.const 100
-      i32.store $heap offset=68
-      local.get $t0
-      call $outer
-      i64.extend_i32_s
-      local.tee $t1
-      call $"impl StringBuilder.signed_width"
-      local.tee $t2
-      local.set $t3
-      i32.const 0
-      local.get $t3
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $t3
-      local.tee $t4
-      local.tee $t5
-      call $retain
-      local.get $t5
-      local.get $t3
-      call $"impl StringBuilder.value_at"
-      i32.const 0
-      local.get $t1
-      local.get $t2
-      call $"impl StringBuilder.room_signed"
-      local.get $t4
-      local.get $t3
-      local.get $provider0
-      local.get $provider0.vtable
-      call $"println[string]"
+    local.get $t0
+    i32.const 100
+    i32.store $heap offset=68
+    local.get $t0
+    call $outer
+    i64.extend_i32_s
+    local.tee $t1
+    call $"impl StringBuilder.signed_width"
+    local.set $t2
+    i32.const 0
+    local.get $t2
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t3
+    local.tee $t4
+    call $retain
+    local.get $t4
+    local.get $t3
+    call $"impl StringBuilder.value_at"
+    i32.const 0
+    local.get $t1
+    local.get $t2
+    call $"impl StringBuilder.room_signed"
+    local.get $t4
+    local.get $t3
+    local.get $provider0
+    local.get $provider0.vtable
+    call $"println[string]"
     ;; 35 |     let i = Inner { a: +1, b: +2, c: +3, d: +4, e: +5, f: +6, g: +7, h: +8, i: +9, j: +10, k: +11, l: +12, m: +13, n: +14, o: +15, p: +16, q: +17 }
-    end
     local.get $t0
     i32.const 72
     i32.add
@@ -99,25 +91,21 @@
     ;; 30 | fn inner_sum(t: Inner) -> i32: t.a + t.q
     local.get $t
     i32.load $heap
-    local.get $t
-    i32.load $heap offset=64
-    local.set $t
     i64.extend_i32_s
     local.get $t
+    i32.load $heap offset=64
     i64.extend_i32_s
     i64.add
     local.tee $t0
-    i64.const 2147483647
-    i64.gt_s
+    i32.wrap_i64
+    local.tee $t
+    i64.extend_i32_s
     local.get $t0
-    i64.const -2147483648
-    i64.lt_s
-    i32.or
+    i64.ne
     if
       call $rt:panic'1
       unreachable
     end
-    local.get $t0
-    i32.wrap_i64
+    local.get $t
   )
 )

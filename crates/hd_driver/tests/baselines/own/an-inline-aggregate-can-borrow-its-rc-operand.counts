@@ -94,7 +94,7 @@ fn behind_pointer(p: *mut Names, alias: *mut Names) -> usize:
 >   retain app.main.Names [first.0, second.0] (stored)
 >   release *mut app.main.Names (last use)
     alias.second = "fresh"
->   release counted reference (overwritten)
+>   release string (overwritten)
     churn := p.first + "!"
 >   release *mut app.main.Names (last use)
     old := if holder.values.second == "beta": 100 else: 1000
@@ -307,7 +307,7 @@ fn behind_pointer(p: *mut Names, alias: *mut Names) -> usize:
 >   retain app.main.Names [first.0, second.0] (stored)
 >   release *mut app.main.Names (last use)
     alias.second = "fresh"
->   release counted reference (overwritten)
+>   release string (overwritten)
     churn := p.first + "!"
 >   release *mut app.main.Names (last use)
     old := if holder.values.second == "beta": 100 else: 1000
@@ -515,7 +515,7 @@ fn behind_pointer(p: *mut Names, alias: *mut Names) -> usize:
 > app/main/behind_pointer
 >   retain app.main.Names [first.0, second.0] (stored)
     alias.second = "fresh"
->   release counted reference (overwritten)
+>   release string (overwritten)
     churn := p.first + "!"
 >   release *mut app.main.Names (last use)
     old := if holder.values.second == "beta": 100 else: 1000

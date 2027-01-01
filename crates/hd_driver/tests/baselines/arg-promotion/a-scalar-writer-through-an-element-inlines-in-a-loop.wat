@@ -4,7 +4,7 @@
   (import "fixture" "rt:memory_fill/0/0" (func $rt:memory_fill/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $run (param $tape i32) (param $n i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $value i32)
+  (func $run (param $tape i32) (param $n i32) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $key i32)
     ;; 21 |     for i in 0..n:
     local.get $tape
     i32.load $heap offset=12
@@ -13,61 +13,53 @@
     i32.load $heap offset=4
     local.set $t1
     loop
-      block
-        block
-          local.get $t2
-          local.get $n
-          i32.ge_u
-          br_if 0
-          local.get $t2
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t2
+      local.get $t2
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t2
+        local.tee $key
+        i32.const 1
+        i32.add
+        local.set $t2
     ;; 22 |         tape.at = i
-          local.get $tape
-          local.get $value
-          i32.store $heap
+        local.get $tape
+        local.get $key
+        i32.store $heap
     ;; 23 |         tape.add(1)
-          local.get $tape
-          i32.load $heap
-          local.tee $value
-          local.get $t0
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $t1
-          local.get $value
-          i32.const 4
-          i32.mul
-          i32.add
-          local.tee $value
-          local.get $value
-          i32.load $heap
-          i32.const 1
-          i32.add
-          i32.store $heap
+        local.get $tape
+        i32.load $heap
+        local.tee $key
+        local.get $t0
+        i32.ge_u
+        if
+          call $rt:panic
+          unreachable
+        end
+        local.get $t1
+        local.get $key
+        i32.const 4
+        i32.mul
+        i32.add
+        local.tee $key
+        local.get $key
+        i32.load $heap
+        i32.const 1
+        i32.add
+        i32.store $heap
     ;; 21 |     for i in 0..n:
-          br 1
-        end
-        block
-          return
-        end
+        br 1
       end
-      br 0
     end
   )
   (func $"impl Tape.grow" (param $self i32) (local $size i32)
     ;; 18 |         self.cells.push(0)
     local.get $self
     i32.load $heap offset=12
-    local.set $size
+    local.tee $size
     local.get $self
     i32.load $heap offset=8
-    local.get $size
-    i32.le_u
+    i32.ge_u
     if
       local.get $self
       i32.const 4
@@ -114,29 +106,22 @@
     i32.add
     i32.store $heap
   )
-  (func $extend (param $tape i32) (param $n i32) (local $t0 i32) (local $size i32) (local $t1 i64) (local $t2 i32) (local $t3 i32)
+  (func $extend (param $tape i32) (param $n i32) (local $t2 i32) (local $size i32) (local $t1 i32) (local $t0 i64)
     ;; 26 |     for _ in 0..n:
-    i32.const 0
-    local.tee $t0
-    local.tee $size
     local.get $n
-    i32.lt_u
     if
       local.get $n
       i64.extend_i32_u
-      local.get $size
-      i64.extend_i32_u
-      i64.sub
-      local.set $t1
+      local.set $t0
       local.get $tape
       i32.load $heap offset=12
       local.tee $size
       local.get $tape
       i32.load $heap offset=8
-      local.tee $t2
+      local.tee $t1
       i32.lt_u
+      local.get $t0
       local.get $t1
-      local.get $t2
       i64.extend_i32_u
       local.get $size
       i64.extend_i32_u
@@ -144,79 +129,68 @@
       i64.le_u
       i32.and
       if
-        local.get $t1
+        local.get $t0
         i32.wrap_i64
-        local.tee $t0
+        local.set $t1
         local.get $tape
         i32.load $heap offset=4
         local.get $size
         i32.const 4
         i32.mul
         i32.add
-        local.set $t2
+        i32.const 0
+        local.get $t1
         i32.const 4
         i32.mul
-        local.set $t3
-        local.get $t2
-        i32.const 0
-        local.get $t3
         call $rt:memory_fill/0/0
         local.get $tape
         local.get $size
-        local.get $t0
+        local.get $t1
         i32.add
         i32.store $heap offset=12
         local.get $n
-        local.set $t0
+        local.set $t2
       end
     end
     loop
-      block
-        block
-          local.get $t0
-          local.get $n
-          i32.ge_u
-          br_if 0
-          local.get $t0
-          i32.const 1
-          i32.add
-          local.set $t0
+      local.get $t2
+      local.get $n
+      i32.lt_u
+      if
+        local.get $t2
+        i32.const 1
+        i32.add
+        local.set $t2
     ;; 27 |         tape.grow()
+        local.get $tape
+        i32.load $heap offset=12
+        local.tee $size
+        local.get $tape
+        i32.load $heap offset=8
+        i32.ge_u
+        if
           local.get $tape
-          i32.load $heap offset=12
-          local.set $size
-          local.get $tape
-          i32.load $heap offset=8
-          local.get $size
-          i32.le_u
-          if
-            local.get $tape
-            i32.const 4
-            i32.add
-            i32.const 0
-            call_indirect $table0 (param i32)
-          end
-          local.get $tape
-          i32.load $heap offset=4
-          local.get $size
           i32.const 4
-          i32.mul
           i32.add
           i32.const 0
-          i32.store $heap
-          local.get $tape
-          local.get $size
-          i32.const 1
-          i32.add
-          i32.store $heap offset=12
+          call_indirect $table0 (param i32)
+        end
+        local.get $tape
+        i32.load $heap offset=4
+        local.get $size
+        i32.const 4
+        i32.mul
+        i32.add
+        i32.const 0
+        i32.store $heap
+        local.get $tape
+        local.get $size
+        i32.const 1
+        i32.add
+        i32.store $heap offset=12
     ;; 26 |     for _ in 0..n:
-          br 1
-        end
-        block
-          return
-        end
+        br 1
       end
-      br 0
     end
   )
 )

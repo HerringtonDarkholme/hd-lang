@@ -102,36 +102,48 @@ impl PackPool {
 
     /// Reads and checksum-verifies `[offset..offset + len]` from pack `id`.
     pub(super) fn read(&self, id: Hash128, offset: u64, len: u64) -> PackRead {
-        let Some(end) = offset.checked_add(len) else {
-            return PackRead::Miss;
-        };
-        let Ok(len_usize) = usize::try_from(len) else {
-            return PackRead::Miss;
-        };
+        let read = self.open_to(id, offset, len).and_then(|pack| {
+            let len = usize::try_from(len).map_err(|_| PackRead::Miss)?;
+            machine::read_exact_at(&pack.file, len, offset).map_err(|_| PackRead::Miss)
+        });
+        match read {
+            Ok(bytes) if crate::is_whole(&bytes) => PackRead::Hit(bytes),
+            Ok(_) => PackRead::Miss,
+            Err(read) => read,
+        }
+    }
+
+    /// Fills `to` with the bytes of pack `id` at `offset`, whatever they are,
+    /// if it has as many.
+    pub(super) fn fill(&self, id: Hash128, offset: u64, to: &mut [u8]) -> Option<()> {
+        let pack = self.open_to(id, offset, to.len() as u64).ok()?;
+        (machine::read_at(&pack.file, to, offset).ok()? == to.len()).then_some(())
+    }
+
+    /// Pack `id`, which has the bytes `[offset..offset + len]`, or what
+    /// hinders a read of them.
+    fn open_to(&self, id: Hash128, offset: u64, len: u64) -> Result<OpenPack, PackRead> {
+        let end = offset.checked_add(len).ok_or(PackRead::Miss)?;
         let pack = match self.get_or_open(id) {
             Ok(Some(pack)) => pack,
-            Ok(None) => return PackRead::Gone,
-            Err(()) => return PackRead::Miss,
+            Ok(None) => return Err(PackRead::Gone),
+            Err(()) => return Err(PackRead::Miss),
         };
         // A peer run appending to its leased pack may have grown it since we
         // opened it. Refresh metadata when `end` passes the cached length.
         if end > pack.len {
-            let Ok(meta) = pack.file.metadata() else {
-                return PackRead::Miss;
-            };
+            let meta = pack.file.metadata().map_err(|_| PackRead::Miss)?;
             if end > meta.len() {
-                return PackRead::Miss;
+                return Err(PackRead::Miss);
             }
             self.update_len(id, meta.len());
         }
-        let Ok(bytes) = machine::read_exact_at(&pack.file, len_usize, offset) else {
-            return PackRead::Miss;
-        };
-        if crate::is_whole(&bytes) {
-            PackRead::Hit(bytes)
-        } else {
-            PackRead::Miss
-        }
+        Ok(pack)
+    }
+
+    /// Whether the file of pack `id` is there. cost: one `open` for each pack.
+    pub(super) fn has(&self, id: Hash128) -> bool {
+        matches!(self.get_or_open(id), Ok(Some(_)))
     }
 
     /// Closes all cached pack handles (required before Windows eviction/GC

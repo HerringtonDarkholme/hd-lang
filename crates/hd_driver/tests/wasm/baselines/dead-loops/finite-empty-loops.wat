@@ -6,73 +6,67 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $finite (param $n i32) (local $i i32)
     ;; 17 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i32.lt_u
+      if
     ;; 18 |         i += 1
         local.get $i
         i32.const 1
         i32.add
         local.set $i
     ;; 17 |     while i < n:
-        br 0
+        br 1
+    ;; 16 |     let i = 0
       end
     end
   )
   (func $possibly_infinite (param $n i32) (local $i i32)
     ;; 22 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i32.lt_u
+      if
     ;; 23 |         i += 2
         local.get $i
         i32.const 2
         i32.add
         local.set $i
     ;; 22 |     while i < n:
-        br 0
+        br 1
+    ;; 21 |     let i = 0
       end
     end
   )
   (func $observed (param $n i32) (result i32) (local $i i32)
     ;; 27 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i32.lt_u
+      if
     ;; 28 |         i += 1
         local.get $i
         i32.const 1
         i32.add
         local.set $i
     ;; 27 |     while i < n:
-        br 0
+        br 1
+    ;; 26 |     let i = 0
       end
     end
-    ;; 29 |     i
     local.get $i
   )
   (func $discard_strings (param $items i32) (local $index i32) (local $t0 i32)
     ;; 13 |     items.drop()
-    block
-      loop
-        local.get $index
-        local.get $items
-        i32.load $heap offset=8
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $index
+      local.get $items
+      i32.load $heap offset=8
+      i32.lt_u
+      if
         local.get $items
         i32.load $heap
         local.get $index
@@ -91,7 +85,7 @@
         i32.const 1
         i32.add
         local.set $index
-        br 0
+        br 1
       end
     end
   )

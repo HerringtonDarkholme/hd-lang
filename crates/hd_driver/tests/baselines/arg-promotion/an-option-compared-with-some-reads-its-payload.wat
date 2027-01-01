@@ -5,21 +5,19 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
-  (func $first_len (param $xs i32) (result i32) (local $total i32) (local $t0 i32) (local $front i32) (local $t1 i32)
+  (func $first_len (param $xs i32) (result i32) (local $t0 i32) (local $total i32) (local $t1 i32)
     ;; 72 |     for x in xs:
     local.get $xs
     i32.load $heap
+    local.set $t0
     local.get $xs
     i32.load $heap offset=8
     local.set $xs
-    local.set $t0
-    block
-      loop
-        local.get $xs
-        i32.eqz
-        br_if 1
+    loop
+      local.get $xs
+      if
         local.get $t0
-        local.tee $front
+        local.tee $t1
         i32.const 8
         i32.add
         local.set $t0
@@ -28,16 +26,10 @@
         i32.sub
         local.set $xs
     ;; 73 |         total += x.first().len()
-        local.get $front
-        local.set $t1
-        block
-          block
-            local.get $front
-            i32.load $heap
-            i32.eqz
-            br_if 0
-            br 1
-          end
+        local.get $t1
+        i32.load $heap
+        i32.eqz
+        if
           call $rt:panic'1
           unreachable
         end
@@ -47,71 +39,53 @@
         i32.add
         local.set $total
     ;; 72 |     for x in xs:
-        br 0
+        br 1
       end
     end
-    ;; 74 |     total
+    ;; 71 |     let mut total: usize = 0
     local.get $total
   )
-  (func $has_just (param $xs i32) (param $v i32) (result i32) (local $t1 i32) (local $t0 i32) (local $front i32)
+  (func $has_just (param $xs i32) (param $v i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 38 |     for x in xs:
     local.get $xs
     i32.load $heap
+    local.set $t0
     local.get $xs
     i32.load $heap offset=8
     local.set $xs
-    local.set $t0
     block
       loop
-        block
-          block
-            local.get $xs
-            i32.eqz
+        local.get $xs
+        if
+          local.get $t0
+          local.tee $t1
+          i32.const 8
+          i32.add
+          local.set $t0
+          local.get $xs
+          i32.const 1
+          i32.sub
+          local.set $xs
+    ;; 39 |         if x == .Just(v):
+          local.get $t1
+          i32.load $heap
+          i32.eqz
+          if
+            local.get $t1
+            i32.load $heap offset=4
+            local.get $v
+            i32.eq
             br_if 3
-            local.get $t0
-            local.tee $front
-            i32.const 8
-            i32.add
-            local.set $t0
-            local.get $xs
-            i32.const 1
-            i32.sub
-            local.set $xs
-    ;; 39 |         if x == .Just(v):
-            block
-              block
-                local.get $front
-                i32.load $heap
-                br_if 0
-                local.get $front
-                i32.const 4
-                i32.add
-                local.set $front
-                local.get $front
-                i32.load $heap
-                local.get $v
-                i32.eq
-                local.set $front
-                br 1
-              end
-              i32.const 0
-              local.set $front
-            end
-            local.get $front
-            if
-    ;; 40 |             return true
-              i32.const 1
-              return
-    ;; 39 |         if x == .Just(v):
-            end
-    ;; 38 |     for x in xs:
-            br 1
           end
+    ;; 38 |     for x in xs:
+          br 1
         end
-        br 0
       end
+      i32.const 0
+      return
+    ;; 40 |             return true
     end
-    local.get $t1
+    i32.const 1
   )
   (func $clear (param $text i32)
     ;; 51 |     *text = ""
@@ -132,122 +106,91 @@
     end
   )
   (func $"impl[T] Maybe[T].update[string]" (param $self i32) (param $change i32)
-    ;; 55 |         match self:
-    block
     ;; 56 |             .Just(item) => change(item)
-      local.get $self
-      i32.load $heap
-      i32.eqz
-      br_if 0
+    local.get $self
+    i32.load $heap
+    if
       local.get $self
       call $clear
     ;; 55 |         match self:
-      return
     end
   )
-  (func $clear_all (param $xs i32) (local $t1 i32) (local $t0 i32) (local $value i32)
+  (func $clear_all (param $xs i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 66 |     for i in 0..xs.len():
     local.get $xs
     i32.load $heap offset=8
     local.set $t0
     loop
-      block
-        block
-          local.get $t1
-          local.get $t0
-          i32.ge_u
-          br_if 0
-          local.get $t1
-          local.tee $value
-          i32.const 1
-          i32.add
-          local.set $t1
+      local.get $t1
+      local.get $t0
+      i32.lt_u
+      if
+        local.get $t1
+        local.tee $t2
+        i32.const 1
+        i32.add
+        local.set $t1
     ;; 67 |         xs[i].update(clear)
-          local.get $value
-          local.get $xs
-          i32.load $heap offset=8
-          i32.ge_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $xs
-          i32.load $heap
-          local.get $value
-          i32.const 8
-          i32.mul
-          i32.add
-          i32.const 372 ;; &vtable[clear#adapter]
-          call $"impl[T] Maybe[T].update[string]"
+        local.get $t2
+        local.get $xs
+        i32.load $heap offset=8
+        i32.ge_u
+        if
+          call $rt:panic'2
+          unreachable
+        end
+        local.get $xs
+        i32.load $heap
+        local.get $t2
+        i32.const 8
+        i32.mul
+        i32.add
+        i32.const 372 ;; &vtable[clear#adapter]
+        call $"impl[T] Maybe[T].update[string]"
     ;; 66 |     for i in 0..xs.len():
-          br 1
-        end
-        block
-          return
-        end
+        br 1
       end
-      br 0
     end
   )
-  (func $has (param $xs i32) (param $v i32) (result i32) (local $t1 i32) (local $t0 i32) (local $front i32)
+  (func $has (param $xs i32) (param $v i32) (result i32) (local $t0 i32) (local $t1 i32)
     ;; 15 |     for x in xs:
     local.get $xs
     i32.load $heap
+    local.set $t0
     local.get $xs
     i32.load $heap offset=8
     local.set $xs
-    local.set $t0
     block
       loop
-        block
-          block
-            local.get $xs
-            i32.eqz
+        local.get $xs
+        if
+          local.get $t0
+          local.tee $t1
+          i32.const 8
+          i32.add
+          local.set $t0
+          local.get $xs
+          i32.const 1
+          i32.sub
+          local.set $xs
+    ;; 16 |         if x == .Some(v):
+          local.get $t1
+          i32.load $heap
+          if
+            local.get $t1
+            i32.load $heap offset=4
+            local.get $v
+            i32.eq
             br_if 3
-            local.get $t0
-            local.tee $front
-            i32.const 8
-            i32.add
-            local.set $t0
-            local.get $xs
-            i32.const 1
-            i32.sub
-            local.set $xs
-    ;; 16 |         if x == .Some(v):
-            block
-              block
-                local.get $front
-                i32.load $heap
-                i32.eqz
-                br_if 0
-                local.get $front
-                i32.const 4
-                i32.add
-                local.set $front
-                local.get $front
-                i32.load $heap
-                local.get $v
-                i32.eq
-                local.set $front
-                br 1
-              end
-              i32.const 0
-              local.set $front
-            end
-            local.get $front
-            if
-    ;; 17 |             return true
-              i32.const 1
-              return
-    ;; 16 |         if x == .Some(v):
-            end
-    ;; 15 |     for x in xs:
-            br 1
           end
+    ;; 15 |     for x in xs:
+          br 1
         end
-        br 0
       end
+      i32.const 0
+      return
+    ;; 17 |             return true
     end
-    local.get $t1
+    i32.const 1
   )
 )

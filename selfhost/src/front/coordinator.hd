@@ -35,7 +35,7 @@ use pkg.driver.protocol.{
     OP_SRC_BIND,
     PIECE_BLOB,
     PIECE_BLOB_EQ,
-    PIECE_LEN_INLINE,
+    PIECE_INLINE,
     PIECE_SLICE,
 }
 use pkg.driver.session.{SessionIndex, load_session}
@@ -104,6 +104,7 @@ use pkg.graph.about.begun
 use pkg.graph.given.Kept
 use pkg.graph.hosts.owners
 use pkg.graph.open.{Opened, opening}
+use pkg.modules.parts.{HEAD, Part, part_key, part_of}
 use pkg.graph.project.{
     ASKS_ANNOTATE,
     ASKS_COMPLETION,
@@ -122,7 +123,7 @@ use pkg.graph.project.{
     WASM64,
     write_project,
 }
-use pkg.graph.rows.{Bytes, CHECK, HEADER, INTERFACE}
+use pkg.graph.rows.{CHECK, HEADER, INTERFACE, Written}
 use pkg.graph.run.{Do, Ended, From, Run, Store, new_run}
 use pkg.graph.together.ERRORS
 use pkg.graph.turns.{Order, Turns, new_turns}
@@ -149,11 +150,21 @@ let FOUND_PARSE: u8 = 8
 
 let EMPTY_HEADER_LEN: usize = 8
 
-# Opened source-set record handle on the host.
+# The parts of a source set's record, each a blob on the host, 0 for one that
+# the store does not have.
 struct RecHandle:
     key: Hash128
-    blob: u32
-    data_start: usize
+    parts: List[Part] = []
+    blobs: List[u32] = []
+
+impl RecHandle:
+    # Where the row at `at` in the parts is.
+    fn row(&self, at: usize) -> (u32, usize)?:
+        let (i, at) = part_of(&self.parts, at)?
+        if self.blobs[i] == 0: .None else: .Some((self.blobs[i], HEAD + at))
+
+    fn held(&self) -> List[u32]:
+        [for blob in &self.blobs if *blob != 0 => *blob]
 
 # Unit interface held as zero-copy host `BlobId` handles.
 struct HeldIface:
@@ -409,8 +420,7 @@ impl State:
                 self.made_header_row[i] = 0
         for i in 0..self.records.len():
             for rec in replace(&mut self.records[i], .None):
-                if rec.blob != 0:
-                    free_ids.push(rec.blob)
+                free_ids.extend(rec.held())
         self.host.blob_free(&free_ids)
 
     fn flush_publish(&mut self) -> void:
@@ -479,12 +489,23 @@ impl Store for CoordStore:
         self.state.host.cache_get_inline(KIND_GRAPH, key, true).is_none()
 
     fn record(&mut self, set: usize, key: Hash128) -> List[u8]:
-        let .Some(blob) = self.state.host.cache_get_place(key) else:
-            self.state.records[set] = .Some(RecHandle { key, blob: 0, data_start: 0 })
-            return []
-        index := self.state.host.blob_read_prefixed(blob, 0)
-        self.state.records[set] = .Some(RecHandle { key, blob, data_start: 4 + index.len() })
-        index
+        self.state.records[set] = .Some(RecHandle { key })
+        self.state.host.cache_get_place_inline(key).unwrap_or([])
+
+    fn part(&mut self, set: usize, part: &Part) -> bool:
+        host := self.state.host
+        let .Some(rec) = self.state.records[set].as_mut() else:
+            return false
+        let blob = host.cache_get_place(part_key(rec.key, part.slot)).unwrap_or(0)
+        # Another run may have put its own part there.
+        if blob != 0:
+            let mut r = reader(host.blob_read_slice(blob, 0, HEAD))
+            if r.hash() != part.id || usize(host.blob_len(blob)) != HEAD + part.len:
+                host.blob_free(&[blob])
+                blob = 0
+        rec.parts.push(part.clone())
+        rec.blobs.push(blob)
+        blob != 0
 
     fn text(&mut self, m: usize) -> string:
         string::from_utf8_lossy(self.state.host.src_read_mod(m))
@@ -493,14 +514,8 @@ impl Store for CoordStore:
         set := self.state.project.modules[m].package * 2
         let .Some(rec) = self.state.records[set].as_ref() else:
             return .None
-        if rec.blob == 0:
-            return .None
-        let .Some(secs) = self.state.host.split_row(
-            rec.blob,
-            rec.data_start + at,
-            len,
-            0x0017,
-        ) else:
+        let (blob, at) = rec.row(at)?
+        let .Some(secs) = self.state.host.split_row(blob, at, len, 0x0017) else:
             return .None
         is_root := self.state.project.modules[m].package == 0
         let .Some((found, flags, diags_count, _)) = peek_kept_row(&secs, is_root) else:
@@ -980,15 +995,18 @@ pub fn run_coordinator(
             match step:
                 .Take(u, .Stored(at, len), _, _) =>
                     set := state.project.units[u].package * 2 + 1
-                    for rec in state.records[set].as_ref():
+                    for (blob, at) in state.records[set].as_ref().and_then(fn(rec): rec.row(at)):
                         split_for[idx] = split_specs.len()
-                        split_specs.push((rec.blob, rec.data_start + at, len, 0x0002))
+                        split_specs.push((blob, at, len, 0x0002))
                 .Report(u, .Stored(at, len)) =>
                     if len != EMPTY_HEADER_LEN || state.has(RUN_IS_REPL):
                         set := state.project.units[u].package * 2 + 1
-                        for rec in state.records[set].as_ref():
+                        for (blob, at) in (
+                            state.records[set].as_ref()
+                                .and_then(fn(rec): rec.row(at))
+                        ):
                             split_for[idx] = split_specs.len()
-                            split_specs.push((rec.blob, rec.data_start + at, len, 0x0001))
+                            split_specs.push((blob, at, len, 0x0001))
                 _ => pass
         pre_splits := host.split_rows(&split_specs)
         for (idx, next) in todo.into_iter().enumerate():
@@ -1078,9 +1096,10 @@ pub fn run_coordinator(
     # Phase 4: Skim records and post-loop stages (all in-process!).
     let mut depfiles_hit: u8 = 0
     if !stopped:
-        for (pkg, bytes) in opened.skims.written(&opened.table):
+        for (pkg, slot, bytes) in opened.skims.written(&opened.table):
             for id in set_ids.get(pkg).and_then(fn(x): x):
-                host.cache_put_place_inline(skim_key(toolchain, id), &bytes)
+                name := slot.map_or("", fn(slot): "$slot")
+                host.cache_put_place_inline(skim_key(toolchain, id, name), &bytes)
         if opened.table.packages[0].name != "std":
             std_pkg := opened.table.packages.len() - 1
             depfiles_hit = match opened.skims.found(&opened.table, std_pkg):
@@ -1328,59 +1347,7 @@ fn handle_step(
                     state.record_repl_header(u, blob)
         .NoCheck(m) => state.checks[m] = .None
         .Runs(u, runs) => state.init_runs[u] = runs
-        .Write(set, index, bytes, changed) =>
-            let .Some(rec) = replace(&mut state.records[set], .None) else:
-                return
-            let mut w = writer()
-            w.u8(OP_BLOB_GATHER)
-            w.u8(GATHER_BLOB_IF_CHANGED)
-            w.u8(if changed: 1 else: 0)
-            w.len(1 + bytes.len())
-            w.u8(PIECE_LEN_INLINE)
-            w.blob(&index)
-            let mut free_ids: List[u32] = []
-            if rec.blob != 0:
-                free_ids.push(rec.blob)
-            for b in &bytes:
-                match b:
-                    .Stored(at, len) =>
-                        w.u8(PIECE_SLICE)
-                        w.u32(rec.blob)
-                        w.len(rec.data_start + at)
-                        w.len(len)
-                    .Made(kind, of, _, old) =>
-                        made_blob := if kind == CHECK:
-                            id := state.made_check_row[of]
-                            state.made_check_row[of] = 0
-                            id
-                        else if kind == INTERFACE:
-                            id := state.made_iface_row[of]
-                            state.made_iface_row[of] = 0
-                            id
-                        else:
-                            id := state.made_header_row[of]
-                            state.made_header_row[of] = 0
-                            id
-                        if made_blob != 0:
-                            free_ids.push(made_blob)
-                        match old:
-                            .Some((at, len)) =>
-                                w.u8(PIECE_BLOB_EQ)
-                                w.u32(made_blob)
-                                w.u32(rec.blob)
-                                w.len(rec.data_start + at)
-                                w.len(len)
-                            .None =>
-                                w.u8(PIECE_BLOB)
-                                w.u32(made_blob)
-            let mut gr = reader(state.host.call(&w.bytes))
-            if !gr.at_end():
-                gathered_blob := gr.u32()
-                _ := gr.u32()
-                did_change := gr.u8() != 0
-                if did_change && gathered_blob != 0:
-                    state.host.cache_put_place_blob(rec.key, gathered_blob, true)
-            state.host.blob_free(&free_ids)
+        .Write(set, record) => write_record(state, set, record)
         .Release(key) => _ := state.host.cache_put_inline(KIND_GRAPH, key, &[])
         .Settled(u) =>
             if !state.has(RUN_DOC_SCOPES):
@@ -1392,6 +1359,61 @@ fn handle_step(
                 state.publish_settle(u)
         .Program(key) => state.program_key = .Some(key)
         _ => pass
+
+# Writes a set's record: its new part, and then the index, which names it.
+fn write_record(state: *mut State, set: usize, record: Written) -> void:
+    let .Some(rec) = replace(&mut state.records[set], .None) else:
+        return
+    let changed = record.changed
+    let mut free_ids = rec.held()
+    for part in record.part.as_ref():
+        let mut w = writer()
+        w.u8(OP_BLOB_GATHER)
+        w.u8(GATHER_BLOB_IF_CHANGED)
+        w.u8(if changed: 1 else: 0)
+        w.len(1 + record.bytes.len())
+        let mut id = writer()
+        id.hash(part.id)
+        w.u8(PIECE_INLINE)
+        w.blob(&id.bytes)
+        for b in &record.bytes:
+            match b:
+                .Stored(at, len) =>
+                    let (blob, at) = rec.row(at).expect("a row that the record has")
+                    w.u8(PIECE_SLICE)
+                    w.u32(blob)
+                    w.len(at)
+                    w.len(len)
+                .Made(kind, of, _, old) =>
+                    made := if kind == CHECK:
+                        replace(&mut state.made_check_row[of], 0)
+                    else if kind == INTERFACE:
+                        replace(&mut state.made_iface_row[of], 0)
+                    else:
+                        replace(&mut state.made_header_row[of], 0)
+                    if made != 0:
+                        free_ids.push(made)
+                    match old.and_then(fn(old):
+                        rec.row(old._0).map(fn(at): (at._0, at._1, old._1))
+                    ):
+                        .Some((blob, at, len)) =>
+                            w.u8(PIECE_BLOB_EQ)
+                            w.u32(made)
+                            w.u32(blob)
+                            w.len(at)
+                            w.len(len)
+                        .None =>
+                            w.u8(PIECE_BLOB)
+                            w.u32(made)
+        let mut r = reader(state.host.call(&w.bytes))
+        blob := r.u32()
+        _ := r.u32()
+        changed = r.u8() != 0
+        if changed:
+            state.host.cache_put_place_blob(part_key(rec.key, part.slot), blob, true)
+    if changed:
+        state.host.cache_put_place_inline(rec.key, &record.index)
+    state.host.blob_free(&free_ids)
 
 # Runs a loop job in-process when `workers == 0`.
 fn run_job_in_process(
@@ -1427,9 +1449,9 @@ fn run_job_in_process(
             let row_at: (u32, usize, usize)? = match row:
                 .Some((at, len)) =>
                     set := state.project.modules[m].package * 2
-                    match state.records[set].as_ref():
-                        .Some(rec) if rec.blob != 0 => .Some((rec.blob, rec.data_start + at, len))
-                        _ => .None
+                    state.records[set].as_ref()
+                        .and_then(fn(rec): rec.row(at))
+                        .map(fn(at): (at._0, at._1, len))
                 .None => .None
             has_err := fn() -> bool: state.has_errors
             begin_j := fn(j: &Job) -> (List[string], List[string]): ([], coord_q.begin(j))
@@ -1469,10 +1491,9 @@ fn job_wire(state: &State, graph_run: &Run, job: &Do) -> (string, string, string
             let mut line = match row:
                 .Some((at, len)) =>
                     set := g.modules[m].package * 2
-                    match state.records[set].as_ref():
-                        .Some(rec) if rec.blob != 0 =>
-                            "$base ${rec.blob} ${rec.data_start + at} $len"
-                        _ => base
+                    match state.records[set].as_ref().and_then(fn(rec): rec.row(at)):
+                        .Some((blob, at)) => "$base $blob $at $len"
+                        .None => base
                 .None => base
             for (pk, ps) in prod:
                 line = "$line prod ${pk.hex()} ${ps.hex()}"
@@ -1618,10 +1639,12 @@ fn spread_kept_blobs(r: &mut Reader) -> List[u32]:
         out[i] = r.u32()
     out
 
-fn skim_key(toolchain: Hash128, id: Hash128) -> Hash128:
+# The place of the record of a source set's skims, or of its part in `slot`, as
+# `tool_answer` of `crates/hd_driver/src/lib.rs` has it.
+fn skim_key(toolchain: Hash128, id: Hash128, slot: string) -> Hash128:
     let mut k = tagged("depfiles")
     k.hash(toolchain)
-    k.str("src:${id.hex()}")
+    k.str("src:${id.hex()}$slot")
     finish(&k)
 
 fn answer_open(
@@ -1634,11 +1657,12 @@ fn answer_open(
     let (what, of) = asked.split_once(" ").unwrap_or((asked, ""))
     match what:
         "skims" =>
-            let .Some(p) = of.parse::[usize]().ok() else:
+            let (package, slot) = of.split_once(" ").unwrap_or((of, ""))
+            let .Some(p) = package.parse::[usize]().ok() else:
                 return []
             let .Some(id) = set_ids.get(p).and_then(fn(x): x) else:
                 return []
-            host.cache_get_place_inline(skim_key(toolchain, id)).unwrap_or([])
+            host.cache_get_place_inline(skim_key(toolchain, id, slot)).unwrap_or([])
         "text" =>
             let .Some(m) = of.parse::[usize]().ok() else:
                 return []

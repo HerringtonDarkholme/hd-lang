@@ -11,102 +11,98 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $twice (param $t0 i32) (param $t2 i32) (param $front i32) (result i32) (local $n i32) (local $t5 i32) (local $t3 i32) (local $t1 i32) (local $t4 i32)
+  (func $twice (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t3 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
     ;; 26 |     let n: usize = 0
-    local.get $t0
-    local.tee $t1
-    local.get $t2
-    local.set $t3
-    local.get $front
-    local.tee $t4
-    ;; 27 |     for x in &xs:
+    local.get $xs.buffer.ptr
     local.set $t0
+    local.get $xs.buffer.capacity
+    local.set $t1
+    local.get $xs.len
     local.set $t2
-    block
-      loop
-        local.get $t0
-        i32.eqz
-        br_if 1
-        local.get $t2
-        local.tee $front
+    ;; 27 |     for x in &xs:
+    local.get $t0
+    local.set $xs.buffer.ptr
+    local.get $t2
+    local.set $xs.buffer.capacity
+    loop
+      local.get $xs.buffer.capacity
+      if
+        local.get $xs.buffer.ptr
+        local.tee $xs.len
         i32.const 8
         i32.add
-        local.set $t2
-        local.get $t0
+        local.set $xs.buffer.ptr
+        local.get $xs.buffer.capacity
         i32.const 1
         i32.sub
-        local.set $t0
+        local.set $xs.buffer.capacity
     ;; 28 |         n += x.len()
         local.get $n
-        local.get $front
+        local.get $xs.len
         i32.load $heap offset=4
         i32.add
         local.set $n
     ;; 27 |     for x in &xs:
-        br 0
+        br 1
       end
     end
     ;; 29 |     for x in &xs:
-    local.get $t1
-    local.get $t4
-    local.set $t0
-    local.set $t2
-    block
-      loop
-        local.get $t0
-        i32.eqz
-        br_if 1
-        local.get $t2
-        local.tee $front
+    local.get $t0
+    local.set $xs.buffer.ptr
+    local.get $t2
+    local.set $xs.buffer.capacity
+    loop
+      local.get $xs.buffer.capacity
+      if
+        local.get $xs.buffer.ptr
+        local.tee $xs.len
         i32.const 8
         i32.add
-        local.set $t2
-        local.get $t0
+        local.set $xs.buffer.ptr
+        local.get $xs.buffer.capacity
         i32.const 1
         i32.sub
-        local.set $t0
+        local.set $xs.buffer.capacity
     ;; 30 |         n += x.len()
         local.get $n
-        local.get $front
+        local.get $xs.len
         i32.load $heap offset=4
         i32.add
         local.set $n
     ;; 29 |     for x in &xs:
-        br 0
+        br 1
       end
     end
     ;; 26 |     let n: usize = 0
-    block
-      loop
-        local.get $t5
-        local.get $t4
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t1
-        local.get $t5
+    loop
+      local.get $t3
+      local.get $t2
+      i32.lt_u
+      if
+        local.get $t0
+        local.get $t3
         i32.const 8
         i32.mul
         i32.add
         i32.load $heap
-        local.tee $t0
+        local.tee $xs.buffer.ptr
         global.get $heap_floor
         i32.ge_u
         if
-          local.get $t0
+          local.get $xs.buffer.ptr
           call $rt:release_ref
         end
-        local.get $t5
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t5
-        br 0
+        local.set $t3
+        br 1
       end
     end
-    local.get $t3
+    local.get $t1
     if
+      local.get $t0
       local.get $t1
-      local.get $t3
       i32.const 8
       i32.mul
       call $free_room
@@ -133,12 +129,10 @@
     local.get $t0
     i64.const 0
     i64.store $heap
+    ;; 21 |     for w in words:
     local.get $t0
-    ;; 21 |     for w in words:
     local.get $words.items.buffer.ptr
-    ;; 20 |     let n: usize = 0
     i32.store $heap offset=8
-    ;; 21 |     for w in words:
     local.get $t0
     local.get $words.items.buffer.capacity
     i32.store $heap offset=12
@@ -148,16 +142,14 @@
     local.get $t0
     local.get $words.at
     i32.store $heap offset=20
-    block
-      loop
-        local.get $t0
-        i32.const 8
-        i32.add
-        call $"impl Iterator[string] for Words.next"
-        local.set $words.items.buffer.ptr
-        local.tee $words.items.buffer.capacity
-        i32.eqz
-        br_if 1
+    loop
+      local.get $t0
+      i32.const 8
+      i32.add
+      call $"impl Iterator[string] for Words.next"
+      local.set $words.items.buffer.ptr
+      local.tee $words.items.buffer.capacity
+      if
     ;; 22 |         n += w.len()
         local.get $n
     ;; 21 |     for w in words:
@@ -167,13 +159,16 @@
         local.set $n
     ;; 21 |     for w in words:
         local.get $words.items.buffer.capacity
+        i32.eqz
+        br_if 1
+        local.get $words.items.buffer.capacity
         global.get $heap_floor
         i32.ge_u
         if
           local.get $words.items.buffer.capacity
           call $rt:release_ref
         end
-        br 0
+        br 1
       end
     end
     local.get $t0
@@ -184,15 +179,14 @@
     i32.const 8
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[string]"
-    ;; 23 |     n
-    local.get $n
     ;; 20 |     let n: usize = 0
+    local.get $n
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
   )
-  (func $"impl Iterator[string] for Words.next" (param $self i32) (result i32 i32) (local $t0 i32)
+  (func $"impl Iterator[string] for Words.next" (param $self i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 14 |         if self.at >= self.items.len():
     local.get $self
     i32.load $heap offset=12
@@ -205,9 +199,8 @@
       i32.const 0
       i32.const 0
       return
-    ;; 14 |         if self.at >= self.items.len():
-    end
     ;; 16 |         self.at += 1
+    end
     local.get $self
     local.get $t0
     i32.const 1
@@ -234,16 +227,18 @@
     i32.add
     local.tee $self
     i32.load $heap
+    local.tee $t0
     local.get $self
     i32.load $heap offset=4
     local.set $self
-    local.tee $t0
+    local.tee $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $t1
       call $retain
     end
+    ;; 14 |         if self.at >= self.items.len():
     local.get $t0
     local.get $self
   )

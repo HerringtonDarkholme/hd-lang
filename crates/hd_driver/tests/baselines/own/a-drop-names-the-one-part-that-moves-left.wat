@@ -14,384 +14,335 @@
   (import "fixture" "impl StringBuilder.value_at" (func $"impl StringBuilder.value_at" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.room_first" (func $"impl StringBuilder.room_first" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
-  (func $each (param $k i32) (result i32 i32) (local $field.1 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $field.0 i32) (local $t3 i32) (local $deep.0 i32) (local $deep.1 i32) (local $a.1 i32) (local $t4 i32) (local $two.0 i32) (local $two.1 i32) (local $payload.0 i32) (local $payload.1 i32) (local $a.0 i32) (local $t5 i64) (local $t6 i64) (local $t7 i32)
+  (func $each (param $k i32) (result i32 i32) (local $field.0 i32) (local $field.1 i32) (local $deep.0 i32) (local $deep.1 i32) (local $two.0 i32) (local $two.1 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $a.0'3 i32) (local $a.1'2 i32) (local $a.1'1 i32) (local $a.0'1 i32) (local $a.0'2 i32) (local $t6 i64)
     ;; 38 |     field := pair(k).b
-    block
-      local.get $k
-      call $pair
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t2
-      local.set $field.1
-      local.get $t1
-      local.get $t0
-      local.set $field.1
-      local.set $field.0
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-      local.get $t2
-      call $rt:release_ref
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t2
-    ;; 39 |     deep := nest(k).left.a
-      local.get $k
-      call $nest
-      local.set $t0
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.set $t0
-      local.get $t3
-      local.get $t2
-      local.set $deep.1
-      local.set $deep.0
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      local.get $t1
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-    ;; 40 |     two := three(k).b
-      local.get $k
-      call $three
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      local.set $a.1
-      local.get $t3
-      local.get $t2
-      local.set $two.1
-      local.set $two.0
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      local.get $a.1
-      local.get $t4
-      local.get $t3
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      call $"release_value[Three]"
-      i32.const 0
-      local.set $a.1
-      i32.const 0
-      local.set $t4
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-    ;; 41 |     payload := match shape(k):
-      local.get $k
-      call $shape
-      local.set $k
-      local.set $t0
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      local.set $t4
-      block
-        block
-          block
-            block
-    ;; 42 |         .Both(a, _, _) => a
-              block
-                block
-                  block
-                    local.get $t4
-                    i32.eqz
-                    br_if 0
-                    local.get $t4
-                    i32.const 1
-                    i32.eq
-                    br_if 1
-                    br 5
-                  end
-                  local.get $t2
-                  local.get $t1
-                  local.set $a.1
-                  local.set $a.0
-                  i32.const 0
-                  local.set $t2
-                  i32.const 0
-                  local.set $t1
-                  br 2
-                end
-    ;; 43 |         .One(a) => a
-                local.get $t3
-                local.get $t2
-                local.set $a.0
-                local.set $a.1
-                i32.const 0
-                local.set $t3
-                i32.const 0
-                local.set $t2
-    ;; 42 |         .Both(a, _, _) => a
-                br 2
-              end
-    ;; 41 |     payload := match shape(k):
-              unreachable
-            end
-    ;; 42 |         .Both(a, _, _) => a
-            local.get $a.0
-            local.get $a.1
-            local.set $payload.1
-            local.set $payload.0
-    ;; 41 |     payload := match shape(k):
-            i32.const 0
-            local.set $a.0
-            i32.const 0
-            local.set $a.1
-            br 2
-          end
-    ;; 43 |         .One(a) => a
-          local.get $a.1
-          local.get $a.0
-          local.set $payload.1
-          local.set $payload.0
-    ;; 41 |     payload := match shape(k):
-          i32.const 0
-          local.set $a.1
-          i32.const 0
-          local.set $a.0
-          br 1
-        end
-        i32.const 466 ;; &"none"
-        i32.const 4
-        local.set $payload.1
-        local.set $payload.0
-        br 0
-      end
-      local.get $t4
-      i32.const 2
-      i32.lt_u
-      if
-        local.get $t4
-        local.get $t3
-        local.get $t2
-        local.get $t1
-        local.get $t0
-        local.get $k
-        call $"release_value[Shape]"
-      end
-      i32.const 0
-      local.set $t4
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t2
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $k
-    ;; 45 |     "$field $deep $two $payload"
-      local.get $field.0
-      local.get $field.1
-      local.set $k
-      local.set $t0
-      i32.const 0
-      local.set $field.0
-      i32.const 0
-      local.set $field.1
-      local.get $t0
-      call $retain
-      local.get $t0
-      local.get $k
-      call $"impl StringBuilder.text_width"
-      local.set $t1
-      local.get $deep.0
-      local.get $deep.1
-      local.set $t2
-      local.set $field.1
-      i32.const 0
-      local.set $deep.0
-      i32.const 0
-      local.set $deep.1
-      local.get $field.1
-      call $retain
-      local.get $field.1
-      local.get $t2
-      call $"impl StringBuilder.text_width"
-      local.set $field.0
-      local.get $two.0
-      local.get $two.1
-      local.set $t3
-      local.set $deep.1
-      i32.const 0
-      local.set $two.0
-      i32.const 0
-      local.set $two.1
-      local.get $deep.1
-      call $retain
-      local.get $deep.1
-      local.get $t3
-      call $"impl StringBuilder.text_width"
-      local.set $deep.0
-      local.get $payload.0
-      local.get $payload.1
-      local.set $t4
-      local.set $a.1
-      i32.const 0
-      local.set $payload.0
-      i32.const 0
-      local.set $payload.1
-      local.get $a.1
-      call $retain
-      local.get $a.1
-      local.get $t4
-      call $"impl StringBuilder.text_width"
-      i32.const 0
-      local.get $t1
-      i32.add
-      local.tee $two.1
-      local.tee $two.0
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $two.0
-      i32.const 1
-      i32.add
-      local.tee $two.0
-      i64.extend_i32_u
-      local.get $field.0
-      i64.extend_i32_u
-      i64.add
-      local.tee $t5
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t5
-      i32.wrap_i64
-      local.tee $field.0
-      local.tee $a.0
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $a.0
-      i32.const 1
-      i32.add
-      local.tee $a.0
-      i64.extend_i32_u
-      local.get $deep.0
-      i64.extend_i32_u
-      i64.add
-      local.tee $t5
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t5
-      i32.wrap_i64
-      local.tee $deep.0
-      local.tee $payload.1
-      i32.const -2
-      i32.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $payload.1
-      i32.const 1
-      i32.add
-      local.tee $payload.1
-      i64.extend_i32_u
-      local.set $t5
-      i64.extend_i32_u
-      local.set $t6
-      local.get $t5
-      local.get $t6
-      i64.add
-      local.tee $t5
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t5
-      i32.wrap_i64
-      local.get $t0
-      call $retain
-      local.get $t0
-      local.get $k
-      local.get $t1
-      call $"impl StringBuilder.value_after"
-      local.set $t1
-      local.tee $payload.0
-      local.tee $t7
-      call $retain
-      local.get $t7
-      local.get $t1
-      call $"impl StringBuilder.value_at"
-      local.tee $t7
-      i32.const 0
-      local.get $t0
-      local.get $k
-      call $"impl StringBuilder.room_first"
-      local.get $t7
-      local.get $two.1
-      i32.const 470 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t7
-      local.get $two.0
-      local.get $field.1
-      local.get $t2
-      call $"impl StringBuilder.room_text"
-      local.get $t7
-      local.get $field.0
-      i32.const 470 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t7
-      local.get $a.0
-      local.get $deep.1
-      local.get $t3
-      call $"impl StringBuilder.room_text"
-      local.get $t7
-      local.get $deep.0
-      i32.const 470 ;; &" "
-      i32.const 1
-      call $"impl StringBuilder.room_text"
-      local.get $t7
-      local.get $payload.1
-      local.get $a.1
-      local.get $t4
-      call $"impl StringBuilder.room_text"
-    ;; 38 |     field := pair(k).b
-      local.get $payload.0
-      local.set $k
-    end
     local.get $k
+    call $pair
+    local.set $field.1
+    local.set $field.0
+    drop
+    local.set $a.1'1
+    drop
+    local.get $a.1'1
+    call $rt:release_ref
+    ;; 39 |     deep := nest(k).left.a
+    local.get $k
+    call $nest
+    drop
+    drop
+    local.set $a.1'1
+    local.set $deep.1
+    local.set $deep.0
+    drop
+    local.get $a.1'1
+    call $rt:release_ref
+    ;; 40 |     two := three(k).b
+    local.get $k
+    call $three
+    local.set $a.1'1
+    local.set $a.0'1
+    local.set $two.1
+    local.set $two.0
+    i32.const 0
+    i32.const 0
+    local.get $a.0'1
+    local.get $a.1'1
+    call $"release_value[Three]"
+    ;; 41 |     payload := match shape(k):
+    local.get $k
+    call $shape
+    local.set $a.1'1
+    local.set $a.0'1
+    local.set $k
+    local.set $t0
+    local.set $t1
+    local.tee $a.0'2
+    local.set $t2
+    local.get $k
+    local.set $t3
+    local.get $a.0'1
+    local.set $t4
+    local.get $a.1'1
+    local.set $t5
+    ;; 42 |         .Both(a, _, _) => a
+    local.get $a.0'2
+    i32.eqz
+    if
+      local.get $t0
+      local.set $a.1'1
+      local.get $t3
+      local.set $a.0'1
+      i32.const 0
+      local.set $t0
+      i32.const 0
+      local.set $t3
+      local.get $a.1'1
+      local.set $a.0'2
+      local.get $a.0'1
+      local.set $k
+      local.get $a.0'2
+      local.set $a.0'1
+      local.get $k
+      local.set $a.1'1
+    ;; 41 |     payload := match shape(k):
+      i32.const 0
+      local.set $a.0'2
+      i32.const 0
+      local.set $k
+      local.get $a.0'1
+      local.set $a.0'3
+      local.get $a.1'1
+      local.set $a.1'2
+    ;; 42 |         .Both(a, _, _) => a
+    else
+      local.get $a.0'2
+      i32.const 1
+      i32.eq
+      if
+    ;; 43 |         .One(a) => a
+        local.get $t1
+        local.set $a.1'1
+        local.get $t0
+        local.set $a.0'1
+        i32.const 0
+        local.set $t1
+        i32.const 0
+        local.set $t0
+        local.get $a.1'1
+        local.set $a.0'3
+        local.get $a.0'1
+        local.set $a.1'2
+        local.get $a.0'3
+        local.set $a.0'1
+        local.get $a.1'2
+        local.set $a.1'1
+    ;; 41 |     payload := match shape(k):
+        i32.const 0
+        local.set $a.0'3
+        i32.const 0
+        local.set $a.1'2
+        local.get $a.0'1
+        local.set $a.0'3
+        local.get $a.1'1
+        local.set $a.1'2
+      else
+        i32.const 466 ;; &"none"
+        local.set $a.0'3
+        i32.const 4
+        local.set $a.1'2
+      end
+    end
+    local.get $t2
+    local.set $a.1'1
     local.get $t1
+    local.set $a.0'1
+    local.get $t0
+    local.set $k
+    local.get $t3
+    local.set $t0
+    local.get $t4
+    local.set $t1
+    local.get $a.1'1
+    i32.const 2
+    i32.lt_u
+    if
+      local.get $a.1'1
+      local.get $a.0'1
+      local.get $k
+      local.get $t0
+      local.get $t1
+      local.get $t5
+      call $"release_value[Shape]"
+    ;; 45 |     "$field $deep $two $payload"
+    end
+    local.get $field.0
+    local.set $k
+    local.get $field.1
+    local.set $a.1'1
+    local.get $k
+    local.set $a.0'1
+    local.get $a.1'1
+    local.set $t0
+    i32.const 0
+    local.set $field.0
+    i32.const 0
+    local.set $field.1
+    local.get $k
+    call $retain
+    local.get $k
+    local.get $a.1'1
+    call $"impl StringBuilder.text_width"
+    local.set $a.1'1
+    local.get $deep.0
+    local.set $k
+    local.get $deep.1
+    local.set $field.1
+    local.get $k
+    local.set $field.0
+    local.get $field.1
+    local.set $t1
+    i32.const 0
+    local.set $deep.0
+    i32.const 0
+    local.set $deep.1
+    local.get $k
+    call $retain
+    local.get $k
+    local.get $field.1
+    call $"impl StringBuilder.text_width"
+    local.set $field.1
+    local.get $two.0
+    local.set $k
+    local.get $two.1
+    local.set $deep.1
+    local.get $k
+    local.set $deep.0
+    local.get $deep.1
+    local.set $a.0'2
+    i32.const 0
+    local.set $two.0
+    i32.const 0
+    local.set $two.1
+    local.get $k
+    call $retain
+    local.get $k
+    local.get $deep.1
+    call $"impl StringBuilder.text_width"
+    local.set $deep.1
+    local.get $a.0'3
+    call $retain
+    local.get $a.0'3
+    local.get $a.1'2
+    call $"impl StringBuilder.text_width"
+    local.set $k
+    i32.const 0
+    local.get $a.1'1
+    i32.add
+    local.tee $two.1
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $two.1
+    i32.const 1
+    i32.add
+    local.tee $two.0
+    i64.extend_i32_u
+    local.get $field.1
+    i64.extend_i32_u
+    i64.add
+    local.tee $t6
+    i32.wrap_i64
+    local.tee $field.1
+    i64.extend_i32_u
+    local.get $t6
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $field.1
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $field.1
+    i32.const 1
+    i32.add
+    local.tee $t2
+    i64.extend_i32_u
+    local.get $deep.1
+    i64.extend_i32_u
+    i64.add
+    local.tee $t6
+    i32.wrap_i64
+    local.tee $deep.1
+    i64.extend_i32_u
+    local.get $t6
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $deep.1
+    i32.const -2
+    i32.gt_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $deep.1
+    i32.const 1
+    i32.add
+    local.tee $t3
+    i64.extend_i32_u
+    local.get $k
+    i64.extend_i32_u
+    i64.add
+    local.tee $t6
+    i32.wrap_i64
+    local.tee $k
+    i64.extend_i32_u
+    local.get $t6
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $a.0'1
+    call $retain
+    local.get $k
+    local.get $a.0'1
+    local.get $t0
+    local.get $a.1'1
+    call $"impl StringBuilder.value_after"
+    local.set $k
+    local.tee $a.1'1
+    call $retain
+    local.get $a.1'1
+    local.get $k
+    call $"impl StringBuilder.value_at"
+    local.tee $t4
+    i32.const 0
+    local.get $a.0'1
+    local.get $t0
+    call $"impl StringBuilder.room_first"
+    local.get $t4
+    local.get $two.1
+    i32.const 470 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t4
+    local.get $two.0
+    local.get $field.0
+    local.get $t1
+    call $"impl StringBuilder.room_text"
+    local.get $t4
+    local.get $field.1
+    i32.const 470 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t4
+    local.get $t2
+    local.get $deep.0
+    local.get $a.0'2
+    call $"impl StringBuilder.room_text"
+    local.get $t4
+    local.get $deep.1
+    i32.const 470 ;; &" "
+    i32.const 1
+    call $"impl StringBuilder.room_text"
+    local.get $t4
+    local.get $t3
+    local.get $a.0'3
+    local.get $a.1'2
+    call $"impl StringBuilder.room_text"
+    ;; 38 |     field := pair(k).b
+    local.get $a.1'1
+    local.get $k
   )
 )

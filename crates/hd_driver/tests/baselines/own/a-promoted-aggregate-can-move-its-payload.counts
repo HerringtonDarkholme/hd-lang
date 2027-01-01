@@ -78,7 +78,7 @@ fn snapshot(source: *mut Names, alias: *mut Names) -> string:
 >   release app.main.Choice (last use)
 >   release *mut app.main.Names (last use)
     alias.left = "fresh"
->   release counted reference (overwritten)
+>   release string (overwritten)
     match value:
         .One(text) => text
         .Pair(first, _) => first
@@ -199,7 +199,7 @@ fn snapshot(source: *mut Names, alias: *mut Names) -> string:
 >   release app.main.Choice (last use)
 >   release *mut app.main.Names (last use)
     alias.left = "fresh"
->   release counted reference (overwritten)
+>   release string (overwritten)
     match value:
         .One(text) => text
         .Pair(first, _) => first
@@ -317,7 +317,7 @@ fn snapshot(source: *mut Names, alias: *mut Names) -> string:
 >   release *mut app.main.Names (last use)
 >   release app.main.Choice (last use)
     alias.left = "fresh"
->   release counted reference (overwritten)
+>   release string (overwritten)
     match value:
         .One(text) => text
         .Pair(first, _) => first

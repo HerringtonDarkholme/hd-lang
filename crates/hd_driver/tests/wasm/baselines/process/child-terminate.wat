@@ -4,15 +4,15 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
+  (import "fixture" "table0" (table $table0 0 funcref))
   (func $"impl Child.terminate" (param $t0 i32) (local $t1 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
+    local.tee $t1
     local.get $t0
     i32.load $heap offset=4
     local.set $t0
-    local.tee $t1
     call $retain
     local.get $t1
     local.get $t0
@@ -37,10 +37,10 @@
     ;; (no span)
     local.get $t0
     i32.load $heap
+    local.tee $t1
     local.get $t0
     i32.load $heap offset=4
     local.set $t0
-    local.tee $t1
     call $retain
     local.get $t1
     local.get $t0

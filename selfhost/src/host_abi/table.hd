@@ -717,6 +717,9 @@ pub struct OwnProvider:
     pub adapter: string
 
 pub let OWN_PROVIDERS: List[OwnProvider] = [
+    OwnProvider { path: "std.console.Console", adapter: "std.console.os_console" },
+    OwnProvider { path: "std.random.Random", adapter: "std.random.os_random" },
+    OwnProvider { path: "std.time.Clock", adapter: "std.time.os_clock" },
     OwnProvider { path: "std.fs.FsRead", adapter: "std.fs.os_reader" },
     OwnProvider { path: "std.fs.FsWrite", adapter: "std.fs.os_writer" },
     OwnProvider { path: "std.process.Process", adapter: "std.process.os_process" },

@@ -14,9 +14,8 @@
     call $rt:release_known
   )
   (func $greet (param $p i32) (result i32)
-    ;; 13 |     n := &p.name
-    local.get $p
     ;; 14 |     n.len()
+    local.get $p
     call $"impl string.len"
     ;; 13 |     n := &p.name
     local.get $p

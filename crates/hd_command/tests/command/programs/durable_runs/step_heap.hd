@@ -8,4 +8,4 @@ fn fill!(n: usize) -> usize:
 
 pub fn main!() -> void $ Console:
     println("before")
-    println("after ${fill!(0xffff_0000)}")
+    println("after ${fill!(~usize(0) - 0xffff)}")

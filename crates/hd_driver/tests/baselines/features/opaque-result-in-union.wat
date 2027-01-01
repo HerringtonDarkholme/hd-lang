@@ -2,51 +2,40 @@
 (module
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "println[u32]" (func $"println[u32]" (param i32 i32 i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $value i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $value i32)
     ;; 9 |     match choose(true):
     i32.const 1
     call $choose
     local.set $value
-    local.set $t0
-    block
-      block
-        block
+    i32.eqz
     ;; 10 |         ._0(value) => println(value)
-          local.get $t0
-          br_if 1
-          br 0
-    ;; 9 |     match choose(true):
-          unreachable
-        end
-    ;; 10 |         ._0(value) => println(value)
-        local.get $value
-        local.get $provider0
-        local.get $provider0.vtable
-        call $"println[i32]"
-    ;; 9 |     match choose(true):
-        return
-      end
+    if
+      local.get $value
+      local.get $provider0
+      local.get $provider0.vtable
+      call $"println[i32]"
     ;; 11 |         ._1(value) => println(value)
+    else
       local.get $value
       local.get $provider0
       local.get $provider0.vtable
       call $"println[u32]"
     ;; 9 |     match choose(true):
-      return
     end
   )
-  (func $choose (param $flag i32) (result i32 i32)
+  (func $choose (param $flag i32) (result i32 i32) (local $t0 i32)
     ;; 6 |     if flag: ._0(+7) else: ._1(9u32)
     local.get $flag
-    if (result i32)
+    if
       i32.const 7
       local.set $flag
-      i32.const 0
     else
+      i32.const 1
+      local.set $t0
       i32.const 9
       local.set $flag
-      i32.const 1
     end
+    local.get $t0
     local.get $flag
   )
 )

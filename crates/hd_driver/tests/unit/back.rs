@@ -166,9 +166,12 @@ fn back_host_primitives_work_and_reject_freed_blobs() {
     let mut table = Writer::default();
     table.u32(2);
     table.bytes.extend_from_slice(&[1, 2, 3]);
-    table.blob(b"alpha");
+    table.u32(2);
+    table.u32(5);
     table.bytes.extend_from_slice(&[4, 5, 6]);
-    table.blob(b"beta-payload");
+    table.u32(0);
+    table.u32(12);
+    table.bytes.extend_from_slice(b"hialphabeta-payload");
 
     let mut put = Writer::default();
     put.u8(host_op::OP_BLOB_PUT);
@@ -191,12 +194,15 @@ fn back_host_primitives_work_and_reject_freed_blobs() {
     assert_eq!(sr.u8(), 1);
     assert_eq!(sr.count(), 2);
     let p0 = [sr.u8(), sr.u8(), sr.u8()];
+    let head0 = (sr.u32(), sr.u32());
     let (off0, len0) = (sr.u32(), sr.u32());
     let p1 = [sr.u8(), sr.u8(), sr.u8()];
+    let head1 = (sr.u32(), sr.u32());
     let (off1, len1) = (sr.u32(), sr.u32());
     assert!(sr.ok() && sr.at_end());
     assert_eq!(p0, [1, 2, 3]);
     assert_eq!(p1, [4, 5, 6]);
+    assert_eq!((head0, head1), ((26, 2), (28, 0)));
     assert_eq!(len0, 5);
     assert_eq!(len1, 12);
 
@@ -463,13 +469,21 @@ fn corrupt_std_module_check_entry_aborts_build() {
     // so `front` accepts the entry, but `OP_BLOB_SCAN` in `ensure_mod_bodies`
     // answers 0.
     let bad_bodies: &[u8] = &[1, 0, 0, 0, 0xFF];
-    let rebuilt_secs: Vec<(u16, u32, &[u8])> = secs
+    let rebuilt_secs: Vec<(u16, u32, std::borrow::Cow<'_, [u8]>)> = secs
         .iter()
         .enumerate()
         .map(|(i, (meta, payload))| {
-            let bytes = if i == 3 { bad_bodies } else { *payload };
+            let bytes = if i == 3 {
+                bad_bodies.into()
+            } else {
+                meta.plain(payload).expect("a whole section")
+            };
             (meta.kind, meta.rows, bytes)
         })
+        .collect();
+    let rebuilt_secs: Vec<(u16, u32, &[u8])> = rebuilt_secs
+        .iter()
+        .map(|(kind, rows, bytes)| (*kind, *rows, &**bytes))
         .collect();
     let damaged: Arc<[u8]> = encode_entry(
         EntryKind::Check,

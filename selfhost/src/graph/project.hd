@@ -74,6 +74,8 @@ pub let MORE: u32 = 65536
 ## Its `tests:` block declares an `impl` (`names.tests.module-items`), so its
 ## production view can differ from its test view.
 pub let TEST_IMPLS: u32 = 131072
+## It has a `pub use`, so it may export what another module declares.
+pub let REEXPORTS: u32 = 262144
 
 pub struct Package:
     ## The module that its root is.

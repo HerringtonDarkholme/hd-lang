@@ -104,6 +104,11 @@ pub fn place(l: &mut Lower, p: u32) -> u32:
     let (at, held) = (c.at, c.held)
     if at != NONE: at else: l.get(held)
 
+## The address of the value of local `p` when its cell is a slot of the function's own.
+pub fn slot_of(l: &Lower, p: u32) -> u32?:
+    c := l.cells.get(&p)?
+    if c.kind == SLOT: .Some(c.at) else: .None
+
 # Making cells.
 
 ## A new object of `size` bytes whose release runs `glue`: a reference to it.
@@ -115,8 +120,7 @@ pub fn new_object(l: &mut Lower, size: u32, glue: Sym?, cyclic: bool, recursive:
             name := l.program.descriptor(g, cyclic, recursive)
             descriptor = l.f.add(.Named, .Some(.I32), &[], imm=u64(name))
         .None => pass
-    # Wasm64 takes every object from std's `alloc`.
-    fixed := !l.program.on(CHECKED) && size <= CLASS_BYTES - HEADER && l.reference() == .I32
+    fixed := !l.program.on(CHECKED) && size <= CLASS_BYTES - HEADER
     traced := l.program.on(THREADS) && indexed
     helper := if fixed:
         if traced: Helper.NewFixedCycle(size) else: Helper.NewFixed(size)

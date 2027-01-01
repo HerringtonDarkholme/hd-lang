@@ -17,7 +17,7 @@
     i64.add
     i64.store $heap offset=16
   )
-  (func $"impl Best.see" (param $self i32) (param $x i64) (local $t1 i32) (local $t0 i64)
+  (func $"impl Best.see" (param $self i32) (param $x i64) (local $t0 i32) (local $y i64)
     ;; 15 |         self.count += 1
     local.get $self
     local.get $self
@@ -27,34 +27,25 @@
     i64.store $heap offset=16
     ;; 16 |         self.seen = match self.seen:
     local.get $self
-    i32.load $heap
-    local.get $self
     i64.load $heap offset=8
-    local.set $t0
-    local.set $t1
-    block
-      block
-        block
-    ;; 17 |             .None => .Some(x)
-          local.get $t1
-          i32.eqz
-          br_if 0
-    ;; 18 |             .Some(y) => .Some(y)
-          local.get $t0
-          local.set $x
-    ;; 17 |             .None => .Some(x)
-          br 1
-    ;; 16 |         self.seen = match self.seen:
-        end
-        i32.const 1
-        local.set $t1
-        br 1
-      end
-      i32.const 1
-      local.set $t1
-    end
+    local.set $y
     local.get $self
-    local.get $t1
+    i32.load $heap
+    ;; 17 |             .None => .Some(x)
+    i32.eqz
+    if (result i64)
+    ;; 16 |         self.seen = match self.seen:
+      i32.const 1
+      local.set $t0
+      local.get $x
+    else
+      i32.const 1
+      local.set $t0
+      local.get $y
+    end
+    local.set $x
+    local.get $self
+    local.get $t0
     i32.store $heap
     local.get $self
     local.get $x
@@ -62,18 +53,16 @@
   )
   (func $swaps (param $n i64) (result i64) (local $p.first i64) (local $p.second i64) (local $i i64)
     ;; 62 |     let mut p = Pair::[i64] { first: 1, second: 2 }
-    i64.const 2
-    local.set $p.second
     i64.const 1
     local.set $p.first
+    i64.const 2
+    local.set $p.second
     ;; 64 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 65 |         p.swap()
         local.get $p.first
         local.get $p.second
@@ -85,66 +74,57 @@
         i64.add
         local.set $i
     ;; 64 |     while i < n:
-        br 0
+        br 1
+    ;; 62 |     let mut p = Pair::[i64] { first: 1, second: 2 }
       end
     end
-    ;; 67 |     p.first
     local.get $p.first
   )
   (func $best (param $n i64) (result i64) (local $b.seen.0 i32) (local $b.seen.1 i64) (local $b.count i64) (local $i i64)
     ;; 23 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 24 |         b.see(i)
         local.get $b.count
         i64.const 1
         i64.add
         local.set $b.count
-        block
-          block
-            block
-              local.get $b.seen.0
-              i32.eqz
-              br_if 0
-              br 1
-            end
-            i32.const 1
-            local.get $i
-            local.set $b.seen.1
-            local.set $b.seen.0
-            br 1
-          end
+        local.get $b.seen.0
+        i32.eqz
+        if (result i64)
           i32.const 1
           local.set $b.seen.0
+          local.get $i
+        else
+          i32.const 1
+          local.set $b.seen.0
+          local.get $b.seen.1
         end
+        local.set $b.seen.1
     ;; 25 |         i += 1
         local.get $i
         i64.const 1
         i64.add
         local.set $i
     ;; 23 |     while i < n:
-        br 0
+        br 1
+    ;; 26 |     match b.seen:
       end
     end
-    ;; 26 |     match b.seen:
-    block
     ;; 27 |         .Some(y) => b.count + y
-      local.get $b.seen.0
-      i32.eqz
-      br_if 0
+    local.get $b.seen.0
+    if (result i64)
       local.get $b.count
       local.get $b.seen.1
       i64.add
     ;; 26 |     match b.seen:
-      return
+    else
+      local.get $b.count
+    ;; 21 |     let mut b = Best { seen: .None, count: 0 }
     end
-    ;; 28 |         .None => b.count
-    local.get $b.count
   )
   (func $"impl Tally.add" (param $self i32) (param $x i64)
     ;; 75 |         self.sum += x
@@ -157,13 +137,11 @@
   )
   (func $widen (param $n i64) (result i64) (local $r.outer.hi i64) (local $r.steps i64) (local $i i64)
     ;; 46 |     while i < n:
-    block
-      loop
-        local.get $i
-        local.get $n
-        i64.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 47 |         r.widen(i)
         local.get $r.outer.hi
         local.get $i
@@ -179,44 +157,36 @@
         i64.add
         local.set $i
     ;; 46 |     while i < n:
-        br 0
+        br 1
+    ;; 49 |     r.outer.hi + r.steps
       end
     end
-    ;; 49 |     r.outer.hi + r.steps
     local.get $r.outer.hi
     local.get $r.steps
     i64.add
   )
   (func $tally (param $n i64) (result i64) (local $u i64) (local $i i64)
-    ;; 83 |     match shape:
-    block
     ;; 87 |             while i < n:
-      block
-        loop
-          local.get $i
-          local.get $n
-          i64.lt_s
-          i32.eqz
-          br_if 1
+    loop
+      local.get $i
+      local.get $n
+      i64.lt_s
+      if
     ;; 88 |                 u.add(i)
-          local.get $u
-          local.get $i
-          i64.add
-          local.set $u
+        local.get $u
+        local.get $i
+        i64.add
+        local.set $u
     ;; 89 |                 i += 1
-          local.get $i
-          i64.const 1
-          i64.add
-          local.set $i
+        local.get $i
+        i64.const 1
+        i64.add
+        local.set $i
     ;; 87 |             while i < n:
-          br 0
-        end
+        br 1
+    ;; 82 |     let shape = Shape.Tallied(Tally { sum: 0 })
       end
-    ;; 90 |             u.sum
-      local.get $u
-    ;; 83 |     match shape:
-      return
     end
-    unreachable
+    local.get $u
   )
 )

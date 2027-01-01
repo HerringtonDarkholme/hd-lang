@@ -7,17 +7,15 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $count_while (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $i i32) (local $n i32) (local $t0 i32)
     ;; 9 |     while i < xs.len():
-    block
-      local.get $xs.buffer.ptr
-      i32.const 4
-      i32.add
-      local.set $t0
-      loop
-        local.get $i
-        local.get $xs.len
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    local.get $xs.buffer.ptr
+    i32.const 4
+    i32.add
+    local.set $t0
+    loop
+      local.get $i
+      local.get $xs.len
+      i32.lt_u
+      if
     ;; 10 |         n += xs[i].len()
         local.get $n
         local.get $t0
@@ -34,7 +32,8 @@
         i32.add
         local.set $i
     ;; 9 |     while i < xs.len():
-        br 0
+        br 1
+    ;; 12 |     n
       end
     end
     ;; 7 |     let i: usize = 0
@@ -55,17 +54,15 @@
       call $retain
     end
     local.get $s.0
+    local.set $out.0
     local.get $s.1
     local.set $out.1
-    local.set $out.0
     ;; 17 |     while i < k:
-    block
-      loop
-        local.get $i
-        local.get $k
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $k
+      i32.lt_u
+      if
     ;; 18 |         out += s
         local.get $out.0
         local.get $out.1
@@ -80,10 +77,10 @@
         i32.add
         local.set $i
     ;; 17 |     while i < k:
-        br 0
+        br 1
+    ;; 20 |     out
       end
     end
-    ;; 20 |     out
     local.get $out.0
     local.get $out.1
   )

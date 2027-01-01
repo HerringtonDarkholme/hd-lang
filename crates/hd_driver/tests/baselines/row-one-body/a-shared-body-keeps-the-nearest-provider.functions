@@ -11,6 +11,7 @@ app/main/both_later#0.drop
 app/main/both_later#0.cancel
 std/rt.cycle/drain#0
 std/rt.cycle/suspect#0
+std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
 std/rt.entry/host_provider#0 [app.main.Named]
 std/rt.alloc/release_known#0
@@ -43,7 +44,6 @@ app/main/read_tag_later#0.drop
 std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.alloc/init_table#0
-std/rt.alloc/extend#0
 std/rt.cycle/release#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -54,7 +54,6 @@ app/main/plain#adapter
 std/rt.cycle/mark#0
 std/rt.tail/text_after#0
 std/rt.alloc/alloc_large#0
-std/rt.alloc/allocation_pages#0
 std/rt.alloc/alloc_from_span#0
 std/rt.cycle/visit#0
 app/main/plain_later#0.poll
@@ -69,18 +68,15 @@ rt:panic#0
 rt:ctx_find
 rt:release_known
 rt:panic#1
-rt:frame_ensure#0
-rt:cancel_child
+rt:frame#0
 rt:ctx_new
+rt:cancel_child
 rt:poll_check
 rt:cancel_check
 rt:cancel_leave
-rt:frame#0
 rt:panic_with
 rt:drop
-rt:frame_ensure#1
 rt:frame#1
-rt:frame_ensure#2
 rt:frame#2
 rt:panic#2
 rt:frame#3

@@ -17,10 +17,10 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $second (param $items i32) (result v128)
     ;; 42 |     items[1]
-    i32.const 1
     local.get $items
     i32.load $heap offset=8
-    i32.ge_u
+    i32.const 1
+    i32.le_u
     if
       call $rt:panic
       unreachable

@@ -2,7 +2,7 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $dot (param $a i32) (param $b i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $s f64) (local $t2 i32) (local $t0 i32) (local $t1 i32)
+  (func $dot (param $a i32) (param $b i32) (param $i i32) (param $j i32) (param $n i32) (result f64) (local $t2 i32) (local $t0 i32) (local $t1 i32) (local $s f64)
     ;; 8 |     for k in 0..n:
     local.get $a
     i32.load $heap offset=8
@@ -16,11 +16,8 @@
     local.get $b
     i32.load $heap
     local.set $b
-    block
-      i32.const 0
-      local.get $n
-      i32.ge_u
-      br_if 0
+    local.get $n
+    if
       i32.const 1
       local.set $t2
     ;; 9 |         s += a[i][k] * b[j][k]
@@ -37,9 +34,9 @@
       i32.mul
       i32.add
       local.tee $a
+      local.get $a
       i32.load $heap offset=8
-      local.tee $i
-      local.set $t0
+      local.set $i
       i32.const 0
       local.get $i
       i32.ge_u
@@ -47,12 +44,10 @@
         call $rt:panic
         unreachable
       end
-      local.get $a
       i32.load $heap
-      local.tee $a
-      local.set $i
-      local.get $a
+      local.tee $t0
       f64.load $heap
+      local.set $s
       local.get $j
       local.get $t1
       i32.ge_u
@@ -66,9 +61,9 @@
       i32.mul
       i32.add
       local.tee $a
+      local.get $a
       i32.load $heap offset=8
-      local.tee $b
-      local.set $j
+      local.set $b
       i32.const 0
       local.get $b
       i32.ge_u
@@ -76,55 +71,55 @@
         call $rt:panic
         unreachable
       end
-      local.get $a
       i32.load $heap
-      local.tee $a
-      local.set $b
+      local.tee $j
+      local.set $a
+      f64.const 0x0p+0
+      local.get $s
       local.get $a
       f64.load $heap
       f64.mul
-      local.set $s
-      f64.const 0x0p+0
-      local.get $s
       f64.add
       local.set $s
     ;; 8 |     for k in 0..n:
       local.get $n
-      local.tee $a
-      local.get $t0
-      i32.ge_u
-      if
-        local.get $t0
-        local.set $a
-      end
+      local.set $t1
+      local.get $i
+      local.set $a
+      local.get $n
       local.get $a
-      local.get $j
       i32.ge_u
       if
-        local.get $j
-        local.set $a
+        local.get $a
+        local.set $t1
       end
-      block
-        loop
+      local.get $b
+      local.get $t1
+      i32.le_u
+      if
+        local.get $b
+        local.set $t1
+      end
+      loop
+        local.get $t2
+        local.get $t1
+        i32.lt_u
+        if
           local.get $t2
-          local.get $a
-          i32.ge_u
-          br_if 1
-          local.get $t2
-          local.tee $j
+          local.tee $a
           i32.const 1
           i32.add
           local.set $t2
     ;; 9 |         s += a[i][k] * b[j][k]
           local.get $s
-          local.get $i
-          local.get $j
+          local.get $t0
+          local.get $a
           i32.const 8
           i32.mul
           i32.add
           f64.load $heap
-          local.get $b
           local.get $j
+          local.get $a
           i32.const 8
           i32.mul
           i32.add
@@ -133,29 +128,27 @@
           f64.add
           local.set $s
     ;; 8 |     for k in 0..n:
-          br 0
+          br 1
         end
       end
       local.get $t2
+      local.tee $a
       local.get $n
       i32.lt_u
       if
-        local.get $t2
-        local.get $t0
+        local.get $a
+        local.get $i
         i32.ge_u
         if
     ;; 9 |         s += a[i][k] * b[j][k]
           call $rt:panic
           unreachable
-    ;; 8 |     for k in 0..n:
         end
-    ;; 9 |         s += a[i][k] * b[j][k]
         call $rt:panic
         unreachable
-    ;; 8 |     for k in 0..n:
+    ;; 7 |     let s = 0.0
       end
     end
-    ;; 10 |     s
     local.get $s
   )
 )

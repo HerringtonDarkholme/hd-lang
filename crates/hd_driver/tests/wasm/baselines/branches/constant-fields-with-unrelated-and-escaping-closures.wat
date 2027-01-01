@@ -16,31 +16,30 @@
     i32.load $heap
     return_call_indirect $table0 (param i32 i32) (result i32)
   )
-  (func $escaping_captured_record (param $delta i32) (param $consume i32) (result i32) (local $record i32)
+  (func $escaping_captured_record (param $delta i32) (param $consume i32) (result i32) (local $change.1 i32)
     ;; 28 |     let mut record = Record { enabled: true, value: delta }
     i32.const 8
     i32.const 0
     call $rt:new/class-1
-    local.tee $record
+    local.tee $change.1
     i32.const 1
     i32.store8 $heap offset=4
-    local.get $record
+    local.get $change.1
     local.get $delta
     i32.store $heap
     ;; 29 |     let mut change = fn() -> void:
-    local.get $record
+    local.get $change.1
     if
-      local.get $record
+      local.get $change.1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $record
+        local.get $change.1
         call $retain_known
       end
     end
     ;; 31 |     consume(change)
-    local.get $consume
     i32.const 8
     i32.const 32770
     call $rt:new/class-1
@@ -48,10 +47,9 @@
     i32.const 0
     i32.store $heap
     local.get $delta
-    ;; 29 |     let mut change = fn() -> void:
-    local.get $record
-    ;; 31 |     consume(change)
+    local.get $change.1
     i32.store $heap offset=4
+    local.get $consume
     local.get $delta
     i32.const 0
     local.get $consume
@@ -69,23 +67,23 @@
       end
     end
     ;; 32 |     if record.enabled: record.value else: -999
-    local.get $record
+    local.get $change.1
     i32.load8_u $heap offset=4
     if (result i32)
-      local.get $record
+      local.get $change.1
       i32.load $heap
     else
       i32.const -999
-    end
     ;; 28 |     let mut record = Record { enabled: true, value: delta }
-    local.get $record
+    end
+    local.get $change.1
     if
-      local.get $record
+      local.get $change.1
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $record
+        local.get $change.1
         call $rt:release_known
       end
     end
@@ -125,13 +123,11 @@
     local.get $delta
     local.set $action.1
     ;; 20 |     while record.value < 20:
-    block
-      loop
-        local.get $delta
-        i32.const 20
-        i32.lt_s
-        i32.eqz
-        br_if 1
+    loop
+      local.get $delta
+      i32.const 20
+      i32.lt_s
+      if
     ;; 22 |             record.value += call_unrelated(action)
         local.get $t0
         i64.const 0
@@ -150,12 +146,11 @@
         i32.add
         local.set $delta
     ;; 20 |     while record.value < 20:
-        br 0
+        br 1
+    ;; 18 |     let mut record = Record { enabled: true, value: delta }
       end
     end
-    ;; 25 |     record.value
     local.get $delta
-    ;; 18 |     let mut record = Record { enabled: true, value: delta }
     local.get $t0
     i32.const 16
     i32.add

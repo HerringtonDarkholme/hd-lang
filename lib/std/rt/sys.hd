@@ -81,6 +81,16 @@ fn munmap(address: usize, bytes: usize) -> i32:
     panic("extern")
 
 @extern("c")
+fn madvise(address: usize, bytes: usize, advice: i32) -> i32:
+    panic("extern")
+
+# The engine's own: `bytes` are mapped at `address`, or 0 for a mapping that goes. It
+# gives back what a program still has at its end, as its process may go on.
+@extern("c", "hd_segment")
+fn says(address: usize, bytes: usize) -> void:
+    panic("extern")
+
+@extern("c")
 fn VirtualAlloc2(
     process: usize,
     address: usize,
@@ -103,6 +113,10 @@ MACOS_MAP := i32(0x1002)
 MAP_FAILED := ~usize(0)
 # The smallest page of any system: a mapping starts at a multiple of it.
 LEAST_PAGE := 4096usize
+# The size of a large page on x86-64, and on arm64 with pages of 4 KiB, and the fewest
+# bytes of a mapping that asks for them.
+LARGE_PAGE := 2_097_152usize
+LARGE := 16_777_216usize
 
 # Maps `bytes` of zeros where the system likes; 0 if it has no room.
 fn mapped(bytes: usize) -> usize:
@@ -129,11 +143,24 @@ fn windows_alloc(bytes: usize, align: usize) -> usize:
 ## Maps `bytes` of zeros at a multiple of `align`, a power of two: both are multiples
 ## of 64 KiB, which every system's pages divide. Gives 0 if there is no room.
 ##
+## On Linux a mapping of 16 MiB or more asks for pages of 2 MiB, as jemalloc's `thp` and
+## mimalloc's `allow_thp` do: a first write then clears 2 MiB for one fault, not 512. A
+## page is used for what is written alone, so it adds less than 2 MiB, an eighth of the
+## least such mapping.
+##
 ## Cost: one system call where the place that the system likes is aligned, as the one
-## next to the last such mapping is, and at most five.
+## next to the last such mapping is, and at most five; one more for a large one.
 pub fn os_alloc(bytes: usize, align: usize) -> usize:
-    if platform() == WINDOWS:
-        return windows_alloc(bytes, align)
+    at := if platform() == WINDOWS: windows_alloc(bytes, align) else: aligned(bytes, align)
+    if at != 0:
+        says(at, bytes)
+        if platform() == LINUX && bytes >= LARGE && align >= LARGE_PAGE:
+            # 14 is `MADV_HUGEPAGE`. A kernel without large pages refuses, which
+            # changes nothing.
+            _ := madvise(at, bytes, 14)
+    at
+
+fn aligned(bytes: usize, align: usize) -> usize:
     first := mapped(bytes)
     if first & (align - 1) == 0:
         return first
@@ -155,6 +182,8 @@ pub fn os_alloc(bytes: usize, align: usize) -> usize:
 
 ## Gives back the `bytes` that [`os_alloc`] mapped at `address`.
 pub fn os_free(address: usize, bytes: usize) -> void:
+    # Before another thread can have the address.
+    says(address, 0)
     if platform() == WINDOWS:
         # `MEM_RELEASE` takes all of a mapping, and no size.
         _ := VirtualFree(address, 0, 0x8000)
@@ -206,15 +235,30 @@ struct Time:
 fn futex_number() -> i64:
     if is_arm(): 98 else: 202
 
+# What the clock `number` of a system that is not Windows says: seconds, and the
+# nanoseconds after them.
+fn clock(number: i32) -> (i64, u32):
+    time := Time { seconds: 0, nanos: 0 }
+    at := address_of(&time)
+    _ := clock_gettime(number, at)
+    (i64(load_u64(at)), u32(load_u64(at + 8)))
+
+## The time since 1970 on Linux and macOS, in seconds and nanoseconds.
+pub fn wall_time() -> (i64, u32):
+    clock(0)
+
+## The time on a clock that never goes back, on Linux and macOS, and does not count the
+## time that the machine slept: `CLOCK_MONOTONIC`, and `CLOCK_UPTIME_RAW` on macOS.
+pub fn running_time() -> (i64, u32):
+    clock(if platform() == LINUX: 1 else: 8)
+
 # Nanoseconds on a clock that only goes on.
 fn now() -> i64:
     system := platform()
     if system == WINDOWS:
         return i64(GetTickCount64()) * 1_000_000
-    time := Time { seconds: 0, nanos: 0 }
-    at := address_of(&time)
-    _ := clock_gettime(if system == LINUX: 1 else: 6, at)
-    i64(load_u64(at)) * NANOS + i64(load_u64(at + 8))
+    let (seconds, nanos) = clock(if system == LINUX: 1 else: 6)
+    seconds * NANOS + i64(nanos)
 
 fn at_most(n: i64, most: i64) -> i64:
     if n < most: n else: most

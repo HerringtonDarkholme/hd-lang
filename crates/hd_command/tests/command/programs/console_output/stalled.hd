@@ -1,0 +1,6 @@
+# Prints more than a pipe holds.
+use std.console.{Console, println}
+
+pub fn main() -> void $ Console:
+    for k in 0..100_000:
+        println("line $k")

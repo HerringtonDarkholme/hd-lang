@@ -10,77 +10,62 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "rewake" (global $rewake (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 11 funcref))
-  (func $synchronous (param $path.0 i32) (param $path.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t0 i32) (local $t4 i32) (local $t5 i32) (local $t3 i32)
+  (import "fixture" "table0" (table $table0 10 funcref))
+  (func $synchronous (param $path.0 i32) (param $path.1 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32) (local $t4 i32)
     ;; 9 |     let call: Suspend[Result[string, FsError]] = $.use(FsRead).read_text(path)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 56
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 56
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $provider0
-      local.get $provider0.vtable
-      local.set $provider0
-      local.set $t1
-      i32.const 0
-      local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0.vtable
-      local.get $path.0
-      local.get $path.1
-      local.set $provider0.vtable
-      local.set $t2
-      i32.const 0
-      local.set $path.0
-      i32.const 0
-      local.set $path.1
-      call $rt:forbid_check
-      local.get $t0
-      i32.const 8
-      i32.add
-      local.set $path.0
-      local.get $t1
-      local.get $t2
-      local.get $provider0.vtable
-      local.get $path.0
-      local.get $provider0
-      i32.load $heap offset=8
-      call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32 i32 i32)
-      local.set $path.1
-      local.set $provider0
-      local.set $provider0.vtable
-      local.tee $t1
+    call $rt:forbid_check
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    local.get $provider0
+    local.get $path.0
+    local.get $path.1
+    local.get $t0
+    i32.const 16
+    i32.add
+    local.get $provider0.vtable
+    i32.load $heap offset=8
+    call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32 i32 i32)
+    local.set $path.0
+    local.set $path.1
+    local.set $provider0
+    local.set $provider0.vtable
     ;; 10 |     match block_on(call):
-      local.tee $t2
-      i32.const 0
-      local.set $t3
-      i32.eqz
-      local.set $t4
-      block
-        loop
-          local.get $t4
-          br_if 1
+    local.get $provider0.vtable
+    i32.eqz
+    local.set $t1
+    block
+      loop
+        local.get $t1
+        i32.eqz
+        if
           i32.const 0
           if
-            local.get $t2
+            local.get $provider0.vtable
             i32.load $heap offset=12
-            local.tee $t5
+            local.tee $t2
             i32.const 24
             i32.and
             i32.const 8
             i32.eq
-            br_if 2
+            br_if 3
           end
+          i32.const 1
+          local.set $t3
           global.get $rewake
           if
             i32.const 0
@@ -89,111 +74,106 @@
             call $rt:idle_block
             call $rt:wake_mark
           end
-          i32.const 1
-          local.set $t3
-          local.get $t2
-          local.get $t2
+          local.get $provider0.vtable
+          local.get $provider0.vtable
           i32.load $heap
           call_indirect $table0 (param i32) (result i32 i32 i32 i32)
+          local.set $path.0
           local.set $path.1
           local.set $provider0
-          local.set $provider0.vtable
           local.set $t4
-          br 0
+          local.get $t4
+          local.set $t1
+          br 1
         end
       end
-      local.get $t3
-      global.get $rewake
-      i32.or
-      global.set $rewake
+    end
+    local.get $t3
+    global.get $rewake
+    i32.or
+    global.set $rewake
+    local.get $provider0.vtable
+    local.get $t0
+    i32.const 16
+    i32.add
+    i32.eq
+    if
+      local.get $provider0.vtable
+      i32.load $heap offset=20
+      local.tee $t4
+      i32.const 0
+      i32.ge_s
+      if
+        local.get $provider0.vtable
+        i32.const -1
+        i32.store $heap offset=20
+        local.get $provider0.vtable
+        local.get $t4
+        call_indirect $table0 (param i32)
+      end
+    end
+    block
       i32.const 0
       if
-        local.get $t4
+        local.get $t1
+        i32.eqz
         if
-        else
-          local.get $t5
+          local.get $t2
           i32.const 32
           i32.and
           if
             i32.const 10
-            i32.const 0
+            local.set $provider0
             i32.const 0
             local.set $path.1
-            local.set $provider0
-            local.set $provider0.vtable
+            i32.const 0
+            local.set $t2
+            br 3
           else
             i32.const 9
-            i32.const 0
+            local.set $provider0
             i32.const 0
             local.set $path.1
-            local.set $provider0
-            local.set $provider0.vtable
+            i32.const 0
+            local.set $t2
+            br 3
           end
         end
-      else
       end
-      local.get $t2
       local.get $path.0
-      i32.eq
-      if
-        local.get $t2
-        i32.load $heap offset=20
-        local.tee $path.0
-        i32.const 0
-        i32.ge_s
-        if
-          local.get $t2
-          i32.const -1
-          i32.store $heap offset=20
-          local.get $t2
-          local.get $path.0
-          call_indirect $table0 (param i32)
-        end
-      end
-      local.get $t1
-      call $rt:release_known
-      i32.const 0
-      local.set $t1
-      block
-        block
-          block
+      local.set $t2
+    end
+    local.get $provider0
+    local.set $path.0
+    local.get $t2
+    local.set $provider0
+    local.get $provider0.vtable
+    call $rt:release_known
     ;; 11 |         .Completed(.Ok(_)) => true
-            local.get $provider0.vtable
-            i32.const 8
-            i32.eq
-            br_if 0
-            br 1
+    local.get $path.0
+    i32.const 8
+    i32.eq
+    if
     ;; 10 |     match block_on(call):
-            unreachable
-          end
-          i32.const 1
-          local.set $path.0
-          br 1
-        end
-        i32.const 0
-        local.set $path.0
-        br 0
-      end
-    ;; 9 |     let call: Suspend[Result[string, FsError]] = $.use(FsRead).read_text(path)
-      local.get $provider0.vtable
-      i32.const 9
-      i32.lt_u
-      if
-        local.get $provider0.vtable
-        local.get $provider0
-        local.get $path.1
-        call $"release_value[std.task.BlockOn[Result[string, std.fs.FsError]]]"
-      end
+      i32.const 1
+      local.set $provider0.vtable
+    else
       i32.const 0
       local.set $provider0.vtable
-      i32.const 0
-      local.set $provider0
-      i32.const 0
-      local.set $path.1
+    ;; 9 |     let call: Suspend[Result[string, FsError]] = $.use(FsRead).read_text(path)
     end
     local.get $path.0
+    i32.const 9
+    i32.lt_u
+    if
+      local.get $path.0
+      local.get $path.1
+      local.get $provider0
+      call $"release_value[std.task.BlockOn[Result[string, std.fs.FsError]]]"
+    end
+    local.get $provider0.vtable
     local.get $t0
-    i32.const 56
+    i32.const 64
     i32.add
     global.set $stack
   )

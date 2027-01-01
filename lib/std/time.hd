@@ -64,6 +64,7 @@ use std.collections.Heap
 use std.ops.defer
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
 use std.rt.{panic_with}
+use std.rt.{Kept, Ptr, host_scope, kept, running_time, wall_time}
 
 ## A length of time, counted in whole nanoseconds and never negative.
 ##
@@ -1165,7 +1166,9 @@ impl Ord for Timestamp:
 ## A calendar day in UTC, in the Gregorian calendar, with a year 0.
 ##
 ## Use it for a day without a time, such as a birthday or a due date. It
-## compares by year, then month, then day. Build one from its fields.
+## compares by year, then month, then day. Build one from its fields, or read
+## one with `"2026-12-19".parse::[Date]()`. It prints and is stored as the same
+## text.
 ##
 ## # Panics
 ##
@@ -1178,7 +1181,8 @@ impl Ord for Timestamp:
 ## use std.time.Date
 ##
 ## d := Date { year: 2026, month: 12, day: 19 }
-## assert_equal(d.to_iso8601(), "2026-12-19")
+## assert_equal("$d", "2026-12-19")
+## assert_equal("2026-12-19".parse::[Date](), .Ok(d))
 ## assert(d < Date { year: 2027, month: 1, day: 1 })
 ## ```
 @derive(Debug, Eq, Hash, PartialOrd, Ord)
@@ -1189,6 +1193,19 @@ pub struct Date:
     pub month: i32
     ## The day of the month.
     pub day: i32
+
+# The text that `Display` writes, for a year of four digits
+# (r-std-time.date.parse).
+impl Parse for Date:
+    type Error = ParseTimeError
+
+    fn parse(text: string) -> Result[Date, ParseTimeError]:
+        parse_date_codes(byte_codes(text))
+
+# ISO 8601 text, as chrono's `NaiveDate` (r-std-time.date.display).
+impl Display for Date:
+    fn to_string(&self) -> string:
+        self.to_iso8601()
 
 impl Date:
     # `YYYY-MM-DD`, the year as in RFC 3339 text (r-std-time.date.iso8601).
@@ -2469,19 +2486,21 @@ fn rfc3339_value(codes: &List[i32], start: usize, width: usize) -> i64:
         index = index + 1
     value
 
-# RFC 3339 `date-time`. Each field's range is checked once its digits
-# match, before any later mismatch, so the first error from the left wins
-# (r-std-time.parse-error.order).
-fn parse_byte_codes(codes: List[i32]) -> Result[Timestamp, ParseTimeError]:
-    reach := rfc3339_reach(&codes, 0, "dddd-dd-ddTdd:dd:dd")
-    # year, month, day, hour, minute, second
+# The fields at `starts` of the text that `shape` describes. Each field's
+# range is checked once its digits match, before any later mismatch, so the
+# first error from the left wins (r-std-time.parse-error.order).
+fn rfc3339_fields(
+    codes: &List[i32],
+    shape: string,
+    starts: List[usize],
+) -> Result[List[i64], ParseTimeError]:
+    reach := rfc3339_reach(codes, 0, shape)
     let mut parts: List[i64] = []
-    let starts: List[usize] = [0, 5, 8, 11, 14, 17]
     for start in starts:
         let width: usize = if start == 0: 4 else: 2
         if reach < start + width:
-            return .Err(rfc3339_mismatch(&codes, reach))
-        value := rfc3339_value(&codes, start, width)
+            return .Err(rfc3339_mismatch(codes, reach))
+        value := rfc3339_value(codes, start, width)
         parts.push(value)
         let high: i64 = 59
         if start == 0:
@@ -2494,6 +2513,19 @@ fn parse_byte_codes(codes: List[i32]) -> Result[Timestamp, ParseTimeError]:
             high = 23
         if value > high || (value == 0 && (start == 5 || start == 8)):
             return .Err(ParseTimeError.OutOfRange(start))
+    .Ok(parts)
+
+# RFC 3339 `full-date` (r-std-time.date.parse).
+fn parse_date_codes(codes: List[i32]) -> Result[Date, ParseTimeError]:
+    parts := rfc3339_fields(&codes, "dddd-dd-dd", [0, 5, 8])?
+    if codes.len() > 10:
+        return .Err(ParseTimeError.InvalidCharacter(10))
+    .Ok(Date { year: i32(parts[0]), month: i32(parts[1]), day: i32(parts[2]) })
+
+# RFC 3339 `date-time`.
+fn parse_byte_codes(codes: List[i32]) -> Result[Timestamp, ParseTimeError]:
+    # year, month, day, hour, minute, second
+    parts := rfc3339_fields(&codes, "dddd-dd-ddTdd:dd:dd", [0, 5, 8, 11, 14, 17])?
     let index: usize = 19
     let fraction: i64 = 0
     if index < codes.len() && codes[index] == 46:
@@ -2967,6 +2999,19 @@ impl Deserialize for Timestamp:
             return .Err(input.invalid("Unix seconds"))
         .Ok(Timestamp::from_unix_milliseconds(seconds * 1000))
 
+# Keep handwritten Serialize: keep the canonical text wire format instead of a field object.
+impl Serialize for Date:
+    fn regular() -> bool:
+        true
+
+    fn serialize[W < Serializer](&self, out: &mut W) -> Result[void, W::Error]:
+        out.text(self.to_iso8601())
+
+# Keep handwritten Deserialize: keep the canonical text wire format instead of a field object.
+impl Deserialize for Date:
+    fn deserialize[R < Deserializer](input: &mut R) -> Result[Date, R::Error]:
+        read_parsed(input, "Date")
+
 # Keep handwritten Serialize: keep the millisecond scalar wire format instead of a field object.
 impl Serialize for Instant:
     fn regular() -> bool:
@@ -3223,3 +3268,47 @@ tests:
             reason="last nanosecond",
         )
     )
+
+# --- The system's own clocks ---
+
+# How far the host's monotonic clock is ahead of the system's, whose start is another: an
+# `Instant` of one is then one of the other, as a server's handlers read the host's.
+let os_ahead: i64 = 0
+let os_more: u32 = 0
+
+# The compiler puts this provider before the host's in a native program
+# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
+fn os_clock[W < Clock & 'static](wire: W) -> *mut dyn Clock:
+    # The provider outlives this call, which the program's entry makes once.
+    if host_scope("Clock") != "*":
+        return box(wire)
+    let (seconds, nanos) = running_time()
+    there := wire.monotonic()
+    os_ahead = there.seconds - seconds
+    more := i64(there.nanos) - i64(nanos)
+    if more < 0:
+        os_ahead -= 1
+    os_more = u32(if more < 0: more + 1_000_000_000 else: more)
+    box(OsClock { wire: kept(wire) })
+
+# Reads the clocks itself. It sleeps by one of the host's timers, which other tasks run
+# beside.
+struct OsClock[W]:
+    wire: Ptr[Kept[W]]
+
+impl[W < Clock] Clock for OsClock[W]:
+    # Cost: one call of C's, which makes no system call.
+    fn now(&self) -> Timestamp:
+        let (seconds, nanos) = wall_time()
+        Timestamp { seconds, nanos }
+
+    fn monotonic(&self) -> Instant:
+        let (seconds, nanos) = running_time()
+        sum := nanos + os_more
+        if sum < 1_000_000_000:
+            Instant { seconds: seconds + os_ahead, nanos: sum }
+        else:
+            Instant { seconds: seconds + os_ahead + 1, nanos: sum - 1_000_000_000 }
+
+    fn sleep!(&mut self, duration: Duration) -> void:
+        self.wire.as_mut().value.sleep!(duration)

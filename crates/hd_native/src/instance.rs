@@ -1,6 +1,8 @@
 //! One run of a stage.
 #![allow(unsafe_code)]
 
+use std::any::Any;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, PoisonError};
 
 use hd_stages::Program;
@@ -11,7 +13,7 @@ extern crate hd_front_root as front;
 extern crate hd_host_abi_root as host_abi;
 extern crate hd_native_rt as rt;
 extern crate hd_opt_root as opt;
-use rt::{Base, Stage, Stopped};
+use rt::{Base, Stage};
 use wasmtime_internal_fiber::{Fiber, FiberStack, Suspend};
 
 #[cfg(unix)]
@@ -157,14 +159,31 @@ impl Drop for Reserved {
 /// The fiber's side of the host's calls.
 struct Calls {
     host: Box<dyn Host>,
+    /// What a panic of an answer, a bug of the driver, left. It ends the
+    /// stage's run and goes on from there, as nothing unwinds through a stage.
+    panicked: Option<Box<dyn Any + Send>>,
     /// `run`'s own, which outlives this.
     switch: *mut Switch,
+}
+
+impl Calls {
+    /// Runs `call` of the host.
+    fn held<T>(
+        &mut self,
+        call: impl FnOnce(&mut dyn Host) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let host = self.host.as_mut();
+        catch_unwind(AssertUnwindSafe(|| call(host))).unwrap_or_else(|payload| {
+            self.panicked = Some(payload);
+            Err(String::new())
+        })
+    }
 }
 
 impl rt::Host for Calls {
     fn ask(&mut self, request: &[u8]) -> Result<usize, String> {
         loop {
-            if let Some(length) = self.host.ask(request)? {
+            if let Some(length) = self.held(|host| host.ask(request))? {
                 return Ok(length);
             }
             // SAFETY: the stage runs on this fiber, and nothing else uses it.
@@ -175,11 +194,11 @@ impl rt::Host for Calls {
     }
 
     fn answer(&mut self, into: &mut [u8]) -> Result<(), String> {
-        self.host.answer(into)
+        self.held(|host| host.answer(into))
     }
 
     fn give(&mut self, tag: u32, column: &[u8]) -> Result<(), String> {
-        self.host.give(tag, column)
+        self.held(|host| host.give(tag, column))
     }
 
     fn hash_seed(&mut self) -> u64 {
@@ -301,7 +320,11 @@ fn run(
     memory: &mut Reserved,
     switch: &mut Switch,
 ) -> Result<(), String> {
-    let mut calls = Calls { host, switch };
+    let mut calls = Calls {
+        host,
+        panicked: None,
+        switch,
+    };
     let context = memory.context(stage.context);
     let c = context.ok_or_else(|| format!("no memory for the `{}` stage", stage.name))?;
     let heap = memory.heap();
@@ -322,6 +345,8 @@ fn run(
             host: &raw mut calls,
             commit: extend,
             error: String::new(),
+            stopped: None,
+            back: 0,
         });
         let usable = extend(heap, starts[0]) && extend(memory.exchange(), starts[1]);
         if !usable || used[0] != 0 && !renew(heap, starts[0]) {
@@ -340,13 +365,8 @@ fn run(
         }
         (stage.start)(heap);
     }
-    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: as above.
-        unsafe {
-            (stage.init)(heap);
-            (stage.poll)(heap, 0)
-        }
-    }));
+    // SAFETY: as above.
+    let ran = unsafe { rt::run(c, stage.init, 0).and_then(|_| rt::run(c, stage.poll, 0)) };
     // SAFETY: `base` was written above, and nothing holds the text.
     let (error, pages) = unsafe { (std::ptr::read(&raw const (*c).error), (*c).pages) };
     memory.used = [0, 1].map(|at| used[at].max((pages[at] as usize) << 16));
@@ -354,12 +374,12 @@ fn run(
         Ok(0) => return Ok(()),
         Ok(status) => (status, String::new()),
         // 101, as a panic of the stage ends its program.
-        Err(payload) => match payload.downcast::<Stopped>() {
-            Ok(why) => (101, why.0),
-            // A bug of the driver's answer: its own report is the panic's.
-            Err(payload) => std::panic::resume_unwind(payload),
-        },
+        Err(why) => (101, why),
     };
+    // Its own report is the panic's.
+    if let Some(payload) = calls.panicked.take() {
+        std::panic::resume_unwind(payload);
+    }
     // A panic says why before its trap does.
     let why = if error.is_empty() {
         &why

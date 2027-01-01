@@ -166,7 +166,8 @@ pub(crate) fn call(
         Method::GateWait => Ret::pair(1, caller.data_mut().reactor.gate()),
         Method::TickNow => Ret::pair(0, 0),
         Method::TickPending => Ret::pair(1, caller.data_mut().reactor.fixture_open()),
-        Method::VaultKeep if caller.data().is_native_memory() => {
+        // Each gives back the bytes of its argument, as they are encoded.
+        Method::VaultKeep | Method::Character if caller.data().is_native_memory() => {
             let data = crate::host::bytes(caller, params, 0)?;
             Ret::bytes(data)
         }

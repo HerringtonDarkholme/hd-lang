@@ -3,69 +3,65 @@
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "impl[T < Ord] List[T].sort[u32]" (func $"impl[T < Ord] List[T].sort[u32]" (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"drift_partition_below[u32, std.collections.sort.DriftByOrd]" (param $t2 i32) (param $t1 i32) (param $t6 i32) (param $t4 i32) (param $t0 i32) (result i32) (local $t3 i32) (local $t5 i32)
+  (func $"drift_partition_below[u32, std.collections.sort.DriftByOrd]" (param $t1 i32) (param $t0 i32) (param $t6 i32) (param $t3 i32) (param $t4 i32) (result i32) (local $t2 i32) (local $t5 i32)
     ;; (no span)
     local.get $t0
-    local.get $t1
+    local.set $t1
+    local.get $t0
     local.set $t2
-    local.get $t1
-    local.set $t3
-    local.get $t1
-    local.get $t4
+    local.get $t0
+    local.get $t3
     i32.const 4
     i32.mul
     i32.add
-    local.set $t4
+    local.set $t3
+    local.get $t4
     i32.load $heap
     local.set $t5
-    block
-      loop
-        local.get $t3
-        local.get $t4
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $t2
+      local.get $t3
+      i32.lt_u
+      if
+        local.get $t1
         local.get $t2
-        local.get $t3
         i32.load $heap
         local.get $t5
         i32.lt_u
         local.get $t6
-        local.get $t3
-        i32.add
         local.get $t2
+        i32.add
+        local.get $t1
         i32.sub
-        local.get $t3
+        local.get $t2
         i32.load $heap align=1
         i32.store $heap align=1
+        local.get $t1
         local.get $t2
-        local.get $t3
         i32.load $heap align=1
         i32.store $heap align=1
         i32.const 4
         i32.mul
         i32.add
-        local.set $t2
-        local.get $t3
+        local.set $t1
+        local.get $t2
         i32.const 4
         i32.add
-        local.set $t3
-        br 0
+        local.set $t2
+        br 1
       end
     end
-    local.get $t0
+    local.get $t4
     local.get $t5
     i32.store $heap
-    local.get $t4
-    local.get $t2
-    i32.sub
-    local.set $t4
-    local.get $t2
-    local.get $t6
-    local.get $t4
-    call $rt:memory_copy/0/0
-    local.get $t2
     local.get $t1
+    local.get $t6
+    local.get $t3
+    local.get $t1
+    i32.sub
+    call $rt:memory_copy/0/0
+    local.get $t1
+    local.get $t0
     i32.sub
     i32.const 2
     i32.shr_u
@@ -73,9 +69,9 @@
   (func $run (param $xs i32)
     ;; 12 |     xs.sort()
     local.get $xs
-    return_call $"impl[T < Ord] List[T].sort[u32]"
+    call $"impl[T < Ord] List[T].sort[u32]"
   )
-  (func $"drift_merge[u32, std.collections.sort.DriftByOrd]" (param $t0 i32) (param $t2 i32) (param $t1 i32) (param $t4 i32) (param $t3 i32) (param $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32)
+  (func $"drift_merge[u32, std.collections.sort.DriftByOrd]" (param $t0 i32) (param $t2 i32) (param $t1 i32) (param $t4 i32) (param $t3 i32) (param $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
     local.get $t0
     i32.load $heap
@@ -116,60 +112,56 @@
           local.get $t4
           local.get $t3
           i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $t1
-          local.get $t5
-          i32.lt_u
-          i32.eqz
-          br_if 1
-          local.get $t2
-          local.get $t4
-          i32.const 4
-          i32.mul
-          i32.add
-          local.set $t7
-          local.get $t0
-          local.get $t1
-          i32.const 4
-          i32.mul
-          i32.add
-          local.tee $t8
-          i32.load $heap
-          local.get $t7
-          i32.load $heap
-          i32.lt_u
-          i32.eqz
-          local.tee $t9
-          local.set $t10
-          local.get $t7
-          local.get $t8
-          local.get $t10
-          select
-          local.set $t7
-          local.get $t0
-          local.get $t6
-          i32.const 4
-          i32.mul
-          i32.add
-          local.get $t7
-          i32.load $heap align=1
-          i32.store $heap align=1
-          local.get $t4
-          local.get $t9
-          i32.add
-          local.set $t4
-          local.get $t1
-          i32.const 1
-          local.get $t9
-          i32.sub
-          i32.add
-          local.set $t1
-          local.get $t6
-          i32.const 1
-          i32.add
-          local.set $t6
-          br 0
+          if
+            local.get $t1
+            local.get $t5
+            i32.ge_u
+            br_if 2
+            local.get $t2
+            local.get $t4
+            i32.const 4
+            i32.mul
+            i32.add
+            local.set $t7
+            local.get $t0
+            local.get $t1
+            i32.const 4
+            i32.mul
+            i32.add
+            local.tee $t8
+            i32.load $heap
+            local.get $t7
+            i32.load $heap
+            i32.lt_u
+            i32.eqz
+            local.set $t9
+            local.get $t0
+            local.get $t6
+            i32.const 4
+            i32.mul
+            i32.add
+            local.get $t7
+            local.get $t8
+            local.get $t9
+            select
+            i32.load $heap align=1
+            i32.store $heap align=1
+            local.get $t4
+            local.get $t9
+            i32.add
+            local.set $t4
+            local.get $t1
+            i32.const 1
+            local.get $t9
+            i32.sub
+            i32.add
+            local.set $t1
+            local.get $t6
+            i32.const 1
+            i32.add
+            local.set $t6
+            br 1
+          end
         end
       end
       local.get $t0
@@ -215,63 +207,59 @@
         local.get $t1
         local.get $t4
         i32.gt_u
-        i32.eqz
-        br_if 1
-        local.get $t5
-        local.get $t3
-        i32.gt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.get $t1
-        i32.const 1
-        i32.sub
-        i32.const 4
-        i32.mul
-        i32.add
-        local.set $t7
-        local.get $t2
-        local.get $t5
-        i32.const 1
-        i32.sub
-        i32.const 4
-        i32.mul
-        i32.add
-        local.tee $t8
-        i32.load $heap
-        local.get $t7
-        i32.load $heap
-        i32.lt_u
-        local.tee $t9
-        local.set $t10
-        local.get $t7
-        local.get $t8
-        local.get $t10
-        select
-        local.set $t7
-        local.get $t6
-        i32.const 1
-        i32.sub
-        local.set $t6
-        local.get $t0
-        local.get $t6
-        i32.const 4
-        i32.mul
-        i32.add
-        local.get $t7
-        i32.load $heap align=1
-        i32.store $heap align=1
-        local.get $t1
-        local.get $t9
-        i32.sub
-        local.set $t1
-        local.get $t5
-        i32.const 1
-        local.get $t9
-        i32.sub
-        i32.sub
-        local.set $t5
-        br 0
+        if
+          local.get $t5
+          local.get $t3
+          i32.le_u
+          br_if 2
+          local.get $t0
+          local.get $t1
+          i32.const 1
+          i32.sub
+          i32.const 4
+          i32.mul
+          i32.add
+          local.set $t9
+          local.get $t2
+          local.get $t5
+          i32.const 1
+          i32.sub
+          i32.const 4
+          i32.mul
+          i32.add
+          local.tee $t8
+          i32.load $heap
+          local.get $t9
+          i32.load $heap
+          i32.lt_u
+          local.set $t7
+          local.get $t6
+          i32.const 1
+          i32.sub
+          local.set $t6
+          local.get $t0
+          local.get $t6
+          i32.const 4
+          i32.mul
+          i32.add
+          local.get $t9
+          local.get $t8
+          local.get $t7
+          select
+          i32.load $heap align=1
+          i32.store $heap align=1
+          local.get $t1
+          local.get $t7
+          i32.sub
+          local.set $t1
+          local.get $t5
+          i32.const 1
+          local.get $t7
+          i32.sub
+          i32.sub
+          local.set $t5
+          br 1
+        end
       end
     end
     local.get $t0

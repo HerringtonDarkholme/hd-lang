@@ -895,6 +895,128 @@ simplcfg(Fn *fn)
 	}
 }
 
+/* is b empty, on the way to a join that has phis? */
+static int
+isway(Fn *fn, Blk *b)
+{
+	Ins *i;
+
+	if (b == fn->start || b->jmp.type != Jjmp || b->phi
+	|| !b->s1->phi || b->s1 == b)
+		return 0;
+	for (i=b->ins; i<&b->ins[b->nins]; i++)
+		if (i->op != Onop && i->op != Odbgloc)
+			return 0;
+	return 1;
+}
+
+typedef struct Class Class;
+
+/* the empty blocks of the class of whose argument of one more phi is arg */
+struct Class {
+	uint of;
+	uint is;
+	Ref arg;
+};
+
+/* Leaves one of the empty blocks that give a join the same values. Each has the
+ * same moves once its values have registers, and the one that is not laid out in
+ * front of the join would be a jump more on its way. In LLVM the phi has the
+ * value for each way instead (TryToSimplifyUncondBranchFromEmptyBlock), and the
+ * moves of a critical edge go to one block again after that.
+ *
+ * The phis of a join part its empty blocks into classes, each phi those that the
+ * one before it left: as Hopcroft's algorithm parts the states of a machine, but
+ * in one round. Linear in the blocks and the arguments of the phis.
+ *
+ * Requires rpo and preds, and returns 1 if it breaks them and use. */
+int
+joinsame(Fn *fn)
+{
+	Blk *b, *s, **one, **same;
+	Class *tab, *c;
+	Phi *p;
+	uint n, a, h, size, narg, next, *way, *cls;
+	int any;
+
+	way = alloc(fn->nblk * sizeof way[0]);
+	cls = alloc(fn->nblk * sizeof cls[0]);
+	any = 0;
+	for (b=fn->start; b; b=b->link)
+		if (isway(fn, b)) {
+			cls[b->id] = b->s1->id + 1;
+			any |= ++way[b->s1->id] > 1;
+		}
+	if (!any)
+		return 0;
+	narg = 0;
+	for (b=fn->start; b; b=b->link)
+		if (way[b->id] > 1)
+			for (p=b->phi; p; p=p->link)
+				narg += way[b->id];
+	for (size=8; size<2*narg; size*=2)
+		;
+	tab = alloc(size * sizeof tab[0]);
+	next = fn->nblk + 1;
+	for (b=fn->start; b; b=b->link)
+		if (way[b->id] > 1)
+			for (p=b->phi; p; p=p->link)
+				for (a=0; a<p->narg; a++) {
+					n = p->blk[a]->id;
+					if (!cls[n])
+						continue;
+					h = (cls[n] ^ p->arg[a].val * 8
+						^ p->arg[a].type) * 0x9E3779B1;
+					h ^= h >> 15;
+					for (;; h++) {
+						c = &tab[h & (size-1)];
+						if (!c->of) {
+							c->of = cls[n];
+							c->is = next++;
+							c->arg = p->arg[a];
+							break;
+						}
+						if (c->of == cls[n] && req(c->arg, p->arg[a]))
+							break;
+					}
+					cls[n] = c->is;
+				}
+
+	one = alloc(next * sizeof one[0]);
+	same = alloc(fn->nblk * sizeof same[0]);
+	any = 0;
+	for (b=fn->start; b; b=b->link) {
+		same[b->id] = b;
+		if (!cls[b->id] || way[b->s1->id] < 2)
+			continue;
+		s = one[cls[b->id]];
+		if (!s) {
+			one[cls[b->id]] = b;
+			continue;
+		}
+		same[b->id] = s;
+		if (s->weight >= 0)
+			s->weight = b->weight < 0 ? -1 : s->weight + b->weight;
+		any = 1;
+	}
+	if (!any)
+		return 0;
+	for (b=fn->start; b; b=b->link) {
+		if (b->s1)
+			b->s1 = same[b->s1->id];
+		if (b->s2)
+			b->s2 = same[b->s2->id];
+		for (a=0; a<b->njtbl; a++)
+			b->jtbl[a] = same[b->jtbl[a]->id];
+		if (b->jmp.type == Jjnz && b->s1 == b->s2) {
+			b->jmp.type = Jjmp;
+			b->jmp.arg = R;
+			b->s2 = 0;
+		}
+	}
+	return 1;
+}
+
 static int
 is_pure_int_op(Ins *i)
 {

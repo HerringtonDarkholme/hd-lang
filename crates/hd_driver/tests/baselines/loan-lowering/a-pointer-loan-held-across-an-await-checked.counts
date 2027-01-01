@@ -27,6 +27,8 @@ use std.time.{Clock, Duration, sleep}
 fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
     value := p.first()
 > app/main/held
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 >   release *mut app.main.Slots (last use)
 > app/main/held
 >   release *mut app.main.Slots (cancelled)
@@ -37,13 +39,11 @@ fn held!(p: *mut Slots, alias: *mut Slots) -> string $ Clock:
 >   release string (cancelled)
 > app/main/held
 >   retain counted reference (stored)
-> app/main/held
->   retain counted reference (stored)
     maybe_change(alias, false)
     sleep!(Duration::milliseconds(1))
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release *mut app.main.Slots (last use)
+>   release counted reference (last use)
     *value
 >   retain string (stored)
 
@@ -52,13 +52,14 @@ pub fn main!() -> void $ Console + Clock:
 > app/main/main
 >   retain *mut app.main.Slots (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
+>   retain counted reference (stored)
 > app/main/main
 >   release counted reference (last use)
 >   release counted reference (last use)
 >   release counted reference (last use)
-> app/main/main
->   retain counted reference (stored)
->   retain counted reference (stored)
 > app/main/main
 >   retain counted reference (stored)
 >   retain counted reference (stored)
@@ -66,8 +67,8 @@ pub fn main!() -> void $ Console + Clock:
 >   retain *mut app.main.Slots (stored)
 >   retain *mut app.main.Slots (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release *mut app.main.Slots (last use)
+>   release counted reference (last use)
     p.items.push("after")
     println(p.items.len())
 >   release *mut app.main.Slots (last use)

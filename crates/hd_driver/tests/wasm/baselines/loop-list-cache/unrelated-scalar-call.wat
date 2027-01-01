@@ -3,42 +3,41 @@
   (import "fixture" "ten" (func $ten (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $write (param $n i32) (result i32 i32 i32) (local $block i32) (local $t0 i32) (local $value'1 i32) (local $value'2 i32)
+  (func $write (param $n i32) (result i32 i32 i32) (local $xs.buffer.ptr'2 i32) (local $t0 i32) (local $value i32) (local $xs.buffer.ptr'1 i32)
     ;; ...
     ;; 14 |     for i in 0..n:
-    block
-      loop
+    loop
+      local.get $t0
+      local.get $n
+      i32.lt_u
+      if
         local.get $t0
-        local.get $n
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value'1
+        local.tee $xs.buffer.ptr'1
         i32.const 1
         i32.add
         local.set $t0
     ;; 15 |         xs[i] = value(i)
-        local.get $value'1
+        local.get $xs.buffer.ptr'1
         i32.const 0
         call $ten
         i32.add
-        local.set $value'2
-        local.get $value'1
+        local.set $value
+        local.get $xs.buffer.ptr'1
         i32.const 3
         i32.ge_u
         if
           call $rt:panic
           unreachable
         end
-        local.get $block
-        local.get $value'1
+        local.get $xs.buffer.ptr'2
+        local.get $xs.buffer.ptr'1
         i32.const 4
         i32.mul
         i32.add
-        local.get $value'2
+        local.get $value
         i32.store $heap
     ;; 14 |     for i in 0..n:
-        br 0
+        br 1
       end
     end
     ;; ...

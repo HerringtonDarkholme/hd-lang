@@ -3,7 +3,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $owner (param $name.0 i32) (param $name.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $owner (param $name.0 i32) (param $name.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 8 |     "the account owner is named " + name
     i32.const 27
     local.get $name.1
@@ -13,19 +13,18 @@
     call $rt:new
     local.tee $t1
     local.tee $t2
-    local.tee $t3
     i64.const 2334102027345207411
     i64.store $heap offset=19 align=1
-    local.get $t3
+    local.get $t2
     i64.const 7575180353207758624
     i64.store $heap offset=11 align=1
-    local.get $t3
+    local.get $t2
     i64.const 7308910564438470261
     i64.store $heap offset=8 align=1
-    local.get $t3
+    local.get $t2
     i64.const 8026368229710850164
     i64.store $heap align=1
-    local.get $t2
+    local.get $t1
     i32.const 27
     i32.add
     local.get $name.0

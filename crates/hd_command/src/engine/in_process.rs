@@ -167,7 +167,7 @@ pub(crate) fn package_standalone(
 ) -> Result<Vec<u8>, String> {
     let image = hd_run::artifact::parse_bytes(native_bytes)?;
     let imports = hd_run::module_imports(image.startup)?;
-    let name = host::standalone::runtime_name(&imports);
+    let name = host::standalone::runtime_name(&imports, !c.is_empty());
     let stub_path = runtime_stub(name)?;
     // Only `HD_RUNTIME` can name the other one: say so now, not when it runs.
     if name == host::standalone::RUNTIME
@@ -176,7 +176,7 @@ pub(crate) fn package_standalone(
             .is_some_and(|stem| stem.to_string_lossy().ends_with("-offline"))
     {
         return Err(format!(
-            "the program uses `Http`, `HttpServer` or `Net`, and the runtime {} has none of them; \
+            "the program uses `Http`, `HttpServer`, `Net` or a C library, and the runtime {} has none of them; \
              set HD_RUNTIME to {name}, or unset it",
             stub_path.display()
         ));

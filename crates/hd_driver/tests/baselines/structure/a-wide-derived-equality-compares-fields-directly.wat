@@ -54,12 +54,10 @@
     local.get $t0
     i64.const 0
     i64.store $heap offset=48
+    ;; 17 |     println(row == Row { a: 1, b: 2, c: 3, d: 4, e: 6 })
     local.get $t0
-    ;; 17 |     println(row == Row { a: 1, b: 2, c: 3, d: 4, e: 6 })
     i64.const 1
-    ;; 15 |     row := Row { a: 1, b: 2, c: 3, d: 4, e: 5 }
     i64.store $heap offset=56
-    ;; 17 |     println(row == Row { a: 1, b: 2, c: 3, d: 4, e: 6 })
     local.get $t0
     i64.const 2
     i64.store $heap offset=64
@@ -81,134 +79,59 @@
     call $"derive Eq for Row.eq"
     local.get $provider0
     local.get $provider0.vtable
+    call $"println[bool]"
+    ;; 15 |     row := Row { a: 1, b: 2, c: 3, d: 4, e: 5 }
     local.get $t0
     i32.const 96
     i32.add
     global.set $stack
-    return_call $"println[bool]"
   )
-  (func $"derive Eq for Row.eq" (param $self i32) (param $other i32) (result i32) (local $value i32) (local $t0 i32)
-    block
-      block
-        block
-          block
+  (func $"derive Eq for Row.eq" (param $self i32) (param $other i32) (result i32)
     ;; (no span)
-            br 1
-          end
-        end
-        block
-          block
-            block
-              local.get $self
-              i64.load $heap
-              local.get $other
-              i64.load $heap
-              i64.eq
-              br_if 2
-              br 1
-            end
-          end
-          block
-            br 3
-          end
-        end
+    local.get $self
+    i64.load $heap
+    local.get $other
+    i64.load $heap
+    i64.eq
+    if
+      local.get $self
+      i64.load $heap offset=8
+      local.get $other
+      i64.load $heap offset=8
+      i64.eq
+      if
         local.get $self
-        i32.const 8
-        i32.add
-        local.set $value
-        block
-          block
-            block
-              local.get $other
-              i32.const 8
-              i32.add
-              local.set $t0
-              local.get $value
-              i64.load $heap
-              local.get $t0
-              i64.load $heap
-              i64.eq
-              br_if 2
-              br 1
-            end
-          end
-          block
-            br 3
-          end
-        end
-        local.get $self
-        i32.const 16
-        i32.add
-        local.set $value
-        block
-          block
-            block
-              local.get $other
-              i32.const 16
-              i32.add
-              local.set $t0
-              local.get $value
-              i64.load $heap
-              local.get $t0
-              i64.load $heap
-              i64.eq
-              br_if 2
-              br 1
-            end
-          end
-          block
-            br 3
-          end
-        end
-        local.get $self
-        i32.const 24
-        i32.add
-        local.set $value
-        block
-          block
-            block
-              local.get $other
-              i32.const 24
-              i32.add
-              local.set $t0
-              local.get $value
-              i64.load $heap
-              local.get $t0
-              i64.load $heap
-              i64.eq
-              br_if 2
-              br 1
-            end
-          end
-          block
-            br 3
-          end
-        end
-        local.get $self
-        i32.const 32
-        i32.add
-        local.set $self
-        block
-          block
+        i64.load $heap offset=16
+        local.get $other
+        i64.load $heap offset=16
+        i64.eq
+        if
+          local.get $self
+          i32.const 24
+          i32.add
+          i64.load $heap
+          local.get $other
+          i32.const 24
+          i32.add
+          i64.load $heap
+          i64.eq
+          if
+            local.get $self
+            i32.const 32
+            i32.add
+            i64.load $heap
             local.get $other
             i32.const 32
             i32.add
-            local.set $other
-            local.get $self
-            i64.load $heap
-            local.get $other
             i64.load $heap
             i64.eq
-            br_if 2
-            br 1
+            if
+              i32.const 1
+              return
+            end
           end
         end
-        block
-          br 2
-        end
       end
-      i32.const 1
-      return
     end
     i32.const 0
   )

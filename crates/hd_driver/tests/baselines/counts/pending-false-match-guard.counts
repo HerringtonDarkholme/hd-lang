@@ -2,6 +2,6 @@
 app/main/main
   retain string (stored)
   release counted reference (last use)
-  release counted reference (last use)
   release app.main.Message (cancelled)
+  release counted reference (last use)
   release app.main.Message (last use)

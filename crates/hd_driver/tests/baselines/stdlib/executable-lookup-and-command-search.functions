@@ -10,6 +10,7 @@ std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [(string, string?
 std/format/dbg_nested#adapter
 std/process/impl Command.status#0
 std/process/impl Command.status#0.poll
+std/process/impl Command.status#0.drop
 std/process/impl Command.status#0.cancel
 std/process/ProcessError.structure handle 1#0
 std/text/debug_escape#0
@@ -35,7 +36,6 @@ std/format/impl[S] Walker[S] for DebugFields[S].member#0 [std.process.ProcessErr
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [(string, string?), string?]
 std/rt.checked/free#0
 std/collections.list/impl[T] List[T].with_capacity#0 [std.meta.Member]
-std/process/ProcessOutput.stderr#0
 std/process/impl Command.env#0
 std/format/impl[S] Walker[S] for DebugFields[S].member#0 [std.process.ProcessOutput, i32?]
 std/rt.cycle/scan#0
@@ -143,6 +143,7 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [usize]
 std/process/ProcessError.structure handle 1#1
 std/format/impl DebugStruct.part#0 [&i32]
 std/meta/impl[HdS] VariantRecord[HdS].holds#0 [std.process.ProcessOutput]
+std/format/impl[S] Walker[S] for DebugNamed[S].variant#0 [std.process.ProcessError]
 std/core/impl['a, S] Walker[S] for EqualWalker[S, 'a].variant#0 [std.process.ProcessError]
 std/format/impl DebugWriter.end_item#0
 std/meta/Structure.structure tuple.structure members 0#0 [(string, string?)]
@@ -220,7 +221,6 @@ std/text/hex_text#0
 std/core/impl Eq for string.eq#0
 std/process/ProcessError.structure handle 0#1
 std/core/impl[T < Tuple] Clone for T by Structure.clone#0 [(string, string?)]
-std/rt.memory/impl[T] Buffer[T].capacity#0 [(string, string?)]
 std/rt.alloc/unlink#0
 std/format/impl DebugWriter.write#0
 std/text/impl string.lines#0
@@ -261,7 +261,6 @@ std/format/Display.write#0 [std.process.ProcessError]
 std/rt.alloc/class_bytes#0
 std/rt.cycle/paint#0
 std/meta/Walker.data_variant#0 [std.core.EqualWalker[std.process.ProcessOutput, &()], std.process.ProcessOutput, &()]
-std/process/Command.stderr#0
 std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, bool]
 std/rt.entry/host_provider#0 [std.cli.Args]
 std/rt.checked/hold_bytes#0
@@ -326,6 +325,7 @@ std/format/impl[T < Debug] Debug for &T.debug#0 [string]
 std/process/ProcessError.structure handle 4#1
 std/process/impl Command.spawn#0
 std/process/impl Command.spawn#0.poll
+std/process/impl Command.spawn#0.drop
 std/process/impl Command.spawn#0.cancel
 std/rt.alloc/span_pages#0
 std/text/impl string.escape_debug#0
@@ -333,7 +333,6 @@ std/collections.list/impl[T] Drop for List[T].drop#0 [string]
 std/rt.checked/free_sized#0
 std/process/Command.args#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].variant#0 [(string, string?)]
-std/process/Command.stdin_bytes#0
 std/text/maximal_suffix#0
 std/rt.checked/fail#0
 std/rt.checked/link#0
@@ -378,6 +377,7 @@ std/process/ProcessError.structure handle 0#0
 std/process/ProcessOutput.structure walk#0 [std.format.DebugFields[std.process.ProcessOutput]]
 std/meta/Structure.structure tuple.structure handle 0 2#2 [std.process.Command, List[(string, string?)]]
 std/rt.memory/impl[T] Buffer[T].take#0 [string]
+std/meta/Walker.data_variant#0 [std.format.DebugFields[std.process.ProcessOutput], std.process.ProcessOutput, &()]
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].member#0 [std.process.Command, List[string]]
 std/process/ProcessOutput.structure handle 0 1#0
 std/core/impl['a, S] Source[S] for CloneSource[S, 'a].missing#0 [std.process.Command, bool]
@@ -391,7 +391,6 @@ std/rt.cycle/collection_due#0
 std/format/impl DebugWriter.tuple_item#0
 std/process/ProcessError.structure handle 4 0#1
 std/rt.checked/freeable#0
-std/process/Command.current_dir#0
 std/text/search_from#0
 std/meta/Source.data_member#0 [std.core.CloneSource[std.process.Command, &()], std.process.Command, std.path.Path?]
 std/collections.list/list_extend_run#0 [string]
@@ -555,18 +554,16 @@ rt:hd:Process/which.drive
 rt:hd:Process/spawn.drive
 rt:release_ref
 rt:release_known
-rt:frame_ensure#0
+rt:frame#0
 rt:cancel_child
 rt:free_frame
-rt:panic#0
 rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
-rt:frame#0
 rt:panic_str
+rt:panic#0
 rt:retain_known
-rt:frame_ensure#1
 rt:frame#1
 rt:str
 rt:panic_with
@@ -578,24 +575,20 @@ rt:panic#4
 rt:panic#5
 rt:release_spilled#0
 rt:drop#0
-rt:drop#1
-rt:frame_ensure#2
-rt:panic#6
-rt:drop#2
 rt:frame#2
+rt:drop#1
+rt:drop#2
+rt:panic#6
 rt:panic#7
 rt:panic#8
 rt:release_spilled#1
-rt:frame_ensure#3
-rt:release_spilled#2
 rt:frame#3
-rt:frame_ensure#4
+rt:release_spilled#2
 rt:frame#4
 rt:panic#9
 rt:release_spilled#3
-rt:frame_ensure#5
-rt:release_spilled#4
 rt:frame#5
+rt:release_spilled#4
 rt:release_spilled#5
 rt:release_spilled#6
 rt:entry_init
@@ -680,6 +673,7 @@ std/console/println#0 [string]
 std/format/dbg_nested#adapter
 std/process/impl Command.status#0
 std/process/impl Command.status#0.poll
+std/process/impl Command.status#0.drop
 std/process/impl Command.status#0.cancel
 std/text/debug_escape#0
 std/rt.cycle/compact#0
@@ -717,7 +711,6 @@ std/process/impl Command.stderr#0
 std/process/impl Command.new#0
 std/rt.scan/bytes_index_pair#0
 std/format/impl[T < Debug] Debug for T?.debug#0 [std.path.Path]
-std/rt.alloc/settle#0
 std/format/dbg_nested#0 [&std.process.ProcessOutput]
 std/rt.checked/retain#0
 std/collections.list/impl[T, I < Unsigned] Index[I] for List[T].index#0 [*std.meta.KeyRecord[std.process.Command], usize]
@@ -731,6 +724,7 @@ std/collections.list/impl[T] AsSpan[T] for List[T].span_base#0 [u8]
 std/rt.checked/quarantine#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/format/impl DebugWriter.tuple_close#0
+std/rt.alloc/block_of#0
 std/format/impl DebugStruct.part#0 [&string]
 app/main/main#0
 app/main/main#0.poll
@@ -790,7 +784,6 @@ std/process/impl Command.stdout#0
 std/format/dbg_nested#0 [&string]
 std/format/Display.write#0 [std.process.ProcessError]
 std/rt.entry/host_provider#0 [std.cli.Args]
-std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
 std/format/impl DebugStruct.part#0 [&i32?]
@@ -825,10 +818,10 @@ std/rt.scan/bytes_index_set#0
 std/format/impl[T < Debug] Debug for &T.debug#0 [string]
 std/process/impl Command.spawn#0
 std/process/impl Command.spawn#0.poll
+std/process/impl Command.spawn#0.drop
 std/process/impl Command.spawn#0.cancel
 std/text/impl string.escape_debug#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [string]
-std/process/Command.args#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/format/dbg_nested#adapter
@@ -848,6 +841,7 @@ std/format/dbg_nested#0 [string]
 std/format/impl DebugTuple.part#0 [&std.process.ProcessError]
 std/rt.memory/impl[T] Buffer[T].take#0 [string]
 std/text/slice_inside_character#0
+std/rt.checked/release_text#0
 std/format/impl DebugWriter.tuple_item#0
 std/rt.checked/freeable#0
 std/text/search_from#0
@@ -896,19 +890,18 @@ std/collections.list/impl[T < Clone] List[T] #2.cloned#0 [u8]
 std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/format/impl DebugTuple.part#0 [&std.path.Path]
 std/rt.alloc/take#0
-std/rt.checked/release_acyclic#0
 std/rt.loan/loan_share#0
 std/format/impl DebugStruct.field#0 [&i32]
 std/collections.list/grow_one#0 [(string, string?)]
 std/text/plain_windows#0
-std/rt.alloc/release_value#0 [List[u8]?]
-std/rt.alloc/release_value#0 [List[(string, string?)]]
-std/rt.alloc/release_value#0 [std.rt.memory.Buffer[(string, string?)]]
 std/rt.alloc/release_value#0 [List[u8]??]
+std/rt.alloc/release_value#0 [List[u8]?]
 std/rt.alloc/release_value#0 [std.process.Stdio??]
 std/rt.alloc/retain_value#0 [std.process.Stdio]
 std/rt.alloc/release_value#0 [std.path.Path??]
 std/rt.alloc/release_value#0 [List[(string, string?)]?]
+std/rt.alloc/release_value#0 [List[(string, string?)]]
+std/rt.alloc/release_value#0 [std.rt.memory.Buffer[(string, string?)]]
 std/rt.alloc/release_value#0 [List[string]?]
 std/rt.alloc/release_value#0 [(string, string?)]
 std/rt.alloc/release_value#0 [std.rt.memory.Run[string]]
@@ -955,48 +948,45 @@ rt:hd:Process/run.drive
 rt:hd:Process/status.drive
 rt:hd:Process/which.drive
 rt:hd:Process/spawn.drive
-rt:frame_ensure#0
+rt:frame#0
 rt:release_ref
 rt:cancel_child
 rt:free_frame
-rt:panic#0
 rt:poll_check
 rt:cancel_enter
 rt:cancel_check
 rt:cancel_leave
-rt:frame#0
 rt:str
 rt:release_known
-rt:panic#1
+rt:panic#0
 rt:retain_known
-rt:frame_ensure#1
 rt:frame#1
-rt:panic#2
+rt:panic#1
 rt:new
-rt:panic#3
 rt:panic_with
+rt:panic#2
+rt:panic#3
 rt:panic#4
 rt:panic#5
 rt:panic#6
-rt:panic#7
 rt:release_spilled#0
+rt:panic#7
 rt:panic#8
 rt:panic#9
+rt:frame#2
 rt:drop#0
-rt:frame_ensure#2
 rt:panic_str
 rt:panic#10
 rt:panic#11
 rt:panic#12
-rt:panic#13
 rt:drop#1
+rt:panic#13
 rt:panic#14
 rt:panic#15
 rt:panic#16
 rt:panic#17
-rt:panic#18
 rt:release_spilled#1
-rt:frame#2
+rt:panic#18
 rt:panic#19
 rt:panic#20
 rt:panic#21
@@ -1005,14 +995,11 @@ rt:panic#23
 rt:panic#24
 rt:panic#25
 rt:panic#26
-rt:frame_ensure#3
-rt:release_spilled#2
 rt:frame#3
-rt:frame_ensure#4
+rt:release_spilled#2
 rt:frame#4
-rt:frame_ensure#5
-rt:release_spilled#3
 rt:frame#5
+rt:release_spilled#3
 rt:panic#27
 rt:release_spilled#4
 rt:panic#28

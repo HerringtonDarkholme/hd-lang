@@ -5,30 +5,30 @@
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $make_cycle (result i32) (local $t0 i32) (local $t1 i32)
+  (func $make_cycle (result i32) (local $node i32) (local $parent i32)
     ;; 9 |     let node = box(Node { next: .None })
     i32.const 4
     i32.const -2147450879
     call $rt:new/class-1
-    local.tee $t0
+    local.tee $node
     i32.const 0
     i32.store $heap
     i32.const 4
     i32.const -2147450879
     call $rt:new/class-1
-    local.tee $t1
-    local.get $t0
+    local.tee $parent
     ;; 10 |     parent := box(Node { next: .Some(node) })
+    local.get $node
     i32.store $heap
-    local.get $t1
     ;; 11 |     node = box(Node { next: .Some(parent) })
+    local.get $parent
     if
-      local.get $t1
+      local.get $parent
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $t1
+        local.get $parent
         call $retain_known
       end
     end
@@ -36,25 +36,24 @@
     i32.const 4
     i32.const -2147450879
     call $rt:new/class-1
-    local.tee $t0
-    ;; 10 |     parent := box(Node { next: .Some(node) })
-    local.get $t1
+    local.tee $node
     ;; 11 |     node = box(Node { next: .Some(parent) })
+    local.get $parent
     i32.store $heap
-    local.get $t0
+    local.get $node
     if
-      local.get $t0
+      local.get $node
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $node
         call $rt:release_known
       end
     end
-    ;; 10 |     parent := box(Node { next: .Some(node) })
-    local.get $t1
+    ;; 9 |     let node = box(Node { next: .None })
+    local.get $parent
   )
 )

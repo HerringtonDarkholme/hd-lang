@@ -395,7 +395,12 @@ pub(super) fn module(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
         };
         describe(&mut out, module, text.as_deref(), c_tables, None);
     }
-    crate::publish_last(store);
+    if diags.is_empty() {
+        // No report comes before the entries.
+        crate::publish_behind(store);
+    } else {
+        crate::publish_last(store);
+    }
     Ok(out.bytes)
 }
 

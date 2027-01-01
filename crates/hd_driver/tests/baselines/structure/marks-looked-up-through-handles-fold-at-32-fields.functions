@@ -24,7 +24,6 @@ app/main/Plain.structure handle 0 27#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [*std.meta.Inspectable]
 std/rt.alloc/release_known#0
 app/main/Plain.structure handle 0 6#1
-std/rt.alloc/settle#0
 app/main/Marked.structure handle 0 7#1
 std/rt.alloc/alloc_class#0
 app/main/Plain.structure handle 0 14#0
@@ -108,7 +107,6 @@ std/rt.bytes/unsigned_width#0
 app/main/Marked.structure describe#0 [app.main.CountMarks]
 app/main/Plain.structure handle 0 14#1
 std/collections.list/grow_one#0 [*std.meta.Inspectable]
-app/main/derive Probe for Shape.count#0
 app/main/Marked.structure handle 0 25#0
 app/main/Plain.structure handle 0 17#0
 app/main/Plain.structure handle 0 4#0
@@ -169,10 +167,10 @@ rt:panic#5
 rt:type_info#1
 rt:panic#6
 rt:to_buf
-rt:panic#7
 rt:drop
 rt:new/class-1
 rt:new/class-3
+rt:panic#7
 rt:panic#8
 rt:entry_init
 rt:collect_poll

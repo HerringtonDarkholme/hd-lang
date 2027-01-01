@@ -9,6 +9,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use crate::layout::{EVERY_REQUEST, REQUEST, Request};
+use crate::os::Mapping;
 use crate::store::{
     AsContextMut, Caller, ContextBacking, Core, Inner, Link, StoreContextMut, UpdateDeadline,
 };
@@ -363,9 +364,12 @@ async fn drive<T: 'static>(
     let activation = &raw mut *store.core.activation;
     // A new activation's frames go below the code that called the host.
     let stack = nested.top & !15;
-    // SAFETY: the entry is of the function's type, and the instance and the stack
-    // are of this store, which nothing else has.
-    let mut left = unsafe { enter(activation, stack, entry, callee, buffer, context) };
+    let mut left = {
+        let _mapping = Mapping::new(&store.core.segments);
+        // SAFETY: the entry is of the function's type, and the instance and the
+        // stack are of this store, which nothing else has.
+        unsafe { enter(activation, stack, entry, callee, buffer, context) }
+    };
     loop {
         match left {
             RETURNED => return Ok(()),
@@ -393,6 +397,7 @@ async fn drive<T: 'static>(
                 return Err(Error::new(trap).with_backtrace(trace));
             }
         }
+        let _mapping = Mapping::new(&store.core.segments);
         // SAFETY: the code has left to call the host, which has answered.
         left = unsafe { resume(activation) };
     }

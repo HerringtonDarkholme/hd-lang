@@ -5,14 +5,14 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (param i32 i32) (result i32)))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "impl[T] List[T].len[Pair]" (func $"impl[T] List[T].len[Pair]" (param i32) (result i32)))
+  (import "fixture" "rt:panic_with" (func $rt:panic_with (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[Pair]" (func $"impl[T] Buffer[T].at[Pair]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $value.right i64) (local $value.left i64) (local $previous.right i64)
+  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t1 i32) (local $t0 i32) (local $before i64) (local $value.left i64) (local $value.right i64)
     ;; 19 |     let mut items = values
     global.get $stack
     global.get $stack_limit
@@ -28,144 +28,102 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $values.buffer.ptr
-      local.get $values.buffer.capacity
-      local.get $values.len
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $values.buffer.ptr
-      i32.const 0
-      local.set $values.buffer.capacity
-      i32.const 0
-      local.set $values.len
-      local.get $t0
-      i64.const 0
-      i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.const 1
+    local.set $t1
+    local.get $t0
+    local.get $values.buffer.ptr
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $values.buffer.capacity
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $values.len
+    i32.store $heap offset=16
+    ;; 20 |     before := inspect(&items[at])
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $at
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
+    call $inspect
+    local.set $before
+    ;; 21 |     items[at] = Pair { left: 7, right: 9 }
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.set $values.buffer.ptr
+    i64.const 7
+    local.set $value.left
+    i64.const 9
+    local.set $value.right
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] List[T].len[Pair]"
+    local.get $at
+    i32.le_u
+    if
+      i32.const 75 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 94 ;; &"list index out of bounds"
+      i32.const 24
+      call $rt:panic_with
+      unreachable
+    end
+    local.get $values.buffer.ptr
+    local.get $at
+    call $"impl[T] Buffer[T].at[Pair]"
+    drop
+    local.get $values.buffer.ptr
+    local.get $at
+    call $"impl[T] Buffer[T].at[Pair]"
+    local.tee $values.buffer.ptr
+    local.get $value.left
+    i64.store $heap
+    local.get $values.buffer.ptr
+    local.get $value.right
+    i64.store $heap offset=8
+    i32.const 0
+    local.set $values.buffer.ptr
+    ;; 22 |     before + inspect(&items[at])
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $at
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
+    call $inspect
+    local.set $value.left
+    local.get $t1
+    if
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $values.buffer.ptr
-      local.get $t3
-      i32.store $heap
-      local.get $values.buffer.ptr
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $values.buffer.ptr
-      local.get $t1
-      i32.store $heap offset=8
-    ;; 20 |     before := inspect(&items[at])
-      local.get $values.buffer.ptr
-      local.get $at
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
-      i32.const 0
-      local.set $values.buffer.capacity
-      call $inspect
-      local.set $value.right
-      i32.const 0
-      local.set $values.buffer.capacity
-      i32.const 0
-      local.set $values.buffer.capacity
-      local.get $value.right
-    ;; 21 |     items[at] = Pair { left: 7, right: 9 }
-      i64.const 7
-      i64.const 9
-      local.set $value.right
-      local.set $value.left
-      local.get $values.buffer.ptr
-      local.set $values.buffer.capacity
-      block
-        block
-          block
-            block
-              local.get $at
-              local.set $values.len
-              br 0
-            end
-          end
-          local.get $values.len
-          local.get $values.buffer.capacity
-          call $"impl[T] List[T].len[Pair]"
-          i32.ge_u
-          if
-            i32.const 75 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 94 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $values.buffer.capacity
-          local.get $values.len
-          call $"impl[T] Buffer[T].at[Pair]"
-          i32.const 0
-          local.set $t1
-          local.tee $t1
-          i64.load $heap
-          local.get $t1
-          i64.load $heap offset=8
-          local.set $previous.right
-          local.get $values.buffer.capacity
-          local.get $values.len
-          call $"impl[T] Buffer[T].at[Pair]"
-          local.set $values.buffer.capacity
-          i32.const 0
-          local.set $values.len
-          local.get $values.buffer.capacity
-          local.get $value.left
-          i64.store $heap
-          local.get $values.buffer.capacity
-          local.get $value.right
-          i64.store $heap offset=8
-          local.set $value.right
-          br 0
-        end
-      end
-      i32.const 0
-      local.set $values.buffer.capacity
-    ;; 22 |     before + inspect(&items[at])
-      local.set $value.right
-      local.get $values.buffer.ptr
-      local.get $at
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
-      i32.const 0
-      local.set $values.buffer.capacity
-      call $inspect
-      local.set $value.left
-      i32.const 0
-      local.set $values.buffer.capacity
-      i32.const 0
-      local.set $values.buffer.capacity
-      local.get $values.buffer.ptr
-      if
-        local.get $values.buffer.ptr
-        call $"release_value[List[Pair]]"
-      end
-      i32.const 0
-      local.set $values.buffer.ptr
-      local.get $value.right
-      local.get $value.left
-      i64.add
-      local.set $previous.right
-      local.get $value.right
-      local.get $previous.right
-      i64.xor
-      local.get $value.left
-      local.get $previous.right
-      i64.xor
-      i64.and
-      i64.const 0
-      i64.lt_s
-      if
-        call $rt:panic'2
-        unreachable
-      end
+      call $"release_value[List[Pair]]"
+    end
+    i32.const 0
+    local.set $t1
+    local.get $before
+    local.get $value.left
+    i64.add
+    local.set $value.right
+    local.get $before
+    local.get $value.right
+    i64.xor
+    local.get $value.left
+    local.get $value.right
+    i64.xor
+    i64.and
+    i64.const 0
+    i64.lt_s
+    if
+      call $rt:panic'2
+      unreachable
     ;; 19 |     let mut items = values
     end
-    local.get $previous.right
+    local.get $value.right
     local.get $t0
     i32.const 24
     i32.add
@@ -178,14 +136,14 @@
   (import "fixture" "impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (func $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]" (param i32 i32) (result i32)))
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "impl[T] List[T].len[Pair]" (func $"impl[T] List[T].len[Pair]" (param i32) (result i32)))
+  (import "fixture" "rt:panic_with" (func $rt:panic_with (param i32 i32 i32 i32)))
   (import "fixture" "impl[T] Buffer[T].at[Pair]" (func $"impl[T] Buffer[T].at[Pair]" (param i32 i32) (result i32)))
   (import "fixture" "release_value[List[Pair]]" (func $"release_value[List[Pair]]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 3 funcref))
-  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $t0 i32) (local $value.right i64) (local $value.left i64) (local $previous.right i64)
+  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $t1 i32) (local $t0 i32) (local $before i64) (local $value.left i64) (local $value.right i64)
     ;; 19 |     let mut items = values
     global.get $stack
     global.get $stack_limit
@@ -201,144 +159,102 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    block
-      local.get $values.buffer.ptr
-      local.get $values.buffer.capacity
-      local.get $values.len
-      local.set $t1
-      local.set $t2
-      local.set $t3
-      i32.const 0
-      local.set $values.buffer.ptr
-      i32.const 0
-      local.set $values.buffer.capacity
-      i32.const 0
-      local.set $values.len
-      local.get $t0
-      i64.const 0
-      i64.store $heap
+    local.get $t0
+    i64.const 0
+    i64.store $heap
+    i32.const 1
+    local.set $t1
+    local.get $t0
+    local.get $values.buffer.ptr
+    i32.store $heap offset=8
+    local.get $t0
+    local.get $values.buffer.capacity
+    i32.store $heap offset=12
+    local.get $t0
+    local.get $values.len
+    i32.store $heap offset=16
+    ;; 20 |     before := inspect(&items[at])
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $at
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
+    call $inspect
+    local.set $before
+    ;; 21 |     items[at] = Pair { left: 7, right: 9 }
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.set $values.buffer.ptr
+    i64.const 7
+    local.set $value.left
+    i64.const 9
+    local.set $value.right
+    local.get $t0
+    i32.const 8
+    i32.add
+    call $"impl[T] List[T].len[Pair]"
+    local.get $at
+    i32.le_u
+    if
+      i32.const 265 ;; &"index-out-of-bounds"
+      i32.const 19
+      i32.const 284 ;; &"list index out of bounds"
+      i32.const 24
+      call $rt:panic_with
+      unreachable
+    end
+    local.get $values.buffer.ptr
+    local.get $at
+    call $"impl[T] Buffer[T].at[Pair]"
+    drop
+    local.get $values.buffer.ptr
+    local.get $at
+    call $"impl[T] Buffer[T].at[Pair]"
+    local.tee $values.buffer.ptr
+    local.get $value.left
+    i64.store $heap
+    local.get $values.buffer.ptr
+    local.get $value.right
+    i64.store $heap offset=8
+    i32.const 0
+    local.set $values.buffer.ptr
+    ;; 22 |     before + inspect(&items[at])
+    local.get $t0
+    i32.const 8
+    i32.add
+    local.get $at
+    call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
+    call $inspect
+    local.set $value.left
+    local.get $t1
+    if
       local.get $t0
       i32.const 8
       i32.add
-      local.tee $values.buffer.ptr
-      local.get $t3
-      i32.store $heap
-      local.get $values.buffer.ptr
-      local.get $t2
-      i32.store $heap offset=4
-      local.get $values.buffer.ptr
-      local.get $t1
-      i32.store $heap offset=8
-    ;; 20 |     before := inspect(&items[at])
-      local.get $values.buffer.ptr
-      local.get $at
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
-      i32.const 0
-      local.set $values.buffer.capacity
-      call $inspect
-      local.set $value.right
-      i32.const 0
-      local.set $values.buffer.capacity
-      i32.const 0
-      local.set $values.buffer.capacity
-      local.get $value.right
-    ;; 21 |     items[at] = Pair { left: 7, right: 9 }
-      i64.const 7
-      i64.const 9
-      local.set $value.right
-      local.set $value.left
-      local.get $values.buffer.ptr
-      local.set $values.buffer.capacity
-      block
-        block
-          block
-            block
-              local.get $at
-              local.set $values.len
-              br 0
-            end
-          end
-          local.get $values.len
-          local.get $values.buffer.capacity
-          call $"impl[T] List[T].len[Pair]"
-          i32.ge_u
-          if
-            i32.const 265 ;; &"index-out-of-bounds"
-            i32.const 19
-            i32.const 284 ;; &"list index out of bounds"
-            i32.const 24
-            i32.const 0
-            call_indirect $table0 (param i32 i32 i32 i32)
-            unreachable
-          end
-          local.get $values.buffer.capacity
-          local.get $values.len
-          call $"impl[T] Buffer[T].at[Pair]"
-          i32.const 0
-          local.set $t1
-          local.tee $t1
-          i64.load $heap
-          local.get $t1
-          i64.load $heap offset=8
-          local.set $previous.right
-          local.get $values.buffer.capacity
-          local.get $values.len
-          call $"impl[T] Buffer[T].at[Pair]"
-          local.set $values.buffer.capacity
-          i32.const 0
-          local.set $values.len
-          local.get $values.buffer.capacity
-          local.get $value.left
-          i64.store $heap
-          local.get $values.buffer.capacity
-          local.get $value.right
-          i64.store $heap offset=8
-          local.set $value.right
-          br 0
-        end
-      end
-      i32.const 0
-      local.set $values.buffer.capacity
-    ;; 22 |     before + inspect(&items[at])
-      local.set $value.right
-      local.get $values.buffer.ptr
-      local.get $at
-      call $"impl[T, I < Unsigned] Index[I] for List[T].index[Pair, usize]"
-      i32.const 0
-      local.set $values.buffer.capacity
-      call $inspect
-      local.set $value.left
-      i32.const 0
-      local.set $values.buffer.capacity
-      i32.const 0
-      local.set $values.buffer.capacity
-      local.get $values.buffer.ptr
-      if
-        local.get $values.buffer.ptr
-        call $"release_value[List[Pair]]"
-      end
-      i32.const 0
-      local.set $values.buffer.ptr
-      local.get $value.right
-      local.get $value.left
-      i64.add
-      local.set $previous.right
-      local.get $value.right
-      local.get $previous.right
-      i64.xor
-      local.get $value.left
-      local.get $previous.right
-      i64.xor
-      i64.and
-      i64.const 0
-      i64.lt_s
-      if
-        call $rt:panic'2
-        unreachable
-      end
+      call $"release_value[List[Pair]]"
+    end
+    i32.const 0
+    local.set $t1
+    local.get $before
+    local.get $value.left
+    i64.add
+    local.set $value.right
+    local.get $before
+    local.get $value.right
+    i64.xor
+    local.get $value.left
+    local.get $value.right
+    i64.xor
+    i64.and
+    i64.const 0
+    i64.lt_s
+    if
+      call $rt:panic'2
+      unreachable
     ;; 19 |     let mut items = values
     end
-    local.get $previous.right
+    local.get $value.right
     local.get $t0
     i32.const 24
     i32.add
@@ -351,7 +267,7 @@
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64)
+  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $before i64)
     ;; 20 |     before := inspect(&items[at])
     local.get $at
     local.get $values.len
@@ -359,26 +275,30 @@
     if
       call $rt:panic
       unreachable
+    ;; 21 |     items[at] = Pair { left: 7, right: 9 }
     end
     local.get $values.buffer.ptr
     local.get $at
     i32.const 16
     i32.mul
     i32.add
-    call $inspect
-    ;; 21 |     items[at] = Pair { left: 7, right: 9 }
+    local.tee $values.len
+    ;; 20 |     before := inspect(&items[at])
     local.get $values.buffer.ptr
     local.get $at
     i32.const 16
     i32.mul
     i32.add
-    local.tee $values.len
+    call $inspect
+    local.set $before
+    ;; 21 |     items[at] = Pair { left: 7, right: 9 }
     i64.const 7
     i64.store $heap
     local.get $values.len
     i64.const 9
     i64.store $heap offset=8
     ;; 22 |     before + inspect(&items[at])
+    local.get $before
     local.get $values.buffer.ptr
     local.get $at
     i32.const 16
@@ -403,7 +323,7 @@
   (import "fixture" "inspect" (func $inspect (param i32) (result i64)))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64)
+  (func $reference_then_store (param $values.buffer.ptr i32) (param $values.buffer.capacity i32) (param $values.len i32) (param $at i32) (result i64) (local $before i64)
     ;; 20 |     before := inspect(&items[at])
     local.get $at
     local.get $values.len
@@ -411,26 +331,30 @@
     if
       call $rt:panic
       unreachable
+    ;; 21 |     items[at] = Pair { left: 7, right: 9 }
     end
     local.get $values.buffer.ptr
     local.get $at
     i32.const 16
     i32.mul
     i32.add
-    call $inspect
-    ;; 21 |     items[at] = Pair { left: 7, right: 9 }
+    local.tee $values.len
+    ;; 20 |     before := inspect(&items[at])
     local.get $values.buffer.ptr
     local.get $at
     i32.const 16
     i32.mul
     i32.add
-    local.tee $values.len
+    call $inspect
+    local.set $before
+    ;; 21 |     items[at] = Pair { left: 7, right: 9 }
     i64.const 7
     i64.store $heap
     local.get $values.len
     i64.const 9
     i64.store $heap offset=8
     ;; 22 |     before + inspect(&items[at])
+    local.get $before
     local.get $values.buffer.ptr
     local.get $at
     i32.const 16

@@ -8,57 +8,38 @@
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "release_value[Outer]" (func $"release_value[Outer]" (param i32 i32 i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $show'1 (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $value i32)
+  (func $show'1 (param $name.0 i32) (param $name.1 i32) (result i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 25 |     let value = make!(name)
-    block
-      local.get $name.0
-      local.get $name.1
-      local.set $t0
-      i32.const 0
-      local.tee $name.0
-      local.set $name.1
-      local.get $t0
-      call $make'1
-      local.set $name.0
-      local.set $name.1
-      local.set $t1
-      i32.const 0
-      local.tee $t0
-      local.set $t0
-      local.set $t0
-      i32.const 16
-      i32.const 1
-      call $rt:new/class-2
-      local.tee $value
-      local.get $t0
-      i32.store $heap
-      local.get $value
-      local.get $t1
-      i32.store $heap offset=4
-      local.get $value
-      local.get $name.1
-      i32.store $heap offset=8
-      local.get $value
-      local.get $name.0
-      i32.store $heap offset=12
-      i32.const 0
-      local.tee $t0
-      local.tee $t1
-      local.tee $name.1
-      local.set $name.0
+    local.get $name.0
+    local.get $name.1
+    call $make'1
+    local.set $name.0
+    local.set $name.1
+    local.set $t0
+    local.set $t1
+    i32.const 16
+    i32.const 1
+    call $rt:new/class-2
+    local.tee $t2
+    local.get $t1
+    i32.store $heap
+    local.get $t2
+    local.get $t0
+    i32.store $heap offset=4
+    local.get $t2
+    local.get $name.1
+    i32.store $heap offset=8
+    local.get $t2
+    local.get $name.0
+    i32.store $heap offset=12
     ;; 26 |     describe(&value)
-      local.get $value
-      drop
-      i32.const 1
-      local.set $name.0
+    local.get $t2
+    drop
+    i32.const 1
+    local.set $name.0
     ;; 25 |     let value = make!(name)
-      i32.const 0
-      local.set $name.1
-      local.get $value
-      call $rt:release_known
-      i32.const 0
-      local.set $value
-    end
+    local.get $t2
+    call $rt:release_known
     local.get $name.0
   )
   (func $show.poll (param $t0 i32) (result i32 i32) (local $t1 i32) (local $t2 i32)
@@ -116,7 +97,7 @@
     i32.const 1
     local.get $t2
   )
-  (func $show.drop (param $t0 i32) (local $t1 i32)
+  (func $show.drop (param $t0 i32)
     ;; 25 |     let value = make!(name)
     local.get $t0
     i32.load $heap offset=12
@@ -126,14 +107,7 @@
     if
       local.get $t0
       i32.load $heap offset=24
-      local.get $t0
-      i32.load $heap offset=28
-      local.set $t1
       call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t1
     end
     local.get $t0
     i32.load $heap offset=16

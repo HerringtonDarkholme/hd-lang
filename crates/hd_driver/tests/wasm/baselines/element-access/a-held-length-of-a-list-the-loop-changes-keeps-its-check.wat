@@ -5,12 +5,10 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $shrink (param $xs i32) (local $size i32)
     ;; 22 |     _ := xs.pop()
-    block
-      local.get $xs
-      i32.load $heap offset=8
-      local.tee $size
-      i32.eqz
-      br_if 0
+    local.get $xs
+    i32.load $heap offset=8
+    local.tee $size
+    if
       local.get $xs
       local.get $size
       i32.const 1
@@ -27,13 +25,11 @@
     local.get $xs
     i32.load $heap
     local.set $t0
-    block
-      loop
-        local.get $i
-        local.get $size'1
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $size'1
+      i32.lt_u
+      if
     ;; 16 |         total += usize(xs[i])
         local.get $i
         local.get $xs
@@ -51,28 +47,26 @@
         i32.add
         local.set $total
     ;; 17 |         _ := xs.pop()
-        block
-          local.get $xs
-          i32.load $heap offset=8
-          local.tee $size'2
-          i32.eqz
-          br_if 0
+        local.get $xs
+        i32.load $heap offset=8
+        local.tee $size'2
+        if
           local.get $xs
           local.get $size'2
           i32.const 1
           i32.sub
           i32.store $heap offset=8
-        end
     ;; 18 |         i += 1
+        end
         local.get $i
         i32.const 1
         i32.add
         local.set $i
     ;; 15 |     while i < size:
-        br 0
+        br 1
+    ;; 12 |     let i: usize = 0
       end
     end
-    ;; 19 |     total
     local.get $total
   )
   (func $lent (param $xs i32) (result i32) (local $i i32) (local $total i32) (local $size'1 i32) (local $t0 i32) (local $size'2 i32)
@@ -84,13 +78,11 @@
     local.get $xs
     i32.load $heap
     local.set $t0
-    block
-      loop
-        local.get $i
-        local.get $size'1
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $size'1
+      i32.lt_u
+      if
     ;; 29 |         total += usize(xs[i])
         local.get $i
         local.get $xs
@@ -108,47 +100,39 @@
         i32.add
         local.set $total
     ;; 30 |         shrink(xs)
-        block
-          block
-            local.get $xs
-            i32.load $heap offset=8
-            local.tee $size'2
-            i32.eqz
-            br_if 1
-            local.get $xs
-            local.get $size'2
-            i32.const 1
-            i32.sub
-            i32.store $heap offset=8
-            br 1
-          end
-        end
+        local.get $xs
+        i32.load $heap offset=8
+        local.tee $size'2
+        if
+          local.get $xs
+          local.get $size'2
+          i32.const 1
+          i32.sub
+          i32.store $heap offset=8
     ;; 31 |         i += 1
+        end
         local.get $i
         i32.const 1
         i32.add
         local.set $i
     ;; 28 |     while i < size:
-        br 0
+        br 1
+    ;; 25 |     let i: usize = 0
       end
     end
-    ;; 32 |     total
     local.get $total
   )
-  (func $through (param $h i32) (result i32) (local $i i32) (local $total i32) (local $size i32) (local $alignment i32) (local $t0 i32)
-    ;; 35 |     r := h
-    local.get $h
+  (func $through (param $h i32) (result i32) (local $i i32) (local $total i32) (local $size i32) (local $t0 i32) (local $t1 i32)
     ;; 38 |     size := r.items.len()
+    local.get $h
     i32.load $heap offset=8
     local.set $size
     ;; 39 |     while i < size:
-    block
-      loop
-        local.get $i
-        local.get $size
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $size
+      i32.lt_u
+      if
     ;; 40 |         total += usize(r.items[i])
         local.get $i
         local.get $h
@@ -167,19 +151,12 @@
         i32.add
         local.set $total
     ;; 41 |         r.items = []
-        i32.const 1
-        local.set $alignment
-        block
-          block
-            br 1
-          end
-        end
         local.get $h
         i32.load $heap
         local.get $h
         i32.load $heap offset=4
         local.get $h
-        local.get $alignment
+        i32.const 1
         i32.store $heap
         local.get $h
         i32.const 0
@@ -187,12 +164,12 @@
         local.get $h
         i32.const 0
         i32.store $heap offset=8
-        local.set $alignment
         local.set $t0
-        local.get $alignment
+        local.set $t1
+        local.get $t0
         if
+          local.get $t1
           local.get $t0
-          local.get $alignment
           call $free_room
         end
     ;; 42 |         i += 1
@@ -201,10 +178,10 @@
         i32.add
         local.set $i
     ;; 39 |     while i < size:
-        br 0
+        br 1
+    ;; 35 |     r := h
       end
     end
-    ;; 43 |     total
     local.get $total
   )
 )

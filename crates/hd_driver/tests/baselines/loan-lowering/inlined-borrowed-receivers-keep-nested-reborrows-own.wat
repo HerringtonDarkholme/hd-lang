@@ -3,64 +3,54 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Cell.tick" (param $self i32) (param $amount i32) (local $t0 i64) (local $t1 i32)
+  (func $"impl Cell.tick" (param $self i32) (param $amount i32) (local $t0 i64)
     ;; 14 |         self.value += amount
-    block
-      local.get $self
-      i32.load $heap
-      i64.extend_i32_u
-      local.get $amount
-      i64.extend_i32_u
-      i64.add
-      local.tee $t0
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t0
-      i32.wrap_i64
-      local.set $amount
-      local.get $self
-      i32.load $heap
-      local.set $t1
-      local.get $self
-      local.get $amount
-      i32.store $heap
+    local.get $self
+    i32.load $heap
+    i64.extend_i32_u
+    local.get $amount
+    i64.extend_i32_u
+    i64.add
+    local.tee $t0
+    i32.wrap_i64
+    local.tee $amount
+    i64.extend_i32_u
+    local.get $t0
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
     end
+    local.get $self
+    local.get $amount
+    i32.store $heap
   )
 )
 == @build: checked
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $"impl Cell.tick" (param $self i32) (param $amount i32) (local $t0 i64) (local $t1 i32)
+  (func $"impl Cell.tick" (param $self i32) (param $amount i32) (local $t0 i64)
     ;; 14 |         self.value += amount
-    block
-      local.get $self
-      i32.load $heap
-      i64.extend_i32_u
-      local.get $amount
-      i64.extend_i32_u
-      i64.add
-      local.tee $t0
-      i64.const 4294967295
-      i64.gt_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t0
-      i32.wrap_i64
-      local.set $amount
-      local.get $self
-      i32.load $heap
-      local.set $t1
-      local.get $self
-      local.get $amount
-      i32.store $heap
+    local.get $self
+    i32.load $heap
+    i64.extend_i32_u
+    local.get $amount
+    i64.extend_i32_u
+    i64.add
+    local.tee $t0
+    i32.wrap_i64
+    local.tee $amount
+    i64.extend_i32_u
+    local.get $t0
+    i64.ne
+    if
+      call $rt:panic
+      unreachable
     end
+    local.get $self
+    local.get $amount
+    i32.store $heap
   )
 )
 == @build: release

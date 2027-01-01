@@ -8,25 +8,22 @@
     local.get $items
     i32.load $heap
     local.set $t0
-    block
-      loop
-        local.get $start
-        i32.eqz
-        br_if 1
+    loop
+      local.get $start
+      if
     ;; 10 |         _ := items.pop()
-        block
-          local.get $items
-          i32.load $heap offset=8
-          local.tee $size
-          i32.eqz
-          br_if 0
+        local.get $items
+        i32.load $heap offset=8
+        local.tee $size
+        if
           local.get $items
           local.get $size
           i32.const 1
           i32.sub
           i32.store $heap offset=8
-        end
     ;; 11 |         items[j] = items[j - 1]
+        end
+        local.get $start
         local.get $start
         i32.const 1
         i32.sub
@@ -45,7 +42,6 @@
         i32.add
         i32.load $heap
         local.set $size
-        local.get $start
         local.get $items
         i32.load $heap offset=8
         i32.ge_u
@@ -66,7 +62,7 @@
         i32.sub
         local.set $start
     ;; 9 |     while j > 0:
-        br 0
+        br 1
       end
     end
   )

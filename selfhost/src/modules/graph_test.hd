@@ -17,6 +17,7 @@ use pkg.resolve.use_roots.{
     UNKNOWN_ROOT,
     UseRoots,
 }
+use pkg.resolve.visible.hidden_prefix
 
 # A file and its text: `use` lines, indented ones in a `tests:` block.
 type File = (string, string)
@@ -343,6 +344,37 @@ it("a module publishes its own children alone"):
     assert(b.policy("app.report").is_empty())
     assert_equal(b.deps("app.audit"), ["app.shop"])
     assert_equal(b.policy("app.audit"), ["app.shop"])
+
+# `module.vis.parent`
+it("the module that hides a path is the one its names find"):
+    b := graph_of(
+        &[
+            ("src/lib.hd", "pub use pkg.{shop}"),
+            ("src/shop/mod.hd", "pub use pkg.shop.{cart}"),
+            ("src/shop/cart/mod.hd", "fn f"),
+            ("src/shop/cart/line.hd", "fn f"),
+            ("src/shop/ledger/mod.hd", "pub use pkg.shop.ledger.{page}"),
+            ("src/shop/ledger/page.hd", "fn f"),
+            ("src/dir/deep/x.hd", "fn f"),
+            ("tests/common.hd", "fn f"),
+        ],
+    )
+    for m in 0..b.t.modules.len():
+        path := [for s in b.t.modules[m].path.split(".") => s]
+        for importer in [
+            "",
+            "app",
+            "app.shop",
+            "app.shop.ledger.page",
+            "app.dir",
+            "app.\$tests.flow",
+        ]:
+            end := hidden_prefix(importer, &path, fn(p):
+                b.t.module(p).map(fn(k): b.g.published[k])
+            )
+            expected := end.map(fn(k): path.slice(0, k).join("."))
+            found := b.g.hidden(&b.t, importer, m).map(fn(k): b.t.modules[k].path)
+            assert_equal(found, expected)
 
 # `module.cycle.edge`
 it("a facade's own uses make no policy edge"):

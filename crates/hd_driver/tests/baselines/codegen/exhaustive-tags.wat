@@ -4,42 +4,36 @@
     ;; 23 |         .Right => 10
     i32.const 10
     i32.const 20
-    ;; 22 |     match value:
     local.get $value
-    ;; 23 |         .Right => 10
+    i32.const 0
+    i32.ne
     select
   )
   (func $partial (param $value i32) (result i32)
     ;; 28 |         .Second => 20
     i32.const 20
     i32.const 0
-    ;; 27 |     match value:
     local.get $value
-    ;; 28 |         .Second => 20
     i32.const 1
     i32.eq
     select
   )
   (func $ordinal (param $value i32) (result i32)
-    ;; 12 |     match value:
-    local.get $value
     ;; 13 |         .First => 10
+    local.get $value
     i32.const 10
     i32.mul
     i32.const 10
     i32.add
   )
   (func $optional (param $value.0 i32) (param $value.1 i32) (result i32)
-    ;; 32 |     match value:
-    block
     ;; 33 |         .Some(number) => number
-      local.get $value.0
-      i32.eqz
-      br_if 0
+    local.get $value.0
+    if (result i32)
       local.get $value.1
     ;; 32 |     match value:
-      return
+    else
+      i32.const 0
     end
-    i32.const 0
   )
 )

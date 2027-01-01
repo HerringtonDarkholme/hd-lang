@@ -20,14 +20,13 @@ use pkg.memory.reads
 use pkg.memory.verify
 use pkg.tir.body.{Body, STORED_IN}
 
-## Runs them on `b`, of which the link makes `functions`. Gives the body's facts,
-## and whether some type of it is one that no register holds.
+## Runs them on `b`, of which the link makes `functions`. Gives the body's facts.
 pub fn run(
     cx: &mut Cx,
     b: &mut Body,
     functions: &List[Convention],
     links: &Links,
-) -> Result[(Facts, bool), string]:
+) -> Result[Facts, string]:
     inputs.run(cx, b)?
     closures := borrows.run(cx, b, functions)?
     environments.run(cx, b, functions, closures)?
@@ -46,7 +45,7 @@ pub fn run(
     if blocks:
         built.run(cx, b, &f, functions)?
         f.build(&b.built)
-    .Ok((f, blocks))
+    .Ok(f)
 
 ## What is wrong with `b` after [`run`], `.None` for nothing.
 pub fn check(cx: &mut Cx, b: &Body, functions: &List[Convention], links: &Links) -> string?:
@@ -108,8 +107,7 @@ tests:
         let (mut cx, wide) = types()
         let (mut b, l, read, end) = looks(wide, fn(d, _l): d.eat(d.make(u32(STRING))))
         functions := lending(1, false)
-        let (f, blocks) = run(&mut cx, &mut b, &functions, &Links {}).unwrap()
-        assert(blocks)
+        let f = run(&mut cx, &mut b, &functions, &Links {}).unwrap()
         assert_equal(check(&mut cx, &b, &functions, &Links {}), .None)
         assert_equal(b.b[usize(read)], READ_BORROW | READ_IN_PLACE)
         assert_equal(b.tags[usize(end)], LOAN_END)

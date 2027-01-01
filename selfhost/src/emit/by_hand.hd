@@ -103,10 +103,9 @@ tests:
     it("keeps the value that a block falls out of when an arm leaves for its end"):
         for nested in [false, true]:
             code := written(u32(USIZE), fn(pool: &mut Pool): landing(nested, 7)).join(" ")
-            # The `else` arm leaves the block that the test is in, and the other
-            # value is written after that block.
-            arms := "LocalGet 0 BrIf 0 I32Const 5 Return End"
-            assert(code.contains("$arms I32Const 7 LocalSet 0 End LocalGet 0"), code)
+            # Each arm gives the local its value, and what follows reads it.
+            arms := "If I32Const 5 LocalSet 0 Else I32Const 7 LocalSet 0 End"
+            assert(code.contains("$arms LocalGet 0"), code)
 
     it("reads a field of a borrowed value from the value's own locals"):
         code := written(u32(I32), fn(pool: &mut Pool) -> Body:

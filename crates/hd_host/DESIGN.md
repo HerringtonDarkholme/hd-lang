@@ -235,8 +235,17 @@ that changes between the check and the call leads out of the grant. The host
 still has special files, whose calls may wait, and all files of Windows. A file that the
 program holds itself goes to a child process as the system's number of it in `StdioSource.id`, which
 the host opens once more before the program closes its own (`OsProcess` of
-`lib/std/process.hd`). A Wasm program has none
-of this.
+`lib/std/process.hd`). The clocks and random bytes are such calls too (`OsClock` of
+`lib/std/time.hd`, `OsRandom` of `lib/std/random.hd`): a sleep is still one of the
+host's timers, and an `Instant` has the host's start, as a server's handlers also read the
+host's clock. So is console output, if it goes to the process's own streams
+(`HostIo::process`): `OsConsole` of `lib/std/console.hd` writes what a stream takes at
+once, and the host writes the rest, so only the host waits for a full stream. An
+adapter that keeps the host's provider has it at an address (`kept` of
+`lib/std/rt/memory.hd`), not behind a counted reference. Calls that wait at once, such as
+two sleeps, would each have a loan on one object and conflict. A provider that holds a
+reference may also be in a cycle, which links the cycle collector, 10 KB, into the
+smallest program. A Wasm program has none of this.
 
 ### 17.3 The Exchange Buffer
 
@@ -388,12 +397,24 @@ the variant index and the path.
   program that imports none of the three. Code that every runtime reaches
   must take the run's `Network` and never name `ALL`; a test looks for
   TLS in the stub.
+- **The runtime without the network is static on Linux.** A release links
+  `hd-runtime-min-offline` with musl (`scripts/static-runtime.sh`): a dynamic
+  linker, glibc and `libgcc_s` are most of what a small program's start
+  takes. musl's allocator and its copies for x86-64 are slow, so the stub
+  has its own (`src/bin/static_runtime/`). Linux maps code in windows of
+  64 KiB, so the linker puts the functions that a start runs next to each
+  other, by a list that `scripts/runtime-order.ts` makes from a profile;
+  Chrome's and Android's order files do the same. A static executable opens
+  no library, so on Linux a program with a C provider has `hd-runtime`, as
+  one with the network has. `cargo install` builds all of them with the host's C
+  library.
 - **The `hd-io` runtime** is one process-wide tokio current-thread
   runtime, driven on a dedicated `hd-io` thread and started by the first
   offloaded operation (`runtime/io.rs`). A `.start` that cannot finish at
   once spawns a task there and returns its handle; the task delivers its
   result into its instance's reactor inbox (`runtime/reactor.rs`). Timers
-  and standard-input lines complete through the same inbox; a console
+  and standard-input lines complete through the same inbox, but a wait that
+  only input can end reads it on the program's own thread; a console
   write never waits (`host/output.rs` blocks until the stream takes it). One runtime per process, not one
   per worker thread, is better: a program that never offloads starts no
   thread, and workers share one I/O driver.

@@ -288,7 +288,7 @@ impl Meta {
                 items: part(&items, item, of)?.to_vec(),
             });
         }
-        if !m.native_mem && tables.iter().any(|row| row[0] & TYPED != 0) {
+        if tables.iter().any(|row| row[0] & TYPED != 0) {
             m.typed = Some(m.typed_table().ok_or_else(|| {
                 bad("a table that no call looks into is not the program's own and full")
             })?);
@@ -330,7 +330,13 @@ impl Meta {
     /// Whether an instance has the memory of another in its store. Then it has a
     /// part of its own, as they share the heap's address. A shared memory has
     /// another address in each store (`memory.rs`).
+    ///
+    /// Without a memory it is one that has another's table: each calls functions
+    /// of the other through that, which find their context where the caller's is.
     pub fn is_beside(&self) -> bool {
+        if self.native_mem {
+            return self.imported_tables > 0;
+        }
         self.memories[..self.imported_memories as usize]
             .iter()
             .any(|memory| !memory.is_shared())

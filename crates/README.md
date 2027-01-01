@@ -74,8 +74,7 @@ cargo build --bin hd --features native   # Node and native
 
 An `hd` built without the feature refuses the engine when it reads the name,
 with ``this build of hd has no native engine; rebuild with `--features
-native` ``. It never falls back to Node. `wasmtime` is another name of `native`
-on the command line and in `HD_ENGINE`.
+native` ``. It never falls back to Node.
 
 Every build that runs is tuned for the engine that runs it
 ([optimization pipelines](../docs/compiler/optimizer.md), §5): `hd run`,
@@ -393,7 +392,7 @@ the optimizer stage and the code stage. To try an edit of one, run
   front, optimizer and code stages as machine code in process
   (`hd_driver::selfhost::embedded`), as `hd` does. Without the feature they
   run on Node, which takes a tenth longer for the stage cases and 1.6 times as
-  long for a conformance sample (4 cores, 2026-12-26). The images are in
+  long for a conformance sample (4 cores). The images are in
   `target/stages/native`, with the machine code of each function. So the first
   run after an edit of one function takes 3 s more, and the first of all 13 s
   more.
@@ -415,7 +414,8 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
   compiles them with cargo's own `rustc` (`codegen/compile.rs`). It needs no
   tool beside `rustc`, so `cargo install hd-lang` has it too.
 - **The rules of Wasm hold.** A trap ends the instance with the stage's
-  message, arithmetic wraps, and an address reaches only the instance's own
+  message, by a jump past its frames (`run` in `codegen/rt.rs`), so they need no
+  unwind tables. Arithmetic wraps, and an address reaches only the instance's own
   reservation, as on `hd_engine`. `crates/hd_native/tests/instructions.rs` runs each instruction
   that the translator knows, on Node too, and compares the results; the
   translator refuses a module with any other.
@@ -433,6 +433,9 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
   holds the part of it that is the stages', and its build script gives it to
   `rustc`, so `cargo install` has it too. A `rustc` that cannot read it builds
   without it.
+- **A release copies less code** than LLVM does by itself with a profile. The
+  flags and their reasons are in `scripts/hd-profile.sh --flags`. `cargo
+  install` takes none of them, as no published crate can set them.
 - **CI's Linux tests have one too**, of an earlier commit. Twice a day, the job
   Stages' profile on `main` counts the branches of the stages alone
   (`scripts/hd-profile.sh --stages`) and keeps the result in the repository's

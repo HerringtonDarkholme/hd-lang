@@ -9,23 +9,21 @@
     i64.const 36
     local.set $t1
     ;; 23 |     for _ in 0..k:
-    block
-      i64.const 0
-      local.get $k
-      i64.ge_s
-      br_if 0
+    local.get $k
+    i64.const 0
+    i64.gt_s
+    if
       i64.const 1
       local.set $t2
     ;; 24 |         sum = sum + *user.age()
       local.get $t1
       local.set $sum
     ;; 23 |     for _ in 0..k:
-      block
-        loop
-          local.get $t2
-          local.get $k
-          i64.ge_s
-          br_if 1
+      loop
+        local.get $t2
+        local.get $k
+        i64.lt_s
+        if
           local.get $t2
           i64.const 1
           i64.add
@@ -36,7 +34,7 @@
           i64.add
           local.set $sum
     ;; 23 |     for _ in 0..k:
-          br 0
+          br 1
         end
       end
     end
@@ -47,7 +45,7 @@
       local.get $t0
       call $rt:release_ref
     end
-    ;; 25 |     sum
+    ;; 21 |     user := User { name: "ada", age: 36 }
     local.get $sum
   )
 )

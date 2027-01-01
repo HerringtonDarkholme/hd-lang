@@ -615,8 +615,6 @@ The driver's jobs:
 | Job | What the stage gives |
 | --- | --- |
 | `syntax KEY` | the file's token and tree columns |
-| `graph open`, then the files of the packages and the settings; `graph parsed`, then skims | the modules and their graph, or which files are to be parsed first (`selfhost/src/graph/open.hd`) |
-| `graph start`, then what the run has | the front half of the run: this loop does the jobs below, or has other instances do them ([docs/compiler/scheduler.md §6.2](scheduler.md#62-threads), `selfhost/src/graph/job.hd`) |
 | `parse M KEY` | whether module `M`'s file parses, which an entry under `KEY` says too |
 | `iface U` | the interface entry of unit `U` and what its uses report, told as `made`; the answer has what the loop reads of it, the read list and the digest |
 | `uses U` | what its uses report, for an interface the run reused |

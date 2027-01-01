@@ -166,8 +166,8 @@ pub struct CacheSection(crate::CacheSection);
 impl CacheSection {
     /// The entry allocation the section's bytes stay in.
     #[must_use]
-    pub fn backing(&self) -> &std::sync::Arc<[u8]> {
-        &self.0.bytes
+    pub fn backing(&self) -> &[u8] {
+        self.0.backing()
     }
 }
 

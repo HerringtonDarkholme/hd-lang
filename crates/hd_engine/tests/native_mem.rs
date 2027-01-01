@@ -543,6 +543,19 @@ fn capturing(engine: &Engine) -> hd_engine::Linker<NativeCapture> {
             },
         )
         .expect("panic import");
+    // A limit that is not `*` leaves each call to the host's provider.
+    linker
+        .func_new(
+            "hd:prim",
+            "host_scope",
+            FuncType::new(engine, [ValType::I64, ValType::I64], []),
+            |mut caller, _params, _results| {
+                caller.data_mut().reply.clear();
+                let ptr = caller.data_mut().reply.as_mut_ptr();
+                caller.set_reply(ptr, 0)
+            },
+        )
+        .expect("host_scope import");
     linker
 }
 

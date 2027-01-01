@@ -58,7 +58,7 @@
     i32.const 2
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[string]"
+    call $"println[string]"
   )
   (func $rt:entry_poll (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; (no span)

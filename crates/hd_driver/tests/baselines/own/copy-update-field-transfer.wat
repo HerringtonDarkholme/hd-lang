@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
-  (func $still_live (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $name.0 i32) (param $name.1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32)
+  (func $still_live (param $r.name.0 i32) (param $r.name.1 i32) (param $r.tags.buffer.ptr i32) (param $r.tags.buffer.capacity i32) (param $r.tags.len i32) (param $name.0 i32) (param $name.1 i32) (result i32 i32 i32 i32 i32 i32 i32 i32 i32 i32) (local $t0 i32)
     ;; 14 |     next := Rec { ...r.clone(), name }
     global.get $stack
     global.get $stack_limit
@@ -28,33 +28,33 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    local.get $t1
+    local.get $r.name.0
     i32.store $heap offset=8
     local.get $t0
-    local.get $t2
+    local.get $r.name.1
     i32.store $heap offset=12
     local.get $t0
-    local.get $t3
+    local.get $r.tags.buffer.ptr
     i32.store $heap offset=16
     local.get $t0
-    local.get $t4
+    local.get $r.tags.buffer.capacity
     i32.store $heap offset=20
     local.get $t0
-    local.get $t5
+    local.get $r.tags.len
     i32.store $heap offset=24
     local.get $t0
     i32.const 8
     i32.add
     call $"impl[T] Clone for T by Structure.clone[Rec]"
-    local.set $t1
-    local.set $t2
-    local.set $t3
+    local.set $r.name.0
+    local.set $r.name.1
+    local.set $r.tags.buffer.ptr
     drop
-    local.tee $t4
+    local.tee $r.tags.buffer.capacity
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t4
+      local.get $r.tags.buffer.capacity
       call $rt:release_ref
     end
     ;; 15 |     (r, next)
@@ -86,9 +86,9 @@
     ;; 14 |     next := Rec { ...r.clone(), name }
     local.get $name.0
     local.get $name.1
-    local.get $t3
-    local.get $t2
-    local.get $t1
+    local.get $r.tags.buffer.ptr
+    local.get $r.name.1
+    local.get $r.name.0
     local.get $t0
     i32.const 32
     i32.add
@@ -111,13 +111,13 @@
   )
   (func $replace_all (param $r.name.0 i32) (param $r.name.1 i32) (param $r.tags.buffer.ptr i32) (param $r.tags.buffer.capacity i32) (param $r.tags.len i32) (param $name.0 i32) (param $name.1 i32) (param $tags.buffer.ptr i32) (param $tags.buffer.capacity i32) (param $tags.len i32) (result i32 i32 i32 i32 i32)
     ;; 18 |     Rec { ...r, name, tags }
-    local.get $name.0
     local.get $r.name.0
     local.get $r.name.1
     local.get $r.tags.buffer.ptr
     local.get $r.tags.buffer.capacity
     local.get $r.tags.len
     call $rt:release_spilled
+    local.get $name.0
     local.get $name.1
     local.get $tags.buffer.ptr
     local.get $tags.buffer.capacity

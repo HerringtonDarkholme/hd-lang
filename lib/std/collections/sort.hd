@@ -471,8 +471,8 @@ fn drift_insert_rest[T, O < DriftOrder[T]](
 
 # The longest run that `drift_small_sort` takes, and the elements of room
 # that it uses past the run's own length.
-let SMALL: usize = 32
-let SPARE: usize = 16
+SMALL := usize(32)
+SPARE := usize(16)
 
 # Rust 1.81's `small_sort_general_with_scratch`: each half is sorted into
 # the room, its first 8 or 4 elements without a branch and the rest by

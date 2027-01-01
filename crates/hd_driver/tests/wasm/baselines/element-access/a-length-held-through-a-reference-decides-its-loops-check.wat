@@ -8,13 +8,11 @@
     i32.load $heap offset=8
     local.set $n
     ;; 31 |     while i < m:
-    block
-      loop
-        local.get $i
-        local.get $m
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $m
+      i32.lt_u
+      if
     ;; 32 |         if i < n:
         local.get $i
         local.get $n
@@ -31,11 +29,10 @@
           local.set $value
           local.get $out
           i32.load $heap offset=8
-          local.set $size
+          local.tee $size
           local.get $out
           i32.load $heap offset=4
-          local.get $size
-          i32.le_u
+          i32.ge_u
           if
             local.get $out
             i32.const 0
@@ -54,19 +51,19 @@
           i32.const 1
           i32.add
           i32.store $heap offset=8
-    ;; 32 |         if i < n:
-        end
     ;; 34 |         i += 1
+        end
         local.get $i
         i32.const 1
         i32.add
         local.set $i
     ;; 31 |     while i < m:
-        br 0
+        br 1
+    ;; 29 |     n := xs.len()
       end
     end
   )
-  (func $held_for (param $xs i32) (param $idx i32) (result i32) (local $total i32) (local $n i32) (local $t0 i32) (local $front i32)
+  (func $held_for (param $xs i32) (param $idx i32) (result i32) (local $t0 i32) (local $total i32) (local $n i32) (local $i i32)
     ;; 22 |     n := xs.len()
     local.get $xs
     i32.load $heap offset=8
@@ -74,56 +71,48 @@
     ;; 23 |     for i in idx:
     local.get $idx
     i32.load $heap
+    local.set $t0
     local.get $idx
     i32.load $heap offset=8
     local.set $idx
-    local.set $t0
     local.get $xs
     i32.load $heap
     local.set $xs
-    block
-      loop
-        block
-          block
-            local.get $idx
-            i32.eqz
-            br_if 3
-            local.get $t0
-            local.tee $front
-            i32.const 4
-            i32.add
-            local.set $t0
-            local.get $idx
-            i32.const 1
-            i32.sub
-            local.set $idx
+    loop
+      local.get $idx
+      if
+        local.get $t0
+        local.tee $i
+        i32.const 4
+        i32.add
+        local.set $t0
+        local.get $idx
+        i32.const 1
+        i32.sub
+        local.set $idx
     ;; 24 |         if *i < n:
-            local.get $front
-            i32.load $heap
-            local.get $n
-            i32.lt_u
-            if
+        local.get $i
+        i32.load $heap
+        local.get $n
+        i32.lt_u
+        if
     ;; 25 |             total += xs[*i]
-              local.get $total
-              local.get $xs
-              local.get $front
-              i32.load $heap
-              i32.const 4
-              i32.mul
-              i32.add
-              i32.load $heap
-              i32.add
-              local.set $total
-    ;; 24 |         if *i < n:
-            end
+          local.get $total
+          local.get $xs
+          local.get $i
+          i32.load $heap
+          i32.const 4
+          i32.mul
+          i32.add
+          i32.load $heap
+          i32.add
+          local.set $total
     ;; 23 |     for i in idx:
-            br 1
-          end
         end
-        br 0
+        br 1
       end
     end
-    ;; 26 |     total
+    ;; 21 |     let total = 0
     local.get $total
   )
   (func $held_while (param $xs i32) (param $m i32) (result i32) (local $total i32) (local $n i32) (local $i i32)
@@ -135,13 +124,11 @@
     local.get $xs
     i32.load $heap
     local.set $xs
-    block
-      loop
-        local.get $i
-        local.get $m
-        i32.lt_u
-        i32.eqz
-        br_if 1
+    loop
+      local.get $i
+      local.get $m
+      i32.lt_u
+      if
     ;; 15 |         if i < n:
         local.get $i
         local.get $n
@@ -157,18 +144,17 @@
           i32.load $heap
           i32.add
           local.set $total
-    ;; 15 |         if i < n:
-        end
     ;; 17 |         i += 1
+        end
         local.get $i
         i32.const 1
         i32.add
         local.set $i
     ;; 14 |     while i < m:
-        br 0
+        br 1
+    ;; 11 |     let total = 0
       end
     end
-    ;; 18 |     total
     local.get $total
   )
 )

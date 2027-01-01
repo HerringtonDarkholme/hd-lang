@@ -4,20 +4,13 @@
 ## while its body runs, so a fact that reads itself panics.
 use pkg.emit.code.{I32, I64}
 use pkg.emit.emitter.Em
-use pkg.emit.op
 use pkg.emit.own
-use pkg.emit.own.count_locals
-use pkg.emit.place.memory
 use pkg.emit.request.{CHECKED, COINDUCTIVE}
-use pkg.emit.sym.{Global, Helper, Import, Sym}
+use pkg.emit.sym.{Global, Import, Sym}
 use pkg.emit.unit.StoredBinding
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.tir.body.{KIND_FACT, KIND_HANDLE}
-use pkg.tir.count.{AT_CACHE_READ, AT_CACHE_WRITE, PART_RESULT}
-use pkg.tir.tag
 use pkg.types.wire.writer
-
-let ALL_ONES: u32 = 0xFFFF_FFFF
 
 ## Whether the function is a once-evaluated body.
 pub fn applies(em: &Em) -> bool:
@@ -30,17 +23,6 @@ pub fn note(os_memory: bool = false) -> Sym:
     let params: List[u8] = if os_memory: [I64, I64] else: [I32]
     .Import(Import { module: "hd:rt", name: "fact", params, results: [] })
 
-## The count that the globals' value takes where the body states one at
-## `where`.
-fn kept(em: &mut Em, where: u32, held: &List[u32], ret: u32) -> Result[void, string]:
-    match own.stated_reason(em, tag.RETAIN, where, PART_RESULT, 0):
-        .Some(why) =>
-            was := own.because(em, why)
-            count_locals(em, held, ret, true)?
-            own.again(em, was)
-        .None => pass
-    .Ok(())
-
 ## A checked run's teardown releases the result and clears the cell.
 pub fn note_kept(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
     if em.link.on(CHECKED):
@@ -48,68 +30,6 @@ pub fn note_kept(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, stri
         vals.push(I32)
         counted := own.counted(em, ret)?
         em.code.unit.edits.push(.Stored(em.key, StoredBinding { vals, counted, slot: .None }))
-    .Ok(())
-
-## The way in: a value already there returns, with a count of its own.
-pub fn enter(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
-    n := results.len()
-    note_kept(em, results, ret)?
-    em.code.global_get(global(em, results, n))
-    em.code.i32(1)
-    em.code.op(op.I32_EQ)
-    em.code.block(op.IF)
-    held := [for v in results => em.code.local(*v)]
-    for k in 0..n:
-        em.code.global_get(global(em, results, k))
-        em.code.set(held[k])
-    kept(em, AT_CACHE_READ, &held, ret)?
-    for l in &held:
-        em.code.get(*l)
-    em.code.op(op.RETURN)
-    em.code.op(op.END)
-    if em.b.kind != KIND_FACT:
-        return .Ok(())
-    label := em.b.label.bytes().collect::[List[u8]]()
-    len := u32(label.len())
-    em.code.string_address(label, true)
-    em.code.addr(len)
-    em.code.helper(Helper.ToBuf)
-    em.code.call(note())
-    em.code.global_get(global(em, results, n))
-    em.code.trap_if("reentrant-evaluation: the fact reads itself")
-    em.code.i32(2)
-    em.code.global_set(global(em, results, n))
-    em.forbid_by(1)
-    .Ok(())
-
-## The way out, past the one exit: the globals take a copy of the result,
-## which has its caller's count.
-pub fn leave(em: &mut Em, results: &List[u8], ret: u32) -> Result[void, string]:
-    held := [for v in results => em.code.local(*v)]
-    em.set_all(&held)
-    kept(em, AT_CACHE_WRITE, &held, ret)?
-    if em.link.cx.is_block(ret):
-        # The global names bytes that outlive the frame.
-        size := memory(em, ret)?.size
-        slot := em.code.static_slot(size, 8)
-        at := em.code.local(em.code.ptr())
-        em.code.static_addr(slot)
-        em.code.set(at)
-        em.code.copy((at, 0), (held[0], 0), size)
-        em.code.get(at)
-        em.code.global_set(global(em, results, 0))
-    else:
-        for k in 0..held.len():
-            em.code.get(held[k])
-            em.code.global_set(global(em, results, k))
-    em.code.i32(1)
-    em.code.global_set(global(em, results, held.len()))
-    if em.b.kind == KIND_FACT:
-        em.code.i32(ALL_ONES)
-        em.code.call(note())
-        em.forbid_by(ALL_ONES)
-    for l in &held:
-        em.code.get(*l)
     .Ok(())
 
 # A flag method on a call cycle (`Reentry`): a call that finds its own
@@ -134,20 +54,3 @@ pub fn flag(em: &mut Em) -> Global:
         binding := StoredBinding { vals: [I32], counted: .None, slot: .None }
         em.code.unit.edits.push(.Stored(cell, binding))
     .Storage(cell, 0, I32)
-
-pub fn enter_flagged(em: &mut Em) -> void:
-    _ := flag(em)
-    cell := evaluating(em)
-    em.name_cell(cell, "evaluating")
-    em.code.global_get(.Storage(cell, 0, I32))
-    em.code.block(op.IF)
-    em.code.i32(1)
-    em.code.op(op.RETURN)
-    em.code.op(op.END)
-    em.code.i32(1)
-    em.code.global_set(.Storage(cell, 0, I32))
-
-## At the common exit, with the result on the stack: the run is over.
-pub fn leave_flagged(em: &mut Em) -> void:
-    em.code.i32(0)
-    em.code.global_set(.Storage(evaluating(em), 0, I32))

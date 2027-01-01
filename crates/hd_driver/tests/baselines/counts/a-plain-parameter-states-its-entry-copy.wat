@@ -29,7 +29,7 @@
     local.get $env
     i32.load $heap offset=4
   )
-  (func $word (param $i i32) (result i32 i32) (local $t0 i64) (local $t1 i32) (local $t2 i32)
+  (func $word (param $i i32) (result i32 i32) (local $t1 i32) (local $result.1 i32) (local $t0 i64)
     ;; 15 |     "held$i"
     local.get $i
     i64.extend_i32_s
@@ -39,27 +39,27 @@
     i32.const 4
     local.get $i
     i32.add
-    local.tee $t1
+    local.tee $result.1
     i32.const 24 ;; &""
-    local.set $t2
+    local.set $t1
     if
-      local.get $t1
+      local.get $result.1
       i32.const 0
       call $rt:new
-      local.set $t2
+      local.set $t1
     end
-    local.get $t2
+    local.get $t1
     i32.const 1684825448
     i32.store $heap align=1
-    local.get $t2
+    local.get $t1
     i32.const 4
     local.get $t0
     local.get $i
     call $"impl StringBuilder.room_signed"
-    local.get $t2
     local.get $t1
+    local.get $result.1
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $original.0 i32) (local $original.1 i32) (local $items.buffer.ptr i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t0 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $original.1'1 i32) (local $t0 i32) (local $items.buffer.ptr'1 i32) (local $t1 i32) (local $items.buffer.ptr'2 i32) (local $items.buffer.capacity i32) (local $original.1'2 i32)
     ;; 38 |     original := word(7)
     global.get $stack
     global.get $stack_limit
@@ -78,30 +78,33 @@
     i32.const 7
     i32.const 6
     call_indirect $table0 (param i32) (result i32 i32)
-    local.set $original.1
-    local.tee $original.0
+    local.set $items.buffer.ptr'1
+    local.tee $t1
+    local.get $items.buffer.ptr'1
+    local.set $original.1'1
     ;; 39 |     println(same(original))
-    local.get $original.1
+    local.get $t1
+    local.get $items.buffer.ptr'1
     i32.const 7
     call_indirect $table0 (param i32 i32) (result i32 i32)
-    local.set $t1
-    local.tee $items.buffer.ptr
+    local.set $items.buffer.ptr'2
+    local.tee $items.buffer.capacity
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $items.buffer.ptr
+      local.get $items.buffer.capacity
       call $retain
     end
-    local.get $items.buffer.ptr
-    local.get $t1
+    local.get $items.buffer.capacity
+    local.get $items.buffer.ptr'2
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $items.buffer.ptr
+    local.get $items.buffer.capacity
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $items.buffer.ptr
+      local.get $items.buffer.capacity
       call $rt:release_ref
     end
     ;; 40 |     println(same(+7))
@@ -112,232 +115,232 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 41 |     println(keep(original)())
-    local.get $original.0
+    local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $original.0
+      local.get $t1
       call $retain
     end
-    local.get $original.0
-    local.get $original.1
+    local.get $t1
+    local.get $items.buffer.ptr'1
     i32.const 9
     call_indirect $table0 (param i32 i32) (result i32)
-    local.tee $t1
+    local.tee $items.buffer.capacity
     i32.const 0
-    local.get $t1
+    local.get $items.buffer.capacity
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32 i32)
-    local.set $items.buffer.ptr
-    local.tee $t2
-    local.get $t1
+    local.set $items.buffer.ptr'2
+    local.tee $original.1'2
+    local.get $items.buffer.capacity
     if
-      local.get $t1
+      local.get $items.buffer.capacity
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t1
+        local.get $items.buffer.capacity
         call $rt:release_known
       end
     end
-    local.get $items.buffer.ptr
+    local.get $items.buffer.ptr'2
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t2
+    local.get $original.1'2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $original.1'2
       call $rt:release_ref
     end
     ;; 42 |     call := make()
     i32.const 10
     call_indirect $table0 (result i32)
+    local.tee $original.1'2
     ;; 43 |     println(call(original))
-    local.tee $t1
-    local.get $original.0
-    local.get $original.1
-    i32.const 0
     local.get $t1
+    local.get $items.buffer.ptr'1
+    i32.const 0
+    local.get $original.1'2
     i32.load $heap
     call_indirect $table0 (param i32 i32 i32 i32) (result i32 i32)
-    local.set $items.buffer.ptr
-    local.tee $t2
-    local.get $t1
+    local.set $items.buffer.ptr'2
+    local.tee $items.buffer.capacity
+    local.get $original.1'2
     if
-      local.get $t1
+      local.get $original.1'2
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t1
+        local.get $original.1'2
         call $rt:release_known
       end
     end
-    local.get $items.buffer.ptr
+    local.get $items.buffer.ptr'2
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t2
+    local.get $items.buffer.capacity
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $items.buffer.capacity
       call $rt:release_ref
     end
     ;; 44 |     println(read(&original))
-    local.get $original.0
-    local.get $original.1
+    local.get $t1
+    local.get $items.buffer.ptr'1
     i32.const 11
     call_indirect $table0 (param i32 i32) (result i32)
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
     ;; 45 |     shared := box(Named { text: original })
-    local.get $original.0
+    local.get $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $original.0
+      local.get $t1
       call $retain
     end
     ;; 38 |     original := word(7)
     i32.const 8
     i32.const 1
     call $rt:new/class-1
-    local.tee $t1
+    local.tee $items.buffer.capacity
     ;; 45 |     shared := box(Named { text: original })
-    local.get $original.0
+    local.get $t1
     i32.store $heap
-    local.get $t1
-    local.get $original.1
+    local.get $items.buffer.capacity
+    local.get $items.buffer.ptr'1
     i32.store $heap offset=4
-    local.get $t1
     ;; 46 |     println(same(shared).text)
-    local.tee $items.buffer.ptr
+    local.get $items.buffer.capacity
     i32.const 12
     call_indirect $table0 (param i32) (result i32)
     drop
-    local.get $items.buffer.ptr
+    local.get $items.buffer.capacity
     i32.load $heap
-    local.get $items.buffer.ptr
+    local.tee $items.buffer.ptr'1
+    local.get $items.buffer.capacity
     i32.load $heap offset=4
-    local.set $items.buffer.ptr
-    local.tee $t2
+    local.set $t1
+    local.tee $items.buffer.ptr'2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $items.buffer.ptr'2
       call $retain
     end
-    local.get $t2
-    local.get $items.buffer.ptr
+    local.get $items.buffer.ptr'1
+    local.get $t1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t2
+    local.get $items.buffer.ptr'1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $items.buffer.ptr'1
       call $rt:release_ref
     end
     ;; 47 |     println(keep(shared)().text)
+    local.get $items.buffer.capacity
+    if
+      local.get $items.buffer.capacity
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $items.buffer.capacity
+        call $retain_known
+      end
+    end
+    local.get $items.buffer.capacity
+    i32.const 13
+    call_indirect $table0 (param i32) (result i32)
+    local.tee $items.buffer.ptr'1
+    i32.const 0
+    local.get $items.buffer.ptr'1
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    local.tee $t1
+    local.get $items.buffer.ptr'1
+    if
+      local.get $items.buffer.ptr'1
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      global.get $tracing
+      i32.or
+      if
+        local.get $items.buffer.ptr'1
+        call $rt:release_known
+      end
+    end
+    i32.load $heap
+    local.tee $items.buffer.ptr'1
+    local.get $t1
+    i32.load $heap offset=4
+    local.set $items.buffer.ptr'2
+    local.tee $original.1'2
+    global.get $heap_floor
+    i32.ge_u
+    if
+      local.get $original.1'2
+      call $retain
+    end
     local.get $t1
     if
       local.get $t1
       i32.const 8
       i32.sub
       i32.load $heap
+      global.get $tracing
+      i32.or
       if
         local.get $t1
-        call $retain_known
-      end
-    end
-    local.get $t1
-    i32.const 13
-    call_indirect $table0 (param i32) (result i32)
-    local.tee $items.buffer.ptr
-    i32.const 0
-    local.get $items.buffer.ptr
-    i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
-    local.tee $t2
-    local.get $items.buffer.ptr
-    if
-      local.get $items.buffer.ptr
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $items.buffer.ptr
         call $rt:release_known
       end
     end
-    local.tee $items.buffer.ptr
-    i32.load $heap
-    local.get $items.buffer.ptr
-    i32.load $heap offset=4
-    local.set $items.buffer.ptr
-    local.tee $t3
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $t3
-      call $retain
-    end
-    local.get $t2
-    if
-      local.get $t2
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $t2
-        call $rt:release_known
-      end
-    end
-    local.get $t3
-    local.get $items.buffer.ptr
+    local.get $items.buffer.ptr'1
+    local.get $items.buffer.ptr'2
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $t3
+    local.get $items.buffer.ptr'1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t3
+      local.get $items.buffer.ptr'1
       call $rt:release_ref
     end
     ;; 48 |     println(keep(+7)())
     i32.const 7
     i32.const 14
     call_indirect $table0 (param i32) (result i32)
-    local.tee $items.buffer.ptr
+    local.tee $items.buffer.ptr'1
     i32.const 0
-    local.get $items.buffer.ptr
+    local.get $items.buffer.ptr'1
     i32.load $heap
     call_indirect $table0 (param i32 i32) (result i32)
-    local.get $items.buffer.ptr
+    local.get $items.buffer.ptr'1
     if
-      local.get $items.buffer.ptr
+      local.get $items.buffer.ptr'1
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $items.buffer.ptr
+        local.get $items.buffer.ptr'1
         call $rt:release_known
       end
     end
@@ -345,49 +348,43 @@
     local.get $provider0.vtable
     call $"println[i32]"
     ;; 49 |     println(shared.text)
-    local.get $t1
+    local.get $items.buffer.capacity
     i32.load $heap
-    local.get $t1
+    local.tee $items.buffer.ptr'2
+    local.get $items.buffer.capacity
     i32.load $heap offset=4
-    local.set $items.buffer.ptr
-    local.tee $t2
+    local.set $items.buffer.ptr'1
+    local.tee $t1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $t1
       call $retain
     end
-    local.get $t2
-    local.get $items.buffer.ptr
+    local.get $items.buffer.ptr'2
+    local.get $items.buffer.ptr'1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
     ;; 50 |     let mut items = List::[i32].new()
-    local.get $t2
+    local.get $items.buffer.ptr'2
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t2
+      local.get $items.buffer.ptr'2
       call $rt:release_ref
     end
-    local.get $t1
+    local.get $items.buffer.capacity
     if
-      local.get $t1
+      local.get $items.buffer.capacity
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t1
+        local.get $items.buffer.capacity
         call $rt:release_known
-      end
-    end
-    i32.const 4
-    local.set $t1
-    block
-      block
-        br 1
       end
     end
     ;; 51 |     items.push(7)
@@ -395,9 +392,7 @@
     i64.const 0
     i64.store $heap
     local.get $t0
-    ;; 50 |     let mut items = List::[i32].new()
-    local.get $t1
-    ;; 51 |     items.push(7)
+    i32.const 4
     i32.store $heap offset=8
     local.get $t0
     i32.const 0
@@ -411,43 +406,45 @@
     i32.load $heap offset=8
     local.get $t0
     i32.load $heap offset=12
-    local.set $t1
-    local.tee $items.buffer.ptr
+    local.set $items.buffer.capacity
+    local.tee $items.buffer.ptr'1
     i32.const 7
     i32.store $heap
     ;; 52 |     println(unique(items).len())
-    local.get $items.buffer.ptr
-    local.get $t1
+    local.get $items.buffer.ptr'1
+    ;; 51 |     items.push(7)
+    local.get $items.buffer.capacity
+    ;; 52 |     println(unique(items).len())
     i32.const 1
     i32.const 16
     call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32)
+    local.set $items.buffer.ptr'1
     local.set $t1
-    local.set $items.buffer.ptr
-    local.set $t2
-    local.get $items.buffer.ptr
+    local.set $items.buffer.ptr'2
+    local.get $t1
     if
-      local.get $t2
-      local.get $items.buffer.ptr
+      local.get $items.buffer.ptr'2
+      local.get $t1
       i32.const 4
       i32.mul
       call $free_room
     end
-    local.get $t1
+    local.get $items.buffer.ptr'1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
     ;; 53 |     println(original)
-    local.get $original.0
-    local.get $original.1
+    local.tee $items.buffer.ptr'1
+    local.get $original.1'1
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    local.get $original.0
     ;; 38 |     original := word(7)
+    local.get $items.buffer.ptr'1
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $original.0
+      local.get $items.buffer.ptr'1
       call $rt:release_ref
     end
     local.get $t0
@@ -533,23 +530,20 @@
     i32.store $heap offset=4
     local.get $t0
   )
-  (func $"keep#1[string]" (param $env i32) (param $ctx i32) (result i32 i32) (local $t0 i32)
+  (func $"keep#1[string]" (param $env i32) (param $ctx i32) (result i32 i32)
     ;; 23 |     fn() -> T: value
     local.get $env
     i32.load $heap offset=4
     local.tee $ctx
     local.get $env
     i32.load $heap offset=8
-    local.set $env
-    local.tee $t0
+    local.get $ctx
     global.get $heap_floor
     i32.ge_u
     if
-      local.get $t0
+      local.get $ctx
       call $retain
     end
-    local.get $ctx
-    local.get $env
   )
   (func $make#1 (param $env i32) (param $value.0 i32) (param $value.1 i32) (param $ctx i32) (result i32 i32)
     ;; 27 |     fn(value: string) -> string: value

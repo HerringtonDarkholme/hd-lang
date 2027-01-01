@@ -1,0 +1,28 @@
+# test: min, max and clamp keep an integer of every width inside its bounds
+# Spec std/num Integer Minimum, Maximum And Clamp: std-num.integer.min, std-num.integer.max, std-num.integer.clamp, std-num.integer.bounds.widths.
+fn window(at: usize, size: usize) -> usize:
+    (at + 16).min(size)
+
+fn percent(value: i32) -> i32:
+    value.clamp(0, 100)
+
+tests:
+    use std.testing.assert_equal
+
+    it("min and max"):
+        assert_equal(window(4, 10), 10, reason="the bound is less")
+        assert_equal(window(4, 64), 20, reason="the value is less")
+        assert_equal((-5i64).min(-3), -5, reason="signed min")
+        assert_equal((-5i64).max(-3), -3, reason="signed max")
+        assert_equal(7.min(7), 7, reason="equal values")
+        let top: u64 = 18446744073709551615
+        assert_equal(top.max(1), top, reason="the top bit is not a sign")
+        assert_equal(200u8.min(100), 100, reason="u8")
+        let low: i8 = -128
+        assert_equal(low.max(127), 127, reason="i8 extremes")
+
+    it("clamp"):
+        assert_equal(percent(-1), 0, reason="below")
+        assert_equal(percent(50), 50, reason="inside")
+        assert_equal(percent(101), 100, reason="above")
+        assert_equal(300u16.clamp(7, 7), 7, reason="one value left")

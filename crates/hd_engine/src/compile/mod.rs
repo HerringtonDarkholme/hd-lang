@@ -184,12 +184,9 @@ mod builder {
         pub code: Code,
     }
 
-    /// Where the instance's part of the heap ends, which can be another place at
-    /// each call. Native OS-memory modules use positive `VmCtx` offsets (`end = 0`).
+    /// Where the instance's part is ([`layout::end`]), which can be another place
+    /// at each call.
     fn end_of(meta: &Meta) -> Result<i64> {
-        if meta.native_mem {
-            return Ok(0);
-        }
         layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))
     }
 

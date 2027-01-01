@@ -7,36 +7,33 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $reserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $capacity i32) (local $alignment i32) (local $bytes i64) (local $output.len i32) (local $t0 i32) (local $value i32) (local $output i32)
+  (func $reserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $output.buffer.ptr i32) (local $output.buffer.capacity'1 i32) (local $output.len i32) (local $t1 i32) (local $value i32) (local $t0 i32) (local $output.buffer.capacity'2 i32) (local $bytes i64)
     ;; 19 |     let mut output = List::[usize].with_capacity(count)
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 8
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 8
+    i32.const 16
     i32.sub
-    local.tee $output
+    local.tee $t0
     global.set $stack
     local.get $count
-    local.set $capacity
-    i32.const 4
-    local.set $alignment
-    block
-      local.get $capacity
-      i64.extend_i32_u
-      i64.const 4
-      i64.mul
-      local.tee $bytes
-      i64.eqz
-      if
-        br 1
-      end
+    local.set $output.buffer.capacity'1
+    local.get $count
+    i64.extend_i32_u
+    i64.const 4
+    i64.mul
+    local.tee $bytes
+    i64.eqz
+    if (result i32)
+      i32.const 4
+    else
       local.get $bytes
       i64.const 4294836224
       i64.gt_u
@@ -49,60 +46,61 @@
       i32.const 8
       i32.add
       call $alloc
-      local.tee $alignment
+      local.tee $output.buffer.capacity'2
       i32.const 1
       i32.store $heap
-      local.get $alignment
+      local.get $output.buffer.capacity'2
       i32.const 0
       i32.store $heap offset=4
-      local.get $alignment
+      local.get $output.buffer.capacity'2
       i32.const 8
       i32.add
-      local.set $alignment
     end
+    local.set $output.buffer.ptr
     ;; 20 |     for index in 0..count:
-    local.get $count
-    local.set $capacity
-    block
-      loop
-        local.get $t0
-        local.get $capacity
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
+    loop
+      local.get $t1
+      local.get $count
+      i32.lt_u
+      if
+        local.get $t1
+        local.tee $output.buffer.capacity'2
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 21 |         output.push(transform(index))
         local.get $transform
-        local.get $value
+        local.get $output.buffer.capacity'2
         i32.const 0
         local.get $transform
         i32.load $heap
         call_indirect $table0 (param i32 i32 i32) (result i32)
         local.set $value
-        local.get $count
         local.get $output.len
-        i32.le_u
+        local.get $output.buffer.capacity'1
+        i32.ge_u
         if
-          local.get $output
-          local.get $alignment
-          i32.store $heap
-          local.get $output
-          local.get $count
-          i32.store $heap offset=4
-          local.get $output
+          local.get $t0
+          local.get $output.buffer.ptr
+          i32.store $heap offset=8
+          local.get $t0
+          local.get $output.buffer.capacity'1
+          i32.store $heap offset=12
+          local.get $t0
+          i32.const 8
+          i32.add
           i32.const 0
           call_indirect $table0 (param i32)
-          local.get $output
-          i32.load $heap
-          local.get $output
-          i32.load $heap offset=4
-          local.set $count
-          local.set $alignment
+          local.get $t0
+          i32.load $heap offset=8
+          local.get $t0
+          i32.load $heap offset=12
+          local.set $output.buffer.capacity'2
+          local.set $output.buffer.ptr
+          local.get $output.buffer.capacity'2
+          local.set $output.buffer.capacity'1
         end
-        local.get $alignment
+        local.get $output.buffer.ptr
         local.get $output.len
         i32.const 4
         i32.mul
@@ -114,83 +112,81 @@
         i32.add
         local.set $output.len
     ;; 20 |     for index in 0..count:
-        br 0
+        br 1
+    ;; 22 |     output
       end
     end
-    ;; 22 |     output
-    local.get $alignment
-    local.get $count
+    local.get $output.buffer.ptr
+    local.get $output.buffer.capacity'1
     local.get $output.len
     ;; 19 |     let mut output = List::[usize].with_capacity(count)
-    local.get $output
-    i32.const 8
+    local.get $t0
+    i32.const 16
     i32.add
     global.set $stack
   )
-  (func $unreserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $alignment i32) (local $output.buffer.capacity i32) (local $output.len i32) (local $t0 i32) (local $value i32) (local $output i32)
+  (func $unreserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $output.buffer.ptr i32) (local $output.buffer.capacity'2 i32) (local $output.len i32) (local $t1 i32) (local $value i32) (local $t0 i32) (local $output.buffer.capacity'1 i32)
     ;; 12 |     let mut output: List[usize] = []
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 8
+    i32.const 16
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 8
+    i32.const 16
     i32.sub
-    local.tee $output
+    local.tee $t0
     global.set $stack
     i32.const 4
-    local.set $alignment
-    block
-      block
-        br 1
-      end
-    end
+    local.set $output.buffer.ptr
     ;; 13 |     for index in 0..count:
-    block
-      loop
-        local.get $t0
-        local.get $count
-        i32.ge_u
-        br_if 1
-        local.get $t0
-        local.tee $value
+    loop
+      local.get $t1
+      local.get $count
+      i32.lt_u
+      if
+        local.get $t1
+        local.tee $output.buffer.capacity'1
         i32.const 1
         i32.add
-        local.set $t0
+        local.set $t1
     ;; 14 |         output.push(transform(index))
         local.get $transform
-        local.get $value
+        local.get $output.buffer.capacity'1
         i32.const 0
         local.get $transform
         i32.load $heap
         call_indirect $table0 (param i32 i32 i32) (result i32)
         local.set $value
-        local.get $output.buffer.capacity
         local.get $output.len
-        i32.le_u
+        local.get $output.buffer.capacity'2
+        i32.ge_u
         if
-          local.get $output
-          local.get $alignment
-          i32.store $heap
-          local.get $output
-          local.get $output.buffer.capacity
-          i32.store $heap offset=4
-          local.get $output
+          local.get $t0
+          local.get $output.buffer.ptr
+          i32.store $heap offset=8
+          local.get $t0
+          local.get $output.buffer.capacity'2
+          i32.store $heap offset=12
+          local.get $t0
+          i32.const 8
+          i32.add
           i32.const 0
           call_indirect $table0 (param i32)
-          local.get $output
-          i32.load $heap
-          local.get $output
-          i32.load $heap offset=4
-          local.set $output.buffer.capacity
-          local.set $alignment
+          local.get $t0
+          i32.load $heap offset=8
+          local.get $t0
+          i32.load $heap offset=12
+          local.set $output.buffer.capacity'1
+          local.set $output.buffer.ptr
+          local.get $output.buffer.capacity'1
+          local.set $output.buffer.capacity'2
         end
-        local.get $alignment
+        local.get $output.buffer.ptr
         local.get $output.len
         i32.const 4
         i32.mul
@@ -202,16 +198,16 @@
         i32.add
         local.set $output.len
     ;; 13 |     for index in 0..count:
-        br 0
+        br 1
+    ;; 15 |     output
       end
     end
-    ;; 15 |     output
-    local.get $alignment
-    local.get $output.buffer.capacity
+    local.get $output.buffer.ptr
+    local.get $output.buffer.capacity'2
     local.get $output.len
     ;; 12 |     let mut output: List[usize] = []
-    local.get $output
-    i32.const 8
+    local.get $t0
+    i32.const 16
     i32.add
     global.set $stack
   )

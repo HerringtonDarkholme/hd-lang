@@ -53,6 +53,7 @@ use std.meta.inline
 # each marker to functions (r-expr.literal-fn.fn-only).
 use std.meta.annotate
 use std.hash.Hash
+use std.iter.Rev
 use std.num.{Num, Integer, Float}
 use std.meta.{Structure, Source, Variant, Field, Members, Key, fills_defaults}
 use std.rt.{panic_with}
@@ -671,6 +672,17 @@ impl[T < Integer] Range[T]:
     ##
     pub fn step_by(self, step: usize) -> RangeStepBy[T]:
         self.into_iter().step_by(step)
+
+    ## Yields the range's integers from the last down to the start.
+    ##
+    ## # Examples
+    ##
+    ## ```hd
+    ## assert_equal([for i in (0..3).rev() => i], [2, 1, 0])
+    ## ```
+    @inline
+    pub fn rev(self) -> Rev[RangeIter[T], T]:
+        self.into_iter().rev()
 
 impl[T < Integer] RangeIter[T]:
     # Count the last reachable offset before adding one. Even the

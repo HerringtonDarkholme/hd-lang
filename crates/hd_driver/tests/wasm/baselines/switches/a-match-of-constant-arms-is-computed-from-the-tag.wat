@@ -3,59 +3,50 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $warm (param $c i32) (result i32)
     ;; 38 |         .Red => true
-    i32.const 49
-    ;; 37 |     match c:
+    i64.const 49
     local.get $c
-    ;; 38 |         .Red => true
-    i32.shr_u
+    i64.extend_i32_u
+    i64.shr_u
+    i32.wrap_i64
     i32.const 1
     i32.and
   )
   (func $sign (param $o i32) (result i32)
-    ;; 31 |     match o:
-    local.get $o
     ;; 32 |         .Less => -1
+    local.get $o
     i32.const -1
     i32.add
   )
   (func $less (param $o i32) (result i32)
-    ;; 26 |     match o:
-    local.get $o
     ;; 27 |         .Less => true
+    local.get $o
     i32.eqz
   )
   (func $cool (param $c i32) (result i32)
-    ;; 46 |     match c:
-    local.get $c
     ;; 47 |         .Green => true
+    local.get $c
     i32.eqz
     i32.eqz
   )
   (func $below (param $a i64) (param $b i64) (result i32)
-    ;; 75 |     match a.cmp(&b):
-    local.get $a
-    ;; 76 |         .Less => true
-    local.get $b
     ;; 77 |         _ => false
+    local.get $a
+    local.get $b
     i64.lt_s
   )
   (func $corners (param $s i32) (result i32)
     ;; 69 |     match s:
     local.get $s
-    ;; 70 |         .Dot => 0
     i32.load $heap
-    ;; 69 |     match s:
-    i32.const 1
-    i32.shl
+    i32.const 2
+    i32.mul
   )
   (func $code (param $c i32) (result i32)
     ;; 61 |         .Red => 7
     i64.const 1958556009223
-    ;; 60 |     match c:
     local.get $c
-    ;; 61 |         .Red => 7
-    i32.const 3
-    i32.shl
+    i32.const 8
+    i32.mul
     i64.extend_i32_u
     i64.shr_u
     i32.wrap_i64
@@ -66,9 +57,7 @@
     ;; 54 |         .Red => 5
     i64.const 5
     i64.const 11
-    ;; 53 |     match c:
     local.get $c
-    ;; 54 |         .Red => 5
     i32.const 3
     i32.lt_u
     select

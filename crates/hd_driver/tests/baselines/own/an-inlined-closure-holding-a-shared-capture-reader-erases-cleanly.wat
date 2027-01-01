@@ -24,7 +24,7 @@
     call $"println[usize]"
   )
   (func $main#8 (param $env i32) (param $value i32) (param $ctx i32) (result i32)
-    ;; 31 |             total += read()
+    ;; 26 |     looped := fn(mut value: usize) -> usize:
     i32.const 3
   )
 )

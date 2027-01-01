@@ -53,6 +53,9 @@ pub struct Kept:
     pub given: List[u32] = []
     ## The slots that no wait comes after.
     pub last: List[u32] = []
+    ## The arguments that say where a call's result goes: nothing that it gives leads
+    ## there.
+    pub rooms: List[u32] = []
     ## Whether a call may write one argument to where another leads.
     pub stores: bool = false
     ## The end of the frame's places.
@@ -240,6 +243,10 @@ fn vars_past(
 # might (`Kept.stores`).
 fn slots_past(f: &Func, k: &Kept, past: &Past) -> List[bool]:
     n := f.op.len()
+    let mut apart: List[bool] = List::filled(if k.stores: 0 else: n, false)
+    if !k.stores:
+        for v in &k.rooms:
+            apart[usize(*v)] = true
     let mut s = Sets { up: [for v in 0..n + f.vars.len() => u32(v)] }
     # The last call and its first argument that may be an address.
     let call: usize? = .None
@@ -289,6 +296,8 @@ fn slots_past(f: &Func, k: &Kept, past: &Past) -> List[bool]:
         for at in from..to:
             v := usize(f.args[at])
             if !carries(f.ty[v]) || f.op[v] == .Const || f.op[v] == .Heap:
+                continue
+            if calls && apart.get(v).unwrap_or(false):
                 continue
             match first:
                 .Some(x) if !calls || k.stores || x == i => s.join(x, v)

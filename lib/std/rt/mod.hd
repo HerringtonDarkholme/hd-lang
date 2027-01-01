@@ -47,6 +47,7 @@ pub use std.rt.hash.{FoldHasher, hash_key}
 pub use std.rt.memory.{
     AsSpan,
     Buffer,
+    Kept,
     Ptr,
     Run,
     address_of,
@@ -81,6 +82,7 @@ pub use std.rt.memory.{
     fill,
     free_room,
     is_copy,
+    kept,
     load_u16,
     load_u32,
     load_u64,
@@ -116,6 +118,7 @@ pub use std.rt.thread.{
     take,
     wait,
 }
+pub use std.rt.sys.{host_scope, process_id, running_time, wall_time}
 pub use std.rt.wait.{WaitCell, idle_hook, wait_cell, wait_signal}
 # The inline and cold decorators, which std.meta re-exports.
 pub use std.rt.hint.{InlineHint, inline, Cold, cold}

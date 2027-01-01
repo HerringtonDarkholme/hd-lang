@@ -4,8 +4,7 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $unary_test (param $items i32) (param $again i32) (param $key i32) (result i32) (local $total i32) (local $t0 i32)
     ;; ...
-    block
-      ;; ...
+    if
     ;; 17 |         total += items[key]
       local.get $key
       local.get $t0
@@ -20,12 +19,12 @@
       i32.mul
       i32.add
       i32.load $heap
-      local.tee $total
-      local.set $items
+      local.tee $items
+      local.set $total
       ;; ...
-      block
-        loop
-          ;; ...
+      loop
+        ;; ...
+        if
           local.get $total
           local.get $items
           i32.add

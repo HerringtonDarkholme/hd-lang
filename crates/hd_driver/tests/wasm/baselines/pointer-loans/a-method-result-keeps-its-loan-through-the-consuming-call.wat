@@ -7,122 +7,35 @@
   (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
+  (func $probe (param $p i32) (param $alias'2 i32) (result i32 i32) (local $alias'1 i32) (local $t0 i32) (local $t1 i32)
     ;; 24 |     observe(p.items.at(0), alias)
-    block
-      local.get $p
-      i32.const 4
-      i32.sub
-      local.get $p
-      local.set $t0
-      local.get $t1
-      if
-        local.get $t1
-        i32.load $heap
-        local.tee $t2
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t1
-          call $loan_unshare
-        else
-          local.get $t1
-          local.get $t2
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-        local.get $t3
-        i32.const 65536
-        i32.sub
-        local.set $t3
-      end
-      local.tee $t1
+    local.get $p
+    i32.const 4
+    i32.sub
+    local.set $alias'1
+    i32.const 0
+    if
+      local.get $t0
       i32.load $heap
-      local.tee $t2
+      local.tee $t1
       i32.const 2031616
       i32.and
       i32.const 2031616
       i32.eq
       if
-        local.get $t1
-        call $loan_share
+        local.get $t0
+        call $loan_unshare
       else
+        local.get $t0
         local.get $t1
-        local.get $t2
-        i32.const 65536
-        i32.add
-        i32.store $heap
-      end
-      local.get $t3
-      i32.const 65536
-      i32.add
-      local.set $t3
-      local.get $t0
-      i32.const 0
-      call $"impl Slots.at"
-      local.set $t2
-      i32.const 0
-      local.set $t0
-      local.get $alias
-      local.set $t0
-      i32.const 0
-      local.set $alias
-      local.get $t2
-      local.get $t0
-      call $observe
-      local.set $alias
-      local.get $t1
-      if
-        local.get $t1
-        i32.load $heap
-        local.tee $t2
-        i32.const 2031616
-        i32.and
-        i32.const 2031616
-        i32.eq
-        if
-          local.get $t1
-          call $loan_unshare
-        else
-          local.get $t1
-          local.get $t2
-          i32.const 65536
-          i32.sub
-          i32.store $heap
-        end
-        local.get $t3
         i32.const 65536
         i32.sub
-        local.set $t3
-        i32.const 0
-        local.set $t1
+        i32.store $heap
       end
-      i32.const 0
-      local.set $t2
-      local.get $p
-      call $rt:release_known
-      local.set $p
     end
-    local.get $p
-    local.get $alias
-  )
-)
-== @build: release
-(module
-  (import "fixture" "loan_share" (func $loan_share (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
-  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
-  (import "fixture" "heap" (memory $heap 1))
-  (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
-    ;; 24 |     observe(p.items.at(0), alias)
-    local.get $p
-    i32.const 4
-    i32.sub
-    local.tee $t0
+    local.get $alias'1
+    local.set $t0
+    local.get $alias'1
     i32.load $heap
     local.tee $t1
     i32.const 2031616
@@ -130,29 +43,26 @@
     i32.const 2031616
     i32.eq
     if
-      local.get $t0
+      local.get $alias'1
       call $loan_share
     else
-      local.get $t0
+      local.get $alias'1
       local.get $t1
       i32.const 65536
       i32.add
       i32.store $heap
     end
+    local.get $alias'2
+    local.set $alias'1
     i32.const 0
+    local.set $alias'2
     local.get $p
-    i32.load $heap offset=8
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $p
-    i32.load $heap
-    local.get $alias
+    i32.const 0
+    call $"impl Slots.at"
+    local.get $alias'1
     call $observe
-    local.set $p
-    local.set $alias
+    local.set $alias'1
+    local.set $alias'2
     local.get $t0
     if
       local.get $t0
@@ -168,6 +78,79 @@
       else
         local.get $t0
         local.get $t1
+        i32.const 65536
+        i32.sub
+        i32.store $heap
+      end
+      i32.const 0
+      local.set $t0
+    end
+    local.get $p
+    call $rt:release_known
+    local.get $alias'2
+    local.get $alias'1
+  )
+)
+== @build: release
+(module
+  (import "fixture" "loan_share" (func $loan_share (param i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "observe" (func $observe (param i32 i32) (result i32 i32)))
+  (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
+  (import "fixture" "heap" (memory $heap 1))
+  (func $probe (param $p i32) (param $alias i32) (result i32 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32)
+    ;; 24 |     observe(p.items.at(0), alias)
+    local.get $p
+    i32.const 4
+    i32.sub
+    local.tee $t0
+    local.set $t1
+    local.get $t0
+    i32.load $heap
+    local.tee $t2
+    i32.const 2031616
+    i32.and
+    i32.const 2031616
+    i32.eq
+    if
+      local.get $t0
+      call $loan_share
+    else
+      local.get $t0
+      local.get $t2
+      i32.const 65536
+      i32.add
+      i32.store $heap
+    end
+    local.get $p
+    i32.load $heap offset=8
+    i32.const 0
+    i32.le_u
+    if
+      call $rt:panic
+      unreachable
+    end
+    local.get $p
+    i32.load $heap
+    local.get $alias
+    call $observe
+    local.set $p
+    local.set $alias
+    local.get $t1
+    if
+      local.get $t1
+      i32.load $heap
+      local.tee $t0
+      i32.const 2031616
+      i32.and
+      i32.const 2031616
+      i32.eq
+      if
+        local.get $t1
+        call $loan_unshare
+      else
+        local.get $t1
+        local.get $t0
         i32.const 65536
         i32.sub
         i32.store $heap

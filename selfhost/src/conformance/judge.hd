@@ -593,7 +593,10 @@ impl Judge:
         theirs := match outcomes(node):
             .Ok(theirs) => theirs
             .Err(why) => return .Err(crash("Node test protocol: $why"))
-        same := [for i in 0..min(ours.len(), theirs.len()) if self.same_outcome(&ours[i], &theirs[i]) => i].len()
+        same := [for i in 0..min(ours.len(), theirs.len()) if self.same_outcome(
+            &ours[i],
+            &theirs[i],
+        ) => i].len()
         all := max(ours.len(), theirs.len())
         self.ran.counts.outcomes += all
         self.ran.counts.same_outcomes += same

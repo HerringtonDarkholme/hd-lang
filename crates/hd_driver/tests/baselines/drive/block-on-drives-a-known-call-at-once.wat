@@ -16,11 +16,11 @@
   (import "fixture" "table0" (table $table0 11 funcref))
   (func $fetch'1 (param $key.0 i32) (param $key.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32)
     ;; 11 |     key + "?"
-    local.get $key.0
     local.get $key.1
     i32.const 1
     i32.add
     local.set $t0
+    local.get $key.0
     local.get $key.1
     local.get $t0
     i32.const 0
@@ -124,7 +124,7 @@
     i32.store $heap offset=28
     local.get $t0
   )
-  (func $direct (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32)
+  (func $direct (param $key.0 i32) (param $key.1 i32) (result i32)
     ;; 14 |     match block_on(fetch(key)):
     global.get $forbid
     if
@@ -137,39 +137,32 @@
     call $fetch'1
     local.set $key.0
     local.set $key.1
-    local.set $t0
-    block
-      block
-        br 1
-      end
-    end
-    local.get $t0
     i32.eqz
     if
       local.get $key.1
       call $rt:release_ref
     end
+    ;; 15 |         .Completed(value) => value.len()
     local.get $key.0
   )
-  (func $deferred (param $key.0 i32) (param $key.1 i32) (param $log i32) (result i32) (local $t1 i32) (local $t0 i32)
+  (func $deferred (param $key.0 i32) (param $key.1 i32) (param $log i32) (result i32) (local $t0 i32) (local $pending i32)
     ;; 25 |     let pending: Suspend[string] = fetch(key)
     call $rt:frame
-    local.tee $t0
+    local.tee $pending
     local.get $key.0
     i32.store $heap offset=24
-    local.get $t0
+    local.get $pending
     local.get $key.1
     i32.store $heap offset=28
-    local.get $t0
+    local.get $pending
     local.set $key.0
     ;; 26 |     log.push("constructed")
     local.get $log
     i32.load $heap offset=8
-    local.set $key.1
+    local.tee $key.1
     local.get $log
     i32.load $heap offset=4
-    local.get $key.1
-    i32.le_u
+    i32.ge_u
     if
       local.get $log
       i32.const 4
@@ -181,10 +174,10 @@
     i32.const 8
     i32.mul
     i32.add
-    local.tee $t0
+    local.tee $pending
     i32.const 565 ;; &"constructed"
     i32.store $heap
-    local.get $t0
+    local.get $pending
     i32.const 11
     i32.store $heap offset=4
     local.get $log
@@ -193,67 +186,74 @@
     i32.add
     i32.store $heap offset=8
     ;; 27 |     match block_on(pending):
+    local.get $key.0
+    local.set $pending
     global.get $forbid
     if
       call $rt:panic
       unreachable
     end
-    block
-      loop
-        local.get $key.0
-        local.get $key.0
-        i32.load $heap
-        call_indirect $table0 (param i32) (result i32 i32 i32)
-        local.set $key.1
-        local.set $log
-        br_if 1
+    loop
+      local.get $pending
+      local.get $pending
+      i32.load $heap
+      call_indirect $table0 (param i32) (result i32 i32 i32)
+      local.set $key.0
+      local.set $key.1
+      local.get $key.0
+      local.set $log
+      i32.eqz
+      if
+        i32.const 1
+        local.set $t0
         global.get $rewake
         if
           i32.const 0
           global.set $rewake
-          i32.const 1
-          local.set $t1
-          br 1
+          br 2
         end
         call $hd:rt/block
         call $rt:wake_mark
-        i32.const 1
-        local.set $t1
-        br 0
+        br 1
       end
     end
-    local.get $t1
+    local.get $t0
     global.get $rewake
     i32.or
     global.set $rewake
-    local.get $key.0
+    i32.const 0
+    local.get $key.1
+    local.set $key.0
+    local.get $pending
     if
-      local.get $key.0
+      local.get $pending
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $key.0
+        local.get $pending
         call $rt:release_known
       end
     end
-    block
-      block
-        br 1
-      end
-    end
+    ;; 28 |         .Completed(value) => value.len()
+    i32.eqz
+    if (result i32)
+      local.get $log
+    ;; 27 |     match block_on(pending):
+    else
+      i32.const 0
     ;; 25 |     let pending: Suspend[string] = fetch(key)
+    end
     i32.const 0
     i32.eqz
     if
-      local.get $log
+      local.get $key.0
       call $rt:release_ref
     end
-    local.get $key.1
   )
-  (func $stored (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32)
+  (func $stored (param $key.0 i32) (param $key.1 i32) (result i32)
     ;; 20 |     match block_on(pending):
     global.get $forbid
     if
@@ -265,22 +265,14 @@
     local.get $key.0
     local.get $key.1
     call $fetch'1
-    ;; 20 |     match block_on(pending):
     local.set $key.0
     local.set $key.1
-    local.set $t0
-    block
-      block
-        br 1
-      end
-    end
-    ;; 19 |     let pending: Suspend[string] = fetch(key)
-    local.get $t0
     i32.eqz
     if
       local.get $key.1
       call $rt:release_ref
     end
+    ;; 21 |         .Completed(value) => value.len()
     local.get $key.0
   )
 )

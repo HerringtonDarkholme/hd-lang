@@ -5,10 +5,10 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $signed (param $values i32) (param $i i32) (param $value i32) (result i32)
     ;; 8 |     values[i] = value
-    local.get $i
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -36,10 +36,10 @@
   )
   (func $unsigned (param $values i32) (param $i i32) (param $value i32) (result i32)
     ;; 12 |     values[i] = value
-    local.get $i
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -71,10 +71,10 @@
   )
   (func $floating (param $values i32) (param $i i32) (param $value f64) (result f64)
     ;; 16 |     values[i] = value
-    local.get $i
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -106,10 +106,10 @@
   )
   (func $booleans (param $values i32) (param $i i32) (param $value i32) (result i32)
     ;; 20 |     values[i] = value
-    local.get $i
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -142,10 +142,10 @@
   (import "fixture" "heap" (memory $heap 1))
   (func $signed (param $values i32) (param $i i32) (param $value i32) (result i32)
     ;; 8 |     values[i] = value
-    local.get $i
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -173,10 +173,10 @@
   )
   (func $unsigned (param $values i32) (param $i i32) (param $value i32) (result i32)
     ;; 12 |     values[i] = value
-    local.get $i
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -208,10 +208,10 @@
   )
   (func $floating (param $values i32) (param $i i32) (param $value f64) (result f64)
     ;; 16 |     values[i] = value
-    local.get $i
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable
@@ -243,10 +243,10 @@
   )
   (func $booleans (param $values i32) (param $i i32) (param $value i32) (result i32)
     ;; 20 |     values[i] = value
-    local.get $i
     local.get $values
     i32.load $heap offset=8
-    i32.ge_u
+    local.get $i
+    i32.le_u
     if
       call $rt:panic
       unreachable

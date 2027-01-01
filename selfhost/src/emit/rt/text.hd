@@ -98,17 +98,11 @@ pub fn copy_out(b: &mut Rt, at: u32, from: u32, n: u32) -> void:
         return
     b.move_(b.exchange(at), from, n)
 
-## The address of byte `at` of the host's reply.
-pub fn reply_at(b: &mut Rt, at: u32) -> u32:
-    if !b.os_memory:
-        return b.exchange(at)
-    reply := b.f.add(.ReplyPtr, .Some(.Ptr), &[])
-    b.f.add(.Offset, .Some(.Ptr), &[reply, b.long_of(at)])
-
 ## Copies `n` bytes from `at` in the exchange buffer to reference `to`.
 pub fn copy_in(b: &mut Rt, to: u32, at: u32, n: u32) -> void:
     if b.os_memory:
-        from := reply_at(b, at)
+        reply := b.f.add(.ReplyPtr, .Some(.Ptr), &[])
+        from := b.f.add(.Offset, .Some(.Ptr), &[reply, b.long_of(at)])
         _ := b.f.add(.Move, .None, &[b.address(to), from, b.long_of(n)])
         return
     b.move_(to, b.exchange(at), n)
@@ -135,25 +129,32 @@ pub fn host_prim(p: &Program, name: &string, result: u8?) -> Unit:
         .Some(v) => [v]
         .None => [ptr, ptr]
     let mut b = p.build("rt:prim/$name", [ptr, ptr], results)
-    let said: u32 = 0
     if p.os_memory:
         let gives: List[Ty] = match result:
             .Some(v) => [class_ty(v)]
             .None => []
-        got := b.import("hd:prim", name.clone(), &b.params(), &gives)
-        said = if result.is_some(): got[0] else: b.narrow(b.f.add(.ReplyLen, .Some(.I64), &[]))
-    else:
-        given := b.ask(.ToBuf, &b.params(), .I32)
-        said = b.import("hd:prim", name.clone(), &[given], &[class_ty(result.unwrap_or(I32))])[0]
+        said := b.import("hd:prim", name.clone(), &b.params(), &gives)
+        if result.is_some():
+            b.give(&said)
+            return b.finish()
+        reply_ptr := b.f.add(.ReplyPtr, .Some(.Ptr), &[])
+        reply_len := b.f.add(.ReplyLen, .Some(.I64), &[])
+        some := b.then(b.is_zero(reply_len))
+        b.give(&b.string_(&""))
+        b.place(some)
+        out := b.ask(.Str, &[reply_len], b.reference())
+        _ := b.f.add(.Move, .None, &[b.address(out), reply_ptr, reply_len])
+        b.give(&[out, reply_len])
+        return b.finish()
+    given := b.ask(.ToBuf, &b.params(), .I32)
+    said := b.import("hd:prim", name.clone(), &[given], &[class_ty(result.unwrap_or(I32))])[0]
     if result.is_some():
         b.give(&[said])
         return b.finish()
     at := b.starts(b.number(0))
     let (again, done) = (b.label(), b.label())
     b.place(again)
-    here := b.get(at)
-    from := reply_at(&mut b, here)
-    byte := b.f.add(.LoadU, .Some(.I32), &[from], size=1)
+    byte := b.f.add(.LoadU, .Some(.I32), &[b.exchange(b.get(at))], size=1)
     b.set(at, b.with(.Add, b.get(at), 1))
     b.branch(b.with(.And, byte, 0x80), again, done)
     b.place(done)

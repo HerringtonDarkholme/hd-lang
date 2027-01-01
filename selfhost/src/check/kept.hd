@@ -18,9 +18,12 @@
 ## 2. its items, in the bytes of `encode_items`: those of its test cases and the
 ##    methods that its derivations add are among them, and a callable that
 ##    writes no result or row has the one that its body gives;
-## 3. its bodies: a count, and for each its key ([`Whole.key`]), its profile's
-##    flag where it is one of a configured pair, else 0, and its bytes
-##    (`pkg.tir.wire`). None for a module with an error;
+## 3. its bodies (`pkg.tir.wire`): a count, and for each its key ([`Whole.key`]), its
+##    profile's flag where it is one of a configured pair, else 0, the hash of its
+##    TIR, and the lengths of its index and of what is before that; then the index
+##    of each, then the rest of each. None for a module with an error. A build lists
+##    the bodies of every module and reads what the indexes name, but few bodies:
+##    so it touches the start of the section alone, and the store unpacks no more;
 ## 4. its test cases, when the job asks for them, and what the entry points in
 ##    it need (`check.starts`);
 ## 5. its flow: how many statements and how many crossing closures it has,
@@ -82,7 +85,7 @@ use pkg.syntax.kind.FN_DECL
 use pkg.tir.body.{Body, KIND_DERIVE_INSTANCE, KIND_FACT, word}
 use pkg.tir.body_ids.poisoned
 use pkg.tir.verify.verify_checked
-use pkg.tir.wire.{tir_hash, write_body}
+use pkg.tir.wire.{index_start, tir_hash, write_body}
 use pkg.types.intern.{HIDDEN, NONE}
 use pkg.types.pool.POISON
 use pkg.types.wire.{Writer, table_writer, writer}
@@ -192,6 +195,8 @@ struct Whole:
     key: Hash128
     # Empty for a body with an error.
     bytes: List[u8]
+    # The hash of what is in them (`tir_hash`).
+    tir: Hash128
     framed: Framed
 
 # The profiles' flags, which the names of frames have too: bit 0 is another's.
@@ -256,8 +261,9 @@ impl Entry:
     ) -> void:
         key := self.names.paths.hash(def)
         flag := profile.map_or(0, profile_flag)
+        tir := tir_hash(&bytes)
         self.bodies.push(
-            Whole { key, bytes, framed: Framed { def, profile: flag, nodes, fallback } },
+            Whole { key, bytes, tir, framed: Framed { def, profile: flag, nodes, fallback } },
         )
 
 ## What the check gave of a module ([`module_given`]).
@@ -434,7 +440,7 @@ fn entry_sections(
         for b in &e.bodies:
             content.hash(b.key)
             content.u8(b.framed.profile)
-            content.hash(tir_hash(&b.bytes))
+            content.hash(b.tir)
             starts = starts || b.framed.def == init
     frames := if kept: frame_section(e, items) else: no_rows(2)
     bodies := if kept: body_section(&mut e.bodies) else: no_rows(1)
@@ -510,10 +516,19 @@ fn no_rows(n: usize) -> List[u8]:
 fn body_section(bodies: &mut List[Whole]) -> List[u8]:
     let mut w = writer()
     w.len(bodies.len())
-    for b in bodies:
+    for b in &*bodies:
+        start := index_start(&b.bytes)
         w.hash(b.key)
         w.u8(b.framed.profile)
-        w.take_blob(replace(&mut b.bytes, []))
+        w.hash(b.tir)
+        w.len(b.bytes.len() - start)
+        w.len(start)
+    for b in &*bodies:
+        w.raw_span(&b.bytes, index_start(&b.bytes), b.bytes.len())
+    for b in bodies:
+        start := index_start(&b.bytes)
+        w.raw_span(&b.bytes, 0, start)
+        b.bytes = []
     w.bytes
 
 fn frame_section(e: &mut Entry, items: &List[*Item]) -> List[u8]:

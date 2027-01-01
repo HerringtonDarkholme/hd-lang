@@ -28,6 +28,7 @@
     ;; 8 |     captured0 := *point
     local.get $point
     i32.load $heap
+    local.tee $point
     ;; ...
   )
 )

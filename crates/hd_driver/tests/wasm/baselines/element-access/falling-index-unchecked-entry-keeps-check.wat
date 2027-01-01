@@ -10,12 +10,11 @@
     local.get $items
     i32.load $heap
     local.set $items
-    block
-      loop
-        local.get $start
-        i32.eqz
-        br_if 1
+    loop
+      local.get $start
+      if
     ;; 8 |         items[j] = items[j - 1]
+        local.get $start
         local.get $start
         i32.const 1
         i32.sub
@@ -33,7 +32,6 @@
         i32.add
         i32.load $heap
         local.set $key
-        local.get $start
         local.get $t0
         i32.ge_u
         if
@@ -53,7 +51,7 @@
         i32.sub
         local.set $start
     ;; 7 |     while j > 0:
-        br 0
+        br 1
       end
     end
   )

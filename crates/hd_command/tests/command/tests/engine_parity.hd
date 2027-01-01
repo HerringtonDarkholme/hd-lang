@@ -334,6 +334,13 @@ it("sleeps and reads the clock", timeout=5minutes):
     ran := both!(&alone!("clock"), ["main.hd"])
     assert_equal(ran.stdout, "sleeping\ntrue\ntrue\n")
 
+it("serves the calls of one provider that wait at once", timeout=5minutes):
+    unix("it has no shell")
+    at := alone!("side_by_side")
+    ran := both!(&at, ["--cap", "Process=sh", "main.hd"])
+    exits(&ran, 0)
+    assert_equal(ran.stdout, "a\nb\ntrue\ntrue true\ntrue true\n")
+
 it("reads the lines of the console", timeout=5minutes):
     ran := both!(&alone!("input"), ["main.hd"], "one\r\ntwo\n\nlast")
     assert_equal(ran.stdout, "[one]\n[two]\n[]\n[last]\nend\nstill end\n")

@@ -8,7 +8,7 @@ use crate::call::HostFunc;
 use crate::code::Module;
 use crate::layout;
 use crate::memory::Heap;
-use crate::os::{Map, copy_fn, fill_fn, page_size, prepare_traps};
+use crate::os::{Map, Segments, copy_fn, fill_fn, page_size, prepare_traps};
 use crate::rodata::MappedRodata;
 use crate::switch::{Activation, call_host, call_host_native};
 use crate::trap::ROOM;
@@ -65,6 +65,8 @@ pub(crate) struct Core {
     /// Optional shared `.rodata` mapping passed from a parent instance to a
     /// spawned thread's store so all threads share one writable static tail.
     pub shared_rodata: Option<Arc<MappedRodata>>,
+    /// The memory that the program has from the system.
+    pub segments: Arc<Segments>,
     /// Last, as the code of the instances and what they hold are in them.
     pub heaps: Vec<Heap>,
 }
@@ -112,6 +114,9 @@ pub(crate) struct TableData {
     /// The most entries, whose room the table has from the start.
     room: u32,
     map: Map,
+    /// The context of the instance that made it (`Core::vmctxs`), which each
+    /// other one that has it shares.
+    pub context: Option<u32>,
 }
 
 /// What a table has of a function, as compiled code reads it.
@@ -143,6 +148,7 @@ impl TableData {
             length: u32::try_from(ty.minimum())?,
             room: u32::try_from(room)?,
             map,
+            context: None,
         })
     }
 
@@ -202,6 +208,7 @@ impl Core {
             stack: None,
             vmctxs: Vec::new(),
             shared_rodata: None,
+            segments: Arc::default(),
             heaps: Vec::new(),
         }
     }
@@ -242,13 +249,7 @@ impl Core {
 
     /// Takes a compact [`VmCtx`] for a native-pointer instance and writes the
     /// store's runtime slots into it (no `Heap` or `BELOW` reservation).
-    pub fn add_vmctx(
-        &mut self,
-        vmctx: VmCtx,
-        instance_id: u32,
-        records: u64,
-        rodata_base: u64,
-    ) -> Result<u32> {
+    pub fn add_vmctx(&mut self, vmctx: VmCtx) -> Result<u32> {
         vmctx.set(
             vmctx::ACTIVATION,
             std::ptr::from_mut(&mut *self.activation) as u64,
@@ -262,11 +263,8 @@ impl Core {
         vmctx.set(vmctx::RAN, 0);
         vmctx.set(vmctx::REPLY_PTR, 0);
         vmctx.set(vmctx::REPLY_LEN, 0);
-        vmctx.set(vmctx::RODATA_BASE, rodata_base);
         vmctx.set(vmctx::COPY, copy_fn());
         vmctx.set(vmctx::FILL, fill_fn());
-        vmctx.set(vmctx::INSTANCE_ID, u64::from(instance_id));
-        vmctx.set(vmctx::RECORDS, records);
         self.vmctxs.push(vmctx);
         Ok(u32::try_from(self.vmctxs.len() - 1)?)
     }
@@ -463,9 +461,10 @@ impl<T: 'static> Store<T> {
     }
 
     /// Shares an existing `.rodata` mapping (including its writable static
-    /// tail) with native-pointer instances created in this store, so spawned
+    /// tail) and the memory that the program has from the system with native-pointer instances created in this store, so spawned
     /// program threads see the same static variables as the parent thread.
     pub fn set_shared_rodata(&mut self, rodata: Arc<MappedRodata>) {
+        self.0.core.segments = Arc::clone(&rodata.segments);
         self.0.core.shared_rodata = Some(rodata);
     }
 }

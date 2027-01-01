@@ -69,7 +69,8 @@ pub struct Root['a]:
 ## whose own bodies take new providers.
 fn run_root(b: &mut Rt, p: &Program, r: &Root) -> u32:
     given := give(b, p, r.providers, r.context)
-    results := b.hold(b.call(.Inst(r.main), &given.args, &types(r.results)), r.room)
+    said := b.call_to(.Inst(r.main), &given.args, &types(r.results), r.room)
+    results := b.hold(said, r.room)
     given.release(b)
     match r.report:
         .Some(report) => return b.ask_inst(report, &results, .I32)
@@ -81,7 +82,7 @@ fn run_root(b: &mut Rt, p: &Program, r: &Root) -> u32:
             call_init(b, key, true)
             continue
         given := give(b, p, r.providers, &.None)
-        _ := b.call(.Inst(key), &given.args, &types(r.results))
+        _ := b.call_to(.Inst(key), &given.args, &types(r.results), r.room)
         given.release(b)
     b.number(0)
 
@@ -220,7 +221,7 @@ pub fn teardown(p: &Program) -> Unit:
 ## heap stay; the wake table leaks, as its frames may be gone.
 pub fn entry_reset(p: &Program) -> Unit:
     let mut b = p.build("rt:entry_reset", [], [])
-    let mut words: List[Global] = [
+    let words: List[Global] = [
         .Forbid,
         .Aband,
         .AbSeen,
@@ -231,10 +232,7 @@ pub fn entry_reset(p: &Program) -> Unit:
         .Releasing,
         .Tracing,
     ]
-    let mut addresses: List[Global] = [.Root, .WakeTab, .BlockingWakes, .Waker, .ReleaseHead]
-    if p.memory64:
-        words.push(.ReleaseTop)
-        addresses.push(.ReleaseChunk)
+    let addresses: List[Global] = [.Root, .WakeTab, .BlockingWakes, .Waker, .ReleaseHead]
     for g in &words:
         b.set_global(g.clone(), b.number(0))
     for g in &addresses:

@@ -24,6 +24,8 @@ fn spread_tuple(pair: (string, string)) -> usize:
 
 fn spread_list(xs: List[string]) -> usize:
     count(xs...)
+> app/main/spread_list
+>   release List[string] (last use)
 
 fn collect(a: string, b: string) -> usize:
     count(a, b)

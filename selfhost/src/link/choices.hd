@@ -150,7 +150,7 @@ fn mask_glues(l: &mut Linker, seen: &List[bool]) -> void:
                 .Descriptor(g, _) => _ := kept.insert(g)
                 .Glue(g) =>
                     added := flags(&f.body, k)
-                    mask := if added.is_some(): mask_of(&l.m.names[g]) else: .None
+                    mask := if added.is_some(): mask_of(&l.m.names[g], l.p.word()) else: .None
                     match mask:
                         .Some(mask) =>
                             masks[g] = mask
@@ -175,11 +175,11 @@ fn mask_glues(l: &mut Linker, seen: &List[bool]) -> void:
     }
     change(l, Edits { masks })
 
-fn mask_of(s: &Sym) -> u32?:
+fn mask_of(s: &Sym, word: u32) -> u32?:
     match s:
         .Helper(.Shaped(of)) =>
             match &*of:
-                .DropParts(leaves, parts) => drop_mask(leaves, parts)
+                .DropParts(leaves, parts) => drop_mask(leaves, parts, word)
                 _ => .None
         _ => .None
 

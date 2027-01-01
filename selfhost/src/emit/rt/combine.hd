@@ -381,11 +381,21 @@ fn all_node(p: &Program, elem: &Elem) -> Unit:
     child := task(&mut b, j.tasks, index)
     if p.counts_polls:
         b.set_global(.AllPolls, b.with(.Add, b.global(.AllPolls, .I32), 1))
-    let mut got = call_poll(&mut b, child, &tys)
+    room := match elem.leaves.first():
+        .Some(l) if l.is_block() => l.bytes
+        _ => 0
+    # One kept by address goes to its place at once where a caller says it.
+    let to: u32? = .None
+    if b.by_caller(room):
+        all := b.load(word, frame, j.results)
+        result := step(&mut b, all, index, elem.size)
+        to = .Some(b.referred(b.past(result, elem.leaves[0].offset)))
+    let mut got = call_poll(&mut b, child, &tys, room, at=to)
     waits := b.then(got.remove(0))
-    all := b.load(word, frame, j.results)
-    result := step(&mut b, all, index, elem.size)
-    b.write_leaves(result, &elem.leaves, &got)
+    if to.is_none():
+        all := b.load(word, frame, j.results)
+        result := step(&mut b, all, index, elem.size)
+        b.write_leaves(result, &elem.leaves, &got)
     settle(&mut b, &j, index, READY)
     b.jump(next)
     b.place(waits)
@@ -589,7 +599,7 @@ fn cancel_tasks(b: &mut Rt, p: &Program, skip: u32?) -> u32:
 ## task that another task cancelled cancels the race.
 fn race_poll(p: &Program, results: &List[u8], room: u32) -> Unit:
     let (area, _) = race_area(p, results, room)
-    let mut b = p.build("rt:race_poll", [p.pointer()], answer(results))
+    let mut b = p.build_to("rt:race_poll", [p.pointer()], answer(results), room)
     frame := b.param(0)
     check_poll(&mut b)
     before := guard(&mut b)
@@ -605,9 +615,14 @@ fn race_poll(p: &Program, results: &List[u8], room: u32) -> Unit:
     i := b.get(index)
     b.leave(b.pair(.LessEqualU, n, i), none)
     child := task(&mut b, F_SAVED, i)
-    let mut got = call_poll(&mut b, child, &types(results))
+    # A result kept by address goes to the frame at once where a caller says it.
+    let there: u32? = .None
+    if b.by_caller(room):
+        there = .Some(b.referred(b.past(frame, area[0].offset)))
+    let mut got = call_poll(&mut b, child, &types(results), room, at=there)
     waiting := b.then(got.remove(0))
-    b.write_leaves(frame, &area, &got)
+    if there.is_none():
+        b.write_leaves(frame, &area, &got)
     set_field(&mut b, F_STATE, 1)
     losing := cancel_tasks(&mut b, p, .Some(i))
     answer_winner(&mut b, &area, losing, before)

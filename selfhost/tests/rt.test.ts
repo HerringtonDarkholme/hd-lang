@@ -17,6 +17,7 @@ class World extends Model {
 }
 
 const ALL = ["wasm32", "wasm64", "acyclic", "threads", "checked"];
+const COLLECTED = ALL.filter((kind) => kind !== "acyclic");
 
 /** One test for each kind of program. */
 function each(name: string, kinds: string[], run: (kind: string) => void): void {
@@ -139,88 +140,123 @@ each("a long chain is freed without native recursion", ALL, (kind) => {
   world.done();
 });
 
-test("64-bit drain spills across multiple chunks and frees all chunks without leaks (wasm64)", () => {
-  const world = new World("wasm64");
+each("a drop asks std for no block", ALL, (kind) => {
+  let asked = 0;
+  const world: World = new World(kind, {
+    alloc: (count: Pointer) => (asked++, world.ptr(world.alloc(Number(count)))),
+  });
   const count = 200;
   const list = Number(world.wasm.nodes(count));
   for (let k = 0; k < count; k++) {
     let inner: Pointer = 0;
     for (let j = 0; j < 3; j++) {
-      inner = node(world, inner, world.text(`item-${k}-${j}`));
+      inner = node(world, inner, world.text(`item-${k}-${j}`), j % 2 ? CYCLIC : 0);
     }
     world.store(list + 16 + k * world.word, Number(inner));
   }
   world.view.setUint32(list + 4, count, true);
+  const before = asked;
   world.wasm.release_ref(world.ptr(list));
+  assert.equal(asked, before);
   assert.equal(world.wasm.Releasing.value, 0);
-  assert.equal(world.wasm.ReleaseHead.value, 0n);
-  assert.equal(world.wasm.ReleaseChunk.value, 0n);
   world.done();
 });
 
-test("64-bit release_push preserves high-bit 64-bit addresses past 32 GiB (wasm64)", () => {
-  const world = new World("wasm64");
-  const pushed: bigint[] = [];
-  for (let k = 0; k < 150; k++) {
-    const base =
-      k % 3 === 0
-        ? 0xffff_8000_1234_0000n
-        : k % 3 === 1
-          ? 0x8000_0000_0000_0000n
-          : 0x0000_0010_0000_0000n;
-    const addr = base + BigInt(k * 16);
-    pushed.push(addr);
-    world.wasm.release_push(addr);
-  }
-  // Walk the doubly-linked chunks from top back to bottom and check every 64-bit slot.
-  const popped: bigint[] = [];
-  let chunk = Number(world.wasm.ReleaseChunk.value);
-  let top = Number(world.wasm.ReleaseTop.value);
-  const chunks: number[] = [];
-  while (chunk !== 0) {
-    chunks.push(chunk);
-    for (let i = top - 1; i >= 0; i--) {
-      popped.push(world.view.getBigUint64(chunk + 16 + i * 8, true));
+test("a pending block's header names any block below 2^48 (wasm64)", () => {
+  const ends = [
+    0x10n,
+    0xffff_fff0n,
+    0x7_ffff_fff0n,
+    0x8_0000_0020n,
+    0x10_0000_0000n,
+    0x6000_1234_5670n,
+    0x7fff_ffff_fff0n,
+    0x8000_0000_0000n,
+    0xffff_ffff_fff0n,
+  ];
+  for (const next of ends) {
+    let made = 0n;
+    const world: World = new World("wasm64", {
+      // The last block that the drain frees leaves `made` pending.
+      free: (at: Pointer) => {
+        world.free(Number(at));
+        if (made && world.wasm.ReleaseHead.value === 0x10n) {
+          world.wasm.ReleaseHead.value = made - BigInt(HEADER);
+          made = 0n;
+        }
+      },
+    });
+    // A candidate of the collector.
+    const at = BigInt(node(world, 0, world.text("held"), CYCLIC + 0x4000_0000));
+    const head = at - BigInt(HEADER);
+    world.wasm.Releasing.value = 1;
+    world.wasm.ReleaseHead.value = next;
+    world.wasm.release_ref(at);
+    assert.equal(world.wasm.ReleaseHead.value, head);
+    // The glue and the mark of a candidate stay, and it takes part in no collection.
+    const word = world.view.getUint32(Number(head) + 4, true);
+    assert.equal(word & 0xffff, 1);
+    assert.equal(word >>> 30, 1);
+    // Bits 4 to 34, and the higher ones only of a block in another 32 GiB.
+    const low = world.view.getUint32(Number(head), true);
+    assert.equal(low & 1, next >> 35n === 0n ? 1 : 0);
+    const high = low & 1 ? 0n : BigInt((word >>> 16) & 0x1fff);
+    assert.equal((high << 35n) | (BigInt(low >>> 1) << 4n), next);
+    // The drain reads the link back, and then asks for the block it names.
+    world.wasm.Releasing.value = 0;
+    made = at;
+    const first = node(world, 0, world.text("first"));
+    if (next === 0x10n) {
+      world.wasm.release_ref(first);
+      world.done();
+    } else {
+      assert.throws(() => world.wasm.release_ref(first), WebAssembly.RuntimeError);
+      assert.equal(world.wasm.ReleaseHead.value, next);
     }
-    chunk = Number(world.view.getBigUint64(chunk, true));
-    top = 62;
   }
-  assert.equal(chunks.length, 3);
-  popped.reverse();
-  assert.deepEqual(popped, pushed);
-  for (const c of chunks) {
-    world.free(c);
-  }
-  world.wasm.ReleaseChunk.value = 0n;
-  world.wasm.ReleaseTop.value = 0;
-  world.done();
 });
 
-each(
-  "the collector's hooks run an object's glue",
-  ["wasm32", "wasm64", "threads", "checked"],
-  (kind) => {
-    const seen: number[] = [];
-    const world = new World(kind, { visit: (lhs: Pointer) => (seen.push(Number(lhs)), 1) });
-    const text = world.text("held");
-    const inner = node(world, 0, world.text("inner"));
-    const outer = node(world, inner, text, CYCLIC);
-    world.wasm.collect_all();
-    const [, ...objects] = world.log.at(-1);
-    const [trace, release, free] = objects.map((object: number) =>
-      world.wasm.table.get(world.view.getUint32(object, true)),
-    );
-    const zero = world.ptr(0);
-    trace(zero, world.ptr(Number(outer) - HEADER), zero);
-    // Tracing hands over each reference and changes no count.
-    assert.deepEqual(new Set(seen), new Set([Number(inner), Number(text[0])]));
-    assert.equal(world.count(Number(inner)), 1);
-    release(zero, inner, zero);
-    release(zero, text[0], zero);
-    free(zero, world.ptr(Number(outer) - HEADER), zero);
-    world.done();
-  },
-);
+each("a collection in a drain keeps the blocks that wait", COLLECTED, (kind) => {
+  const seen: unknown[] = [];
+  const world: World = new World(kind, {
+    collect: () => {
+      seen.push(world.wasm.Releasing.value);
+      // A drain of its own.
+      world.wasm.release_ref(node(world, 0, world.text("garbage")));
+      assert.equal(world.wasm.Releasing.value, 0);
+    },
+  });
+  const waits = node(world, 0, world.text("waits"), CYCLIC);
+  world.wasm.Releasing.value = 1;
+  world.wasm.ReleaseHead.value = world.ptr(16);
+  world.wasm.release_ref(waits);
+  world.wasm.collect_all();
+  assert.deepEqual(seen, [0]);
+  assert.equal(world.wasm.Releasing.value, 1);
+  assert.equal(Number(world.wasm.ReleaseHead.value), Number(waits) - HEADER);
+});
+
+each("the collector's hooks run an object's glue", COLLECTED, (kind) => {
+  const seen: number[] = [];
+  const world = new World(kind, { visit: (lhs: Pointer) => (seen.push(Number(lhs)), 1) });
+  const text = world.text("held");
+  const inner = node(world, 0, world.text("inner"));
+  const outer = node(world, inner, text, CYCLIC);
+  world.wasm.collect_all();
+  const [, ...objects] = world.log.at(-1);
+  const [trace, release, free] = objects.map((object: number) =>
+    world.wasm.table.get(world.view.getUint32(object, true)),
+  );
+  const zero = world.ptr(0);
+  trace(zero, world.ptr(Number(outer) - HEADER), zero);
+  // Tracing hands over each reference and changes no count.
+  assert.deepEqual(new Set(seen), new Set([Number(inner), Number(text[0])]));
+  assert.equal(world.count(Number(inner)), 1);
+  release(zero, inner, zero);
+  release(zero, text[0], zero);
+  free(zero, world.ptr(Number(outer) - HEADER), zero);
+  world.done();
+});
 
 each("lists count their elements", ALL, (kind) => {
   const world = new World(kind);

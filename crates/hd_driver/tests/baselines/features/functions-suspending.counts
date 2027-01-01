@@ -9,8 +9,8 @@ fn fetch!(key: string) -> string:
     pause!()
 > app/main/fetch
 >   release counted reference (last use)
->   release counted reference (last use)
 >   release string (last use)
+>   release counted reference (last use)
 >   release string (last use)
 > app/main/fetch
 >   release string (cancelled)
@@ -29,21 +29,21 @@ fn construct(key: string) -> usize:
 fn run_twice!(body: fn!() -> string) -> usize:
     body!().len() + body!().len()
 > app/main/run_twice
->   retain counted reference (stored)
 >   release counted reference (last use)
->   release counted reference (last use)
->   release Suspend[string] (cancelled)
->   release fn!() -> string (last use)
 >   release Suspend[string] (last use)
 >   release string (last use)
 >   retain counted reference (stored)
 >   release counted reference (last use)
+>   release Suspend[string] (last use)
+>   release fn!() -> string (last use)
+>   release string (last use)
+>   retain counted reference (stored)
+>   release counted reference (last use)
+>   release Suspend[string] (cancelled)
+>   release fn!() -> string (last use)
 >   release counted reference (last use)
 >   release fn!() -> string (cancelled)
 >   release Suspend[string] (cancelled)
->   release Suspend[string] (last use)
->   release fn!() -> string (last use)
->   release string (last use)
 > app/main/run_twice
 >   release fn!() -> string (cancelled)
 >   release counted reference (last use)
@@ -52,13 +52,18 @@ fn closure_bang!(key: string) -> usize:
     run_twice!():
 > app/main/closure_bang
 >   release counted reference (last use)
+>   release string (last use)
 >   release counted reference (last use)
 >   release string (last use)
->   release string (last use)
+> app/main/closure_bang
+>   release string (cancelled)
+>   release counted reference (last use)
         fetch!(key)
 > app/main/closure_bang
 >   retain string (stored)
+>   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 > app/main/closure_bang
 >   release string (cancelled)
@@ -69,15 +74,22 @@ fn closure_bang!(key: string) -> usize:
 > app/main/closure_bang
 >   retain counted reference (stored)
 >   retain string (stored)
-> app/main/closure_bang
->   retain counted reference (stored)
 
 fn stored!(key: string) -> usize:
     loader := fn!(k: string) -> string: fetch!(k)
 > app/main/stored
 >   release string (last use)
 > app/main/stored
+>   release string (cancelled)
+>   release counted reference (last use)
+> app/main/stored
 >   retain string (stored)
+>   retain counted reference (stored)
+>   release counted reference (last use)
+>   retain counted reference (stored)
+>   release counted reference (last use)
+> app/main/stored
+>   release string (cancelled)
 >   release counted reference (last use)
 >   release counted reference (last use)
 > app/main/stored
@@ -85,16 +97,14 @@ fn stored!(key: string) -> usize:
 > app/main/stored
 >   retain string (stored)
 >   retain counted reference (stored)
-> app/main/stored
->   retain counted reference (stored)
     loader!(key).len()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   release Suspend[string] (last use)
+>   release string (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release string (cancelled)
 >   release Suspend[string] (cancelled)
->   release Suspend[string] (last use)
->   release string (last use)
 
 # A suspension point: awaiting a suspending closure, so a caller of
 # `pause!` keeps its frame and child (#2419).
@@ -109,7 +119,7 @@ fn pause!() -> void:
 > app/main/pause
 >   release counted reference (last use)
     step!()
->   retain counted reference (stored)
 >   release counted reference (last use)
+>   retain counted reference (stored)
 >   release counted reference (last use)
 >   release Suspend[()] (cancelled)

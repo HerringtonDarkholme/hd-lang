@@ -546,7 +546,15 @@ fn starts_of(
             # A session's later module may see earlier allocations below its own.
             .HeapFloor =>
                 start.changes = false
-                start.bits = if later: 1 else: u64(m.heap_base & ~0xFFF)
+                start.bits = if l.p.os_memory:
+                    u64(STATIC_BASE) + u64(layout.bytes.len())
+                else if later:
+                    1
+                else:
+                    u64(m.heap_base & ~0xFFF)
+            .StaticData =>
+                start.changes = false
+                start.address = true
             .HeapTop => start.bits = u64(m.heap_base)
             .HeapEnd => start.bits = u64(m.pages) << 16
             .Stack => start.bits = u64(m.heap_base)
@@ -620,7 +628,8 @@ fn session_exports(
 ) -> Session:
     module := epoch.previous.as_ref().map_or(0u32, fn(p): p.modules)
     let mut added = Session { modules: module + 1, table_len: w.table_start + u32(w.slots.len()) }
-    out.push(Export { name: "hd.session.heap", kind: MEMORY, index: u32(HEAP) })
+    if !l.p.os_memory:
+        out.push(Export { name: "hd.session.heap", kind: MEMORY, index: u32(HEAP) })
     out.push(Export { name: "hd.session.table", kind: TABLE, index: 0 })
     let entries: Set[u32] = [for id in &options.entries => *id].iter().copied().collect()
     for id in defined:
@@ -910,7 +919,7 @@ fn own_data(
 # length, the slots of their functions, and the place of this one's data.
 fn continued(w: &mut Numbers, l: &Linker, previous: &Session, globals: &mut List[u32]) -> void:
     w.table_start = previous.table_len
-    w.moved = true
+    w.moved = !l.p.os_memory
     let mut functions: Map[Sym, u32] = {}
     for (sym, of) in &previous.functions:
         match l.find(&of.import()):

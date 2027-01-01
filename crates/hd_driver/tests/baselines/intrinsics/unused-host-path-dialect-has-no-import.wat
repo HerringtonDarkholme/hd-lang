@@ -16,10 +16,10 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32)
     ;; 6 |     println("unused")
-    i32.const 563 ;; &"unused"
+    i32.const 601 ;; &"unused"
     i32.const 6
     local.get $provider0
     local.get $provider0.vtable
-    return_call $"println[string]"
+    call $"println[string]"
   )
 )
