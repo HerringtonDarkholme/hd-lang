@@ -314,11 +314,12 @@ mod tests {
             std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
             std::fs::write(path, text).expect("write");
         }
-        let mut program = crate::disk::test_package(
-            &dir,
-            "locks",
+        let sources = crate::disk::DiskSources::of(
+            &dir.to_string_lossy(),
+            "src",
             &["src/host.hd".to_owned(), "src/main.hd".to_owned()],
-        )?;
+            None,
+        );
         let provider = |trait_path: &str, line| hd_project::HostProvider {
             trait_path: trait_path.to_owned(),
             path: Some("provider.mjs".to_owned()),
@@ -326,34 +327,55 @@ mod tests {
             malformed: None,
             line,
         };
-        program.host_packages[0].declarations = Some(hd_project::HostDeclarations {
-            line: 4,
-            providers: Some(vec![
-                provider("host.Compiler", 5),
-                provider("host.Launcher", 6),
-                provider("host.Page", 7),
+        let host_pkg = hd_driver::HostPackage {
+            package: 0,
+            identity: ".".to_owned(),
+            versioned_source: None,
+            declarations: Some(hd_project::HostDeclarations {
+                line: 4,
+                providers: Some(vec![
+                    provider("host.Compiler", 5),
+                    provider("host.Launcher", 6),
+                    provider("host.Page", 7),
+                ]),
+            }),
+            manifest: "hd.toml".to_owned(),
+        };
+        let packages = hd_driver::Packages {
+            host_packages: vec![host_pkg],
+            host_declaration_sources: vec![&sources],
+            grants: Some([
+                ["Args", "Clock", "Console", "pkg.host.Launcher"]
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+                Vec::new(),
             ]),
-        });
-        program.grants = Some([
-            ["Args", "Clock", "Console", "pkg.host.Launcher"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-            Vec::new(),
-        ]);
-        let engine = crate::engine::EngineKind::Native;
-        let release = hd_driver::BuildProfile::Release;
-        // Its image is made of a Wasm module, as that of `hd` itself is.
-        let pipeline = crate::Pipeline {
+            build_profile: hd_driver::BuildProfile::Release,
+            target: hd_driver::EngineTarget::Native,
+            level: hd_driver::OptLevel::Optimized,
+            // Its image is made of a Wasm module, as that of `hd` itself is.
             features: Some(hd_driver::HostTargets::fixed(
                 hd_driver::WasmFeatures::default(),
             )),
-            ..crate::Pipeline::of(engine, true)
+            ..hd_driver::Packages::default()
         };
-        let settings = (release, pipeline);
         let store = crate::disk_store();
-        let (diags, artifact) = crate::asked::build::artifact(&program, settings, None, &store)?;
-        let wasm = artifact.ok_or_else(|| format!("{diags:?}"))?.wasm;
+        let std = crate::stdlib::library()?;
+        let clock = crate::Wall(std::time::Instant::now());
+        let host = hd_driver::Host {
+            std,
+            render_tir: &[],
+            sources: &sources,
+            store: &store,
+            clock: &clock,
+            executor: crate::executor(),
+        };
+        let goal = hd_driver::Goal::Program {
+            entry: "main".to_owned(),
+        };
+        let out = hd_driver::build_packages(&host, "locks", &packages, &goal);
+        let wasm = out.wasm.ok_or_else(|| format!("{:?}", out.reports))?;
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
         let image = dir.join("locks.native");
         let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;

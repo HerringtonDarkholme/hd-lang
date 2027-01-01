@@ -5,6 +5,7 @@
 ## what the host makes of it is `host/package-providers.test.ts`.
 use pkg.cached.{CHECK, Kept, linked}
 use pkg.checked.{own_name, package}
+use pkg.report.names
 use pkg.wasm.{each_op, is_linked}
 use pkg.world.{Files, World, needing, world}
 use pkg.{checkout, exits, native, program}
@@ -169,7 +170,8 @@ it("chooses the instructions by the engine of the provider", timeout=3minutes):
         let (before, _) = manifest.split_once("\"main.Server\" = ").expect(manifest)
         given.at.write!([("hd.toml", "$before\"main.Server\" = $provider\n")])
         seen := Kept::after!(given.at.cache)
-        ran := given.at.hd!([command])
+        trace := given.at.root.join("trace.json")
+        ran := given.at.command!([command]).env("HD_TRACE", trace.to_string()).run!().expect("hd")
         # There is no such library.
         exits(&ran, if portable_code: 0 else: 101)
         checked := !given.kept!(seen.clone(), CHECK).is_empty()
@@ -184,6 +186,9 @@ it("chooses the instructions by the engine of the provider", timeout=3minutes):
             each_op(module, fn(_k, op): own = own || op.code == 0xFC16)
             assert_equal(own, !portable_code, "$command with $provider")
         assert_equal(!modules.is_empty(), links, "$command with $provider")
+        # One link gives the program for each engine.
+        made := names!(trace).filter(fn(name): name == "link: program").len()
+        assert_equal(made, if checks: 1 else: 0, "$command with $provider")
         if portable.is_empty():
             portable = modules
         else if portable_code:

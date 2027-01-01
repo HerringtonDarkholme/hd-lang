@@ -1622,7 +1622,7 @@ jobs:
           HD_STAGES: ${{ github.workspace }}/target/stages
           FULL: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           SHARED: >-
-            repl:: lsp_job:: wat:: pipeline_tests::
+            repl:: lsp_job:: wat::
           # The files of crates/hd_command/tests/command/tests that a push runs.
           SYSTEM: >-
             c_providers cache_gc check_cmd claims_concurrent deps durable_faults

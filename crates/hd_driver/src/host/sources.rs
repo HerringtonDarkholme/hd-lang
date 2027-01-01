@@ -48,6 +48,18 @@ impl SourceSet for MemSet<'_> {
         None
     }
 
+    fn partial(&self) -> bool {
+        self.base.as_set().is_some_and(SourceSet::partial)
+    }
+
+    fn has_read_errors(&self) -> bool {
+        self.base.as_set().is_some_and(SourceSet::has_read_errors)
+    }
+
+    fn read_error(&self) -> Option<String> {
+        self.base.as_set()?.read_error()
+    }
+
     fn precomputed_skim(&self, path: &str) -> Option<&[u8]> {
         (!self.files.contains_key(path))
             .then(|| self.base.as_set()?.precomputed_skim(path))

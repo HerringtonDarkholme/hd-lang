@@ -199,6 +199,7 @@ host_protocol_ops! {
         RT_CACHE_COUNT = 4,
         RT_SPAN_BEGIN = 5,
         RT_SPAN_END = 6,
+        RT_TRACE_EVENT = 7,
         // `JobSpec` payload encodings for `OP_STAGE_CALL`, `OP_PAR_MAP`, and `OP_POOL_SEND`.
         JOB_RAW = 0,
         JOB_BLOB = 1,
@@ -1064,6 +1065,20 @@ impl<'a> DriverHost<'a> {
                     return Err("a malformed RT_SPAN_END request".to_owned());
                 }
                 job.spans.pop();
+                Ok(Vec::new())
+            }
+            op::RT_TRACE_EVENT => {
+                let (cat_tag, name) = (r.u8(), r.str());
+                if !r.ok() || !r.at_end() {
+                    return Err("a malformed RT_TRACE_EVENT request".to_owned());
+                }
+                let cat = match cat_tag {
+                    0 => "phase",
+                    1 => "task",
+                    2 => "made",
+                    _ => "read",
+                };
+                drop(hd_base::trace::span(cat, || name.to_owned()));
                 Ok(Vec::new())
             }
             other => Err(format!("an unknown OP_RUNTIME sub-opcode {other}")),

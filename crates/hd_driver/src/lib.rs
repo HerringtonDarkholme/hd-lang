@@ -1603,127 +1603,73 @@ fn decode_driver_done(
     drop(front_sec);
     let _ = driver.keep.blobs.free(&[front_blob]);
 
-    let mut chunk_cases = Vec::new();
-    match r.u8() {
-        // BACK_NONE
-        0 => {}
-        // BACK_CACHED_LINK
-        1 => {
-            chunk_cases = r_u32s(&mut r);
-            let wasm_blobs = r_u32s(&mut r);
-            apply_wasms(&driver.keep.blobs, &wasm_blobs, &chunk_cases, &mut out)?;
+    let wasm_blobs = r_u32s(&mut r);
+    let chunk_cases = r_u32s(&mut r);
+    let (origins_blob, delta_blob) = (r.u32(), r.u32());
+    let notes = r_strs(&mut r);
+    let layouts_n = r.count();
+    #[cfg(feature = "fixtures")]
+    let mut layouts_out = Vec::with_capacity(layouts_n);
+    for _ in 0..layouts_n {
+        let (item, lbytes) = (r.str(), r.blob());
+        #[cfg(feature = "fixtures")]
+        if let Some(layout) = layouts::read_layout(lbytes) {
+            layouts_out.push(FixtureLayout {
+                item: item.to_owned(),
+                layout,
+            });
         }
-        // BACK_TIR_ONLY
-        2 => {
-            read_tir_texts(&mut r, &mut out.tir_text);
-        }
-        // BACK_OK
-        3 => {
-            let wasm_blobs = r_u32s(&mut r);
-            chunk_cases = r_u32s(&mut r);
-            let origins_blob = r.u32();
-            let delta_blob = r.u32();
-            let notes = r_strs(&mut r);
-            let layouts_n = r.count();
-            #[cfg(feature = "fixtures")]
-            let mut layouts_out = Vec::with_capacity(layouts_n);
-            for _ in 0..layouts_n {
-                let (item, lbytes) = (r.str(), r.blob());
-                #[cfg(feature = "fixtures")]
-                if let Some(layout) = layouts::read_layout(lbytes) {
-                    layouts_out.push(FixtureLayout {
-                        item: item.to_owned(),
-                        layout,
-                    });
-                }
-                #[cfg(not(feature = "fixtures"))]
-                let _ = (item, lbytes);
-            }
-            read_tir_texts(&mut r, &mut out.tir_text);
-            read_own_texts(&mut r, &mut out.own_text);
-            absorb_back_ok_counters(&mut r, &mut out.counters);
-            apply_wasms(&driver.keep.blobs, &wasm_blobs, &chunk_cases, &mut out)?;
-            if origins_blob != 0 {
-                let ob = driver.keep.blobs.get(origins_blob).ok()?;
-                if packages.instruction_origins {
-                    let mut or = Reader::new(ob.as_bytes());
-                    out.instruction_origins = wasm::read_origins(&mut or)?;
-                }
-                drop(ob);
-                let _ = driver.keep.blobs.free(&[origins_blob]);
-            }
-            if delta_blob != 0 {
-                let db = driver.keep.blobs.get_section(delta_blob).ok()?;
-                let delta: Arc<[u8]> = if db.range == (0..db.bytes.len()) {
-                    Arc::clone(&db.bytes)
-                } else {
-                    Arc::from(&*db)
-                };
-                drop(db);
-                let _ = driver.keep.blobs.free(&[delta_blob]);
-                out.session_added = Some(Session {
-                    linked: true,
-                    deltas: vec![delta],
-                });
-            }
-            if !notes.is_empty() || matches!(goal, Goal::Fixture { .. }) {
-                out.fixture_notes = notes;
-            }
-            #[cfg(feature = "fixtures")]
-            if !layouts_out.is_empty() || matches!(goal, Goal::Fixture { .. }) {
-                out.fixture_layouts = layouts_out;
-            }
-        }
-        // BACK_REFUSED
-        4 => {
-            let (code, msg, span) = (
-                Code::named(r.str()),
-                r.str().to_owned(),
-                read_opt_span(&mut r),
-            );
-            read_tir_texts(&mut r, &mut out.tir_text);
-            read_own_texts(&mut r, &mut out.own_text);
-            absorb_opt_counters(&mut r, &mut out.counters);
-            out.diags.error(&code, span.unwrap_or(NOWHERE), &msg);
-        }
-        // BACK_STOP
-        5 => {
-            let (stage_tag, kind_tag) = (r.u8(), r.u8());
-            let (code, msg) = (r.str().to_owned(), r.str().to_owned());
-            let (primary, layout) = (read_opt_span(&mut r), read_opt_span(&mut r));
-            read_tir_texts(&mut r, &mut out.tir_text);
-            read_own_texts(&mut r, &mut out.own_text);
-            absorb_opt_counters(&mut r, &mut out.counters);
-            let stage = match stage_tag {
-                1 => Stage::Emit,
-                2 => Stage::Link,
-                3 => Stage::PackageResult,
-                _ => Stage::Collect,
-            };
-            let mut err = match kind_tag {
-                1 => NotImplemented::new(stage, msg),
-                2 => NotImplemented::limit(stage, Code::named(&code), msg),
-                _ => NotImplemented::bug(stage, msg),
-            };
-            if let Some(span) = primary {
-                err = NotImplemented {
-                    layout_span: layout.filter(|l| *l != span),
-                    ..err.at(span)
-                };
-            }
-            let report_stage = match driver.keep.ended_by(&err) {
-                Some(true) => Some(err.stage),
-                Some(false) => None,
-                None => Some(stage),
-            };
-            if let Some(s) = report_stage {
-                diagnostics::report_stop(&mut out.diags, s, &err);
-            }
-        }
-        _ => return None,
+        #[cfg(not(feature = "fixtures"))]
+        let _ = (item, lbytes);
     }
+    read_tir_texts(&mut r, &mut out.tir_text);
+    read_own_texts(&mut r, &mut out.own_text);
+    out.diags.append(&DiagBuf::read(&mut r));
+    let linked = match r.u8() {
+        0 => false,
+        1 => {
+            absorb_opt_counters(&mut r, &mut out.counters);
+            false
+        }
+        _ => {
+            absorb_back_ok_counters(&mut r, &mut out.counters);
+            true
+        }
+    };
     if !r.ok() || !r.at_end() {
         return None;
+    }
+    apply_wasms(&driver.keep.blobs, &wasm_blobs, &chunk_cases, &mut out)?;
+    if origins_blob != 0 {
+        let ob = driver.keep.blobs.get(origins_blob).ok()?;
+        if packages.instruction_origins {
+            let mut or = Reader::new(ob.as_bytes());
+            out.instruction_origins = wasm::read_origins(&mut or)?;
+        }
+        drop(ob);
+        let _ = driver.keep.blobs.free(&[origins_blob]);
+    }
+    if delta_blob != 0 {
+        let db = driver.keep.blobs.get_section(delta_blob).ok()?;
+        let delta: Arc<[u8]> = if db.range == (0..db.bytes.len()) {
+            Arc::clone(&db.bytes)
+        } else {
+            Arc::from(&*db)
+        };
+        drop(db);
+        let _ = driver.keep.blobs.free(&[delta_blob]);
+        out.session_added = Some(Session {
+            linked: true,
+            deltas: vec![delta],
+        });
+    }
+    let fixture = linked && matches!(goal, Goal::Fixture { .. });
+    if !notes.is_empty() || fixture {
+        out.fixture_notes = notes;
+    }
+    #[cfg(feature = "fixtures")]
+    if !layouts_out.is_empty() || fixture {
+        out.fixture_layouts = layouts_out;
     }
 
     if !chunk_cases.is_empty() {
@@ -2010,14 +1956,6 @@ fn apply_wasms(
         out.wasm = Some(wasm);
     }
     Some(())
-}
-
-fn read_opt_span(r: &mut Reader<'_>) -> Option<Span> {
-    (r.u8() != 0).then(|| Span {
-        file: FileId::from_raw(r.u32()),
-        lo: r.u32(),
-        hi: r.u32(),
-    })
 }
 
 fn read_tir_texts(r: &mut Reader<'_>, into: &mut BTreeMap<String, String>) {

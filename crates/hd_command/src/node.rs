@@ -10,7 +10,7 @@ use hd_run::RunEnd;
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-#[cfg(any(all(test, unix), not(feature = "native")))]
+#[cfg(not(feature = "native"))]
 use std::sync::atomic::{AtomicU32, Ordering};
 
 #[cfg(not(feature = "native"))]
@@ -86,7 +86,7 @@ fn launcher() -> Option<String> {
 /// A directory with the host's files, removed on drop.
 pub(crate) struct Scratch(pub(crate) PathBuf);
 
-#[cfg(any(all(test, unix), not(feature = "native")))]
+#[cfg(not(feature = "native"))]
 impl Scratch {
     pub(crate) fn new() -> Result<Self, String> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -97,7 +97,6 @@ impl Scratch {
         Ok(s)
     }
 
-    #[cfg(not(feature = "native"))]
     fn write(&self, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
         let path = self.0.join(name);
         std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;

@@ -17,18 +17,9 @@ use std.collections.{Map, Set}
 use std.text.StringBuilder
 use pkg.diag.record.{Place, Report, read_reports, write_reports}
 use pkg.diag.render.push_quoted
-use pkg.diag.rows.write_row
-use pkg.diag.settled.settled
+use pkg.driver.done.{PlannedCase, goal_words, put_opt_str, reports, settle_rows, test_plan}
 use pkg.driver.host.{DriverHost, RunSet}
-use pkg.driver.run.{
-    BACK_CACHED_LINK,
-    BACK_NONE,
-    BACK_OK,
-    BACK_REFUSED,
-    BACK_STOP,
-    BACK_TIR_ONLY,
-    DRIVER_OK,
-    DriverReq,
+use pkg.driver.request.{
     F_HAS_QUERY,
     F_HAS_SESSION,
     F_SESSION_LINKED,
@@ -42,17 +33,10 @@ use pkg.driver.run.{
     REQ_GOAL_PROGRAM,
     REQ_GOAL_REPL_INPUT,
     REQ_GOAL_TESTS,
-    STAGE_EMIT,
-    STAGE_LINK,
-    STAGE_PACKAGE_RESULT,
-    STOP_KIND_BUG,
-    STOP_KIND_LIMIT,
-    STOP_KIND_UNSUPPORTED,
-    SetInfo,
-    Toolchains,
-    run_request,
+    fallback_set_id,
 }
-use pkg.front.done.{FrontWant, read_front_done}
+use pkg.driver.run.{DriverReq, SetInfo, Toolchains, run_request}
+use pkg.front.done.FrontWant
 use pkg.hash.stable.stable
 use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
@@ -74,19 +58,17 @@ use pkg.lsp.web_wire.{
     encode_optional_field,
     error_json,
 }
-use pkg.modules.packages.ShownRoot
 use pkg.modules.paths.{Root, in_program, module_below, package_ident, repl_input, root_of}
 use pkg.modules.refs.Facts
 use pkg.modules.skims.read_skim
 use pkg.modules.table.{Package, discover}
 use pkg.modules.test_programs.{Wanted, programs as discover_test_programs}
-use pkg.resolve.diag.{Diag, Label, Severity}
+use pkg.resolve.diag.Diag
 use pkg.resolve.src.Span
 use pkg.syntax.file.File
 use pkg.syntax.file_skim.file_skim
 use pkg.syntax.lexer.lex
 use pkg.syntax.parser.PAGE_CHAIN_LINKS
-use pkg.types.intern.NONE
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## Playground package name.
@@ -153,16 +135,6 @@ struct BuildSpec:
     session_deltas: List[u32] = []
     check_roots: List[string]? = .None
     query: (u8, u32, string)? = .None
-
-struct PlannedCase:
-    program: usize
-    file: string
-    line: u32
-    name: string
-    kind: string
-    ignore: string?
-    expect_panic: string?
-    run: (u32, u32)?
 
 struct BuildOutcome:
     reports: List[Report]
@@ -362,7 +334,7 @@ pub fn parse_reports(path: string, text: string) -> List[Report]:
         severity: .Error,
         labels: [],
     }]
-    settle_rows(&[path], &[], &[], &rows, fn(_req): text.to_utf8())
+    settle_rows(&[path], &[], &[], &rows, fn(_m): text.to_utf8())._1
 
 # ---- Goal 0 (Run), Goal 1 (Check), Goal 2 (Test), Engine ----
 
@@ -484,18 +456,7 @@ fn handle_test(
             if seen_reports.insert(report_key(rep)):
                 all_reports.push(rep.clone())
         for tc in out.cases:
-            all_cases.push(
-                PlannedCase {
-                    program: prog_idx,
-                    file: tc.file,
-                    line: tc.line,
-                    name: tc.name,
-                    kind: tc.kind,
-                    ignore: tc.ignore,
-                    expect_panic: tc.expect_panic,
-                    run: tc.run,
-                },
-            )
+            all_cases.push(PlannedCase { ...tc, program: u32(prog_idx) })
         own_file := prog.file.map(fn(i): deduped[i]._0)
         built_files.push(own_file)
         built_blobs.push(out.wasm_blob)
@@ -857,8 +818,7 @@ fn run_ide_hover(
     root_entries := mem_entries(files)
     _ := host.run_begin(&[RunSet::Mem(base=.None, files=files.clone()), RunSet::Parent(0)], &[])
     req := build_driver_req(env, &std_pkg_wire, spec, [], &root_entries)
-    done_bytes := run_request(compiler, req)
-    out := decode_build_outcome(host, &done_bytes, true, false)
+    out := outcome(host, &req, true)
     let mut shown: string? = .None
     if !out.stopped:
         mod_idx := module_index(&out.modules)
@@ -883,8 +843,7 @@ fn run_ide_complete(
     root_entries := mem_entries(files)
     _ := host.run_begin(&[RunSet::Mem(base=.None, files=files.clone()), RunSet::Parent(0)], &[])
     req := build_driver_req(env, &std_pkg_wire, spec, [], &root_entries)
-    done_bytes := run_request(compiler, req)
-    out := decode_build_outcome(host, &done_bytes, true, false)
+    out := outcome(host, &req, true)
     if out.stopped:
         _ := host.run_end(&[])
         return ("{\"completion\":[]}", [], true)
@@ -977,13 +936,7 @@ fn run_scoped_build(
         &spec.session_deltas,
     )
     req := build_driver_req(env, &std_pkg_wire, spec, child_deltas, &root_entries)
-    done_bytes := run_request(compiler, req)
-    let mut out = decode_build_outcome(
-        host,
-        &done_bytes,
-        ide_only,
-        spec.goal_kind == REQ_GOAL_TESTS,
-    )
+    let mut out = outcome(host, &req, ide_only)
     let mut keep: List[u32] = []
     let mut wasm_idx: usize? = .None
     if out.wasm_blob != 0:
@@ -1003,9 +956,7 @@ fn run_scoped_build(
     out
 
 fn set_info(id: Hash128?, identity: string) -> SetInfo:
-    let mut fb = stable("unnamed-source-set")
-    fb.str(identity)
-    SetInfo { id, fallback_id: fb.finish() }
+    SetInfo { id, fallback_id: fallback_set_id(identity) }
 
 fn build_driver_req(
     env: &WebEnv,
@@ -1038,7 +989,13 @@ fn build_driver_req(
     open_w.u8(0)
     open_w.u8(0)
 
-    goal_debug := format_goal_debug(spec)
+    goal_debug := goal_words(
+        spec.goal_kind,
+        entry=spec.entry,
+        modules=spec.test_module.map(fn(m): [m]).as_ref(),
+        input=spec.repl_input,
+    )
+        .expect("a goal of a page")
     about_desc := "$goal_debug Checked None false false"
 
     let mut flags: u32 = 0
@@ -1079,306 +1036,63 @@ fn build_driver_req(
         session_deltas,
     }
 
-fn format_goal_debug(spec: &BuildSpec) -> string:
-    if spec.goal_kind == REQ_GOAL_PROGRAM:
-        "Program { entry: \"${spec.entry}\" }"
-    else if spec.goal_kind == REQ_GOAL_TESTS:
-        m := match spec.test_module:
-            .Some(s) => "Some([\"$s\"])"
-            .None => "None"
-        "Tests { modules: $m, filter: None, link: true }"
-    else if spec.goal_kind == REQ_GOAL_ANALYZE:
-        "Analyze"
-    else if spec.goal_kind == REQ_GOAL_CHECK_TESTS:
-        "CheckTests"
-    else if spec.goal_kind == REQ_GOAL_REPL_INPUT:
-        "ReplInput { input: ${spec.repl_input} }"
-    else:
-        "Engine"
+# ---- What a run gives ----
 
-# ---- `DriverDone` + `FrontDone` decoding ----
+# The run of `req`, with its reports unless it is for an editor; stopped after an
+# abort.
+fn outcome(host: &DriverHost, req: &DriverReq, ide_only: bool) -> BuildOutcome:
+    ended(host, req, ide_only)
+        .unwrap_or(
+            BuildOutcome {
+                reports: [],
+                wasm_blob: 0,
+                wasm_len: 0,
+                delta_blob: 0,
+                cases: [],
+                editor: [],
+                modules: [],
+                files: [],
+                mod_packages: [],
+                modules_checked: [],
+                stopped: true,
+            },
+        )
 
-fn decode_build_outcome(
-    host: &DriverHost,
-    bytes: &List[u8],
-    ide_only: bool,
-    need_wasm_len: bool,
-) -> BuildOutcome:
-    empty := BuildOutcome {
-        reports: [],
-        wasm_blob: 0,
-        wasm_len: 0,
-        delta_blob: 0,
-        cases: [],
-        editor: [],
-        modules: [],
-        files: [],
-        mod_packages: [],
-        modules_checked: [],
-        stopped: true,
+fn ended(host: &DriverHost, req: &DriverReq, ide_only: bool) -> BuildOutcome?:
+    want := FrontWant {
+        diags: true,
+        modules: true,
+        shown_roots: true,
+        editor: true,
+        test_plan: true,
+        modules_checked: true,
     }
-    let mut r = reader(bytes.clone())
-    if r.at_end() || r.u8() != DRIVER_OK:
-        return empty
-    front_blob := r.u32()
-    front_bytes := host.blob_read(front_blob)
-    host.blob_free(&[front_blob])
-    let .Some(mut f) = read_front_done(
-        front_bytes,
-        FrontWant {
-            diags: true,
-            modules: true,
-            shown_roots: true,
-            editor: true,
-            test_plan: true,
-            modules_checked: true,
-        },
-    ) else:
+    let mut done = run_request(host.compiler, req, want=want)?
+    front := done.take_front(host, want)?
+    cases := test_plan(&front.test_plan_blob, &front.modules)
+    if cases.is_none():
         host.abort("UnitGraph", "the front coordinator's result does not read")
-        return empty
-    nowhere := Span { file: usize(NONE), lo: 0, hi: 0 }
-    for what in f.bug:
-        f.diags.push(
-            Diag {
-                code: "unsupported",
-                span: nowhere,
-                message: "internal-error: the compiler hit a bug in stage unit-iface ($what); please report it",
-                fixes: [],
-                severity: .Error,
-                labels: [],
-            },
-        )
-    for u in &f.unsupported:
-        f.diags.push(
-            Diag {
-                code: "unsupported",
-                span: Span { file: u.module, lo: u.lo, hi: u.hi },
-                message: "stage body: ${u.what} is not supported",
-                fixes: [],
-                severity: .Error,
-                labels: [],
-            },
-        )
-    if !f.poison.is_empty():
-        f.diags.push(
-            Diag {
-                code: "unsupported",
-                span: nowhere,
-                message: "internal-error: the compiler hit a bug in stage module-finish (TIR verifier: invariant 3: poison in `${f.poison}`, in a program without errors); please report it",
-                fixes: [],
-                severity: .Error,
-                labels: [],
-            },
-        )
-    files := [for m in &f.modules => m.shown]
-    modules := [for m in &f.modules => m.path]
-    mod_packages := [for m in &f.modules => m.package]
-    let .Some(cases) = decode_test_plan(&f.test_plan_blob, &files) else:
-        host.abort("UnitGraph", "the front coordinator's result does not read")
-        return empty
-
-    let mut wasm_blob: u32 = 0
-    let mut delta_blob: u32 = 0
-    back_tag := r.u8()
-    if back_tag == BACK_NONE:
-        pass
-    else if back_tag == BACK_CACHED_LINK:
-        _ := [for _ in 0..r.count() => r.u32()]
-        wasms := [for _ in 0..r.count() => r.u32()]
-        if !wasms.is_empty():
-            wasm_blob = wasms[0]
-            if wasms.len() > 1:
-                host.blob_free(&wasms.slice(1, wasms.len()))
-    else if back_tag == BACK_TIR_ONLY:
-        skip_tir_texts(&mut r)
-    else if back_tag == BACK_OK:
-        wasms := [for _ in 0..r.count() => r.u32()]
-        _ := [for _ in 0..r.count() => r.u32()]
-        origins_blob := r.u32()
-        if origins_blob != 0:
-            host.blob_free(&[origins_blob])
-        delta_blob = r.u32()
-        if !wasms.is_empty():
-            wasm_blob = wasms[0]
-            if wasms.len() > 1:
-                host.blob_free(&wasms.slice(1, wasms.len()))
-        # Skip notes, layouts, tir_text, own_text, counters tail.
-        for _ in 0..r.count():
-            _ := r.str()
-        for _ in 0..r.count():
-            _ := r.str()
-            r.skip_blob()
-        skip_tir_texts(&mut r)
-        skip_own_texts(&mut r)
-        _ := r.rest()
-    else if back_tag == BACK_REFUSED:
-        code := r.str()
-        msg := r.str()
-        span := read_opt_span(&mut r).unwrap_or(Span { file: usize(NONE), lo: 0, hi: 0 })
-        skip_tir_texts(&mut r)
-        skip_own_texts(&mut r)
-        _ := r.rest()
-        f.diags.push(Diag { code, span, message: msg, fixes: [], severity: .Error, labels: [] })
-    else if back_tag == BACK_STOP:
-        stage_tag := r.u8()
-        kind_tag := r.u8()
-        code := r.str()
-        msg := r.str()
-        primary := read_opt_span(&mut r)
-        layout := read_opt_span(&mut r)
-        skip_tir_texts(&mut r)
-        skip_own_texts(&mut r)
-        _ := r.rest()
-        f.diags.push(make_stop_diag(stage_tag, kind_tag, code, msg, primary, layout))
+    found := if ide_only: [] else: reports(host, &front, done.stop.as_ref())
+    wasm := if found.iter().any(fn(d): d.is_error()):
+        0u32
     else:
-        host.abort("UnitGraph", "the driver stage result does not read")
-        return empty
-
-    if !r.ok():
-        host.abort("UnitGraph", "the driver stage result does not read")
-        return empty
-
-    let compiler = host.compiler
-    let reports = if ide_only || f.diags.is_empty():
-        []
-    else:
-        settle_rows(&files, &modules, &f.shown_roots, &f.diags, fn(req):
-            s := string::from_utf8_lossy(req.clone())
-            match s.strip_prefix("text ").and_then(fn(n): n.parse::[usize]().ok()):
-                .Some(m) => DriverHost { compiler }.src_read_mod(m)
-                .None => []
-        )
-
-    has_err := reports.iter().any(fn(d): d.is_error())
-    if has_err:
-        let mut to_free: List[u32] = []
-        if wasm_blob != 0:
-            to_free.push(wasm_blob)
-            wasm_blob = 0
-        if delta_blob != 0:
-            to_free.push(delta_blob)
-            delta_blob = 0
-        host.blob_free(&to_free)
-
-    wasm_len := if need_wasm_len && wasm_blob != 0: host.blob_len(wasm_blob) else: 0u32
-    BuildOutcome {
-        reports,
-        wasm_blob,
-        wasm_len,
-        delta_blob,
-        cases,
-        editor: f.editor.unwrap_or([]),
-        modules,
-        files,
-        mod_packages,
-        modules_checked: f.modules_checked,
-        stopped: false,
-    }
-
-fn decode_test_plan(bytes: &List[u8], files: &List[string]) -> List[PlannedCase]?:
-    if bytes.is_empty():
-        return .Some([])
-    let mut r = reader(bytes.clone())
-    let mut out: List[PlannedCase] = []
-    for _ in 0..r.count():
-        m := usize(r.u32())
-        line := r.u32()
-        name := r.str()
-        kind := r.str()
-        _ := r.str()
-        ignore := read_opt_str(&mut r)
-        expect_panic := read_opt_str(&mut r)
-        let run: (u32, u32)? = if r.u8() == 1: .Some((r.u32(), r.u32())) else: .None
-        _ := r.u32()
-        file := files.get(m).unwrap_or("")
-        out.push(PlannedCase { program: 0, file, line, name, kind, ignore, expect_panic, run })
-    if r.ok() && r.at_end(): .Some(out) else: .None
-
-fn settle_rows(
-    names: &List[string],
-    modules: &List[string],
-    roots: &List[ShownRoot],
-    rows: &List[Diag],
-    ask: fn(&List[u8]) -> List[u8],
-) -> List[Report]:
-    if rows.is_empty():
-        return []
-    let mut w = writer()
-    w.len(names.len())
-    for n in names:
-        w.str(*n)
-    w.len(modules.len())
-    for m in modules:
-        w.str(*m)
-    w.len(roots.len())
-    for root in roots:
-        w.str(root.root)
-        w.str(root.ident)
-        write_opt_str(&mut w, root.key)
-    w.len(rows.len())
-    for d in rows:
-        write_row(d, &mut w)
-    ans := settled(w.bytes, ask)
-    let mut r = reader(ans)
-    for _ in 0..r.count():
-        _ := r.u32()
-    read_reports(&mut r)
-
-fn make_stop_diag(
-    stage_tag: u8,
-    kind_tag: u8,
-    code: string,
-    msg: string,
-    primary: Span?,
-    layout: Span?,
-) -> Diag:
-    stage_name := if stage_tag == STAGE_EMIT:
-        "emit"
-    else if stage_tag == STAGE_LINK:
-        "link"
-    else if stage_tag == STAGE_PACKAGE_RESULT:
-        "package-result"
-    else:
-        "collect"
-    span := primary.unwrap_or(Span { file: usize(NONE), lo: 0, hi: 0 })
-    if kind_tag == STOP_KIND_BUG:
-        Diag {
-            code: "unsupported",
-            span,
-            message: "internal-error: the compiler hit a bug in stage $stage_name ($msg); please report it",
-            fixes: [],
-            severity: .Error,
-            labels: [],
+        done.wasm_blobs.first().unwrap_or(0)
+    delta := if found.iter().any(fn(d): d.is_error()): 0u32 else: done.delta_blob
+    done.free(host, &[wasm, delta])
+    .Some(
+        BuildOutcome {
+            reports: found,
+            wasm_blob: wasm,
+            wasm_len: if req.goal_kind == REQ_GOAL_TESTS && wasm != 0: host.blob_len(wasm) else: 0,
+            delta_blob: delta,
+            cases: cases?,
+            editor: front.editor.clone().unwrap_or([]),
+            modules: [for m in &front.modules => m.path],
+            files: [for m in &front.modules => m.shown],
+            mod_packages: [for m in &front.modules => m.package],
+            modules_checked: front.modules_checked.clone(),
         }
-    else if kind_tag == STOP_KIND_LIMIT:
-        let mut labels: List[Label] = []
-        for lspan in layout:
-            if lspan.file != span.file || lspan.lo != span.lo || lspan.hi != span.hi:
-                labels.push(
-                    Label {
-                        span: lspan,
-                        message: "the above error was encountered while instantiating this code",
-                    },
-                )
-        Diag { code, span, message: msg, fixes: [], severity: .Error, labels }
-    else if kind_tag == STOP_KIND_UNSUPPORTED:
-        Diag {
-            code: "unsupported",
-            span,
-            message: "stage $stage_name: $msg is not supported",
-            fixes: [],
-            severity: .Error,
-            labels: [],
-        }
-    else:
-        Diag {
-            code: "unsupported",
-            span,
-            message: "internal-error: the compiler hit a bug in stage $stage_name ($msg); please report it",
-            fixes: [],
-            severity: .Error,
-            labels: [],
-        }
+    )
 
 # ---- Direct JSON formatting ----
 
@@ -1474,35 +1188,6 @@ fn repl_json(input: u32, reports: &List[Report]) -> string:
     push_reports(out, reports)
     out.push(",\"input\":$input}")
     out.build()
-
-# ---- Wire reader/writer helpers ----
-
-fn read_opt_str(r: &mut Reader) -> string?:
-    if r.u8() == 0: .None else: .Some(r.str())
-
-fn write_opt_str(w: &mut Writer, value: string?) -> void:
-    match value:
-        .Some(s) =>
-            w.u8(1)
-            w.str(s)
-        .None => w.u8(0)
-
-fn read_opt_span(r: &mut Reader) -> Span?:
-    if r.u8() == 0:
-        return .None
-    .Some(Span { file: usize(r.u32()), lo: r.u32(), hi: r.u32() })
-
-fn skip_tir_texts(r: &mut Reader) -> void:
-    for _ in 0..r.count():
-        _ := r.str()
-        _ := r.str()
-
-fn skip_own_texts(r: &mut Reader) -> void:
-    for _ in 0..r.count():
-        _ := r.str()
-        _ := r.str()
-        for _ in 0..r.count():
-            _ := r.u32()
 
 tests:
     use std.testing.{assert, assert_equal}

@@ -24,8 +24,19 @@
 ## ([`pkg.command.node_session`]), and `run` and `clear` are the engine `native`'s.
 ##
 ## Cost: two jobs for each input, its build and its run.
-use pkg.command.compile.{Subject, asked, job, number_of, put_engine, whole}
+use pkg.command.compile.{
+    DriverProgram,
+    Subject,
+    answer,
+    ask_wire,
+    asked,
+    job,
+    put_engine,
+    read_editor,
+    whole,
+}
 use pkg.command.engine.Engine
+use pkg.command.keep.{Compiler, compiler}
 use pkg.command.loaded.Means
 use pkg.command.node_session
 use pkg.command.node_session.NodeSession
@@ -33,10 +44,25 @@ use pkg.deps.machine.Machine
 use pkg.deps.place.targets
 use pkg.diag.record.{Report, read_reports}
 use pkg.diag.render.lines
+use pkg.driver.request.{
+    CMD_IDE_ANALYZE,
+    CMD_REPL_BUILD,
+    CmdReq,
+    F_APPEND_STD,
+    F_HAS_GRANTS,
+    F_HAS_QUERY,
+    F_HAS_SESSION,
+    F_NATIVE_TARGET,
+    F_SESSION_LINKED,
+    F_WASM64,
+    F_WANTS_POSITIONS,
+    REQ_GOAL_REPL_INPUT,
+    encode_cmd_req,
+}
 use pkg.host.Launcher
 use pkg.lsp.repl.{End, Found, Ran, Session}
 use pkg.lsp.server.Ask
-use pkg.types.wire.{Reader, Writer, reader, writer}
+use pkg.types.wire.{Reader, Writer, reader}
 use std.console.{ConsoleInput, eprint, print}
 use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
@@ -45,8 +71,10 @@ use std.process.Process
 use std.time.Clock
 
 pub struct Shell:
-    # Where the session starts, and the package there.
+    # Where the session starts, the package there, and the toolchain.
     directory: string
+    engine: Engine
+    compiler: Compiler
     program: Subject? = .None
     means: Means
     console: *mut dyn Console
@@ -74,16 +102,19 @@ pub fn open_session!(
     string,
 ] $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     means := Means::given()
+    comp := compiler!()?
     let (program, reports) = scope!(directory, &means)?
     if reports.iter().any(fn(r): r.is_error()):
         return .Ok((reports, .None))
     let mut w = job("session")
     put_engine(&mut w, engine)
     w.u8(if terminal: 1 else: 0)
-    put_program(&mut w, &program)
+    put_set_ids(&mut w, &program)
     asked!(w, fn(_r): ())?
     let node: (*mut NodeSession)? = if engine == .Node: .Some(node_session.start!()?) else: .None
-    shell := box(Shell { directory, program, means, console: $.use(Console), node })
+    shell := box(
+        Shell { directory, engine, compiler: comp, program, means, console: $.use(Console), node },
+    )
     .Ok((reports, .Some(shell)))
 
 # The package around `directory`, whose `src/lib.hd`, modules and dependencies a
@@ -99,10 +130,14 @@ fn scope!(directory: string, means: &Means) -> Result[(Subject?, List[Report]), 
             .Ok((.Some(package.subject()), package.program.problems))
         .None => .Ok((.None, []))
 
-fn put_program(w: &mut Writer, program: &(Subject?)) -> void:
-    w.u8(if program.is_some(): 1 else: 0)
-    for program in program.as_ref():
-        w.u64(program.number)
+fn put_set_ids(w: &mut Writer, program: &(Subject?)) -> void:
+    match program:
+        .Some(subj) =>
+            ids := subj.program.set_ids()
+            w.len(ids.len())
+            for sid in &ids:
+                w.u64(*sid)
+        .None => w.len(0)
 
 fn put_numbers(w: &mut Writer, list: &List[usize]) -> void:
     w.len(list.len())
@@ -134,6 +169,26 @@ fn read_ran(r: &mut Reader) -> Result[Ran, string]:
     .Ok(Ran { kept, skipped, dropped, reason, live })
 
 impl Shell:
+    fn driver_program(&self) -> DriverProgram:
+        match &self.program:
+            .Some(subj) => subj.program.clone()
+            .None =>
+                DriverProgram {
+                    pkg_name: "repl",
+                    target: "wasm32",
+                    std_hash: self.compiler.std,
+                    compiler_flags: self.compiler.flags,
+                }
+
+    fn input_overlays(&self, extra: (string, string)? = .None) -> List[(string, List[u8])]:
+        let mut out: List[(string, List[u8])] = [for (n, text) in self.inputs.iter() => (
+            "repl#$n",
+            text.to_utf8(),
+        )]
+        for (file, text) in extra:
+            out.push((file, text.to_utf8()))
+        out
+
     # A `repl` job of `kind`, with what changed.
     fn job(&mut self, kind: string) -> Writer:
         let mut w = job("repl")
@@ -170,8 +225,7 @@ fn read_state(r: &mut Reader) -> (bool, bool):
 
 impl Session for Shell:
     fn keep(&mut self, number: usize, text: string) -> void:
-        if self.node.is_some():
-            self.inputs[number] = text
+        self.inputs[number] = text
         self.kept.push((number, text))
 
     fn drop(&mut self, numbers: &List[usize]) -> void:
@@ -181,16 +235,48 @@ impl Session for Shell:
             _ := self.inputs.remove(number)
 
     fn build!(&mut self, number: usize, failed: &List[usize], afresh: bool) -> (bool, List[Found]):
-        let mut w = self.job("build")
-        w.u32(u32(number))
-        put_numbers(&mut w, failed)
-        w.u8(if afresh: 1 else: 0)
-        built := self.asked!(w, fn(r):
-            made := r.u8() == 1
-            (made, read_reports(r))
+        dp := self.driver_program()
+        overlays := self.input_overlays()
+        pkgs := dp.pkgs_wire(false, false, &[], &overlays)
+        nat := self.engine == .Native
+        let mut flags = (
+            dp.base_flags(false)
+            | F_HAS_SESSION
+            | F_SESSION_LINKED
+            | F_WANTS_POSITIONS
+            | F_APPEND_STD
         )
+        if self.program.is_some():
+            flags |= F_HAS_GRANTS
+        if nat:
+            flags |= F_NATIVE_TARGET
+        from_n := if afresh: 1u32 else: u32(number)
+        let repl_text: string? = if !afresh: self.inputs.get(&number).copied() else: .None
+        req := CmdReq {
+            mode: CMD_REPL_BUILD,
+            std_hash: dp.std_hash,
+            package: dp.pkg_name,
+            goal_kind: REQ_GOAL_REPL_INPUT,
+            repl_input: u32(number),
+            repl_from: .Some(from_n),
+            repl_failed: [for n in failed => u32(*n)],
+            repl_text,
+            flags,
+            max_workers: 0,
+            features_native: [nat, nat, nat],
+            packages: pkgs,
+            grants: if self.program.is_some(): dp.grants() else: [],
+            source_dir: dp.source_dir,
+        }
+        let mut w = self.job("build")
+        w.u8(if afresh: 1 else: 0)
+        w.u8(if req.flags & F_WASM64 != 0: 1 else: 0)
+        w.blob(&encode_cmd_req(&req))
+        built := self.asked!(w, fn(r): answer(r, read_reports))
         match built:
-            .Ok((made, reports)) =>
+            .Ok(answer) =>
+                made := answer.is_ok()
+                reports := answer.unwrap_or_else(fn(reports): reports)
                 # Its own inputs, and the files of the package around it.
                 shown := match &self.program:
                     .Some(program) => program.shown(reports)
@@ -250,7 +336,7 @@ impl Session for Shell:
         # An error leaves the session as it was.
         if !stops:
             let mut w = self.job("load")
-            put_program(&mut w, &program)
+            put_set_ids(&mut w, &program)
             self.asked!(w, fn(_r): ())?
             self.program = program
         .Ok((lines(&reports, false), stops))
@@ -263,13 +349,48 @@ impl Session for Shell:
         ask: Ask,
         offset: usize,
     ) -> Result[List[u8], string]:
+        dp := self.driver_program()
+        file := "repl#$number"
+        overlays := self.input_overlays(extra=.Some((file, line)))
+        pkgs := dp.pkgs_wire(false, false, &[], &overlays)
+        nat := self.engine == .Native
+        let mut flags = (
+            dp.base_flags(false)
+            | F_HAS_SESSION
+            | F_SESSION_LINKED
+            | F_HAS_QUERY
+            | F_APPEND_STD
+        )
+        if nat:
+            flags |= F_NATIVE_TARGET
+        let check_roots: List[string]? = match &ask:
+            .Refers => .Some([file])
+            .Complete => .Some([file])
+            .Uses => .None
+        req := CmdReq {
+            mode: CMD_IDE_ANALYZE,
+            std_hash: dp.std_hash,
+            package: dp.pkg_name,
+            goal_kind: REQ_GOAL_REPL_INPUT,
+            repl_input: u32(number),
+            repl_from: .Some(u32(number)),
+            repl_failed: [for n in failed => u32(*n)],
+            repl_text: .Some(line),
+            flags,
+            max_workers: 0,
+            features_native: [nat, nat, nat],
+            packages: pkgs,
+            check_roots,
+            query: .Some((ask_wire(&ask), u32(offset), file)),
+            source_dir: dp.source_dir,
+        }
         let mut w = self.job("ask")
-        w.u32(u32(number))
-        put_numbers(&mut w, failed)
+        w.str(file)
         w.str(line)
-        w.u8(number_of(&ask))
-        w.u32(u32(offset))
-        self.asked!(w, fn(r): r.blob())
+        w.u8(if req.flags & F_WASM64 != 0: 1 else: 0)
+        w.blob(&encode_cmd_req(&req))
+        answer := self.asked!(w, fn(r): answer(r, read_editor))?
+        .Ok(answer.map_or([], fn(found): found._0))
 
     fn source!(&mut self, module: string) -> string?:
         let mut w = self.job("source")

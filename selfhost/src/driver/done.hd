@@ -1,0 +1,346 @@
+## What a run of the driver ([`pkg.driver.run`]) gives, and the reports of it
+## (#3384). The command line ([`pkg.driver.cmd`]) and the web page
+## ([`pkg.lsp.web_session`]) both read it here, so one error has one text.
+##
+## Cost: a step for each module and report. A run without a report settles
+## nothing and reads no source.
+use pkg.diag.record.{Report, read_reports}
+use pkg.diag.rows.{write_row, write_rows}
+use pkg.diag.settled.settled
+use pkg.driver.host.DriverHost
+use pkg.driver.request.{
+    REQ_GOAL_ANALYZE,
+    REQ_GOAL_CHECK_TESTS,
+    REQ_GOAL_ENGINE,
+    REQ_GOAL_PROGRAM,
+    REQ_GOAL_REPL_INPUT,
+    REQ_GOAL_TESTS,
+}
+use pkg.front.done.{FrontDone, FrontMod, FrontWant, read_front_done}
+use pkg.modules.packages.ShownRoot
+use pkg.resolve.diag.Diag
+use pkg.resolve.src.Span
+use pkg.types.intern.NONE
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+pub struct Done:
+    ## The front stage's result, which [`Done.take_front`] reads and frees.
+    pub front_blob: u32
+    ## That result, if the run read it, with what its caller wants.
+    pub front: FrontDone? = .None
+    ## The modules: one, or those that the tests are cut into.
+    pub wasm_blobs: List[u32] = []
+    ## How many cases each module of a cut test program has.
+    pub chunk_cases: List[u32] = []
+    pub origins_blob: u32 = 0
+    ## What a REPL's input leaves for the next one.
+    pub delta_blob: u32 = 0
+    pub notes: List[string] = []
+    pub layouts: List[(string, List[u8])] = []
+    pub tir_text: List[(string, string)] = []
+    pub own_text: List[(string, string, List[u32])] = []
+    ## Why there is no module though the front stage found no error.
+    pub stop: Diag? = .None
+    ## Whether `counters` start with those of the emitter and the linker.
+    pub linked: bool = false
+    pub counters: List[u8] = []
+
+impl Done:
+    ## The front stage's result with what `want` asks for, or none after an
+    ## abort. Frees its blob.
+    pub fn take_front(&mut self, host: &DriverHost, want: FrontWant) -> FrontDone?:
+        let mut front = self.front.take()
+        if front.is_none():
+            front = read_front_done(host.blob_read(self.front_blob), want)
+            if front.is_none():
+                host.abort("UnitGraph", "the front coordinator's result does not read")
+        host.blob_free(&[self.front_blob])
+        front
+
+    ## Frees every blob that no answer names.
+    pub fn free(&self, host: &DriverHost, keep: &List[u32]) -> void:
+        made := [self.wasm_blobs.clone()..., self.origins_blob, self.delta_blob]
+        host.blob_free(&[for id in made if id != 0 && !keep.contains(&id) => id])
+
+    ## The form that `decode_driver_done` of `crates/hd_driver/src/lib.rs` reads.
+    pub fn write(&self) -> List[u8]:
+        let mut w = writer()
+        w.u8(1)
+        w.u32(self.front_blob)
+        for ids in [&self.wasm_blobs, &self.chunk_cases]:
+            w.len(ids.len())
+            for id in ids:
+                w.u32(*id)
+        w.u32(self.origins_blob)
+        w.u32(self.delta_blob)
+        put_strs(&mut w, &self.notes)
+        w.len(self.layouts.len())
+        for (item, layout) in &self.layouts:
+            w.str(item)
+            w.blob(layout)
+        w.len(self.tir_text.len())
+        for (path, text) in &self.tir_text:
+            w.str(path)
+            w.str(text)
+        w.len(self.own_text.len())
+        for (path, text, syntax) in &self.own_text:
+            w.str(path)
+            w.str(text)
+            w.len(syntax.len())
+            for at in syntax:
+                w.u32(*at)
+        write_rows(&[for d in self.stop.as_ref() => d.clone()], &mut w)
+        w.u8(if self.linked: 2 else if self.counters.is_empty(): 0 else: 1)
+        w.raw(&self.counters)
+        w.bytes
+
+pub fn nowhere() -> Span:
+    Span { file: usize(NONE), lo: 0, hi: 0 }
+
+fn stop(code: string, span: Span?, message: string) -> Diag:
+    Diag { code, span: span.unwrap_or(nowhere()), message, fixes: [], severity: .Error, labels: [] }
+
+## What the back half refuses, as a limit of the target.
+pub fn refused(code: string, span: Span?, message: string) -> Diag:
+    stop(code, span, message)
+
+## A bug of the compiler in `stage`.
+pub fn bug(stage: string, what: string, span: Span? = .None) -> Diag:
+    stop(
+        "unsupported",
+        span,
+        "internal-error: the compiler hit a bug in stage $stage ($what); please report it",
+    )
+
+## What `stage` has no code for.
+pub fn unsupported(stage: string, what: string, span: Span? = .None) -> Diag:
+    stop("unsupported", span, "stage $stage: $what is not supported")
+
+# What the front stage stopped for.
+fn front_stops(front: &FrontDone) -> List[Diag]:
+    let mut out = [for what in front.bug => bug("unit-iface", what)]
+    for u in &front.unsupported:
+        span := Span { file: u.module, lo: u.lo, hi: u.hi }
+        out.push(unsupported("body", u.what, span=.Some(span)))
+    if !front.poison.is_empty():
+        what := "TIR verifier: invariant 3: poison in `${front.poison}`, in a program without errors"
+        out.push(bug("module-finish", what))
+    out
+
+## The reports of a run: what the front stage found, why it stopped, and what
+## the back half stopped for.
+pub fn reports(host: &DriverHost, front: &FrontDone, stop: (&Diag)?) -> List[Report]:
+    let mut rows = [front.diags.clone()..., front_stops(front)...]
+    for d in stop:
+        rows.push(d.clone())
+    settle(host, front, &rows)._1
+
+## The reports of `rows`, whose places are in the modules of `front`, and the
+## row of each.
+pub fn settle(
+    host: &DriverHost,
+    front: &FrontDone,
+    rows: &List[Diag],
+) -> (List[usize], List[Report]):
+    if rows.is_empty():
+        return ([], [])
+    compiler := host.compiler
+    files := [for m in &front.modules => m.shown]
+    modules := [for m in &front.modules => m.path]
+    settle_rows(
+        &files,
+        &modules,
+        &front.shown_roots,
+        rows,
+        fn(m): DriverHost { compiler }.src_read_mod(m)
+    )
+
+## [`settle`] over files and modules of a caller's own. `text` gives the text of
+## a file.
+pub fn settle_rows(
+    files: &List[string],
+    modules: &List[string],
+    roots: &List[ShownRoot],
+    rows: &List[Diag],
+    text: fn(usize) -> List[u8],
+) -> (List[usize], List[Report]):
+    if rows.is_empty():
+        return ([], [])
+    let mut w = writer()
+    put_strs(&mut w, files)
+    put_strs(&mut w, modules)
+    w.len(roots.len())
+    for root in roots:
+        w.str(root.root)
+        w.str(root.ident)
+        put_opt_str(&mut w, root.key)
+    w.len(rows.len())
+    for d in rows:
+        write_row(d, &mut w)
+    answer := settled(w.bytes, fn(request):
+        asked := string::from_utf8_lossy(request.clone())
+        match asked.strip_prefix("text ").and_then(fn(n): n.parse::[usize]().ok()):
+            .Some(m) => text(m)
+            .None => []
+    )
+    let mut r = reader(answer)
+    order := [for _ in 0..r.count() => usize(r.u32())]
+    (order, read_reports(&mut r))
+
+## A test case as the front stage planned it.
+@derive(Clone)
+pub struct PlannedCase:
+    ## Its module, by its place among the run's.
+    pub module: usize
+    pub path: string
+    pub file: string
+    pub line: u32
+    pub name: string
+    ## The function that registers it, as `it_each`.
+    pub kind: string
+    ## The function that runs it, in its module.
+    pub item: string
+    pub ignore: string?
+    pub expect_panic: string?
+    ## The numbers that its program runs it by; none for one that never runs.
+    pub run: (u32, u32)?
+    ## Its program, by its place among those of the run.
+    pub program: u32
+
+impl PlannedCase:
+    ## The path of its body, as a linked module names it.
+    pub fn body(&self) -> string:
+        "${self.path.split_once(".").map_or(self.path, fn(at): "${at._0}/${at._1}")}/${self.item}"
+
+## The cases in `bytes`, which the front stage wrote; none if they do not read.
+pub fn test_plan(bytes: &List[u8], modules: &List[FrontMod]) -> List[PlannedCase]?:
+    if bytes.is_empty():
+        return .Some([])
+    let mut r = reader(bytes.clone())
+    let mut out: List[PlannedCase] = []
+    for _ in 0..r.count():
+        module := usize(r.u32())
+        line := r.u32()
+        let (name, kind, item) = (r.str(), r.str(), r.str())
+        ignore := read_opt_str(&mut r)
+        expect_panic := read_opt_str(&mut r)
+        let run: (u32, u32)? = if r.u8() == 1: .Some((r.u32(), r.u32())) else: .None
+        program := r.u32()
+        of := modules.get(module)?
+        out.push(
+            PlannedCase {
+                module,
+                path: of.path,
+                file: of.shown,
+                line,
+                name,
+                kind,
+                item,
+                ignore,
+                expect_panic,
+                run,
+                program,
+            },
+        )
+    if r.ok() && r.at_end(): .Some(out) else: .None
+
+## `plan` over the programs that it was cut into, which have `counts` cases
+## each. Each program numbers its cases and the modules of these from zero.
+pub fn rechunk(plan: &List[PlannedCase], counts: &List[u32]) -> List[PlannedCase]:
+    let mut at: usize = 0
+    let mut left: u32 = counts.first().unwrap_or(NONE)
+    let mut modules: Map[usize, u32] = {}
+    let mut next: u32 = 0
+    let mut out: List[PlannedCase] = List::with_capacity(plan.len())
+    for case in plan:
+        let mut case = case.clone()
+        if case.ignore.is_none():
+            if left == 0:
+                at += 1
+                left = counts.get(at).unwrap_or(NONE)
+                modules = {}
+                next = 0
+            left -= 1
+            fresh := u32(modules.len())
+            case.run = .Some((next, *modules.get_or_insert(case.module, fresh)))
+            next += 1
+        case.program = u32(at)
+        out.push(case)
+    out
+
+## What the keys of a run hold of its goal, or none for a goal that there is
+## not. Its words are those that Rust's `Debug` writes of a `Goal`.
+pub fn goal_words(
+    kind: u8,
+    entry: string = "",
+    modules: (&List[string])? = .None,
+    filter: string? = .None,
+    link: bool = true,
+    input: u32 = 0,
+) -> string?:
+    match kind:
+        _ if kind == REQ_GOAL_PROGRAM => .Some("Program { entry: \"$entry\" }")
+        _ if kind == REQ_GOAL_TESTS =>
+            named := modules.map_or(
+                "None",
+                fn(all): "Some([${[for m in all => "\"$m\""].join(", ")}])"
+            )
+            only := filter.map_or("None", fn(text): "Some(\"$text\")")
+            .Some("Tests { modules: $named, filter: $only, link: $link }")
+        _ if kind == REQ_GOAL_ANALYZE => .Some("Analyze")
+        _ if kind == REQ_GOAL_CHECK_TESTS => .Some("CheckTests")
+        _ if kind == REQ_GOAL_REPL_INPUT => .Some("ReplInput { input: $input }")
+        _ if kind == REQ_GOAL_ENGINE => .Some("Engine")
+        _ => .None
+
+pub fn read_opt_str(r: &mut Reader) -> string?:
+    if r.u8() == 0: .None else: .Some(r.str())
+
+pub fn put_opt_str(w: &mut Writer, text: string?) -> void:
+    w.u8(if text.is_some(): 1 else: 0)
+    for text in text:
+        w.str(text)
+
+pub fn put_strs(w: &mut Writer, texts: &List[string]) -> void:
+    w.len(texts.len())
+    for text in texts:
+        w.str(*text)
+
+tests:
+    fn planned(rows: &List[(usize, bool)]) -> List[PlannedCase]:
+        modules := [for m in 0..3 => FrontMod { path: "shop.m$m", shown: "src/m$m.hd" }]
+        let mut w = writer()
+        w.len(rows.len())
+        for (k, (module, ignored)) in rows.iter().enumerate():
+            w.u32(u32(module))
+            w.u32(u32(k + 1))
+            for text in ["case $k", "it", "case#$k"]:
+                w.str(text)
+            put_opt_str(&mut w, if ignored: .Some("slow") else: .None)
+            put_opt_str(&mut w, .None)
+            w.u8(0)
+            w.u32(0)
+        assert(test_plan(&w.bytes.slice(0, w.bytes.len() - 1), &modules).is_none())
+        test_plan(&w.bytes, &modules).unwrap()
+
+    it("numbers the cases of each program that a plan is cut into"):
+        plan := planned(&[(0, false), (1, false), (1, true), (2, false), (1, false)])
+        assert_equal(
+            (plan[1].body(), plan[1].file, plan[1].line),
+            ("shop/m1/case#1", "src/m1.hd", 2),
+        )
+        cut := rechunk(&plan, &[2, 2])
+        assert_equal([for c in &cut => c.program], [0, 0, 0, 1, 1])
+        assert_equal(
+            [for c in &cut => c.run],
+            [.Some((0, 0)), .Some((1, 1)), .None, .Some((0, 0)), .Some((1, 1))],
+        )
+
+    it("has words for each goal, and none for a goal that there is not"):
+        modules := ["a", "b"]
+        assert_equal(
+            goal_words(REQ_GOAL_TESTS, modules=.Some(&modules), filter=.Some("x"), link=false),
+            .Some("Tests { modules: Some([\"a\", \"b\"]), filter: Some(\"x\"), link: false }"),
+        )
+        assert_equal(goal_words(REQ_GOAL_PROGRAM, entry="m"), .Some("Program { entry: \"m\" }"))
+        assert_equal(goal_words(200), .None)

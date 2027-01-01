@@ -4,7 +4,7 @@
 ## which builds some of these programs.
 use pkg.cached.{ANY, CHECK, COLLECTED, DEPFILES, Kept, LINK, forge, linked}
 use pkg.checked.{Package, package}
-use pkg.{checkout, exits, program}
+use pkg.{Place, checkout, exits, manifest, place, program}
 use std.fs.{FsRead, FsWrite, read_text}
 use std.host.Env
 use std.process.Process
@@ -239,4 +239,35 @@ it("reports the same on any number of threads"):
     assert_equal(entries.len(), 10)
     for ((text, left), jobs) in made.iter().zip(&JOBS):
         assert_equal(text, reports, *jobs)
+        assert(left == entries, "the entries of $jobs jobs")
+
+# The members of a workspace are checked side by side, the library of each beside its
+# tests, and one waits for the member that it depends on. Each has a doc test, whose
+# module has an error.
+it("checks a workspace the same on any number of threads", timeout=5minutes):
+    members := ["seed", "zebra", "apple", "middle", "last"]
+    doc := "## ```hd\n## use pkg.f0.{nothing}\n## ```\npub fn answer() -> i32: +42\n"
+    let mut files = [("hd.toml", "[workspace]\nmembers = ${debug(&members)}\n")]
+    for name in &members:
+        needs := if *name == "last": "\n[dependencies]\napple = { path = \"../apple\" }\n" else: ""
+        files.push(("$name/hd.toml", manifest(*name) + needs))
+        files.push(("$name/src/lib.hd", doc))
+        files.push(("$name/src/f0/mod.hd", "pub fn zero() -> i32: 0\n"))
+    shop := place!("workspace", files)
+    let mut made: List[(List[(i32, string)], Map[string, List[u8]])] = []
+    for jobs in &JOBS:
+        at := Place { root: shop.root, cache: shop.root.join("cache-$jobs") }
+        at.own_objects!()
+        let mut seen = Kept::after!(at.cache)
+        let mut said: List[(i32, string)] = []
+        for args in [["check", "--tests"], ["lint"]]:
+            ran := at.hd!([args..., "--jobs", *jobs])
+            said.push((ran.status, ran.stdout + ran.stderr))
+        seen.take!(at.cache, CHECK)
+        made.push((said, seen.entries))
+    let (said, entries) = &made[0]
+    assert_equal(said[0]._1.matches("nothing").collect::[List[_]]().len(), 5, said[0]._1)
+    assert(entries.len() >= 10, "${entries.len()} entries")
+    for ((text, left), jobs) in made.iter().zip(&JOBS):
+        assert_equal(text, said, *jobs)
         assert(left == entries, "the entries of $jobs jobs")

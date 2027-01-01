@@ -173,8 +173,9 @@ browser does not provide is refused before it starts.
 
 1. `hd check --tests`, then the test plan: **one test program per
    package**, holding every module's `tests:` cases and every integration
-   test file's (`hd_driver::test_programs`, built by
-   `prepare` in `crates/hd_command/src/test_cmd.rs`), and one program per doc test,
+   test file's (`selfhost/src/modules/test_programs.hd`, the driver modes
+   `CMD_TEST_PROGRAMS` and `CMD_TEST_PROGRAM` that
+   `selfhost/src/command/test_jobs.hd` asks for), and one program per doc test,
    since a compile-fail doc test passes only when its build fails.
    - **Init per module.** The unit-test program exports `hd.test.init(j)`,
      which runs exactly the init groups module `j` reaches, and

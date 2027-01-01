@@ -4,17 +4,12 @@
 //! `stages` runs the stage fixtures under each crate's `tests/cases/` (#675).
 //! `runner` runs the jobs of a test runner written in hd beside each other and
 //! answers what they ask, and `jobs` asks hd what else a test decides
-//! (`selfhost/src/testkit`). [`CountingStore`] counts a warm run's cache lookups
-//! for the cost tests. `cdylib` builds a test's C-ABI library with an installed
-//! toolchain's `rustc`, never a rustup proxy.
+//! (`selfhost/src/testkit`). `cdylib` builds a test's C-ABI library with an
+//! installed toolchain's `rustc`, never a rustup proxy.
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-use hd_base::Hash128;
-use hd_cache::{CacheStore, EntryKind, MemoryStore};
 use hd_features as _;
 
 pub mod cdylib;
@@ -86,40 +81,6 @@ pub fn same_contract(name: &str, contract: &[u8]) {
         "{} is stale; rerun with HD_BLESS=1",
         path.display()
     );
-}
-
-/// A [`MemoryStore`] that counts its lookups
-/// (Cost Model: a warm run's lookups do not grow with the program).
-#[derive(Default)]
-pub struct CountingStore {
-    store: MemoryStore,
-    gets: AtomicUsize,
-}
-
-impl CountingStore {
-    /// Starts the count again from zero.
-    pub fn reset(&self) {
-        self.gets.store(0, Ordering::Relaxed);
-    }
-
-    /// The lookups since the last [`reset`](Self::reset).
-    #[must_use]
-    pub fn gets(&self) -> usize {
-        self.gets.load(Ordering::Relaxed)
-    }
-}
-
-impl CacheStore for CountingStore {
-    fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        self.gets.fetch_add(1, Ordering::Relaxed);
-        self.store.get(kind, key)
-    }
-    fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
-        self.store.put(kind, key, bytes);
-    }
-    fn touch(&self, kind: EntryKind, key: &Hash128) {
-        self.store.touch(kind, key);
-    }
 }
 
 /// A fresh scratch directory that removes itself, read-only entries

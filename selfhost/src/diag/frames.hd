@@ -32,7 +32,9 @@ let INLINED: u32 = 1 << 31
 # The flags of a body's row: its frames are left out (`fn.caller.frames`), and
 # it is one of a configured pair, for either profile.
 let HIDDEN: u8 = 1
-let PROFILES: u8 = 6
+let CHECKED: u8 = 2
+let RELEASE: u8 = 4
+let PROFILES: u8 = CHECKED | RELEASE
 
 ## The answer to `job`: what it wants, the profile's flag (2 for a checked
 ## build, 4 for a release one), the name that a count site gives the file
@@ -60,6 +62,27 @@ pub fn placed(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
         _ if what == CLASSES => classes(&module, &mut places)
         _ if what == SITES => sites(take(&mut module.sites), label, &mut places)
         _ => panic("$what is asked of a module's places")
+
+## The section `hd.positions` of the module `wasm` and the class of each of its
+## functions, of which `lines` and `origins` say what is wanted; the other is
+## empty. `release` is the build's profile, and the rest is as [`placed`] has it.
+##
+## Cost: one pass over the module's tables for both.
+pub fn placed_wasm(
+    wasm: List[u8],
+    release: bool,
+    cases: &List[(string, string)],
+    lines: bool,
+    origins: bool,
+    ask: fn(&List[u8]) -> List[u8],
+) -> (List[u8], string):
+    let mut places = Places { ask, profile: if release: RELEASE else: CHECKED }
+    for (body, name) in cases:
+        _ := places.cases.get_or_insert(body, name)
+    module := tables(&mut reader(wasm))
+    section := if lines: positions(&module, &mut places) else: []
+    found := if origins: classes(&module, &mut places) else: []
+    (section, string::from_utf8_lossy(found))
 
 # The tables of a linked module, as `pkg.link.write` writes them.
 @derive(Default)
