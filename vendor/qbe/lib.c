@@ -150,6 +150,8 @@ compile(Fn *fn, FILE *outf)
 	gvn(fn);
 	fieldaddrs(fn);
 	simplcfg(fn);
+	if (joinsame(fn))
+		fillcfg(fn);
 	movebytes(fn);
 	filluse(fn);
 	filldom(fn);
