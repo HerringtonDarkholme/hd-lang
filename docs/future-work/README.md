@@ -17,6 +17,7 @@ Parked work is labelled `parked` on its own GitHub issue.
 
 - [Standard Library](STDLIB.md): the bar std meets and the shared module convention.
 - [Decimal](DECIMAL.md): the proposed `std.decimal` money type, with its checked package.
+- [Native 64-Bit OS Memory Model](NATIVE_MEMORY_MODEL.md): direct 64-bit OS pointers and aligned-segment allocator for native builds, replacing Wasm linear memory.
 
 Better native performance is a goal. Native code comes from QBE, which reads
 the program's Wasm; the next step gives QBE lowered TIR
