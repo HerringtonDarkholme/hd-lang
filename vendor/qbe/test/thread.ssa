@@ -285,7 +285,7 @@ function w $either(l %p, w %n, l %q) {
 # 	if (ways(1, 1, 1, 2) != 10 || ways(1, 1, 2, 2) != 12) return 13;
 # 	if (ways(1, 2, 0, 0) != 10 || ways(2, 1, 0, 0) != 12) return 14;
 # 	if (loop(7) != 35) return 15;
-# 	if (either("if", 2, 0) != 1 || either("or", 3, 0) != 1) return 17;
+# 	if (either("if", 2, 0) != 1 || either("or", 3, "of") != 1) return 17;
 # 	if (either("or", 2, "or") != 0 || either(0, 4, "or") != 0) return 18;
 # #if defined(OBJ) && defined(__x86_64__)
 # 	/* two compares and their jumps, no setcc */
