@@ -2037,9 +2037,12 @@ impl['a] Lower['a]:
         self.binary(word, &n, x, y, self.known(ops[1], &n))
 
     # `x` if `on`, which is 0 or 1, else `y`. A choice of 1 and 0 is `on` itself, or
-    # what it is not.
+    # what it is not. One that several ways set, as the last of `a or b`, stays a
+    # choice in a native build: each way there has the number that it leads to.
     fn choice(&mut self, on: u32, x: u32, y: u32) -> u32:
         ty := self.f.ty[usize(x)].unwrap_or(.I32)
+        if self.program.native() && self.f.op[usize(on)] == .Get:
+            return self.f.add(.Select, .Some(ty), &[on, x, y])
         let is_on = on
         match (self.whole(x), self.whole(y)):
             (.Some(1), .Some(0)) => pass
