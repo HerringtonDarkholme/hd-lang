@@ -1,0 +1,87 @@
+# a sum of what was read goes before the next test of an index, so that it is one
+# value there and not two
+
+export
+function w $near(l %p, w %n, w %i, w %j) {
+@start
+	%ie =l extuw %i
+	%io =l shl %ie, 2
+	%ip =l add %p, %io
+	%je =l extuw %j
+	%jo =l shl %je, 2
+	%jp =l add %p, %jo
+	%c0 =w cultw %i, %n
+	jnz %c0, @a, @trap
+@a
+	%a =w loadw %ip
+	%c1 =w cultw %j, %n
+	jnz %c1, @b, @trap1
+@b
+	%b =w loadw %jp
+	%i2 =w add %i, 2
+	%c2 =w cultw %i2, %n
+	jnz %c2, @c, @trap2
+@c
+	%ip2 =l add %ip, 8
+	%c =w loadw %ip2
+	%j2 =w add %j, 2
+	%c3 =w cultw %j2, %n
+	jnz %c3, @d, @trap3
+@d
+	%jp2 =l add %jp, 8
+	%d =w loadw %jp2
+	%i4 =w add %i, 4
+	%c4 =w cultw %i4, %n
+	jnz %c4, @e, @trap4
+@e
+	%ip4 =l add %ip, 16
+	%e =w loadw %ip4
+	%s0 =w add %a, %b
+	%s1 =w add %s0, %c
+	%s2 =w add %s1, %d
+	%s3 =w xor %s2, %e
+	ret %s3
+@trap
+	call $out(w 1)
+	hlt
+@trap1
+	call $out(w 2)
+	hlt
+@trap2
+	call $out(w 3)
+	hlt
+@trap3
+	call $out(w 4)
+	hlt
+@trap4
+	call $out(w 5)
+	hlt
+}
+
+# >>> driver
+# #include <assert.h>
+# #include <setjmp.h>
+# extern unsigned near(unsigned *, unsigned, unsigned, unsigned);
+# static jmp_buf jb;
+# void out(int n) { longjmp(jb, n); }
+# static unsigned a[16];
+# static int left(unsigned n, unsigned i, unsigned j) {
+# 	int k = setjmp(jb);
+# 	return k ? k : (near(a, n, i, j), 0);
+# }
+# int main(void) {
+# 	unsigned i;
+# 	for (i=0; i<16; i++)
+# 		a[i] = 1000003*i*i + 5;
+# 	assert(near(a, 16, 3, 7) == ((a[3] + a[7] + a[5] + a[9]) ^ a[7]));
+# 	assert(left(3, 3, 0) == 1 && left(4, 3, 4) == 2 && left(5, 3, 0) == 3);
+# 	assert(left(7, 3, 5) == 4 && left(7, 3, 2) == 5 && left(8, 3, 2) == 0);
+# 	return 0;
+# }
+# <<<
+# >>> code amd64
+# near 3 ^add .*\(%r
+# <<<
+# >>> code arm64
+# near 1 ; add w[0-9]+, w2, #0x4; add w[0-9]+, w[0-9]+, w[0-9]+; cmp 
+# <<<
