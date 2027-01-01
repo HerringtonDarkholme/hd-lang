@@ -1,0 +1,76 @@
+## The compiler in one process: what a request of [`pkg.driver.request`] asks is
+## answered by calls of the compiler's stages.
+pub use self.{blobs, cache, host, kv, sources, stages}
+
+use pkg.cache.keys.toolchain_key
+use pkg.driver.run.Toolchains
+use pkg.hash.xxh3.Hash128
+use pkg.types.wire.writer
+use pkg.unified.blobs.BlobArena
+use pkg.unified.cache.MemoryCache
+use pkg.unified.host.new_unified_host
+use pkg.unified.sources.SourceSetData
+
+## Std, as a run has it: its files, the hash that its entries' keys hold, and
+## its package as `encode_pkgs_and_hosts` of [`pkg.driver.request`] writes one.
+pub struct Std:
+    pub set: SourceSetData
+    pub hash: Hash128
+    wire: List[u8]
+
+pub fn std_of(set: SourceSetData, hash: Hash128) -> Std:
+    let mut w = writer()
+    w.str("std")
+    w.str("std")
+    w.u8(0)
+    for _ in 0..3:
+        w.u32(0)
+    w.len(set.ordered.len())
+    for path in &set.ordered:
+        w.str(*path)
+    for path in &set.ordered:
+        stamp := set.files[path].stamp
+        w.hash(stamp)
+    w.u8(if set.identity.is_some(): 1 else: 0)
+    w.u8(0)
+    Std { set, hash, wire: w.bytes }
+
+pub struct Run:
+    pub std: *Std
+    pub sets: List[SourceSetData]
+    pub target: string
+    pub job: List[u8]
+
+pub struct Ran:
+    pub reply: List[u8]
+    pub blobs: *mut BlobArena
+    pub stopped: (string, string)?
+    pub work: Map[u8, u64]
+    pub calls: List[usize]
+
+pub fn run(asked: Run, compiler: string, cache: *mut MemoryCache) -> Ran:
+    options := "a1=bounded;std=${asked.std.hash.hex()}"
+    key := toolchain_key(compiler, asked.target, options)
+    toolchains := Toolchains { front: key, bodies: key, program: key }
+    host := new_unified_host(toolchains, cache, asked.sets)
+    std := asked.std
+    let mut w = writer()
+    w.u32(host.root_blobs().push_owned(std.wire.clone()))
+    w.u8(if std.set.identity.is_some(): 1 else: 0)
+    for id in std.set.identity:
+        w.hash(id)
+    w.len(0)
+    w.u8(0)
+    w.u32(1)
+    for _ in 0..3:
+        w.hash(key)
+    w.hash(std.hash)
+    w.raw(&asked.job)
+    reply := host.run_command(w.bytes)
+    Ran {
+        reply,
+        blobs: host.root_blobs(),
+        work: host.work_counts.clone(),
+        calls: host.slot_calls(),
+        stopped: if host.stopped: .Some((host.abort_stage, host.abort_msg)) else: .None,
+    }

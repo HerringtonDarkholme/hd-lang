@@ -1,0 +1,628 @@
+## Unified in-process compiler host (`UnifiedHost`) implementing the complete
+## domain-agnostic `DriverHost` binary protocol (`pkg.driver.protocol`) in pure
+## hd, replacing `crates/hd_driver/src/host/` with zero Rust orchestration.
+##
+## Every stage (`driver`, `front`, `opt`, `code`, `tir_view`) calls through a
+## per-invocation [`FrameBridge`] (`impl Compiler`) into `UnifiedHost.serve`:
+## - Blobs -> [`BlobArena`] (zero-copy `*List[u8]` slices)
+## - Cache -> [`MemoryCache`] (3-tier `Toolchains` + optional HDCE disk persistence)
+## - KV & Claims -> [`KvBoard`] (with automatic active-claim release on exit)
+## - Sources -> [`SourceState`] (in-memory, overlays, or preloaded from `$ FsRead`)
+## - Stage calls (`OP_STAGE_CALL`, `OP_PAR_MAP`) -> [`LocalStages`] direct hd
+##   function calls (with full `JOB_RAW` / `JOB_BLOB` / `JOB_HOLES` splicing!)
+## - Sub-runs (`OP_RUN_BEGIN` / `OP_RUN_END`) -> isolated `RunFrame` stack
+##   (up to `MAX_RUN_DEPTH = 8`) transferring `keep_blobs` zero-copy back to
+##   the parent arena.
+##
+## Cost: O(1) opcode dispatch, O(1) warm stage pool reuse, zero IPC/Wasm-copy
+## boundary overhead.
+use pkg.driver.protocol.{
+    JOB_BLOB,
+    JOB_HOLES,
+    JOB_RAW,
+    OP_BLOB_FREE,
+    OP_BLOB_GATHER,
+    OP_BLOB_HASH,
+    OP_BLOB_PUT,
+    OP_BLOB_READ,
+    OP_BLOB_SCAN,
+    OP_BLOB_SPLIT,
+    OP_CACHE_ABANDON,
+    OP_CACHE_GET,
+    OP_CACHE_PUT,
+    OP_CLAIM,
+    OP_CLAIM_EVICT,
+    OP_CLAIM_FINISH,
+    OP_HKV_GET,
+    OP_HKV_PUT,
+    OP_KV_APPEND,
+    OP_KV_GET,
+    OP_KV_PUT,
+    OP_KV_SLOT,
+    OP_KV_TAIL,
+    OP_PAR_MAP,
+    OP_POOL_END,
+    OP_POOL_SEND,
+    OP_POOL_START,
+    OP_POOL_WAIT,
+    OP_RUNTIME,
+    OP_RUN_BEGIN,
+    OP_RUN_END,
+    OP_SRC_BIND,
+    OP_SRC_LIST,
+    OP_SRC_READ,
+    OP_SRC_STATUS,
+    OP_STAGE_CALL,
+    OP_STAGE_CONFIG,
+    OP_STAGE_END,
+    PAR_COORD,
+    READ_ALL,
+    READ_LEN_PREFIXED,
+    RESULT_BLOBS,
+    RESULT_BYTES,
+    RT_ABORT,
+    RT_CACHE_COUNT,
+    RT_SPAN_BEGIN,
+    RT_SPAN_END,
+    RT_TASK_BEGIN,
+    RT_TASK_END,
+    RT_WORK_ADD,
+    STAGE_LEAF,
+    STAGE_POOL,
+}
+use pkg.driver.cmd.run_cmd
+use pkg.driver.run.Toolchains
+use pkg.driver.slots.SLOT_DRIVER
+use pkg.types.wire.{Reader, reader, writer}
+use pkg.unified.blobs.{BlobArena, BlobSlice, new_blob_arena}
+use pkg.unified.cache.MemoryCache
+use pkg.unified.kv.{KvBoard, new_kv_board}
+use pkg.unified.sources.{SourceSetData, SourceState, new_source_state}
+use pkg.unified.stages.{FrameBridge, LocalStages, new_frame_bridge, new_local_stages}
+
+let MAX_STAGE_DEPTH: u8 = 3
+let MAX_RUN_DEPTH: usize = 8
+
+## Per-run isolated state (`BlobArena` + `KvBoard` + `SourceState`).
+pub struct RunFrame:
+    pub blobs: *mut BlobArena
+    pub kv: *mut KvBoard
+    pub sources: *mut SourceState
+
+struct BlobHole:
+    at: u32
+    blob_id: u32
+    off: u32
+    len: u32
+
+enum JobSpec:
+    Raw(List[u8])
+    Blob(u32)
+    Holes(base: List[u8], holes: List[BlobHole])
+
+## Complete pure-hd in-process compiler host replacing `crates/hd_driver::host`.
+pub struct UnifiedHost:
+    pub toolchains: Toolchains
+    pub cache: *mut MemoryCache
+    pub runs: List[*mut RunFrame]
+    pub stages: (*mut LocalStages)? = .None
+    pub stopped: bool = false
+    pub abort_stage: string = ""
+    pub abort_msg: string = ""
+    pub work_counts: Map[u8, u64] = {}
+    pub task_counts: Map[string, usize] = {}
+    pub opcode_counts: Map[u8, usize] = {}
+    active_claims: List[List[(u8, u32)]] = [[]]
+    active_task: string? = .None
+    spans: List[string] = []
+
+## Creates a new [`UnifiedHost`] wired to in-process [`LocalStages`].
+pub fn new_unified_host(
+    toolchains: Toolchains,
+    cache: *mut MemoryCache,
+    sets: List[SourceSetData],
+) -> *mut UnifiedHost:
+    root := box(
+        RunFrame { blobs: new_blob_arena(), kv: new_kv_board(), sources: new_source_state(sets) },
+    )
+    host := box(UnifiedHost { toolchains, cache, runs: [root] })
+    host.stages = .Some(
+        new_local_stages(fn(depth: u8, is_coord: bool, req: &List[u8]) -> List[u8]:
+            let mut h = host
+            h.serve_or_abort(depth, is_coord, req)
+        )
+    )
+    host
+
+impl UnifiedHost:
+    ## Active (innermost) [`RunFrame`].
+    pub fn current_run(&self) -> *mut RunFrame:
+        self.runs[self.runs.len() - 1]
+
+    ## Root [`BlobArena`] for post-run output inspection.
+    pub fn root_blobs(&self) -> *mut BlobArena:
+        self.runs[0].blobs
+
+    ## Runs a request in this process via `pkg.driver.cmd.run_cmd`
+    ## (`driver -> front -> opt -> code`), and gives its answer.
+    pub fn run_command(*mut self, job: List[u8]) -> List[u8]:
+        bridge := new_frame_bridge(fn(depth: u8, is_coord: bool, r: &List[u8]) -> List[u8]:
+            let mut h = self
+            h.serve_or_abort(depth, is_coord, r)
+        , 0, true)
+        ans := run_cmd(bridge, job)
+        self.end_all_stages()
+        ans
+
+    ## Calls a specific stage slot directly in-process (e.g. `SLOT_DRIVER`,
+    ## `SLOT_FRONT`, `SLOT_OPT`, `SLOT_CODE`, `SLOT_TIR_VIEW`).
+    pub fn call_stage_raw(*mut self, slot: u8, payload: List[u8]) -> Result[List[u8], string]:
+        let .Some(stages) = self.stages else:
+            return .Err("unified host has no LocalStages")
+        stages.call_slot(slot, 0, true, payload)
+
+    ## Drops all warm pooled stage instances.
+    pub fn end_all_stages(&mut self) -> void:
+        for stages in self.stages:
+            let mut stages = stages
+            stages.end_all()
+
+    ## Number of calls made to each stage slot (`[driver, front, opt, code, tir_view]`).
+    pub fn slot_calls(&self) -> List[usize]:
+        match self.stages:
+            .Some(s) => s.slot_calls.clone()
+            .None => [0, 0, 0, 0, 0]
+
+    fn record_abort(&mut self, stage: string, msg: string) -> void:
+        if !self.stopped:
+            self.stopped = true
+            self.abort_stage = stage
+            self.abort_msg = msg
+
+    fn serve_or_abort(*mut self, depth: u8, is_coord: bool, req: &List[u8]) -> List[u8]:
+        match self.serve(depth, is_coord, req):
+            .Ok(bytes) => bytes
+            .Err(why) =>
+                self.record_abort("UnitGraph", why)
+                []
+
+    fn ensure_claim_depth(&mut self, depth: usize) -> void:
+        while self.active_claims.len() <= depth:
+            self.active_claims.push([])
+
+    fn release_claims_at(&mut self, depth: usize) -> void:
+        if depth < self.active_claims.len():
+            let mut kv = self.current_run().kv
+            kv.release_active(&mut self.active_claims[depth])
+
+    ## Dispatches one binary `DriverHost` opcode request in-process.
+    ## Takes `*mut self` so no `&mut UnifiedHost` borrow stays live across
+    ## nested `OP_STAGE_CALL` / `OP_PAR_MAP` re-entrancy.
+    pub fn serve(*mut self, depth: u8, is_coord: bool, req: &List[u8]) -> Result[List[u8], string]:
+        if req.is_empty():
+            return .Err("an empty host request")
+        let mut r = reader(req.clone())
+        opcode := r.u8()
+        prev_op := self.opcode_counts.get(&opcode).copied().unwrap_or(0)
+        self.opcode_counts[opcode] = prev_op + 1
+
+        run := self.current_run()
+        let mut blobs = run.blobs
+        let mut kv = run.kv
+        let mut sources = run.sources
+        let mut cache = self.cache
+
+        if opcode == OP_BLOB_PUT:
+            return blobs.op_put(&mut r)
+        if opcode == OP_BLOB_READ:
+            return blobs.op_read(&mut r)
+        if opcode == OP_BLOB_GATHER:
+            return blobs.op_gather(&mut r)
+        if opcode == OP_BLOB_SPLIT:
+            return blobs.op_split(&mut r)
+        if opcode == OP_BLOB_FREE:
+            return blobs.op_free(&mut r)
+        if opcode == OP_BLOB_HASH:
+            return blobs.op_hash(&mut r)
+        if opcode == OP_BLOB_SCAN:
+            return blobs.op_scan(&mut r)
+
+        if opcode == OP_CACHE_GET:
+            return cache.op_get(&self.toolchains, &mut *blobs, &mut r)
+        if opcode == OP_CACHE_PUT:
+            return cache.op_put(&self.toolchains, &mut *blobs, self.stopped, &mut r)
+        if opcode == OP_CACHE_ABANDON:
+            return cache.op_abandon(&mut r)
+
+        if opcode == OP_KV_GET:
+            return kv.op_get(&mut r)
+        if opcode == OP_KV_PUT:
+            return kv.op_put(&mut r)
+        if opcode == OP_KV_APPEND:
+            return kv.op_append(&mut r)
+        if opcode == OP_KV_TAIL:
+            return kv.op_tail(&mut r)
+        if opcode == OP_HKV_GET:
+            return kv.op_hget(&mut r)
+        if opcode == OP_HKV_PUT:
+            return kv.op_hput(&mut r)
+        if opcode == OP_KV_SLOT:
+            return kv.op_slot(&mut r)
+        if opcode == OP_CLAIM:
+            d := usize(depth)
+            self.ensure_claim_depth(d)
+            return kv.op_claim(&mut self.active_claims[d], &mut r)
+        if opcode == OP_CLAIM_FINISH:
+            d := usize(depth)
+            self.ensure_claim_depth(d)
+            return kv.op_claim_finish(&*blobs, &mut self.active_claims[d], &mut r)
+        if opcode == OP_CLAIM_EVICT:
+            return kv.op_claim_evict(&mut r)
+
+        if opcode == OP_SRC_BIND:
+            if !is_coord:
+                return .Err("coordinator-only request opcode $opcode outside coordinator")
+            return sources.op_bind(&mut r)
+        if opcode == OP_SRC_LIST:
+            return sources.op_list(&mut r)
+        if opcode == OP_SRC_READ:
+            return sources.op_read(&mut *blobs, &mut r)
+        if opcode == OP_SRC_STATUS:
+            if !r.at_end():
+                return .Err("a malformed OP_SRC_STATUS request")
+            return .Ok(if self.stopped: [1u8] else: [])
+
+        if opcode == OP_STAGE_CONFIG:
+            if !is_coord:
+                return .Err("coordinator-only request opcode $opcode outside coordinator")
+            slot := r.u8()
+            init_bytes := r.blob()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed OP_STAGE_CONFIG request")
+            let .Some(mut stages) = self.stages else:
+                return .Err("stage slot $slot is not available")
+            stages.configure(slot, init_bytes)?
+            return .Ok([])
+
+        if opcode == OP_STAGE_END:
+            if !is_coord:
+                return .Err("coordinator-only request opcode $opcode outside coordinator")
+            slot := r.u8()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed OP_STAGE_END request")
+            for stages in self.stages:
+                let mut stages = stages
+                stages.end_slot(slot)
+            return .Ok([])
+
+        if opcode == OP_RUN_BEGIN:
+            if !is_coord:
+                return .Err("coordinator-only request opcode $opcode outside coordinator")
+            return self.op_run_begin(&mut r)
+        if opcode == OP_RUN_END:
+            if !is_coord:
+                return .Err("coordinator-only request opcode $opcode outside coordinator")
+            return self.op_run_end(&mut r)
+
+        if opcode == OP_STAGE_CALL:
+            return self.op_stage_call(depth, is_coord, &mut r)
+        if opcode == OP_PAR_MAP:
+            if !is_coord:
+                return .Err("coordinator-only request opcode $opcode outside coordinator")
+            return self.op_par_map(depth, &mut r)
+
+        # Single-process serial pool (`crates/hd_driver/src/host/pool.rs` `mod serial`).
+        if opcode == OP_POOL_START:
+            if !is_coord:
+                return .Err("coordinator-only request opcode $opcode outside coordinator")
+            slot := r.u8()
+            _ := r.u32()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed OP_POOL_START request")
+            let .Some(stages) = self.stages else:
+                return .Err("stage slot $slot is not configured")
+            if !stages.is_configured(slot):
+                return .Err("stage slot $slot is not configured")
+            return .Ok([0u8, 0, 0, 0])
+        if opcode == OP_POOL_SEND:
+            if !is_coord:
+                return .Err("coordinator-only request opcode $opcode outside coordinator")
+            w := r.u32()
+            _ := r.u32()
+            kind := r.str()
+            _ := r.str()
+            _ := read_job_spec(&mut r)?
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed OP_POOL_SEND request")
+            if kind.is_empty():
+                return .Err("an empty task kind in OP_POOL_SEND")
+            return .Err("an out-of-range worker index $w in OP_POOL_SEND")
+        if opcode == OP_POOL_WAIT:
+            if !is_coord:
+                return .Err("coordinator-only request opcode $opcode outside coordinator")
+            if !r.at_end():
+                return .Err("a malformed OP_POOL_WAIT request")
+            return .Ok([])
+        if opcode == OP_POOL_END:
+            if !is_coord:
+                return .Err("coordinator-only request opcode $opcode outside coordinator")
+            if !r.at_end():
+                return .Err("a malformed OP_POOL_END request")
+            return .Ok([])
+
+        if opcode == OP_RUNTIME:
+            return self.op_runtime(is_coord, &mut r)
+
+        .Err("an unknown host request opcode $opcode")
+
+    fn op_run_begin(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        parent := self.current_run()
+        child_sources := parent.sources.child_for_run(r)?
+        shared_ids := [for _ in 0..r.count() => r.u32()]
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_RUN_BEGIN request")
+        if self.runs.len() >= MAX_RUN_DEPTH:
+            return .Err("OP_RUN_BEGIN nesting depth limit ($MAX_RUN_DEPTH) exceeded")
+        let mut shared: List[BlobSlice] = List::with_capacity(shared_ids.len())
+        for id in &shared_ids:
+            shared.push(parent.blobs.get(*id)?)
+        child_blobs := new_blob_arena()
+        let mut w = writer()
+        w.len(shared.len())
+        for s in shared:
+            w.u32(child_blobs.push_slice(s))
+        self.runs.push(
+            box(RunFrame { blobs: child_blobs, kv: new_kv_board(), sources: child_sources }),
+        )
+        .Ok(w.bytes)
+
+    fn op_run_end(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        keep_ids := [for _ in 0..r.count() => r.u32()]
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_RUN_END request")
+        if self.runs.len() <= 1:
+            return .Err("OP_RUN_END without matching OP_RUN_BEGIN")
+        let .Some(child) = self.runs.pop() else:
+            return .Err("OP_RUN_END without matching OP_RUN_BEGIN")
+        let mut kept: List[BlobSlice] = List::with_capacity(keep_ids.len())
+        for id in &keep_ids:
+            kept.push(child.blobs.get(*id)?)
+        let mut parent_blobs = self.current_run().blobs
+        let mut w = writer()
+        w.len(kept.len())
+        for s in kept:
+            w.u32(parent_blobs.push_slice(s))
+        .Ok(w.bytes)
+
+    fn op_stage_call(
+        *mut self,
+        depth: u8,
+        is_coord: bool,
+        r: &mut Reader,
+    ) -> Result[List[u8], string]:
+        slot := r.u8()
+        result_mode := r.u8()
+        allowed_mask := RESULT_BLOBS | STAGE_LEAF | STAGE_POOL
+        if (result_mode & ~allowed_mask) != 0:
+            return .Err("an unknown OP_STAGE_CALL result mode $result_mode")
+        is_leaf := (result_mode & STAGE_LEAF) != 0
+        if !is_leaf && !is_coord:
+            return .Err("coordinator-only request opcode $OP_STAGE_CALL outside coordinator")
+        spec := read_job_spec(r)?
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_STAGE_CALL request")
+        if depth >= MAX_STAGE_DEPTH:
+            return .Err("OP_STAGE_CALL nesting depth limit ($MAX_STAGE_DEPTH) exceeded")
+        blobs_ref := self.current_run().blobs
+        payload := materialize_spec(&spec, &*blobs_ref)?
+        let .Some(stages) = self.stages else:
+            return .Err("stage slot $slot is not configured")
+        next_depth := depth + 1
+        let reply = match stages.call_slot(slot, next_depth, !is_leaf, payload):
+            .Ok(b) => b
+            .Err(why) =>
+                self.release_claims_at(usize(next_depth))
+                self.record_abort("UnitGraph", why)
+                return .Ok([0u8])
+        self.release_claims_at(usize(next_depth))
+        if self.stopped:
+            return .Ok([0u8])
+        if (result_mode & RESULT_BLOBS) != RESULT_BYTES:
+            len := u32(reply.len())
+            let mut blobs = self.current_run().blobs
+            id := blobs.push_owned(reply)
+            let mut w = writer()
+            w.u8(1)
+            w.u32(id)
+            w.u32(len)
+            return .Ok(w.bytes)
+        let mut w = writer()
+        w.bytes.reserve(1 + reply.len())
+        w.u8(1)
+        w.append(reply)
+        .Ok(w.bytes)
+
+    fn op_par_map(*mut self, depth: u8, r: &mut Reader) -> Result[List[u8], string]:
+        slot := r.u8()
+        result_mode := r.u8()
+        if (result_mode & ~(RESULT_BLOBS | PAR_COORD)) != 0:
+            return .Err("an unknown OP_PAR_MAP result mode $result_mode")
+        result_blobs := (result_mode & RESULT_BLOBS) != 0
+        par_coord := (result_mode & PAR_COORD) != 0
+        if par_coord && depth >= MAX_STAGE_DEPTH:
+            return .Err("OP_STAGE_CALL nesting depth limit ($MAX_STAGE_DEPTH) exceeded")
+        count := r.count()
+        let mut specs: List[JobSpec] = List::with_capacity(count)
+        for _ in 0..count:
+            specs.push(read_job_spec(r)?)
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_PAR_MAP request")
+        let .Some(stages) = self.stages else:
+            return .Err("stage slot $slot is not configured")
+        if !stages.is_configured(slot):
+            return .Err("stage slot $slot is not configured")
+        next_depth := depth + 1
+        let mut results: List[List[u8]] = List::with_capacity(count)
+        for spec in &specs:
+            if self.stopped:
+                return .Ok([0u8])
+            blobs_ref := self.current_run().blobs
+            payload := materialize_spec(spec, &*blobs_ref)?
+            match stages.call_slot(slot, next_depth, par_coord, payload):
+                .Ok(ans) =>
+                    self.release_claims_at(usize(next_depth))
+                    if self.stopped:
+                        return .Ok([0u8])
+                    results.push(ans)
+                .Err(why) =>
+                    self.release_claims_at(usize(next_depth))
+                    self.record_abort("UnitGraph", why)
+                    return .Ok([0u8])
+        if result_blobs:
+            let mut blobs = self.current_run().blobs
+            let mut w = writer()
+            w.bytes.reserve(5 + results.len() * 8)
+            w.u8(1)
+            w.len(results.len())
+            for ans in results:
+                len := u32(ans.len())
+                id := blobs.push_owned(ans)
+                w.u32(id)
+                w.u32(len)
+            return .Ok(w.bytes)
+        let mut w = writer()
+        w.u8(1)
+        w.len(results.len())
+        for ans in results:
+            w.take_blob(ans)
+        .Ok(w.bytes)
+
+    fn op_runtime(&mut self, is_coord: bool, r: &mut Reader) -> Result[List[u8], string]:
+        sub := r.u8()
+        if sub == RT_WORK_ADD:
+            idx := r.u8()
+            delta := r.u64()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed RT_WORK_ADD request")
+            prev := self.work_counts.get(&idx).copied().unwrap_or(0u64)
+            self.work_counts[idx] = prev + delta
+            return .Ok([])
+        if sub == RT_TASK_BEGIN:
+            if !is_coord:
+                return .Err("coordinator-only RT_TASK_BEGIN outside coordinator")
+            task_kind := r.str()
+            _ := r.str()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed RT_TASK_BEGIN request")
+            if task_kind.is_empty():
+                return .Err("an empty task kind in RT_TASK_BEGIN")
+            self.active_task = .Some(task_kind)
+            return .Ok([])
+        if sub == RT_TASK_END:
+            if !is_coord:
+                return .Err("coordinator-only RT_TASK_END outside coordinator")
+            if !r.at_end():
+                return .Err("a malformed RT_TASK_END request")
+            match self.active_task:
+                .Some(kind) =>
+                    self.active_task = .None
+                    if self.stopped:
+                        return .Ok([])
+                    prev := self.task_counts.get(&kind).copied().unwrap_or(0)
+                    self.task_counts[kind] = prev + 1
+                    return .Ok([1u8])
+                .None => return .Ok([])
+        if sub == RT_ABORT:
+            stage_name := r.str()
+            msg := r.str()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed RT_ABORT request")
+            if stage_name.is_empty():
+                return .Err("an empty stage name in RT_ABORT")
+            self.record_abort(stage_name, msg)
+            return .Ok([])
+        if sub == RT_CACHE_COUNT:
+            kind_tag := r.u8()
+            hits := usize(r.u32())
+            misses := usize(r.u32())
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed RT_CACHE_COUNT request")
+            if kind_tag >= 16:
+                return .Err("an unknown cache entry kind $kind_tag in RT_CACHE_COUNT")
+            let mut cache = self.cache
+            cache.record_counts(kind_tag, hits, misses)
+            return .Ok([])
+        if sub == RT_SPAN_BEGIN:
+            name := r.str()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed RT_SPAN_BEGIN request")
+            self.spans.push(name)
+            return .Ok([])
+        if sub == RT_SPAN_END:
+            if !r.at_end():
+                return .Err("a malformed RT_SPAN_END request")
+            _ := self.spans.pop()
+            return .Ok([])
+        .Err("an unknown OP_RUNTIME sub-opcode $sub")
+
+fn read_job_spec(r: &mut Reader) -> Result[JobSpec, string]:
+    tag := r.u8()
+    if tag == JOB_RAW:
+        return .Ok(.Raw(r.blob()))
+    if tag == JOB_BLOB:
+        return .Ok(.Blob(r.u32()))
+    if tag == JOB_HOLES:
+        base := r.blob()
+        count := r.count()
+        let mut holes: List[BlobHole] = List::with_capacity(count)
+        for _ in 0..count:
+            holes.push(BlobHole { at: r.u32(), blob_id: r.u32(), off: r.u32(), len: r.u32() })
+        return .Ok(.Holes(base, holes))
+    .Err("an unknown JobSpec tag $tag")
+
+fn materialize_spec(spec: &JobSpec, blobs: &BlobArena) -> Result[List[u8], string]:
+    match spec:
+        .Raw(bytes) => .Ok(bytes.clone())
+        .Blob(id) => blobs.read(id)
+        .Holes(base, holes) => splice_holes(base, holes, blobs)
+
+fn splice_holes(
+    base: &List[u8],
+    holes: &List[BlobHole],
+    blobs: &BlobArena,
+) -> Result[List[u8], string]:
+    if holes.is_empty():
+        return .Ok(base.clone())
+    let prev_at: usize = 0
+    let total: usize = base.len()
+    let mut pieces: List[(usize, BlobSlice, bool)] = List::with_capacity(holes.len())
+    for h in holes:
+        at := usize(h.at)
+        if at < prev_at || at > base.len():
+            return .Err("invalid hole offset $at in JobSpec")
+        prev_at = at
+        blob := blobs.get(h.blob_id)?
+        off := usize(h.off)
+        if off > blob.len:
+            return .Err("out-of-range hole slice $off..+${h.len} for blob ${h.blob_id} in JobSpec")
+        let (sub, prefixed) = if h.len == READ_ALL:
+            (blob.sub(off, blob.len - off), false)
+        else if h.len == READ_LEN_PREFIXED:
+            (blob.sub(off, blob.len - off), true)
+        else:
+            (blob.sub(off, usize(h.len)), false)
+        let .Some(s) = sub else:
+            return .Err("out-of-range hole slice $off..+${h.len} for blob ${h.blob_id} in JobSpec")
+        total += s.len + (if prefixed: 4 else: 0)
+        pieces.push((at, s, prefixed))
+    let mut out = writer()
+    out.bytes.reserve(total)
+    let done: usize = 0
+    for (at, s, prefixed) in pieces:
+        out.raw_span(base, done, at)
+        if prefixed:
+            out.u32(u32(s.len))
+        s.write_into(&mut out)
+        done = at
+    out.raw_span(base, done, base.len())
+    .Ok(out.bytes)
