@@ -8308,6 +8308,7 @@ std/fs/open-options/host-and-memory.hd	runtime	accept	std/fs.md#r-std-fs.options
 std/fs/open-options/flag-matrix.hd	runtime	accept	std/fs.md#r-std-fs.options.access-required
 std/io/delimiter-reading/records.hd	runtime	accept	std/io.md#r-std-io.buf-reader.read-until
 std/io/line-helpers/collect-and-write.hd	runtime	accept	std/io.md#r-std-io.read-lines.decl
+std/io/cursor-positioning/u64-position-past-u32-wasm32.hd	runtime	accept	std/io.md#r-std-io.cursor.write-overflow
 std/io/cursor-positioning/u64-position.hd	runtime	accept	std/io.md#r-std-io.cursor.position-u64
 std/io/seeking/seekable-streams.hd	runtime	accept	std/io.md#r-std-io.seek.decl
 std/io/empty-and-sink/endpoints.hd	runtime	accept	std/io.md#r-std-io.empty.decl

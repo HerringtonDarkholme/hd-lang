@@ -380,10 +380,9 @@ pub fn audit(expected: usize) -> void:
 # and an unwritten one FRESH or the zeros of a new page.
 fn first_live() -> usize:
     if is_os_memory():
-        return find_live_block(
-            fn(at: usize) -> bool:
-                count := usize(load_u32(at))
-                count != 0 && count != POISON && count != FRESH && !freed(at)
+        return find_live_block(fn(at: usize) -> bool:
+            count := usize(load_u32(at))
+            count != 0 && count != POISON && count != FRESH && !freed(at)
         )
     end := pages() * 65536
     let at: usize = 16

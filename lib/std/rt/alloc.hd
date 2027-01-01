@@ -388,7 +388,10 @@ pub fn small_class_of(size: usize) -> usize:
 ## Whether `candidates` are enough for a collection to be due: `SWEEP` of them, or one once the heap was crowded.
 @inline(.Always)
 pub fn enough(candidates: usize) -> bool:
-    if is_os_memory(): os_alloc.enough(candidates) else: candidates.wrapping_add(head_start) >= SWEEP
+    if is_os_memory():
+        os_alloc.enough(candidates)
+    else:
+        candidates.wrapping_add(head_start) >= SWEEP
 
 ## Whether the heap holds twice the pages that the last settled collection left; one that no longer does goes back to asking for `SWEEP` candidates.
 pub fn crowded() -> bool:

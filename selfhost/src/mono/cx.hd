@@ -422,7 +422,7 @@ impl Cx:
                 self.out.threads,
                 fn(d): env.intrinsic(d) == .Some("threads_reachable"),
                 os_mem,
-                .Some(fn(d): env.intrinsic(d) == .Some("mem_is_os")),
+                .Some(fn(d): env.intrinsic(d) == .Some("mem_is_os"))
             )
         )
         self.scanners[key] = found

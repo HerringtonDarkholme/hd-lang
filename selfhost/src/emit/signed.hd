@@ -247,7 +247,7 @@ impl Signed:
                 transfers: self.transfers(lay, method, args),
                 row,
                 steps,
-            }
+            },
         )
 
     ## Whether a cold call of `def` at `args` takes each declared parameter with

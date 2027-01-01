@@ -105,13 +105,7 @@ impl Program:
 
     ## A new function of the runtime, whose last result takes `room` bytes if it is
     ## kept by address, else 0: its caller may say where they go ([`Rt.by_caller`]).
-    pub fn build_to(
-        &self,
-        name: string,
-        params: List[u8],
-        results: List[u8],
-        room: u32,
-    ) -> Rt:
+    pub fn build_to(&self, name: string, params: List[u8], results: List[u8], room: u32) -> Rt:
         if room == 0 || !self.os_memory:
             return self.build(name, params, results)
         let (mut params, mut results) = (params, results)

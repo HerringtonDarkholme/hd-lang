@@ -61,13 +61,7 @@ pub fn call_cancel(b: &mut Rt, frame: u32) -> void:
 ## Polls `frame`: whether it is ready, then its results, of the types `tys`. One
 ## kept by address, of `room` bytes, goes to `at` if that says it
 ## ([`Rt.call_to`]).
-pub fn call_poll(
-    b: &mut Rt,
-    frame: u32,
-    tys: &List[Ty],
-    room: u32,
-    at: u32? = .None,
-) -> List[u32]:
+pub fn call_poll(b: &mut Rt, frame: u32, tys: &List[Ty], room: u32, at: u32? = .None) -> List[u32]:
     slot := b.load(.I32, frame, F_POLL)
     let mut all: List[Ty] = [.I32]
     all.extend(tys.clone())

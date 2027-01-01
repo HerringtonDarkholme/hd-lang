@@ -297,12 +297,7 @@ fn method(l: &mut Lower, i: u32, to: &DynCall, given: &List[u32]) -> Result[void
     table := found.values[1]
     ret := l.b.ty[usize(i)]
     room := there(l, &mut args, ret, false)?
-    results := if room.is_some():
-        []
-    else if l.is_block(ret)?:
-        [l.reference()]
-    else:
-        l.tys(ret)?
+    results := if room.is_some(): [] else if l.is_block(ret)?: [l.reference()] else: l.tys(ret)?
     by := dynamic.slot(l, to.family, to.slot, &to.steps, &mut args, table, &results)
     called(l, i, by, &args, ret, room)?
     if l.b.ty[usize(i)] == pool.NEVER:

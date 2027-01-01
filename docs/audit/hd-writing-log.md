@@ -3115,3 +3115,4 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | sorts and the heap (#3384) | syntax | `sorted: usize := if ...`. | `missing-let`: a binding with a type annotation must begin with 'let' | Yes | `let sorted: usize = if ...`. | Opus 5.6 |
 | 2027-01-01 | sorts and the heap (#3384) | ownership | `next(&mut state)` of a `let state`. | `not-writable`: `&mut` needs a writable place, but `state` is not `let mut` | Yes | `let mut state`. | Opus 5.6 |
 | 2027-01-01 | sorts and the heap (#3384) | names | A module's `let` read above the place where it is bound. | `binding-not-yet-visible`: `popped` is bound further down the module | Yes | The `let` first. | Opus 5.6 |
+| 2027-01-01 | native 64-bit memory (#3384) | names | `usize::max_value()` in a test program without `use std.num.Integer`. | `unknown-method`: `Integer` supplies it; add `use std.num.Integer` | Yes | `~usize(0)`. | Opus 5.6 |

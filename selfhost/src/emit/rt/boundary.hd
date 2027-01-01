@@ -165,7 +165,8 @@ pub fn pass_args(b: &mut Rt, args: &List[HostArg], given: &List[u32]) -> List[u3
         match a:
             .Scalar(_) => out.push(v)
             .Str => out.push(v)
-            .Usize => out.push(if b.os_memory: v else: b.narrow(v))
+            .Usize =>
+                out.push(if b.os_memory: v else: b.narrow(v))
             .Span((base, len)) =>
                 word := b.reference()
                 out.push(b.ask_inst(base, &[v], word))
@@ -208,14 +209,17 @@ pub fn host_call(
     let gives: List[Ty] = match res:
         .Void => []
         .Scalar(v) => [class_ty(v)]
-        .Usize => [if p.os_memory: .I64 else: .I32]
-        .Buf(_) => if p.os_memory: [] else: [.I32]
+        .Usize =>
+            [if p.os_memory: .I64 else: .I32]
+        .Buf(_) =>
+            if p.os_memory: [] else: [.I32]
         .Handle(_) => [.I32]
     said := b.import(module.clone(), method.clone(), &passed, &gives)
     results := match res:
         .Void => []
         .Scalar(_) => said
-        .Usize => [if p.os_memory: said[0] else: b.widen(said[0])]
+        .Usize =>
+            [if p.os_memory: said[0] else: b.widen(said[0])]
         .Buf(t) => receive(&mut b, t)
         .Handle(h) => wrap_handle(&mut b, &h, said[0])
     match owned:

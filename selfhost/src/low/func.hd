@@ -491,9 +491,19 @@ impl Func:
             .RefOf => count == 1 && whole(ty) && self.is_ty(a, .Some(.Ptr))
             .PtrOf => count == 1 && ty == .Some(.Ptr) && self.is_ty(a, .Some(.I64))
             .OsAlloc =>
-                count == 2 && ty == .Some(.I64) && self.is_ty(a, .Some(.I64)) && self.is_ty(b, .Some(.I64))
+                (
+                    count == 2
+                    && ty == .Some(.I64)
+                    && self.is_ty(a, .Some(.I64))
+                    && self.is_ty(b, .Some(.I64))
+                )
             .OsFree =>
-                count == 2 && ty.is_none() && self.is_ty(a, .Some(.I64)) && self.is_ty(b, .Some(.I64))
+                (
+                    count == 2
+                    && ty.is_none()
+                    && self.is_ty(a, .Some(.I64))
+                    && self.is_ty(b, .Some(.I64))
+                )
             .ReplyPtr => count == 0 && ty == .Some(.Ptr)
             .ReplyLen => count == 0 && ty == .Some(.I64)
             .Copy =>

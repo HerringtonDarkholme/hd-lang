@@ -315,10 +315,17 @@
                 i32.const 2
                 i32.eq
                 if
-                  local.get $at
                   i32.const 1
-                  memory.atomic.notify $heap
                   local.set $body
+                  block
+                    block
+                      local.get $at
+                      local.get $body
+                      memory.atomic.notify $heap
+                      local.set $body
+                      br 0
+                    end
+                  end
                 end
               end
               br 0

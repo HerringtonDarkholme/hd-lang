@@ -13,6 +13,7 @@
 //! call, each mutable reference argument's bytes after it, which a served
 //! reply writes back.
 
+use std::borrow::Cow;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use hd_base::HashSet;
@@ -232,6 +233,25 @@ fn put_scalars(out: &mut Vec<u8>, vals: &[Val]) {
             Val::V128(_) => {}
         }
     }
+}
+
+/// The arguments `params` as a journal holds them. The system chooses each run's
+/// addresses on native memory, so a resume passes others: the place of each of
+/// `regions` is 0 there, and its bytes follow. Linear memory has the same places in
+/// each run.
+///
+/// cost: a copy of the arguments on native memory.
+fn placeless<'a>(host: &Host, params: &'a [Val], regions: &[Region]) -> Cow<'a, [Val]> {
+    if !host.is_native_memory() || regions.is_empty() {
+        return Cow::Borrowed(params);
+    }
+    let mut kept = params.to_vec();
+    for region in regions {
+        if let Some(at) = kept.get_mut(region.at) {
+            *at = Val::I64(0);
+        }
+    }
+    Cow::Owned(kept)
 }
 
 impl Site {
@@ -521,6 +541,7 @@ impl Site {
     /// The request of a call with `params`.
     fn request(&self, caller: &mut Caller<'_, Host>, params: &[Val]) -> hd_engine::Result<Vec<u8>> {
         let mut request = Vec::new();
+        let given = params;
         let skip = if caller.data().is_native_memory() {
             2
         } else {
@@ -537,12 +558,13 @@ impl Site {
                 request.extend(bytes(caller, params, *i)?);
             }
             Data::Heap(regions) => {
-                put_scalars(&mut request, params);
+                put_scalars(&mut request, &placeless(caller.data(), params, regions));
                 for region in regions {
                     request.extend(Self::region(caller, params, *region)?);
                 }
             }
             Data::Lent { len, regions } => {
+                let params = &*placeless(caller.data(), params, regions);
                 match len {
                     Some(i) => {
                         let (before, after) = params.split_at(*i);
@@ -552,10 +574,10 @@ impl Site {
                     None => put_scalars(&mut request, params),
                 }
                 for region in regions {
-                    request.extend(Self::region(caller, params, *region)?);
+                    request.extend(Self::region(caller, given, *region)?);
                 }
                 if let Some(i) = len {
-                    request.extend(bytes(caller, params, *i)?);
+                    request.extend(bytes(caller, given, *i)?);
                 }
             }
         }

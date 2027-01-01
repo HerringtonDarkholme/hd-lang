@@ -762,8 +762,10 @@ fn table_size(v: &VTable, memory64: bool) -> u32:
     if v.parents.is_empty():
         return 4 * u32(v.slots.len() + v.drives.len())
     pw := if memory64: 8u32 else: 4
-    vtable_parents_offset(v.slots.len(), memory64) + pw * u32(v.parents.len()) + 4 * u32(
-        v.drives.len(),
+    (
+        vtable_parents_offset(v.slots.len(), memory64)
+        + pw * u32(v.parents.len())
+        + 4 * u32(v.drives.len())
     )
 
 # The static data where an edit elsewhere leaves it, with the vtables among it. A

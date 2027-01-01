@@ -392,13 +392,7 @@ fn answer(l: &mut Lower, vs: &List[u32]) -> void:
 # Runs the body over the frame `at`, whose arguments that holds: its results, and
 # last the frame that it left in, or 0. They go to `room` if they lie in memory and the
 # caller says where.
-fn run(
-    w: &Beside,
-    l: &mut Lower,
-    at: u32,
-    tys: &List[Ty],
-    room: u32?,
-) -> Result[List[u32], string]:
+fn run(w: &Beside, l: &mut Lower, at: u32, tys: &List[Ty], room: u32?) -> Result[List[u32], string]:
     let mut args = [at]
     if l.sub != 0:
         args.push(null(l))
@@ -436,13 +430,7 @@ pub fn poll(w: &Beside, program: &mut dyn Program) -> Result[Func, string]:
 
 # Runs a body that completes at once, a plain function of what the frame holds. What
 # it borrows ends here.
-fn complete(
-    w: &Beside,
-    l: &mut Lower,
-    at: u32,
-    tys: &List[Ty],
-    room: u32?,
-) -> Result[void, string]:
+fn complete(w: &Beside, l: &mut Lower, at: u32, tys: &List[Ty], room: u32?) -> Result[void, string]:
     fr := &w.frame
     ref_ := l.reference()
     # The collector does not enter a frame whose body runs: something that runs inside

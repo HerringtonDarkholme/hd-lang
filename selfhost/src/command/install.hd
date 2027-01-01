@@ -407,12 +407,7 @@ fn install!(
                 ),
             )
     default := if image: "native" else: "wasm32"
-    builds := Builds {
-        target: line.flags.target,
-        jobs: .None,
-        default,
-        named_engine: choice.named,
-    }
+    builds := Builds { target: line.flags.target, jobs: .None, default, named_engine: choice.named }
     word := line.operand.unwrap_or("")
     source := unless_failed(installed!(word, &builds), reporter)?
     built := compiled!(&source, line, choice, reporter)?
