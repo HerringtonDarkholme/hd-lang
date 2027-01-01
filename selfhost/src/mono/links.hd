@@ -18,6 +18,7 @@ use pkg.own.pointer.packed.{packed, unpacked}
 use pkg.tir.body.{Body, L_MUTATED, L_PARAM, Pointers, REF_LOCAL, is_call, is_const, word}
 use pkg.tir.driven.block_on_of
 use pkg.tir.facts.stored_local
+use pkg.tir.slots.{Operand, slots}
 use pkg.tir.tag.{AWAIT, AWAIT_VALUE, CALL, CALL_VALUE, COERCE, DEFAULT_CALL, REF}
 use pkg.tir.topo.{Topology, is_await, topology, view}
 use pkg.types.intern.NONE
@@ -329,14 +330,16 @@ impl Linker:
     fn types(&self, item: u32, args: u32, b: &Body, out: &mut Wide) -> void:
         scope := scope_of(self.env, item)
         let mut seen: Set[u32] = Set::new()
-        for col in [&b.ty, &b.local_ty]:
+        unwritten := self.unwritten(b)
+        for (col, rows) in [(&b.ty, true), (&b.local_ty, false)]:
             let last = NONE
-            for t in col:
-                if *t == last:
+            for k in 0..col.len():
+                t := col[k]
+                if t == last || rows && unwritten.contains(&word(k)):
                     continue
-                last = *t
-                if seen.insert(*t):
-                    closed := self.closed(&scope, args, *t)
+                last = t
+                if seen.insert(t):
+                    closed := self.closed(&scope, args, t)
                     match self.pool.get(closed):
                         .Prim(_) => pass
                         _ => out.types.push(closed)
@@ -359,6 +362,35 @@ impl Linker:
                 _ => out.cells.push(self.closed(&scope, args, b.local_ty[usize(l)]))
         out.cells.sort()
         out.cells.dedup()
+
+    # The rows of `b` that make an object whose mutable reference goes to one
+    # conversion to a shared one and nowhere else, as `box(v)` does where a
+    # `*T` is asked for: nothing writes through such a reference, so that its
+    # type names no written object.
+    fn unwritten(&self, b: &Body) -> Set[u32]:
+        let mut out: Set[u32] = Set::new()
+        for k in 0..b.len():
+            if b.tags[k] != COERCE || is_const(b.a[k]):
+                continue
+            from := usize(b.a[k])
+            if b.tags[from] != REF:
+                continue
+            match (self.pool.get(b.ty[from]), self.pool.get(b.ty[k])):
+                (.Ref(_, true, true), .Ref(_, false, true)) => _ := out.insert(word(from))
+                _ => pass
+        if out.is_empty():
+            return out
+        let mut used: Set[u32] = Set::new()
+        let mut ops: List[Operand] = []
+        for k in 0..b.len():
+            slots(b, k, &mut ops)
+            for o in &ops:
+                match o.slot:
+                    .Inst => continue
+                    _ => pass
+                if out.contains(&o.value) && !used.insert(o.value):
+                    _ := out.remove(&o.value)
+        out
 
     # Type `t` of a body in `scope` at `args`.
     fn closed(&self, scope: &Scope, args: u32, t: u32) -> u32:
