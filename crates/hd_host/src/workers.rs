@@ -44,6 +44,7 @@ pub(crate) struct Spawn {
     pub(crate) config: crate::engine::EngineConfig,
     pub(crate) engine: Arc<hd_engine::Engine>,
     pub(crate) profile: crate::profiles::RuntimeProfile,
+    pub(crate) network: crate::Network,
     pub(crate) module: Arc<hd_engine::Module>,
     /// The module's package contract, which a step instance binds its C
     /// providers by (`cli.durable.step.host`).
@@ -170,6 +171,7 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
         profile: spawn.profile,
     };
     let module = crate::engine::Module(Arc::clone(&spawn.module), None, spawn.package.clone());
+    let network = spawn.network;
     std::thread::Builder::new()
         .name("hd-worker".into())
         .stack_size(crate::engine::thread_stack(&spawn.config))
@@ -182,6 +184,7 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
                 String::new(),
                 hd_run::Grants::default(),
                 None,
+                network,
             );
             host.workers.port = Some((rx, None));
             if let Ok(mut inst) = engine.instantiate_worker(&module, host)
@@ -208,7 +211,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
     );
     #[cfg(feature = "compiler")]
     let test = spawn.test;
-    let profile = spawn.profile;
+    let (profile, network) = (spawn.profile, spawn.network);
     let epochs = spawn.config.epochs;
     let started = std::thread::Builder::new()
         .name("hd-thread".into())
@@ -221,6 +224,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
                 String::new(),
                 hd_run::Grants::default(),
                 None,
+                network,
             );
             host.workers.heap = Some(heap);
             let run = crate::engine::new_store(&engine, host, epochs)

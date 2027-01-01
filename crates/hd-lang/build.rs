@@ -35,6 +35,7 @@ fn main() {
     println!("cargo::rerun-if-env-changed=HOME");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo::rustc-link-arg-bin=hd-runtime=-Wl,-headerpad,0x100");
+        println!("cargo::rustc-link-arg-bin=hd-runtime-offline=-Wl,-headerpad,0x100");
     }
     // Workspace debug builds and tests write nothing to `~/.hd`. Published
     // packages carry `DEP_HD_STAGES_DIR` and install in every profile,

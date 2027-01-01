@@ -386,6 +386,7 @@ impl NativeEngine {
             setup.program.clone(),
             setup.grants.clone(),
             setup.limits.wall_ms,
+            crate::Network::ALL,
         );
         let flag = Arc::new(AtomicBool::new(false));
         host.interrupt = Some(Arc::clone(&flag));

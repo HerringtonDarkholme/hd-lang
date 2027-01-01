@@ -208,7 +208,14 @@ impl Stage {
             err: Box::new(err.clone()),
             input: None,
         };
-        let mut host = Host::new(io, Vec::new(), self.name.clone(), self.grants.clone(), None);
+        let mut host = Host::new(
+            io,
+            Vec::new(),
+            self.name.clone(),
+            self.grants.clone(),
+            None,
+            crate::Network::ALL,
+        );
         host.natives = crate::host::package::preflight(
             self.module.2.as_deref(),
             Some(bindings.0),
@@ -219,6 +226,7 @@ impl Stage {
             config: self.engine.config,
             engine: Arc::clone(&self.engine.engine),
             profile: RuntimeProfile::Default,
+            network: host.network,
             module: Arc::clone(&self.module.0),
             package: self.module.2.clone(),
             test: None,

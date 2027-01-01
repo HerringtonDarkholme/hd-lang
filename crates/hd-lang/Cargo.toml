@@ -30,6 +30,12 @@ path = "src/main.rs"
 name = "hd-runtime"
 path = "src/bin/hd_runtime.rs"
 
+# The same for programs that do not use the network (`hd_host::Network`): the
+# linker drops those providers, whatever the features.
+[[bin]]
+name = "hd-runtime-offline"
+path = "src/bin/hd_runtime_offline.rs"
+
 [dependencies]
 hd_command = { workspace = true, features = ["dist"] }
 hd_host = { workspace = true }
