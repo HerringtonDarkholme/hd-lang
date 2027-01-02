@@ -158,7 +158,7 @@ The views keep their stage's evidence:
 - `own`: each body collection reads, as the ownership passes leave it
   (`docs/compiler/tir-v2.md`, "Where and when the passes run"): its
   instructions with their read modes and ownership statements, filtered
-  by each instruction's own syntax node (`Spans::node_span`), the
+  by each instruction's own syntax node, the
   locals they use, and the body's exit set. Built with `Goal::Fixture`,
   as `wat` is.
 - `wat`: normalized Wasm for the functions a case defines, emitted with

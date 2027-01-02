@@ -337,8 +337,8 @@ separate from the profile:
   (release). It decides overflow and shift checks and the debug-only
   checks ([`cli.profile.test`](../../spec/cli/command-line.md#r-cli.profile.test)).
 - The driver takes the profile as a build input (`F_RELEASE_PROFILE`,
-  checked for every goal but a program), and the emitter reads it through
-  `ProgramEnv::build_profile`. `prog_key` holds it, so a
+  checked for every goal but a program), and the emitter reads it from its
+  request. `prog_key` holds it, so a
   debug and a release build never share code.
 - The **pipeline** is not observable: dev or optimized. It decides which
   optimization passes run. A program's output,

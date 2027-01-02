@@ -517,9 +517,9 @@ components at a time. Dev records none, so its bodies are owned in one
 round, and it takes each body it meets from the store when it is current,
 without inlining it, owning it or walking its callees.
 
-- **Why after decoding, not in `ModuleFinish`.** At decode the program's
+- **Why after decoding, not in the module's check.** At decode the program's
   layout facts are at hand (whether a type has counted leaves), and the passes run only on the bodies a program reaches, a small share
-  of the checked ones. In `ModuleFinish` they would run
+  of the checked ones. In the check they would run
   on every body of every checked module.
 - **Fixtures.** The `tir` view of a stage case shows checker output, and
   the `own` view shows a body after the passes, so every
