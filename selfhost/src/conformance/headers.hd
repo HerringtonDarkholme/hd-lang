@@ -127,15 +127,17 @@ impl Headers:
         .Some(.Ok(out.build()))
 
 ## Whether the case of the fixture `text` runs on `target`: one without a
-## `# fixture-target:` header runs on each. A target that the specification
-## does not define is an error, never a skip.
+## `# fixture-target:` header runs on each. One for `wasm64` runs on `native` too,
+## whose `usize` is as wide. A target that the specification does not define is
+## an error, never a skip.
 pub fn runs_on(text: string, target: string) -> Result[bool, string]:
     # Few fixtures name one, and each run of the suite asks all of them.
     if !text.contains("# fixture-target: "):
         return .Ok(true)
     match Headers::read(text).get("fixture-target"):
         .None => .Ok(true)
-        .Some(named) if TARGETS.contains(&named) => .Ok(named == target)
+        .Some(named) if TARGETS.contains(&named) =>
+            .Ok(named == target || (named == "wasm64" && target == "native"))
         .Some(named) => .Err("unknown fixture target `$named`")
 
 # `TEXT` as it stands, except `\\` (a backslash), `\t` (U+0009) and `\u{H}`
@@ -251,6 +253,10 @@ tests:
         assert_equal(runs_on(plain, "wasm64"), .Ok(true))
         assert_equal(runs_on(marked, "wasm32"), .Ok(true))
         assert_equal(runs_on(marked, "wasm64"), .Ok(false))
+        assert_equal(runs_on(marked, "native"), .Ok(false))
+        wide := "# fixture-target: wasm64\n$plain"
+        assert_equal(runs_on(wide, "native"), .Ok(true))
+        assert_equal(runs_on("# fixture-target: native\n$plain", "wasm64"), .Ok(false))
         for target in &TARGETS:
             assert_equal(
                 runs_on("# fixture-target: wasm16\n", *target),

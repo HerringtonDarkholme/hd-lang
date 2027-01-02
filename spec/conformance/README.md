@@ -653,7 +653,8 @@ value that fits one width only, or how much memory a program can take.
 the specification defines.
 
 The runner knows the target of the implementation under test. It runs a
-case with this header when that target is `TARGET`. On any other target it
+case with this header when that target is `TARGET`, and a case for `wasm64`
+on `native` too, whose `usize` is as wide. On any other target it
 skips the case, as it skips a case a selection manifest leaves out: the
 case is not run and not reported. Any other `TARGET` is an error of the
 fixture. `bash scripts/hd-tools.sh check-spec` rejects it, and the runner stops with an error

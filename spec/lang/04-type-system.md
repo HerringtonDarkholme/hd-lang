@@ -2763,7 +2763,7 @@ fn sizes() -> impl Iterable[i64]:  # valid: the literals are i64
     [5000000000, 1]
 
 fn shown() -> impl Debug:
-    [4294967296]                    # error: integer-literal-range
+    [18446744073709551616]          # error: integer-literal-range
 
 fn bytes() -> impl Iterable[u8]:   # error: unsatisfied-trait-bound
     [-1, 2]
