@@ -66,25 +66,25 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1108 ;; &"a"
+    i32.const 1120 ;; &"a"
     i32.const 1
     call $"push_in_room[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1110 ;; &"b"
+    i32.const 1122 ;; &"b"
     i32.const 1
     call $"push_in_room[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1109 ;; &"c"
+    i32.const 1121 ;; &"c"
     i32.const 1
     call $"push_in_room[string]"
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1104 ;; &"main"
+    i32.const 1116 ;; &"main"
     i32.const 4
     call $"push_in_room[string]"
     local.get $t4
@@ -96,11 +96,11 @@
     i32.load $heap offset=12
     local.get $t0
     i32.load $heap offset=16
-    i32.const 1111 ;; &"identity order among ready cycles"
+    i32.const 1123 ;; &"identity order among ready cycles"
     i32.const 33
     call $"check_equal[List[string]]"
     ;; 19 |         assert_equal("${b()}${c()}", "bca", reason="every module is in use")
-    i32.const 1110 ;; &"b"
+    i32.const 1122 ;; &"b"
     i32.const 1
     local.set $t2
     local.tee $t3
@@ -189,9 +189,9 @@
     call $"impl StringBuilder.room_text"
     local.get $t6
     local.get $t4
-    i32.const 1144 ;; &"bca"
+    i32.const 1156 ;; &"bca"
     i32.const 3
-    i32.const 1147 ;; &"every module is in use"
+    i32.const 1159 ;; &"every module is in use"
     i32.const 22
     call $"check_equal[string]"
     ;; 18 |         assert_equal(recorded(), ["a", "b", "c", "main"], reason="identity order among ready cycles")
@@ -223,7 +223,7 @@
       local.get $t0
       i32.gt_u
       if
-        i32.const 324
+        i32.const 336
         i32.const 48
         local.get $t0
         i32.const 2
@@ -246,7 +246,7 @@
         br 1
       end
     end
-    i32.const 19
+    i32.const 20
     local.set $t0
     loop
       local.get $t0
@@ -256,7 +256,7 @@
         i32.sub
         local.tee $t1
         local.set $t0
-        i32.const 324
+        i32.const 336
         local.get $t1
         i32.add
         i32.load8_u $heap
@@ -288,7 +288,7 @@
           local.get $t1
           i32.le_u
           br_if 2
-          i32.const 324
+          i32.const 336
           i32.const 48
           local.get $t1
           i32.const 2
@@ -314,10 +314,10 @@
     end
     loop
       local.get $t0
-      i32.const 19
+      i32.const 20
       i32.ne
       if
-        i32.const 324
+        i32.const 336
         local.get $t0
         i32.add
         local.tee $t1

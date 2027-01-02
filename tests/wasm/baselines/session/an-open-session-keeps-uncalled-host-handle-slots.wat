@@ -4,8 +4,8 @@
   (import "fixture" "hd:session:0/hd.session.f.45" (func $hd:session:0/hd.session.f.45 (param i32)))
   (import "fixture" "rt:frame" (func $rt:frame (result i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
-  (import "fixture" "hd:session:0/hd.session.f.118" (func $hd:session:0/hd.session.f.118 (param i32)))
-  (import "fixture" "hd:session:0/hd.session.f.119" (func $hd:session:0/hd.session.f.119 (param i32 i32 i32)))
+  (import "fixture" "hd:session:0/hd.session.f.119" (func $hd:session:0/hd.session.f.119 (param i32)))
+  (import "fixture" "hd:session:0/hd.session.f.120" (func $hd:session:0/hd.session.f.120 (param i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "session_data" (global $session_data i32))
@@ -200,11 +200,11 @@
               i32.const 0
               i32.store $heap offset=16
               local.get $provider0.vtable
-              call $hd:session:0/hd.session.f.118
+              call $hd:session:0/hd.session.f.119
             end
             local.get $t2
             i32.load $heap offset=8
-            call $hd:session:0/hd.session.f.118
+            call $hd:session:0/hd.session.f.119
             i32.const 1
             local.set $t10
             br 3
@@ -281,11 +281,11 @@
         i32.const 0
         i32.store $heap offset=16
         local.get $provider0
-        call $hd:session:0/hd.session.f.118
+        call $hd:session:0/hd.session.f.119
       end
       local.get $t2
       i32.load $heap offset=8
-      call $hd:session:0/hd.session.f.118
+      call $hd:session:0/hd.session.f.119
       global.get $app/$repl2/file
       local.tee $t3
       local.get $t7
@@ -347,7 +347,7 @@
         i32.and
         i32.const 25
         i32.shr_u
-        call $hd:session:0/hd.session.f.119
+        call $hd:session:0/hd.session.f.120
       else
         local.get $t3
         local.get $t3

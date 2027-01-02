@@ -367,7 +367,7 @@ impl[T] Buffer[T]:
         # argument. Keep ignored nonzero alignment operands identical:
         # equal-sized buffers can share the same grow code after linking.
         zero_alignment := if size == 0: align_of::[T]() else: 1
-        if self.capacity > 0 && size > 0 && self.capacity * size > LARGE:
+        if is_os_memory() && self.capacity > 0 && size > 0 && self.capacity * size > LARGE:
             larger := grown_room(self.ptr.address, capacity, size)
             if larger != 0:
                 self.ptr = Ptr::[T] { address: larger }
