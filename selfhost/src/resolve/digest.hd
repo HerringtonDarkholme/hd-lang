@@ -30,7 +30,8 @@ pub struct Digest:
     pub renamed: List[(string, string, string, string, string)]
     ## The hash of the names that no use reaches, which a failed lookup reads.
     pub names: Hash128
-    ## Whether the entry holds diagnostics, and whether an implementation.
+    ## Whether the entry holds diagnostics or something that the width of `usize`
+    ## decides, and whether an implementation.
     pub reports: bool
     pub implements: bool
     ## The units whose functions or bindings it names, and every unit it names.

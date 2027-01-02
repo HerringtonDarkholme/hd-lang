@@ -51,7 +51,7 @@ use std.ops.Index
 use std.ops.IndexMut
 use std.ops.IndexSet
 use std.rt.{map_hash_seed}
-use std.rt.{Drop, unique}
+use std.rt.{Drop, marking, unique}
 use std.rt.{panic_with}
 use std.rt.{hash_key}
 use std.rt.{
@@ -916,9 +916,11 @@ impl[K < Eq & Hash, V, 'a] Drop for MapDrain[K, V, 'a]:
         match self.items:
             .Some(items) =>
                 if needs_drop::[MapSlot[K, V]]():
-                    while self.at < self.end:
-                        _ := items.slots.at(self.at).read()
-                        self.at += 1
+                    for index in self.at..self.end:
+                        _ := items.slots.at(index).read()
+                if marking():
+                    return
+                self.at = self.end
                 items.clear_index()
                 self.items = .None
             .None => pass

@@ -1,0 +1,43 @@
+# @dump: own stdout
+# @build: v8 release
+# `.Some((k, v))` reads the payload and then its parts, as a `for` over `zip`
+# does: each exit of the inlined `next` reads them from the pair that it made,
+# and jumps to its arm. A part that the pattern leaves out is dropped.
+use std.console.println
+use std.meta.inline
+
+struct Pairs:
+    at: i64
+    end: i64
+    name: string
+
+impl Iterator[(i64, string)] for Pairs:
+    @inline
+    fn next(&mut self) -> (i64, string)?:
+        if self.at >= self.end:
+            return .None
+        k := self.at
+        self.at += 1
+        .Some((k * 2, self.name))
+
+pub fn dot(row: &List[i64], column: &List[i64]) -> i64:
+    let sum: i64 = 0
+    for (p, q) in row.iter().zip(column):
+        sum += *p * *q
+    sum
+
+pub fn names(end: i64) -> string:
+    let out = ""
+    for (k, name) in Pairs { at: 0, end, name: "n${end}" }:
+        if k > 0:
+            out = name
+    out
+
+pub fn evens(end: i64) -> i64:
+    let sum: i64 = 0
+    for (k, _) in Pairs { at: 0, end, name: "" }:
+        sum += k
+    sum
+
+pub fn main!() -> void $ Console:
+    println("${dot(&[1, 2, 3], &[4, 5])} ${names(3)} ${evens(4)}")

@@ -1742,95 +1742,135 @@ countselected(Ref r, Fn *fn, uint *uses)
 	}
 }
 
-/* Fold an adjacent single-use Oload of the same class as the sole memory
- * operand of the next instruction. Adjacent ordering guarantees no
- * intervening store, call or alias write; equal class prevents width/sign
- * mismatches.
- *  - integer Oxcmp: either operand (the other a register, or a constant when
- *    the load is the right operand).
- *  - scalar FP Osub / Odiv: only the right operand, the left one a temporary,
- *    so `subs[sd]` / `divs[sd] mem, reg` keeps the written operand order.
- *    Under XMM pressure spill may still leave the left operand of Osub in a
- *    slot (amd64_op[Osub].nmem == 2); the two-address emitters copy it into
- *    the register destination first, so no instruction gets two memory
+/* The side of i on which it can read its operand in memory: 0, 1, 2 for either,
+ * or -1.  The other one is a register then, or a constant that is compared with
+ * memory on the left.  A subtraction and a division have the memory on the
+ * right, and so does what commutes, once the operands are exchanged. */
+static int
+memside(Ins *i)
+{
+	switch (i->op) {
+	case Oxcmp:
+		return KBASE(i->cls) == 0 ? 2 : -1;
+	case Oand:
+	case Oor:
+	case Oxor:
+		return KBASE(i->cls) == 0 ? 2 : -1;
+	case Oadd:
+	case Omul:
+		return i->cls == Kv ? -1 : 2;
+	case Osub:
+	case Odiv:
+		return KBASE(i->cls) == 1 && i->cls != Kv ? 1 : -1;
+	}
+	return -1;
+}
+
+/* A load of the same class that i alone uses becomes its operand, as LLVM folds
+ * loads, if nothing between the two in their block can change memory.
+ *
+ *  - Under XMM pressure spill may still leave the left operand of a scalar FP
+ *    Osub in a slot (amd64_op[Osub].nmem == 2); the two-address emitters copy it
+ *    into the register destination first, so no instruction gets two memory
  *    operands. Odiv (nmem == 0) always reloads it.
- *    The folded instruction computes IEEE-754 `a - [m]` / `a / [m]` exactly
- *    as a direct subs[sd] / divs[sd] (and C) does, bit for bit. When the
- *    unfolded allocation put the load temporary in the result register
- *    (req(to, arg[1])), emit lowered the sub as `neg; add`, which can flip the
- *    sign of a NaN result and, when both operands are NaN, swap which NaN
- *    payload is selected; the folded memory form has no arg[1] register and
- *    matches direct subs[sd]. IEEE-754 does not specify NaN sign or payload
- *    selection.
- * Lean: tests/lean/proofs/QbeAmd64FpRhsLoadFold.lean. */
+ *  - It computes IEEE-754 `a - [m]` / `a / [m]` exactly as a direct subs[sd] /
+ *    divs[sd] (and C) does, bit for bit. When the unfolded allocation put the
+ *    load temporary in the result register (req(to, arg[1])), emit lowered the
+ *    sub as `neg; add`, which can flip the sign of a NaN result and, when both
+ *    operands are NaN, swap which NaN payload is selected; the folded memory
+ *    form has no arg[1] register and matches direct subs[sd]. IEEE-754 does not
+ *    specify NaN sign or payload selection, nor which of an exchanged addition's
+ *    or multiplication's.
+ *
+ * A comparison reads no indexed address: Intel's cores split the two again
+ * when they are issued, which takes longer than a load and a comparison.
+ *
+ * O(I + P).  Lean: tests/lean/proofs/QbeAmd64FpRhsLoadFold.lean. */
 static void
 foldoperandloads(Fn *fn)
 {
-	uint *uses;
-	int has_cand = 0;
+	Blk *b, *c;
+	Phi *p;
+	Ins *i, *ld;
+	Ref m, other;
+	uint *uses, *at, j, k, n, from, best;
+	int side;
 
-	for (Blk *b = fn->start; b && !has_cand; b = b->link) {
-		for (uint j = 1; j < b->nins; j++) {
-			Ins *cmp = &b->ins[j], *ld = cmp - 1;
-			int fp = KBASE(cmp->cls);
-			if (fp ? (cmp->op != Osub && cmp->op != Odiv) : cmp->op != Oxcmp)
+	uses = 0;
+	/* 1 more than where its block loads a temporary */
+	at = alloc(fn->ntmp * sizeof at[0]);
+	for (b=fn->start; b; b=b->link) {
+		from = 0; /* behind what changed memory last */
+		for (j=0; j<b->nins; j++) {
+			i = &b->ins[j];
+			if ((i->op == Oload || (i->cls == Kw
+			&& (i->op == Oloadsw || i->op == Oloaduw)))
+			&& rtype(i->to) == RTmp) {
+				at[i->to.val] = j+1;
 				continue;
-			if (ld->op != Oload
-			|| ld->cls != cmp->cls || rtype(ld->to) != RTmp
-			|| ld->to.val < Tmp0)
-				continue;
-			int side = req(cmp->arg[0], ld->to) ? 0 : 1;
-			if ((fp && side != 1) || !req(cmp->arg[side], ld->to))
-				continue;
-			Ref other = cmp->arg[1 - side];
-			if (rtype(other) != RTmp && !(!fp && side == 1 && rtype(other) == RCon))
-				continue;
-			if (rtype(ld->arg[0]) == RTmp || rtype(ld->arg[0]) == RMem) {
-				has_cand = 1;
-				break;
 			}
-		}
-	}
-	if (!has_cand)
-		return;
-	uses = alloc(fn->ntmp * sizeof uses[0]);
-	for (Blk *b = fn->start; b; b = b->link) {
-		for (Phi *p = b->phi; p; p = p->link)
-			for (uint j = 0; j < p->narg; j++)
-				countselected(p->arg[j], fn, uses);
-		countselected(b->jmp.arg, fn, uses);
-		for (uint j = 0; j < b->nins; j++) {
-			countselected(b->ins[j].arg[0], fn, uses);
-			countselected(b->ins[j].arg[1], fn, uses);
-		}
-	}
-	for (Blk *b = fn->start; b; b = b->link) {
-		for (uint j = 1; j < b->nins; j++) {
-			Ins *cmp = &b->ins[j], *ld = cmp - 1;
-			int fp = KBASE(cmp->cls);
-			if (fp ? (cmp->op != Osub && cmp->op != Odiv) : cmp->op != Oxcmp)
+			if (optab[i->op].pinned && !isload(i->op))
+				from = j;
+			side = memside(i);
+			if (side == -1)
 				continue;
-			if (ld->op != Oload
-			|| ld->cls != cmp->cls || rtype(ld->to) != RTmp
-			|| ld->to.val < Tmp0 || uses[ld->to.val] != 1)
+			best = 0;
+			for (n=0; n<2; n++) {
+				m = i->arg[n];
+				other = i->arg[1-n];
+				if ((side != 2 && side != (int)n)
+				|| rtype(m) != RTmp || m.val < Tmp0 || req(m, other)
+				|| (rtype(other) != RTmp
+				    && (i->op != Oxcmp || n == 0 || rtype(other) != RCon)))
+					continue;
+				k = at[m.val];
+				if (k <= from || k > j || !req(b->ins[k-1].to, m)
+				|| b->ins[k-1].cls != i->cls)
+					continue;
+				if (k > best)
+					best = k;
+			}
+			if (!best)
 				continue;
-			int side = req(cmp->arg[0], ld->to) ? 0 : 1;
-			if ((fp && side != 1) || !req(cmp->arg[side], ld->to))
+			ld = &b->ins[best-1];
+			m = ld->arg[0];
+			if (rtype(m) == RMem) {
+				Addr *a = &fn->mem[m.val];
+				if ((isreg(a->base) && !(BIT(a->base.val) & T.rglob))
+				|| (isreg(a->index) && !(BIT(a->index.val) & T.rglob)))
+					continue;
+				if (i->op == Oxcmp && !req(a->index, R))
+					continue;
+			} else if (rtype(m) != RTmp
+			|| (isreg(m) && !(BIT(m.val) & T.rglob)))
 				continue;
-			Ref other = cmp->arg[1 - side];
-			if (rtype(other) != RTmp && !(!fp && side == 1 && rtype(other) == RCon))
+			if (!uses) {
+				uses = alloc(fn->ntmp * sizeof uses[0]);
+				for (c=fn->start; c; c=c->link) {
+					for (p=c->phi; p; p=p->link)
+						for (n=0; n<p->narg; n++)
+							countselected(p->arg[n], fn, uses);
+					countselected(c->jmp.arg, fn, uses);
+					for (n=0; n<c->nins; n++) {
+						countselected(c->ins[n].arg[0], fn, uses);
+						countselected(c->ins[n].arg[1], fn, uses);
+					}
+				}
+			}
+			if (uses[ld->to.val] != 1)
 				continue;
-			Ref m = ld->arg[0];
 			if (rtype(m) == RTmp) {
-				Addr a = {.base = m, .scale = 1};
 				vgrow(&fn->mem, ++fn->nmem);
-				fn->mem[fn->nmem-1] = a;
+				fn->mem[fn->nmem-1] = (Addr){.base = m, .scale = 1};
 				m = MEM(fn->nmem-1);
 			}
-			if (rtype(m) != RMem)
-				continue;
-			cmp->arg[side] = m;
-			*ld = (Ins){.op=Onop};
+			n = req(i->arg[1], ld->to);
+			if (!n && i->op != Oxcmp) {
+				i->arg[0] = i->arg[1];
+				n = 1;
+			}
+			i->arg[n] = m;
+			*ld = (Ins){.op = Onop};
 		}
 	}
 }

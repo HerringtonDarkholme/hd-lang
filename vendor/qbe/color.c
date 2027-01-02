@@ -278,6 +278,9 @@ rangesof(Color *cs, Blk *b)
 		/* arg 1 first: the result of a two-address operation can't take
 		 * its register when it dies here */
 		tied = T.tied ? T.tied(i->op) : 0;
+		/* a load into the result goes before what commutes with it */
+		if (tied == 1 && rtype(i->arg[1]) == RMem)
+			tied = 0;
 		a0 = rtype(i->arg[0]) == RTmp && !isreg(i->arg[0])
 			&& cs->open[i->arg[0].val] == -1;
 		a1 = rtype(i->arg[1]) == RTmp && !isreg(i->arg[1])

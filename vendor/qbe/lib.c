@@ -156,12 +156,6 @@ compile(Fn *fn, FILE *outf)
 	filluse(fn);
 	filldom(fn);
 	gcm(fn);
-	filluse(fn);
-	/* two reads at an address that was computed twice are now two reads
-	 * of one address */
-	fillalias(fn);
-	if (loadopt(fn, 0))
-		filluse(fn);
 	check(fn);
 	threadjmp(fn);
 	if (T.cansel && ifconvert(fn)) {
@@ -184,6 +178,10 @@ compile(Fn *fn, FILE *outf)
 	if (fuse_rotate(fn))
 		filluse(fn);
 	if (loopaddrs(fn))
+		filluse(fn);
+	if (loopends(fn))
+		filluse(fn);
+	if (latesteps(fn))
 		filluse(fn);
 	hdopt(fn);
 	if (T.gpr0 == 1 && !T.arm64) {

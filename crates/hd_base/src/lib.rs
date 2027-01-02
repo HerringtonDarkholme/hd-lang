@@ -25,7 +25,8 @@ pub use stable::StableHasher;
 /// `TargetDataLayout::pointer_size` and LLVM's `DataLayout` pointer size
 /// are: a run holds it, and every stage
 /// that sizes a `usize` or an address reads it there. Its name is in the
-/// toolchain key, so no stage's cached output is shared across targets.
+/// toolchain key of each stage that lays out values, so these share no entry
+/// across targets (`hd_driver::Toolchains`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum WasmTarget {
     /// 32-bit addresses: a heap of at most 4 GiB (`module.rt.memory.pages.wasm32`).

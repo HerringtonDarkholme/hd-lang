@@ -1,0 +1,43 @@
+# test: a collection that looks at a live ring of boxes counts no Arc and no Weak that the ring holds
+# Spec std/sync: std-sync.arc.clone. Spec lang/10: module.rt.drop.trace.
+# expect-stdout: 3 1 2 true
+# expect-stdout: 1
+use std.sync.{Arc, Weak}
+
+struct Node:
+    next: (*mut Node)? = .None
+    held: List[Arc[List[u8]]] = []
+    weak: Weak[List[u8]]? = .None
+
+struct Link:
+    next: (*mut Link)? = .None
+
+# Enough dropped rings that the collector runs.
+fn rings(rounds: i32) -> void:
+    for _ in 0..rounds:
+        knot := box(Link {})
+        other := box(Link { next: .Some(knot) })
+        knot.next = .Some(other)
+
+fn looked_at(shared: &Arc[List[u8]]) -> string:
+    a := box(Node {})
+    b := box(Node { next: .Some(a) })
+    a.next = .Some(b)
+    a.held.push(shared.clone())
+    b.held.push(shared.clone())
+    b.weak = .Some(Arc::downgrade(shared))
+    for _ in 0..3:
+        # A release that leaves a count makes a candidate.
+        let mut more: List[*mut Node] = [a, b]
+        more.clear()
+        rings(20000)
+    alive := b.weak.as_ref().unwrap().upgrade().is_some()
+    counts := "${Arc::strong_count(shared)} ${Arc::weak_count(shared)}"
+    a.next = .None
+    "$counts ${a.held[0].get().len()} $alive"
+
+pub fn main() -> void $ Console:
+    shared := Arc::new([1u8, 2])
+    println(looked_at(&shared))
+    rings(20000)
+    println(Arc::strong_count(&shared))
