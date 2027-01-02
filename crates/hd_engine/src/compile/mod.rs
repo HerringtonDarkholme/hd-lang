@@ -294,11 +294,11 @@ mod builder {
             Ok::<_, crate::Error>(at)
         };
         let texts: Vec<u32> = (units.iter())
-            .map(|unit| add(&mut code, &unit.object.text, unit.object.align))
+            .map(|unit| add(&mut code, &unit.object.text, unit.object.align.max(16)))
             .collect::<Result<_>>()?;
         let hot = align(&mut code.image, crate::arch::CODE_PAD, 16)?;
         let colds: Vec<u32> = (units.iter())
-            .map(|unit| add(&mut code, &unit.object.cold, 16))
+            .map(|unit| add(&mut code, &unit.object.cold, 4))
             .collect::<Result<_>>()?;
         code.text = align(&mut code.image, crate::arch::CODE_PAD, 16)?;
         // Where the places of each function's bodies in place of calls start:
@@ -420,8 +420,7 @@ mod builder {
     /// Pads `image` for what comes next at a multiple of `to`, and says where that
     /// starts.
     fn align(image: &mut Vec<u8>, with: u8, to: u32) -> Result<u32> {
-        let to = to.max(16) as usize;
-        image.resize(image.len().next_multiple_of(to), with);
+        image.resize(image.len().next_multiple_of(to as usize), with);
         u32::try_from(image.len()).map_err(bad)
     }
 }

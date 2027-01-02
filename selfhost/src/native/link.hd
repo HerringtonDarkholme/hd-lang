@@ -44,6 +44,8 @@ let TRAP_COUNT: u32 = 32
 
 # The place of a function whose body is in place of the one call of it.
 let NOWHERE: u32 = 0xFFFFFFFF
+# What an instruction's place is a multiple of, on each machine.
+let INSTRUCTION: usize = 4
 
 let TOO_LARGE: string = "the module is too large"
 let UNKNOWN: string = "an unknown symbol"
@@ -118,13 +120,14 @@ struct Places:
 fn places_of(objects: &List[Object]) -> Places:
     let at: usize = 0
     let mut next = fn(size: usize, align: usize) -> u32:
-        at = up(at, max(align, 16))
+        at = up(at, align)
         start := u32(at)
         at += size
         start
-    texts := [for o in objects => next(o.text.count, o.align)]
+    texts := [for o in objects => next(o.text.count, max(o.align, 16))]
     hot := usize(next(0, 16))
-    colds := [for o in objects => next(o.cold.count, 16)]
+    # Only what runs often gains by its place among the decoded instructions.
+    colds := [for o in objects => next(o.cold.count, INSTRUCTION)]
     text := usize(next(0, 16))
     rodata := [for o in objects => next(o.rodata.count, 16)]
     Places { texts, colds, rodata, hot, text, end: at }
