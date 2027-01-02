@@ -17,7 +17,8 @@ use std.process.ExitCode
 use pkg.low.program.without_code
 use pkg.low.stored.small
 use pkg.native.module.section
-use pkg.qbe.jobs.{bytes_of, open}
+use pkg.qbe.bytes.bytes_of
+use pkg.qbe.jobs.open
 use pkg.types.bytes_out.byte_slice
 
 # About how many bytes of functions one answer covers, as in the engine.
@@ -47,14 +48,13 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
 fn files_of(module: &List[u8]) -> Result[List[u8], string]:
     let (from, to) = section(module, "hd.program").ok_or("hd's link did not write it")?
     made := byte_slice(module, from, to)
-    # Code that never stops and counts nothing, and the part of the heap at its end.
+    # Code that never stops and counts nothing, and no context that it shares.
     let mut job = List::filled(10, u8(0))
     job[0] = 0x6D
     job.extend(made.clone())
     let mut translation = open(job)
     let mut out: List[u8] = []
     add(&mut out, &without_code(&made))
-    add(&mut out, &packed(translation.places()))
     add(&mut out, &packed(translation.answer([0x67])?))
     let first = translation.imported()
     let (size, index) = (0usize, first)

@@ -1,0 +1,22 @@
+## The bytes of a job (`pkg.qbe.jobs`) and the place of the next.
+##
+## Cost: O(1) a number.
+pub struct Bytes:
+    pub bytes: List[u8]
+    pub at: usize
+
+pub fn bytes_of(bytes: List[u8]) -> Bytes:
+    Bytes { bytes, at: 0 }
+
+impl Bytes:
+    pub fn u8(&mut self) -> u8:
+        self.at += 1
+        self.bytes[self.at - 1]
+
+    ## A number of `n` bytes, the low ones first.
+    pub fn fixed(&mut self, n: usize) -> u64:
+        let value: u64 = 0
+        for k in 0..n:
+            value |= u64(self.bytes[self.at + k]) << u32(8 * k)
+        self.at += n
+        value

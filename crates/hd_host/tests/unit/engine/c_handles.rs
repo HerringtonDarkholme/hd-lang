@@ -14,10 +14,8 @@ use hd_host::{EngineConfig, HostIo};
 use hd_host_abi::c::{Method as CMethod, Ret, Table};
 use hd_host_abi::schema::{Contract, Interface, Method, Value};
 use hd_run::{Grants, HostSetup, Limits, Outcome};
-use wasm_encoder::{
-    CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
-    Instruction as I, MemorySection, MemoryType, Module as Wasm, TypeSection, ValType,
-};
+
+use crate::guest::{Do, Guest, ValType};
 
 const STORE: &str = "hd:pkg:store";
 const CURSOR: &str = "hd:pkg:cursor";
@@ -90,60 +88,24 @@ fn tables() -> Vec<Table> {
     ]
 }
 
-/// A module importing `open() -> i32`, `next(i32) -> i32` and
-/// `$release(i32)`, whose `hd.init` runs `init` and whose `hd.poll` is
-/// done at once.
-fn module(init: &[I<'_>]) -> Vec<u8> {
-    let mut types = TypeSection::new();
-    types.ty().function([], [ValType::I32]);
-    types.ty().function([ValType::I32], [ValType::I32]);
-    types.ty().function([ValType::I32], []);
-    types.ty().function([], []);
-    types.ty().function([ValType::I32], [ValType::I32]);
-    let mut imports = ImportSection::new();
-    imports.import(STORE, "open", EntityType::Function(0));
-    imports.import(CURSOR, "next", EntityType::Function(1));
-    imports.import(CURSOR, "$release", EntityType::Function(2));
-    let mut functions = FunctionSection::new();
-    functions.function(3).function(4);
-    let mut memory = MemorySection::new();
-    memory.memory(MemoryType {
-        minimum: 1,
-        maximum: None,
-        memory64: false,
-        shared: false,
-        page_size_log2: None,
-    });
-    let mut exports = ExportSection::new();
-    exports.export("hd.x", ExportKind::Memory, 0);
-    exports.export("hd.heap", ExportKind::Memory, 0);
-    exports.export("hd.init", ExportKind::Func, 3);
-    exports.export("hd.poll", ExportKind::Func, 4);
-    let mut body = Function::new([]);
-    for instruction in init {
-        body.instruction(instruction);
+/// A program importing `open() -> i32`, `next(i32) -> i32` and `$release(i32)`, whose
+/// `hd.init` runs `init`.
+fn module(init: &[Do]) -> Vec<u8> {
+    let one = &[ValType::I32];
+    Guest {
+        imports: &[
+            (STORE, "open", &[], one),
+            (CURSOR, "next", one, one),
+            (CURSOR, "$release", one, &[]),
+        ],
+        init,
+        sections: &[
+            (hd_host_abi::schema::SECTION, contract().encode()),
+            (hd_host_abi::c::SECTION, hd_host_abi::c::encode(&tables())),
+        ],
+        ..Guest::default()
     }
-    body.instruction(&I::End);
-    let mut poll = Function::new([]);
-    poll.instruction(&I::I32Const(0)).instruction(&I::End);
-    let mut code = CodeSection::new();
-    code.function(&body).function(&poll);
-    let mut wasm = Wasm::new();
-    wasm.section(&types)
-        .section(&imports)
-        .section(&functions)
-        .section(&memory)
-        .section(&exports)
-        .section(&code);
-    wasm.section(&wasm_encoder::CustomSection {
-        name: hd_host_abi::schema::SECTION.into(),
-        data: contract().encode().into(),
-    });
-    wasm.section(&wasm_encoder::CustomSection {
-        name: hd_host_abi::c::SECTION.into(),
-        data: hd_host_abi::c::encode(&tables()).into(),
-    });
-    wasm.finish()
+    .file()
 }
 
 fn hash_text(table: &Table) -> String {
@@ -232,7 +194,7 @@ fn built(name: &str, source: &str, module: &str, tables: &[Table]) -> Library {
 
 /// Runs `init` with the library bound: its outcome and standard error.
 #[allow(unsafe_code)]
-fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
+fn run(library: &Library, init: &[Do]) -> (Outcome, String) {
     let err = Shared::default();
     let io = HostIo {
         out: Box::new(Shared::default()),
@@ -273,20 +235,20 @@ fn a_returned_c_handle_is_called_and_destroyed_at_its_release() {
     let (outcome, error) = run(
         &library,
         &[
-            I::Call(0),
-            I::Drop,
-            I::Call(0),
-            I::Drop,
-            I::I32Const(1),
-            I::Call(1),
-            I::Drop,
-            I::I32Const(2),
-            I::Call(1),
-            I::Drop,
-            I::I32Const(1),
-            I::Call(2),
-            I::I32Const(2),
-            I::Call(2),
+            Do::Call(0),
+            Do::Drop,
+            Do::Call(0),
+            Do::Drop,
+            Do::I32(1),
+            Do::Call(1),
+            Do::Drop,
+            Do::I32(2),
+            Do::Call(1),
+            Do::Drop,
+            Do::I32(1),
+            Do::Call(2),
+            Do::I32(2),
+            Do::Call(2),
         ],
     );
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
@@ -325,30 +287,30 @@ fn a_forged_or_stale_c_handle_calls_no_slot() {
     let (file, library) = library("forged");
     let call = "panic: host-contract: package host: call of an invalid handle";
     let release = "panic: host-contract: package host: release of an invalid handle";
-    let cases: [(&str, &[I<'_>], &str); 3] = [
-        ("never issued", &[I::I32Const(7), I::Call(1), I::Drop], call),
+    let cases: [(&str, &[Do], &str); 3] = [
+        ("never issued", &[Do::I32(7), Do::Call(1), Do::Drop], call),
         (
             "released",
             &[
-                I::Call(0),
-                I::Drop,
-                I::I32Const(1),
-                I::Call(2),
-                I::I32Const(1),
-                I::Call(1),
-                I::Drop,
+                Do::Call(0),
+                Do::Drop,
+                Do::I32(1),
+                Do::Call(2),
+                Do::I32(1),
+                Do::Call(1),
+                Do::Drop,
             ],
             call,
         ),
         (
             "released twice",
             &[
-                I::Call(0),
-                I::Drop,
-                I::I32Const(1),
-                I::Call(2),
-                I::I32Const(1),
-                I::Call(2),
+                Do::Call(0),
+                Do::Drop,
+                Do::I32(1),
+                Do::Call(2),
+                Do::I32(1),
+                Do::Call(2),
             ],
             release,
         ),

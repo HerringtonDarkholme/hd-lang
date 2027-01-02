@@ -6,37 +6,16 @@
 use hd_host::EngineConfig;
 use hd_host::internals::{engine_config, load_image};
 
-/// `count(n)`: a loop that runs `n` rounds and returns 0.
+use crate::guest::{Code, Guest, ValType};
+
+/// A program with `count(n)`, a loop that runs `n` rounds and returns 0.
 fn counting_loop() -> Vec<u8> {
-    use wasm_encoder::{
-        BlockType, CodeSection, ExportKind, ExportSection, Function, FunctionSection, Instruction,
-        Module, TypeSection, ValType,
-    };
-    let mut types = TypeSection::new();
-    types.ty().function([ValType::I32], [ValType::I32]);
-    let mut functions = FunctionSection::new();
-    functions.function(0);
-    let mut exports = ExportSection::new();
-    exports.export("count", ExportKind::Func, 0);
-    let mut body = Function::new([]);
-    body.instruction(&Instruction::Loop(BlockType::Empty))
-        .instruction(&Instruction::LocalGet(0))
-        .instruction(&Instruction::I32Const(1))
-        .instruction(&Instruction::I32Sub)
-        .instruction(&Instruction::LocalTee(0))
-        .instruction(&Instruction::BrIf(0))
-        .instruction(&Instruction::End)
-        .instruction(&Instruction::LocalGet(0))
-        .instruction(&Instruction::End);
-    let mut code = CodeSection::new();
-    code.function(&body);
-    let mut module = Module::new();
-    module
-        .section(&types)
-        .section(&functions)
-        .section(&exports)
-        .section(&code);
-    module.finish()
+    let one = &[ValType::I32];
+    Guest {
+        more: Some(("count", one, one, Code::count_down())),
+        ..Guest::default()
+    }
+    .file()
 }
 
 /// The epoch checks one call of `count(rounds)` runs: each one that runs

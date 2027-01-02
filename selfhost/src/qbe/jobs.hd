@@ -1,16 +1,10 @@
 ## What the engine asks of the translation, as bytes. Each job starts with a
 ## letter:
 ##
-## `w`: a Wasm file, which is all that comes after. The answer is its program
-## (`pkg.low.program`), and no other job follows.
-##
 ## `m`: the program that the jobs after it are about. Then come a byte, 1 if
-## loops look whether they should stop, plus 2 if code counts its instructions,
-## plus 4 if it records how often each part of it runs; where its part of the
-## heap ends, eight bytes; and the program. Column 1 is where its part has what
-## (`pkg.qbe.layout.Layout`), each a word of 32 bits and signed: the globals,
-## the memories, the tables, the imported functions, and the start.
-## After them is how many counts the module's code has (`pkg.qbe.module`).
+## loops look whether they should stop, plus 2 if code counts its instructions;
+## where the module's part starts of a context that it shares, or 0, eight bytes; and
+## the program. It has no answer.
 ##
 ## `g`: the code between the functions and the engine (`pkg.qbe.glue`). Then comes what
 ## the module has in its section `hd.c`, if it has one: the methods of C libraries that
@@ -29,9 +23,7 @@
 ## are, and so are the code of it and of each body in it, and the one word of it,
 ## of each of those and of each function that it calls. After an edit the engine
 ## asks for the other functions alone. How many functions there are is no part of
-## it, though a symbol's number says so ([`pkg.qbe.il`]). There is no answer where
-## a function's words depend on those before it: for a module with counts, and for
-## code that records them.
+## it, though a symbol's number says so ([`pkg.qbe.il`]).
 ##
 ## Cost: one pass over the functions of a job, and one over the program for each
 ## thread that compiles, which has a copy of it.
@@ -44,16 +36,11 @@ use pkg.qbe.ops
 use pkg.qbe.uses.{SEEN, uses_of}
 use pkg.qbe.provider.callers
 use pkg.qbe.module.{Global, Module, Signature, Table, read_module}
-pub use pkg.qbe.wasm.{bytes_of, program_of}
+use pkg.qbe.bytes.bytes_of
 use pkg.types.bytes_out.{BytesOut, bytes_out}
 
 let GLUE: u8 = 0x67
 let ELSE: u8 = 0x65
-let FILE: u8 = 0x77
-
-## The answer to `job` if that is a Wasm file.
-pub fn converted(job: &List[u8]) -> Result[List[u8], string]?:
-    if job[0] == FILE: .Some(program_of(job.slice(1, job.len()))) else: .None
 
 ## A module that waits for its functions.
 pub struct Open:
@@ -63,25 +50,14 @@ pub fn open(job: List[u8]) -> Open:
     let mut r = bytes_of(job)
     r.at = 1
     choices := r.u8()
-    let (epochs, counts, records) = (choices & 1 != 0, choices & 2 != 0, choices & 4 != 0)
-    end := i64(r.fixed(8))
+    from := i64(r.fixed(8))
     module := read_module(&mut r)
-    layout := layout_of(&module, end)
+    layout := layout_of(&module, from)
     uses := uses_of(&module, &mut r)
-    Open { f: new_func(box(Env { module, layout, uses, epochs, counts, records }), r) }
+    let (epochs, counts) = (choices & 1 != 0, choices & 2 != 0)
+    Open { f: new_func(box(Env { module, layout, uses, epochs, counts }), r) }
 
 impl Open:
-    ## The answer to the first job.
-    pub fn places(&self) -> List[u8]:
-        layout := &self.f.env.layout
-        let mut out = bytes_out(0)
-        for part in [&layout.globals, &layout.memories, &layout.tables, &layout.functions]:
-            for place in part:
-                out.u32(u32(*place))
-        out.u32(u32(layout.start))
-        out.len(self.f.env.uses.sites)
-        out.done()
-
     ## How many functions the module imports, which are its first.
     pub fn imported(&self) -> usize:
         self.f.env.module.imported_functions
@@ -111,31 +87,27 @@ impl Open:
 # The answer to `e`. Each pattern names every field, so that one more cannot be
 # forgotten here.
 fn made_of(env: &Env) -> List[u8]:
-    let Env { module, layout, uses, epochs, counts, records } = env
+    let Env { module, layout, uses, epochs, counts } = env
     let Module {
         small,
         types,
         known: _,
         functions,
         tables,
-        memories,
         globals,
         bodies,
         named: _,
-        counts: ran,
         imported_functions,
         host_functions: _,
         imported_globals,
     } = module
     let mut out = bytes_out(0)
-    if records || !ran.is_empty():
-        return out.done()
-    let Layout { globals: a, memories: b, tables: c, functions: d, start } = layout
-    for part in [a, b, c, d]:
+    let Layout { globals: a, tables: b, functions: c, rodata } = layout
+    for part in [a, b, c]:
         out.len(part.len())
         for place in part:
             out.u64(u64(*place))
-    out.u64(u64(start))
+    out.u64(u64(rodata))
     out.u32(bit(small))
     out.u32(bit(epochs))
     out.u32(bit(counts))
@@ -152,9 +124,6 @@ fn made_of(env: &Env) -> List[u8]:
         let given: u32? = if typed: .None else: fixed
         out.u32(bit(given.is_some()))
         out.u32(given.unwrap_or(0))
-    out.len(memories.len())
-    for wide in memories:
-        out.u32(bit(*wide))
     out.len(globals.len())
     for global in globals:
         let Global { ty, value } = global
@@ -195,15 +164,7 @@ tests:
         making,
     }
     use pkg.qbe.il.I32
-    use pkg.low.stored.closed
-
-    # The answer for a module's first function. The module starts with `head`.
-    fn translate(head: List[u8]) -> Result[List[u8], string]:
-        let mut wasm: List[u8] = [0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00]
-        wasm.extend(head)
-        let mut job: List[u8] = [0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-        job.extend(program_of(wasm)?)
-        open(job).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0])
+    use pkg.low.stored.stored
 
     # The last `count` words.
     fn last(answer: &List[u8], count: usize) -> List[u32]:
@@ -213,52 +174,18 @@ tests:
             words.push(u32(r.fixed(4)))
         words
 
-    it("answers with a function's words"):
-        # (func (param i32) (result i32) local.get 0, i32.const 5, i32.add)
-        words := translate(
-            [
-                0x01, 0x06, 0x01, 0x60, 0x01, 0x7F, 0x01, 0x7F, 0x03, 0x02, 0x01, 0x00, 0x0A, 0x09,
-                0x01, 0x07, 0x00, 0x20, 0x00, 0x41, 0x05, 0x6A, 0x0B,
-            ],
-        )
-            .unwrap()
-        # The two words before every record, then the function's: it is its
-        # first symbol, and has a parameter.
-        assert_equal(
-            words.slice(8, 24),
-            [1, 5, 0, 0, u8(words.len() / 4 - 7), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
-        )
-        # Its last says what it returns, a temporary. Then come its place at
-        # the byte 24, no places of bodies, and one symbol, the function 0.
-        after := last(&words, 7)
-        assert_equal(after[0], 0x23EF)
-        assert_equal(after.slice(2, 7), [24, 0, 1, 0, 0])
-
-    it("writes a small function in place of its calls"):
-        # (func (result i32) call 1), (func (result i32) i32.const 5)
-        answer := translate(
-            [
-                0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7F, 0x03, 0x03, 0x02, 0x00, 0x00, 0x0A, 0x0B,
-                0x02, 0x04, 0x00, 0x10, 0x01, 0x0B, 0x04, 0x00, 0x41, 0x05, 0x0B,
-            ],
-        )
-            .unwrap()
-        # Four places, the first for the byte at 29 of the module, which is of
-        # function 1, called at the second byte of the body at 24.
-        assert_equal(last(&answer, 9), [24, 4, 1, 1, 0, 0x10000000, 29, 1, 1])
-
     # The answer for the first of two functions of the type (func (result i32)),
     # whose bodies are `a` and `b`, each with the rows of what it names.
     fn two(a: (Code, List[u32]), b: (Code, List[u32])) -> Result[List[u8], string]:
         pair(a, b, 0).answer([0x66, 0, 0, 0, 0, 1, 0, 0, 0])
 
     fn pair(a: (Code, List[u32]), b: (Code, List[u32]), choices: u8) -> Open:
-        let mut of = making()
+        let mut of = making(os_memory=true)
         _ := of.bytes(TEXT, &[I32], 0, 1)
         of.row(SIGNATURES, &[0, 0, 1, 9])
         let place: u32 = 0
         for (f, names) in [a, b]:
-            code := closed(&f, 0)
+            code := stored(&f)
             of.row(FUNCTIONS, &[0])
             at := of.bytes(CODE, &code, 0, code.len())
             of.row(CODES, &[at, u32(code.len()), place, u32(names.len() / REFER_ROW)])
@@ -287,7 +214,17 @@ tests:
             _ := f.add(.Return, .None, &[given])
         (f, [NUMBER, 7, 0, FUNCTION, 1, 0])
 
-    it("writes a small function in the low-level IR in place of its calls"):
+    it("answers with a function's words"):
+        answer := two(five(), five()).unwrap()
+        words := last(&answer, answer.len() / 4)
+        # The two words before every record, then the function's: it is its
+        # first symbol, and has no parameter.
+        assert_equal(words.slice(2, 6), [1 | (1 << 8) | (1 << 10), u32(words.len()) - 7, 0, 0])
+        # Its last says what it returns. Then come its place, no places of bodies, and
+        # one symbol, the function 0.
+        assert_equal(words.slice(words.len() - 5, words.len()), [0, 0, 1, 0, 0])
+
+    it("writes a small function in place of its calls"):
         # One symbol, the function itself, and one body in it, which is of function
         # 1, called at the second name of the first.
         found := last(&two(calls(false), five()).unwrap(), 9)
@@ -336,8 +273,6 @@ tests:
         assert_equal(moved(3), moved(40))
         # Code that looks whether it should stop is other code in each function.
         assert(of(3, 1).slice(0, small.len() - 4) != small.slice(0, small.len() - 4))
-        # Places of counts go on from one function to the next.
-        assert(of(3, 4).is_empty())
 
     # The answer for a function that calls the one whose number it is given, in a
     # program whose table has these flags.
@@ -347,11 +282,11 @@ tests:
         to := f.add(.Param, .Some(.I32), &[])
         given := f.add(.CallValue, .Some(.I32), &[to], imm=0)
         _ := f.add(.Return, .None, &[given])
-        let mut of = making()
+        let mut of = making(os_memory=true)
         _ := of.bytes(TEXT, &[I32, I32], 0, 2)
         of.row(SIGNATURES, &[0, 1, 1, 9])
         of.row(SIGNATURES, &[1, 0, 1, 8])
-        code := closed(&f, 0)
+        code := stored(&f)
         of.row(FUNCTIONS, &[0])
         at := of.bytes(CODE, &code, 0, code.len())
         of.row(CODES, &[at, u32(code.len()), 0, 1])
@@ -372,17 +307,17 @@ tests:
         for (flags, loads, looks) in [(0u32, 3usize, 3usize), (TYPED, 1, 0)]:
             answer := by_number(flags)
             assert_equal(count(&answer, ops.LOAD), loads)
-            assert_equal(count(&answer, ops.CUGEW) + count(&answer, ops.CNEW), looks)
+            compares := [ops.CUGEW, ops.CNEW, ops.CEQW].map(fn(op): count(&answer, *op))
+            assert_equal(compares.sum(), looks)
 
-    it("names an instruction that has no translation"):
-        # ref.null func, drop
-        answer := translate(
-            [
-                0x01, 0x04, 0x01, 0x60, 0x00, 0x00, 0x03, 0x02, 0x01, 0x00, 0x0A, 0x07, 0x01, 0x05,
-                0x00, 0xD0, 0x70, 0x1A, 0x0B,
-            ],
-        )
-        assert_equal(answer, .Err("no translation of the instruction 0xd0"))
+    it("names an operation that has no translation"):
+        heap := fn() -> (Code, List[u32]):
+            let mut f = Code {}
+            _ := f.block()
+            _ := f.add(.Heap, .Some(.Ptr), &[])
+            _ := f.add(.Return, .None, &[])
+            (f, [])
+        assert_equal(two(heap(), five()), .Err("no translation of the operation Op.Heap"))
 
     # Total bodies written (each emitted function plus its inlined sites) in a
     # `jobs::Open::answer` reply.
@@ -416,10 +351,10 @@ tests:
         _ := twice.add(.Call, .None, &[], imm=0)
         _ := twice.add(.Call, .None, &[], imm=0)
         _ := twice.add(.Return, .None, &[])
-        let mut of = making()
+        let mut of = making(os_memory=true)
         of.row(SIGNATURES, &[0, 0, 0, 0])
-        leaf_code := closed(&leaf, 0)
-        twice_code := closed(&twice, 0)
+        leaf_code := stored(&leaf)
+        twice_code := stored(&twice)
         let place: u32 = 0
         for k in 0..n:
             of.row(FUNCTIONS, &[0])

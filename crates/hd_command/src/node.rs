@@ -63,7 +63,7 @@ mod tests {
     #[test]
     fn ships_the_host_as_javascript() {
         let names: Vec<&str> = HOST.iter().map(|(name, _)| *name).collect();
-        for entry in ["run.js", "test.js", "node.js", "package.json"] {
+        for entry in ["host.js", "run.js", "test.js", "node.js", "package.json"] {
             assert!(names.contains(&entry), "{entry} is not shipped: {names:?}");
         }
         for (name, text) in HOST {

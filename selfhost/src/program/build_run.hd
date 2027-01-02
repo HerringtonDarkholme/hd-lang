@@ -76,7 +76,7 @@ pub struct BuildRequest:
     pub map_instructions: bool
     pub audits: bool
     pub allow_stores_units: bool
-    pub features_native: List[bool]
+    pub os_memory: bool
     pub link_settings: List[u8]
     pub toolchain: Hash128
     pub gates_steps: Hash128
@@ -120,7 +120,6 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
     extra_bits := r.u8()
     arm_prices := extra_bits & 1 != 0
     trace_on := extra_bits & 2 != 0
-    features_native := [r.u8() != 0, r.u8() != 0, r.u8() != 0]
     link_settings := r.blob()
     toolchain := r.hash()
     gates_steps := r.hash()
@@ -284,7 +283,7 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
             map_instructions,
             audits,
             allow_stores_units,
-            features_native,
+            os_memory,
             link_settings,
             toolchain,
             gates_steps,
@@ -497,8 +496,7 @@ pub struct DecodedCollected:
     pub made_count: usize
 
 ## Computes the link flags word (`pkg.link.program`) for one collected program.
-pub fn link_flags(req: &BuildRequest, providers: u8, verify_hits: bool) -> u32:
-    native := req.features_native.get(usize(providers)).unwrap_or(false)
+pub fn link_flags(req: &BuildRequest, verify_hits: bool) -> u32:
     let mut flags: u32 = 0
     if req.has_session || req.joined_repl:
         flags = flags | LINK_OPEN
@@ -508,7 +506,7 @@ pub fn link_flags(req: &BuildRequest, providers: u8, verify_hits: bool) -> u32:
         flags = flags | LINK_AUDITS
     if req.has_session:
         flags = flags | LINK_INPUT
-    if native:
+    if req.os_memory:
         flags = flags | LINK_NATIVE
     if req.allow_stores_units:
         flags = flags | LINK_STORES

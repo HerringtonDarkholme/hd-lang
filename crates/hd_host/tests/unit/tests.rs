@@ -1,66 +1,39 @@
 use hd_host::internals::NativeInstanceExt;
 use hd_host::{EngineConfig, NativeEngine};
 
-fn malformed_reply_module(
-    module: &str,
-    name: &str,
-    payload: &[u8],
-    results: &[wasm_encoder::ValType],
-) -> Vec<u8> {
-    use wasm_encoder::{
-        CodeSection, ConstExpr, DataSection, EntityType, ExportKind, ExportSection, Function,
-        FunctionSection, ImportSection, Instruction as I, MemorySection, MemoryType,
-        Module as Wasm, TypeSection, ValType,
+use crate::guest::{Do, Guest, ValType};
+
+/// An embedder's run of the program `file`, and what it prints.
+fn started(
+    engine: &NativeEngine,
+    file: &[u8],
+) -> (
+    hd_host::NativeInstance,
+    hd_host::internals::Shared,
+    hd_host::internals::Shared,
+) {
+    let program = engine.load(file).unwrap();
+    let out = hd_host::internals::Shared::default();
+    let err = hd_host::internals::Shared::default();
+    let setup = hd_run::HostSetup {
+        grants: hd_run::Grants::default(),
+        limits: hd_run::Limits::default(),
+        args: Vec::new(),
+        program: "host-calls".into(),
     };
-    let mut types = TypeSection::new();
-    types.ty().function([ValType::I32], results.iter().copied());
-    types.ty().function([], []);
-    types.ty().function([], [ValType::I32]);
-    types.ty().function([ValType::I32], [ValType::I32]);
-    let mut imports = ImportSection::new();
-    imports.import(module, name, EntityType::Function(0));
-    let mut functions = FunctionSection::new();
-    functions.function(1).function(3);
-    let mut memory = MemorySection::new();
-    memory.memory(MemoryType {
-        minimum: 1,
-        maximum: None,
-        memory64: false,
-        shared: false,
-        page_size_log2: None,
-    });
-    let mut exports = ExportSection::new();
-    exports.export("hd.x", ExportKind::Memory, 0);
-    exports.export("hd.init", ExportKind::Func, 1);
-    exports.export("hd.poll", ExportKind::Func, 2);
-    let mut init = Function::new([]);
-    init.instruction(&I::I32Const(i32::try_from(payload.len()).unwrap()))
-        .instruction(&I::Call(0));
-    for _ in results {
-        init.instruction(&I::Drop);
-    }
-    init.instruction(&I::End);
-    let mut poll = Function::new([]);
-    poll.instruction(&I::I32Const(0)).instruction(&I::End);
-    let mut code = CodeSection::new();
-    code.function(&init).function(&poll);
-    let mut data = DataSection::new();
-    data.active(0, &ConstExpr::i32_const(0), payload.iter().copied());
-    let mut wasm = Wasm::new();
-    wasm.section(&types)
-        .section(&imports)
-        .section(&functions)
-        .section(&memory)
-        .section(&exports)
-        .section(&code)
-        .section(&data);
-    wasm.finish()
+    let io = hd_host::HostIo {
+        out: Box::new(out.clone()),
+        err: Box::new(err.clone()),
+        input: None,
+        process: false,
+    };
+    let instance = engine.instantiate_with(&program, &setup, io).unwrap();
+    (instance, out, err)
 }
 
 #[test]
 fn malformed_reply_shapes_fail_before_output_or_filesystem_effects() {
-    use hd_run::{HostSetup, Instance, Outcome};
-    use wasm_encoder::ValType;
+    use hd_run::{Instance, Outcome};
 
     let root = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
     let path = root.path().join("must-not-be-created");
@@ -70,6 +43,7 @@ fn malformed_reply_shapes_fail_before_output_or_filesystem_effects() {
         .str("must-not-be-written");
     let marker = b"must-not-be-output";
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
+    let request = request.done().to_vec().leak();
     for (module, name, payload, results) in [
         (
             "hd:Console",
@@ -88,13 +62,13 @@ fn malformed_reply_shapes_fail_before_output_or_filesystem_effects() {
         (
             "hd:FsWrite",
             "write_text.start",
-            request.done(),
+            &*request,
             vec![ValType::I64],
         ),
         (
             "hd:FsWrite",
             "write_text.start",
-            request.done(),
+            &*request,
             vec![ValType::I32, ValType::F64],
         ),
         (
@@ -134,27 +108,15 @@ fn malformed_reply_shapes_fail_before_output_or_filesystem_effects() {
             vec![ValType::I32, ValType::I32],
         ),
     ] {
-        let wasm = malformed_reply_module(module, name, payload, &results);
-        let program = engine.load(&wasm).unwrap();
-        let out = hd_host::internals::Shared::default();
-        let err = hd_host::internals::Shared::default();
-        let mut instance = engine
-            .instantiate_with(
-                &program,
-                &HostSetup {
-                    grants: hd_run::Grants::default(),
-                    limits: hd_run::Limits::default(),
-                    args: Vec::new(),
-                    program: "malformed-reply-regression".into(),
-                },
-                hd_host::HostIo {
-                    out: Box::new(out.clone()),
-                    err: Box::new(err.clone()),
-                    input: None,
-                    process: false,
-                },
-            )
-            .unwrap();
+        let mut init = vec![Do::Bytes(payload), Do::Call(0)];
+        init.extend(results.iter().map(|_| Do::Drop));
+        let file = Guest {
+            imports: &[(module, name, &[ValType::I64, ValType::I64], &results)],
+            init: &init,
+            ..Guest::default()
+        }
+        .file();
+        let (mut instance, out, err) = started(&engine, &file);
         assert!(
             matches!(instance.init(), Outcome::Panic { .. }),
             "{module} {name}"
@@ -171,270 +133,59 @@ fn malformed_reply_shapes_fail_before_output_or_filesystem_effects() {
     }
 }
 
+/// A program that prints what `wake` gives it.
+fn woken(wake: &[Do]) -> Vec<u8> {
+    Guest {
+        imports: &[("hd:rt", "stderr", &[ValType::I64, ValType::I64], &[])],
+        wake,
+        status: 85,
+        ..Guest::default()
+    }
+    .file()
+}
+
 #[test]
 fn wake_delivers_the_supplied_batch_without_a_completed_preload() {
-    use hd_run::{HostSetup, Instance, Outcome};
+    use hd_run::{Instance, Outcome};
     use std::task::Poll;
-    use wasm_encoder::{
-        CodeSection, ConstExpr, DataSection, ExportKind, ExportSection, Function, FunctionSection,
-        GlobalSection, GlobalType, Instruction as I, MemArg, MemorySection, MemoryType,
-        Module as Wasm, TypeSection, ValType,
-    };
-
-    let mut types = TypeSection::new();
-    types.ty().function([], []);
-    types.ty().function([ValType::I32], [ValType::I32]);
-    types.ty().function([ValType::I32], []);
-    let mut functions = FunctionSection::new();
-    functions.function(0).function(1).function(2);
-    let mut memory = MemorySection::new();
-    memory.memory(MemoryType {
-        minimum: 1,
-        maximum: None,
-        memory64: false,
-        shared: false,
-        page_size_log2: None,
-    });
-    let mut globals = GlobalSection::new();
-    globals.global(
-        GlobalType {
-            val_type: ValType::I32,
-            mutable: true,
-            shared: false,
-        },
-        &ConstExpr::i32_const(0),
-    );
-    let mut exports = ExportSection::new();
-    exports.export("hd.x", ExportKind::Memory, 0);
-    exports.export("hd.init", ExportKind::Func, 0);
-    exports.export("hd.poll", ExportKind::Func, 1);
-    exports.export("hd.wake", ExportKind::Func, 2);
-    let mut init = Function::new([]);
-    init.instruction(&I::End);
-    let mut poll = Function::new([]);
-    poll.instruction(&I::GlobalGet(0)).instruction(&I::End);
-    let mut wake = Function::new([]);
-    // The guest observes the count and both little-endian handles,
-    // not merely memory the host test inspects after the call.
-    wake.instruction(&I::LocalGet(0))
-        .instruction(&I::I32Const(0))
-        .instruction(&I::I32Load(MemArg {
-            offset: 0,
-            align: 2,
-            memory_index: 0,
-        }))
-        .instruction(&I::I32Add)
-        .instruction(&I::I32Const(4))
-        .instruction(&I::I32Load(MemArg {
-            offset: 0,
-            align: 2,
-            memory_index: 0,
-        }))
-        .instruction(&I::I32Add)
-        .instruction(&I::GlobalSet(0))
-        .instruction(&I::End);
-    let mut code = CodeSection::new();
-    code.function(&init).function(&poll).function(&wake);
-    let mut data = DataSection::new();
-    data.active(0, &ConstExpr::i32_const(0), [9, 0, 0, 0, 10, 0, 0, 0]);
-    let mut wasm = Wasm::new();
-    wasm.section(&types)
-        .section(&functions)
-        .section(&memory)
-        .section(&globals)
-        .section(&exports)
-        .section(&code)
-        .section(&data);
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine.load(&wasm.finish()).unwrap();
-    let mut instance = engine
-        .instantiate_with(
-            &module,
-            &HostSetup {
-                grants: hd_run::Grants::default(),
-                limits: hd_run::Limits::default(),
-                args: Vec::new(),
-                program: "wake-batch-regression".into(),
-            },
-            hd_host::HostIo {
-                out: Box::new(std::io::sink()),
-                err: Box::new(std::io::sink()),
-                input: None,
-                process: false,
-            },
-        )
-        .unwrap();
+    let (mut instance, _, err) = started(&engine, &woken(&[Do::Reply, Do::Call(0)]));
     assert_eq!(instance.init(), Outcome::Exit(0));
-    // Do not call completed(): these are supplied/recorded handles,
-    // replacing deliberately stale exchange bytes from the data segment.
+    // Do not call completed(): these are supplied or recorded handles.
     instance.wake(&[41, 42]);
+    assert_eq!(err.take(), [41, 0, 0, 0, 42, 0, 0, 0]);
     assert_eq!(instance.poll(), Poll::Ready(Outcome::Exit(85)));
 }
 
+/// An empty batch wakes the program too.
 #[test]
-fn empty_wake_batch_does_not_require_an_exchange_buffer() {
-    use hd_run::{HostSetup, Instance, Outcome};
-    use std::task::Poll;
-    use wasm_encoder::{
-        BlockType, CodeSection, ConstExpr, ExportKind, ExportSection, Function, FunctionSection,
-        GlobalSection, GlobalType, Instruction as I, Module as Wasm, TypeSection, ValType,
-    };
-
-    let mut types = TypeSection::new();
-    types.ty().function([], []);
-    types.ty().function([ValType::I32], [ValType::I32]);
-    types.ty().function([ValType::I32], []);
-    let mut functions = FunctionSection::new();
-    functions.function(0).function(1).function(2);
-    let mut globals = GlobalSection::new();
-    globals.global(
-        GlobalType {
-            val_type: ValType::I32,
-            mutable: true,
-            shared: false,
-        },
-        &ConstExpr::i32_const(0),
-    );
-    let mut exports = ExportSection::new();
-    exports.export("hd.init", ExportKind::Func, 0);
-    exports.export("hd.poll", ExportKind::Func, 1);
-    exports.export("hd.wake", ExportKind::Func, 2);
-    let mut init = Function::new([]);
-    init.instruction(&I::End);
-    let mut poll = Function::new([]);
-    poll.instruction(&I::GlobalGet(0))
-        .instruction(&I::I32Const(7))
-        .instruction(&I::I32Add)
-        .instruction(&I::End);
-    let mut wake = Function::new([]);
-    // An empty delivery still invokes hd.wake with count zero: the
-    // marker proves the call happened, and the absent trap proves the
-    // count was zero.
-    wake.instruction(&I::I32Const(5))
-        .instruction(&I::GlobalSet(0))
-        .instruction(&I::LocalGet(0))
-        .instruction(&I::If(BlockType::Empty))
-        .instruction(&I::Unreachable)
-        .instruction(&I::End)
-        .instruction(&I::End);
-    let mut code = CodeSection::new();
-    code.function(&init).function(&poll).function(&wake);
-    let mut wasm = Wasm::new();
-    wasm.section(&types)
-        .section(&functions)
-        .section(&globals)
-        .section(&exports)
-        .section(&code);
+fn an_empty_wake_batch_is_delivered() {
+    use hd_run::{Instance, Outcome};
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine.load(&wasm.finish()).unwrap();
-    let mut instance = engine
-        .instantiate_with(
-            &module,
-            &HostSetup {
-                grants: hd_run::Grants::default(),
-                limits: hd_run::Limits::default(),
-                args: Vec::new(),
-                program: "empty-wake-regression".into(),
-            },
-            hd_host::HostIo {
-                out: Box::new(std::io::sink()),
-                err: Box::new(std::io::sink()),
-                input: None,
-                process: false,
-            },
-        )
-        .unwrap();
+    let wake = [Do::Bytes(b"woken"), Do::Call(0)];
+    let (mut instance, _, err) = started(&engine, &woken(&wake));
     assert_eq!(instance.init(), Outcome::Exit(0));
     instance.wake(&[]);
-    assert_eq!(instance.poll(), Poll::Ready(Outcome::Exit(12)));
+    assert_eq!(err.take(), b"woken");
 }
 
 #[test]
-fn refuses_what_is_not_wasm_and_imports_not_on_native() {
+fn refuses_what_is_no_program_and_imports_not_on_native() {
     let e = NativeEngine::new(EngineConfig::default()).expect("engine");
     assert!(e.load(b"not wasm").is_err());
     // The test-runner providers have not been ported yet.
-    let mut m = b"\0asm\x01\0\0\0".to_vec();
-    m.extend([1, 4, 1, 0x60, 0, 0]);
-    let module = b"hd:TestRunner";
-    let name = b"temp_dir";
-    let mut body = vec![1, u8::try_from(module.len()).expect("len")];
-    body.extend(module);
-    body.push(u8::try_from(name.len()).expect("len"));
-    body.extend(name);
-    body.extend([0, 0]);
-    m.push(2);
-    m.push(u8::try_from(body.len()).expect("len"));
-    m.extend(body);
-    let Err(hd_run::LoadError::Engine(msg)) = e.load(&m) else {
-        panic!("an import not on `native` loads");
+    let file = Guest {
+        imports: &[("hd:TestRunner", "temp_dir", &[], &[])],
+        ..Guest::default()
+    }
+    .file();
+    let msg = match e.load(&file) {
+        Err(hd_run::LoadError::Engine(msg)) => msg,
+        Err(hd_run::LoadError::NotHd(why)) => panic!("{why}"),
+        Ok(_) => panic!("an import not on `native` loads"),
     };
     assert!(
         msg.contains("`TestRunner`") && msg.contains("not yet on `native`"),
         "{msg}"
     );
-}
-
-/// A load past the end of linear memory hits a guard page. The trap
-/// handler (signals on every Unix, #160) turns the fault into the
-/// `memory access out of bounds` trap; the process survives.
-#[test]
-fn guard_page_fault_is_a_trap() {
-    use wasm_encoder::{
-        CodeSection, ExportKind, ExportSection, Function, FunctionSection, Instruction as I,
-        MemArg, MemorySection, MemoryType, Module as Wasm, TypeSection, ValType,
-    };
-
-    let mut types = TypeSection::new();
-    types.ty().function([], []);
-    types.ty().function([ValType::I32], [ValType::I32]);
-    let mut functions = FunctionSection::new();
-    functions.function(0).function(1);
-    let mut memory = MemorySection::new();
-    memory.memory(MemoryType {
-        minimum: 1,
-        maximum: Some(1),
-        memory64: false,
-        shared: false,
-        page_size_log2: None,
-    });
-    let mut exports = ExportSection::new();
-    exports.export("hd.x", ExportKind::Memory, 0);
-    exports.export("hd.init", ExportKind::Func, 0);
-    exports.export("hd.poll", ExportKind::Func, 1);
-    let mut init = Function::new([]);
-    init.instruction(&I::I32Const(1 << 20))
-        .instruction(&I::I32Load(MemArg {
-            offset: 0,
-            align: 2,
-            memory_index: 0,
-        }))
-        .instruction(&I::Drop)
-        .instruction(&I::End);
-    let mut poll = Function::new([]);
-    poll.instruction(&I::I32Const(0)).instruction(&I::End);
-    let mut code = CodeSection::new();
-    code.function(&init).function(&poll);
-    let mut wasm = Wasm::new();
-    wasm.section(&types)
-        .section(&functions)
-        .section(&memory)
-        .section(&exports)
-        .section(&code);
-    let ran = hd_host::run_captured(
-        EngineConfig::default(),
-        &wasm.finish(),
-        &hd_run::HostSetup {
-            grants: hd_run::Grants::default(),
-            limits: hd_run::Limits::default(),
-            args: Vec::new(),
-            program: "guard-page-fault".into(),
-        },
-    )
-    .expect("run");
-    assert_eq!(
-        String::from_utf8_lossy(&ran.stderr),
-        "internal error: memory access out of bounds\n"
-    );
-    assert_eq!(ran.status, 3);
 }

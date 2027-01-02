@@ -211,7 +211,7 @@ pub fn patch(base: Base, changes: &List[Change], source: &mut In) -> Linked?:
         functions = functions_of(&base.module, &sections.find(fn(s): s.id == CODE)?)
         move_sites(&base, &stand, &moves, &functions, &mut bodies, &mut lines)?
     if base.threads && !base.os_memory:
-        code := heap_start(&segments, base.pages, base.memory64, program.is_some())
+        code := heap_start(&segments, base.pages, base.memory64)
         bodies.push(Fresh { at: u32(base.likes.len()), code })
     let (image, starts) = match &program:
         .Some(s) =>

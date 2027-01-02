@@ -13,7 +13,7 @@ There is no general embedding of exported functions. Loading
 a package's C provider library is the [native FFI](native-ffi.md)
 design. Native provider registration on `native` is specified in
 [Native Package Providers](../../spec/cli/command-line.md#native-package-providers).
-`hd build --engine native` writes its Rust companion `NAME.host.rs`, and
+`hd build --format native` writes its Rust companion `NAME.host.rs`, and
 `hd_host::native` is the embedder surface it registers through.
 Instantiation resolves each root trait to its registration by nominal identity
 and links its ready methods to the registration's dispatch. The
@@ -358,7 +358,7 @@ Resource cleanup remains an explicit operation, such as `dispose!`; release does
 
 The native host refuses a required package capability with no registered native provider and no C provider before entering the guest.
 The `hd` command registers no Rust provider; it binds a trait's C provider from its package's `native/<target-triple>/` folder ([C Providers](../../spec/cli/command-line.md#c-providers)).
-Without `--engine`, `hd run` and `hd FILE.wasm` choose `native` for a module whose every root trait has a C provider, and Node for any other module with one, whatever `HD_ENGINE` says: `for_module` in `selfhost/src/command/engine.hd` reads the contract and the C tables that the build gives, after the capability refusal and before the module loads, so there is still no engine fallback mid-run ([`cli.host.package.native-cli-choice`](../../spec/cli/command-line.md#r-cli.host.package.native-cli-choice)).
+Without `--engine` or a build target, `hd run` chooses `native` for a module whose every root trait has a C provider, and Node for any other module with one, whatever `HD_ENGINE` says: `for_module` in `selfhost/src/command/engine.hd` reads the contract and the C tables that the build gives, after the capability refusal and before the module loads, so there is still no engine fallback mid-run ([`cli.host.package.cli-choice`](../../spec/cli/command-line.md#r-cli.host.package.cli-choice)).
 [Native Package Providers](../../spec/cli/command-line.md#native-package-providers) specifies embedder registration.
 
 

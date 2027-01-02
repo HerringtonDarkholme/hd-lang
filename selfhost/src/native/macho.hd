@@ -161,7 +161,7 @@ pub fn signed(file: &List[u8], parts: &Parts, name: string) -> Result[List[u8], 
         return .Err(
             "the runtime's Mach-O file has room for ${of.first} bytes of load commands, and ${HEADER + size} are needed: link it with `-Wl,-headerpad,0x100`",
         )
-    places := parts.places(of.at, PAGE)
+    places := parts.places(of.at)
     added := multiple(places.end + TRAILER - of.at, PAGE)
     # What was in `__LINKEDIT` moves up by the new segment, and the signature is after it.
     moved := of.at + added
@@ -211,7 +211,7 @@ pub fn signed(file: &List[u8], parts: &Parts, name: string) -> Result[List[u8], 
     clear := max(HEADER + size, HEADER + usize(u32_at(file, 20)))
     zeros_to(&mut out, clear)
     out.bytes(file, clear, of.at)
-    parts.write(&places, &mut out)
+    parts.write(&mut out)
     zeros_to(&mut out, moved - TRAILER)
     parts.trailer(&places, &mut out)
     out.bytes(file, of.at, of.end)

@@ -572,18 +572,15 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
     let net_exe = net_pkg
         .join("build/release")
         .join(if cfg!(windows) { "net.exe" } else { "net" });
-    let listens = || {
-        let listening = std::process::Command::new(&net_exe)
-            .output()
-            .expect("run net exe");
-        assert_eq!(
-            String::from_utf8_lossy(&listening.stdout),
-            "LISTENING\n",
-            "{}",
-            String::from_utf8_lossy(&listening.stderr)
-        );
-    };
-    listens();
+    let listening = std::process::Command::new(&net_exe)
+        .output()
+        .expect("run net exe");
+    assert_eq!(
+        String::from_utf8_lossy(&listening.stdout),
+        "LISTENING\n",
+        "{}",
+        String::from_utf8_lossy(&listening.stderr)
+    );
     // Given the runtime without the network, it is refused when it is built.
     let offline = scratch.join("hd-runtime-min-offline");
     std::fs::write(&offline, "not read").expect("offline");
@@ -604,15 +601,6 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
     };
     assert!(has_tls(&net_exe), "the whole runtime");
     assert!(!has_tls(&exe), "a runtime without the network has TLS");
-    // A program over a Wasm memory takes along the program that serves its sockets.
-    let wasm = ["--engine", "native", "--target", "wasm32"];
-    let built = run_hd(&net_pkg, &[&["build", "--release"][..], &wasm].concat());
-    assert!(
-        built.status.success(),
-        "hd build failed:\n{}",
-        String::from_utf8_lossy(&built.stderr)
-    );
-    listens();
 
     // 7. Package named `files`: standalone release build collides with
     //    `build/release/files/` and is refused cleanly in both orders.

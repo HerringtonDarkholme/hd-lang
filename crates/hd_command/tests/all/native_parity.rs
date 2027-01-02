@@ -1,9 +1,8 @@
 //! Native and Node providers of the same trait observe the same hd values
 //! (`module.host.package.native-parity`). Each `host-binding-*` CLI case
-//! that reaches a provider method is built once with `--engine native`;
-//! Node runs that `.wasm` through `hd FILE.wasm --engine node` with the
-//! case's JS provider, and `native` runs it in process with a Rust
-//! provider that does what the JS one does. Their exit status, standard
+//! that reaches a provider method is built for both: Node runs the `.wasm`
+//! through `hd FILE.wasm` with the case's JS provider, and hd's own engine
+//! the `.native` file in this process with a Rust provider that does what the JS one does. Their exit status, standard
 //! output and first line of standard error must be equal.
 //!
 //! Cases a Rust provider cannot express are left out:
@@ -24,8 +23,8 @@ use std::path::Path;
 
 use crate::hd;
 use hd_base::SliceSort as _;
+use hd_host::HostIo;
 use hd_host::native::{self, CallContext, HostError, HostResult, NativeCall};
-use hd_host::{EngineConfig, HostIo, NativeEngine};
 use hd_host_abi::schema::Contract;
 use hd_run::{Consent, Grants, HostSetup, Instance as _, Limits, RunEnd};
 use hd_testkit::Scratch;
@@ -55,11 +54,11 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
-/// A case copied to a scratch directory and built for `native`.
+/// A case copied to a scratch directory and built for both engines.
 struct Built {
     root: Scratch,
     stem: &'static str,
-    wasm: Vec<u8>,
+    native: hd_run::artifact::Native,
     contract: Contract,
 }
 
@@ -72,23 +71,27 @@ fn build(case: &str, stem: &'static str) -> Built {
     built(root, stem)
 }
 
-/// The package at `root`, built for `native`.
+/// The package at `root`, built for both engines.
 fn built(root: Scratch, stem: &'static str) -> Built {
-    let out = hd(&root, &["build", "--engine", "native"]);
-    assert_eq!(
-        out.status.code(),
-        Some(0),
-        "{stem}: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let wasm = std::fs::read(root.join(format!("build/debug/{stem}.wasm"))).expect("wasm");
-    let contract = hd_host_abi::schema::from_wasm(&wasm)
+    for format in ["wasm", "native"] {
+        let out = hd(&root, &["build", "--engine", "native", "--format", format]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{stem}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let path = root.join(format!("build/debug/{stem}.native"));
+    let native = hd_run::artifact::Native::open(&path).expect("the program opens");
+    let metadata = native.full_metadata().expect("its metadata");
+    let contract = hd_host_abi::schema::from_wasm(&metadata)
         .expect("a valid contract")
         .expect("a package host contract");
     Built {
         root,
         stem,
-        wasm,
+        native,
         contract,
     }
 }
@@ -205,9 +208,11 @@ fn consent(root: &Path) -> Consent {
         .collect()
 }
 
+#[allow(unsafe_code)]
 fn native(built: &Built, providers: Vec<Provider>) -> Run {
-    let engine = NativeEngine::new(EngineConfig::default()).expect("engine");
-    let module = engine.load(&built.wasm).expect("the module loads");
+    // SAFETY: the `hd` under test made the image just now, and nothing else
+    // writes in its directory.
+    let (engine, module) = unsafe { hd_host::load_native(&built.native) }.expect("the image loads");
     let (stdout, stderr) = (Captured::default(), Captured::default());
     let io = HostIo {
         out: Box::new(stdout.clone()),
@@ -419,8 +424,8 @@ impl event_handle::Events for Events {
 }
 
 impl event_handle::Surface for Surface {
-    fn render(&mut self, commands: Vec<String>, _: CallContext<'_>) -> NativeCall<u32> {
-        NativeCall::Ready(Ok(u32::try_from(commands.len()).expect("few commands")))
+    fn render(&mut self, commands: Vec<String>, _: CallContext<'_>) -> NativeCall<u64> {
+        NativeCall::Ready(Ok(commands.len() as u64))
     }
 
     fn events(&mut self, _: CallContext<'_>) -> NativeCall<Box<dyn event_handle::Events>> {

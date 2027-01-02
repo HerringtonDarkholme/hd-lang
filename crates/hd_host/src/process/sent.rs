@@ -22,10 +22,7 @@ pub(crate) enum Sent {
 #[allow(unsafe_code)]
 fn own_file(host: &Host, source: &StdioSource) -> Option<io::Result<OwnedFd>> {
     let held = source.kind == 0 && source.id >> 32 == 1;
-    if !held
-        || !host.is_native_memory()
-        || host.scope("FsRead").is_empty() && host.scope("FsWrite").is_empty()
-    {
+    if !held || host.scope("FsRead").is_empty() && host.scope("FsWrite").is_empty() {
         return None;
     }
     let number = i32::try_from(source.id & u64::from(u32::MAX)).ok()?;

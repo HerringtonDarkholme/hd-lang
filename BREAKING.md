@@ -60,7 +60,7 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   (`types.usize.width`, `types.usize.targets`, `cli.target.select`, #3384).
   This lifts the 4 GiB linear-memory heap ceiling and changes `usize` range,
   overflow, casts, and literal limits on native from `u32` to `u64`. Code that
-  relies on 32-bit `usize` or targets Wasm linear memory must pass
+  relies on 32-bit `usize` or targets Wasm linear memory must run on Node, with
   `--target wasm32` (or set `[build] target = "wasm32"` in `hd.toml`), or use
   explicit `u32` where 32-bit width is required.
 - Native C host providers (`hd build`, `native/include/<pkg>.h`) now receive
@@ -80,6 +80,22 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   (#3384). To migrate, cancel or discard old durable runs, rebuild `.native`
   and standalone artifacts with `hd build`, and reinstall installed commands
   with `hd install`.
+- A Wasm program runs on Node alone, and the `native` engine runs programs for the
+  target `native` alone (`cli.wasm.engine`, `cli.target.runs-on`, #3384). `hd FILE.wasm`,
+  and `hd run`, `hd test` and the REPL with `--target wasm32`, `--target wasm64` or such
+  a `[build] target` start Node 26 or newer, also where `native` is the default or
+  `HD_ENGINE` names it.
+  - `--engine native` with one of them is an error with status 101. Leave it out, or
+    build the program for the target `native`.
+  - `--profile`, `--durable` and a C provider of a host trait need the target `native`.
+    Profile a release build by `hd run --release --profile`, not from its `.wasm`. A
+    durable run that an earlier `hd` started of a Wasm program cannot be resumed: cancel
+    it, and start it again.
+  - `hd build --format native` with a Wasm target, and a `.wasm` of the target `native`,
+    are errors. `NAME.host.rs` is written beside a `.native` file alone, and a
+    `usize` in it is a `u64`: pass `--format native`.
+  - `hd install --format wasm` and a package with a Wasm target install a command that
+    runs on Node. Where only a C library provides a host trait, that is an error.
 - `--engine wasmtime` and `HD_ENGINE=wasmtime` are errors, as v0.0.17 said
   (`cli.engine.native.rules`, #3384). To migrate, write `native`, or leave the
   flag out.

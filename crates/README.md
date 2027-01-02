@@ -64,9 +64,9 @@ cargo build --bin hd --features dist     # and here on native, when optimized
 Every build that runs is tuned for the engine that runs it
 ([optimization pipelines](../docs/compiler/optimizer.md), §5): `hd run`,
 `hd FILE`, `hd test` and `hd build` take the engine from `--engine`, else
-`HD_ENGINE`, else that compiler build's default, so `hd build --engine native`
-writes a module tuned for `native`, which `hd --engine native FILE.wasm` runs.
-Every target's module runs on every engine; a mismatch costs only speed. The
+`HD_ENGINE`, else that compiler build's default. `native` runs the target
+`native` alone and Node runs `wasm32` and `wasm64`, so a Wasm target, like
+`hd FILE.wasm`, is always Node's. The
 REPL builds for `native`, and the playground's compiler for the browser.
 
 The REPL (`hd` with no arguments on a terminal, `selfhost/src/command/repl.hd`)

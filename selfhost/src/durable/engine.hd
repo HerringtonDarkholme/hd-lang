@@ -207,7 +207,6 @@ fn instant(import: &Import, reading: u64) -> List[u8]:
 # The reading that a recorded `monotonic` reply holds.
 fn reading_of(reply: &List[u8]) -> u64?:
     let mut r = reader(reply.clone())
-    _ := r.uleb()?
     seconds := r.zigzag()?
     nanos := u64(r.uleb32()?)
     if seconds < 0 || u64(seconds) >= 0xFFFFFFFFFFFFFFFF / SECOND:
@@ -342,11 +341,12 @@ impl Past:
         if !live.main || !import.makes_handle():
             return
         let mut r = reader(reply.clone())
-        # A ready `.start`'s reply has its status first; a call's, or a pending
-        # call's `.finish`'s, starts with the length.
+        # A ready `.start`'s reply has its status first, and then the length, which
+        # a pending call's `.finish`'s starts with. A call's is the result alone.
         if import.start && live.handle.is_none():
             _ := r.uleb()
-        for payload in r.blob():
+        payload := if import.start: r.blob() else: .Some(r.rest())
+        for payload in payload:
             for made in import.made(payload):
                 self.lost.push(made)
 
@@ -1167,7 +1167,7 @@ tests:
                 .Result(8, [0, 2, 0, 0]),
                 # A pipe taken at once, by a call that never waits.
                 intent(3, "hd:Process", "ChildProcess.take_stdout", "e"),
-                .Result(10, [2, 1, 9]),
+                .Result(10, [1, 9]),
             ],
         )
         assert_equal(

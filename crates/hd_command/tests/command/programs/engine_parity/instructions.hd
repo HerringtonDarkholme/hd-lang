@@ -1,0 +1,183 @@
+## Each operation that machine code has an instruction for, on operands at the ends of
+## their types: a line for each operation and first operand.
+use std.num.{Float, Integer}
+use std.simd.{IntLane, Lane, SignedLane, Simd, lookup16}
+use std.ops.Not
+use std.sync.{Atomic, AtomicInt}
+
+# What `of` gives of `a` and each of `others`.
+fn row[A < AnyVal & Debug & Copy, B < AnyVal & Debug & Copy, R < Debug](
+    name: string,
+    a: A,
+    others: &List[B],
+    of: fn(A, B) -> R,
+) -> void $ Console:
+    each := others.map(fn(b): debug(&of(a, *b)))
+    println("$name ${debug(&a)}: ${each.join(" ")}")
+
+fn integers[N < Integer & Debug](name: string, all: List[N]) -> void $ Console:
+    counts := [0u32, 1, 3, 7]
+    for a in &all:
+        a := *a
+        row(
+            "$name + - *",
+            a,
+            &all,
+            fn(a, b): (a.wrapping_add(b), a.wrapping_sub(b), a.wrapping_mul(b))
+        )
+        row("$name / %", a, &all, fn(a, b): (a.checked_div(b), a.checked_rem(b)))
+        row("$name & | ^", a, &all, fn(a, b): (a & b, a | b, a ^ b, a & b.not()))
+        row("$name ==", a, &all, fn(a, b): (a == b, a < b, a <= b, a > b, a >= b))
+        row("$name min max", a, &all, fn(a, b): (a.min(b), a.max(b)))
+        row("$name << >>", a, &counts, fn(a, n): (a << n, a >> n))
+        row("$name rotate", a, &counts, fn(a, n): (a.rotate_left(n), a.rotate_right(n)))
+        row(
+            "$name past",
+            a,
+            &[8u32, 31, 32, 63, 64],
+            fn(a, n): (a.overflowing_shl(n), a.overflowing_shr(n))
+        )
+        row(
+            "$name overflow",
+            a,
+            &all,
+            fn(a, b): (a.checked_add(b), a.checked_sub(b), a.checked_mul(b))
+        )
+        println("$name bits: ${a.count_ones()} ${a.leading_zeros()} ${a.trailing_zeros()}")
+
+fn atomics[N < AtomicInt & Debug](name: string, all: List[N]) -> void $ Console:
+    for a in &all:
+        a := *a
+        row("$name atomic", a, &all, fn(a, b):
+            cell := Atomic::new(a)
+            let mut was = [cell.fetch_add(b, .SeqCst), cell.fetch_sub(a, .SeqCst)]
+            was.push(cell.fetch_xor(a, .SeqCst))
+            was.push(cell.fetch_or(b, .SeqCst))
+            was.push(cell.fetch_and(a, .SeqCst))
+            was.push(cell.swap(b, .SeqCst))
+            (was, cell.compare_exchange(a, a, .SeqCst, .SeqCst), cell.load(.SeqCst))
+        )
+
+# One operand, or what the other types make of it, is known as the code is made.
+fn words(all: List[i32]) -> void $ Console:
+    for a in all:
+        b := u32(a)
+        c := i64(a)
+        d := u64(b)
+        println("i32 $a: ${a >> 4} ${a & 15} ${a & 4080} ${a / 7} ${a / 8} ${a % 7} ${a % 8}")
+        println("u32 $b: ${b >> 4} ${b & 65535} ${b / 7} ${b / 8} ${b % 10} ${b == 0} ${b < 7}")
+        println("i64 $c: ${c >> 33} ${c & 0xFF0} ${c / 10} ${c / 16} ${c % 10} ${c == -1}")
+        println("u64 $d: ${d >> 33} ${d << 33} ${d / 10} ${d % 1000} ${d ^ 0x1234567812345678}")
+        println("narrow $a: ${i8(a)} ${u8(a)} ${i16(a)} ${u16(a)} ${i64(u16(a))} ${i64(i8(a))}")
+        println("to float $a: ${f32(a)} ${f64(a)} ${f32(b)} ${f64(b)} ${f32(c)} ${f64(c)}")
+        println("field $a: ${0i32.wrapping_sub((a & 0xFF0) >> 4)} ${b & (b << 3).not()}")
+
+fn floats[F < Float & Debug](name: string, all: List[F]) -> void $ Console:
+    for a in &all:
+        a := *a
+        row("$name + - * /", a, &all, fn(a, b): (a + b, a - b, a * b, a / b))
+        row("$name ==", a, &all, fn(a, b): (a == b, a < b, a <= b, a > b, a >= b))
+        row("$name hypot", a, &all, fn(a, b): a.hypot(b))
+        println("$name of one: ${-a} ${a.abs()} ${a.floor()} ${a.sqrt()} ${a.to_f64()}")
+
+fn rounded(all: List[f64]) -> void $ Console:
+    for a in all:
+        b := f32(a)
+        println("f64 $a: ${a.trunc()} ${a.ceil()} ${a.round_ties_even()} ${a.round()} $b")
+        println("f32 $b: ${b.trunc()} ${b.ceil()} ${b.round_ties_even()} ${b.round()} ${f64(b)}")
+        println("bits $a: ${a.to_bits()} ${b.to_bits()} ${a.copysign(-1.0)} ${b.copysign(-1.0)}")
+        println("to int $a: ${i32(a)} ${u32(a)} ${i64(a)} ${u64(a)} ${i32(b)} ${u64(b)}")
+
+fn lanes[T < IntLane & 'static, N < const usize](name: string, all: List[T]) -> void $ Console:
+    count := all.len()
+    vector := fn(from: usize) -> Simd[T, N]:
+        let mut made = Simd::splat(all[0])
+        for lane in 0..Simd::[T, N]::lanes():
+            made = made.with_lane(lane, all[(lane + from) % count])
+        made
+    a := vector(0)
+    for from in 0..count:
+        b := vector(from)
+        named := "$name ${debug(&b)}"
+        say := fn(what: string, text: string): println("$named $what: $text")
+        say("+ - *", debug(&(a + b, a - b, a * b)))
+        say("& | ^ !", debug(&(a & b, a | b, a ^ b, b.not())))
+        say("==", debug(&(a.simd_eq(b), a.simd_ne(b), a.simd_lt(b), a.simd_ge(b))))
+        say("min max", debug(&(a.simd_min(b), a.simd_max(b), b.reduce_sum(), b.reduce_max())))
+        say("saturating", debug(&(a.saturating_add(b), a.saturating_sub(b))))
+        say("<< >>", debug(&(b << 1, b << 7, b >> 1, b >> 7)))
+        set := a.simd_gt(b)
+        say("set", debug(&(set.to_bitmask(), set.any(), set.all(), set.select(a, b))))
+        say("moved", debug(&(a.interleave(b), b.reverse(), b.with_lane(1, all[0]))))
+
+fn float_lanes[T < SignedLane & 'static, N < const usize](
+    name: string,
+    all: List[T],
+) -> void $ Console:
+    count := all.len()
+    for first in 0..count:
+        let mut a = Simd::[T, N]::splat(all[first])
+        for second in 0..count:
+            b := a.with_lane(1, all[second])
+            a = b.reverse()
+            named := "$name ${debug(&b)}"
+            say := fn(what: string, text: string): println("$named $what: $text")
+            say("+ - * /", debug(&(a + b, a - b, a * b, a / b, -b)))
+            say("==", debug(&(a.simd_eq(b), a.simd_ne(b), a.simd_lt(b), a.simd_le(b))))
+            say("min max", debug(&(a.simd_min(b), a.simd_max(b), b.reduce_sum())))
+
+# Two lists written at one index, with a stop between, and read again.
+fn written(count: u32, seed: u32) -> u32:
+    let mut first = [for _ in 0..256 => 0u32]
+    let mut second = [for _ in 0..256 => 0u32]
+    for i in 0..count:
+        first[usize(i)] = i.wrapping_add(seed)
+        second[usize(i)] = (i << 1) ^ seed
+    let mut sum = 0u32
+    for i in 0..count:
+        sum = sum.wrapping_add(first[usize(i)]).wrapping_add(second[usize(i)])
+    sum
+
+# Reads of a place that an atomic operation changes each round.
+fn reread(rounds: i32) -> i32:
+    cell := Atomic::new(1i32)
+    let mut sum = 0
+    for _ in 0..rounds:
+        sum += cell.load(.Relaxed)
+        _ := cell.fetch_add(1, .Relaxed)
+    for _ in 0..rounds:
+        now := cell.load(.Relaxed)
+        sum += now
+        _ := cell.compare_exchange(now, now + 2, .Relaxed, .Relaxed)
+    sum
+
+pub fn main() -> void $ Console:
+    integers("i8", [0i8, 1, -1, 7, -128, 127])
+    integers("u8", [0u8, 1, 7, 128, 255])
+    integers("i16", [0i16, 1, -1, 0x1234, -0x8000, 0x7FFF])
+    integers("u16", [0u16, 1, 0x1234, 0x8000, 0xFFFF])
+    integers("i32", [0i32, 1, -1, 7, 0x12345678, -0x80000000, 0x7FFFFFFF])
+    integers("u32", [0u32, 1, 7, 0x12345678, 0x80000000, 0xFFFFFFFF])
+    integers("i64", [0i64, 1, -1, 0x123456789ABCDEF, -0x8000000000000000, 0x7FFFFFFFFFFFFFFF])
+    integers("u64", [0u64, 1, 0x123456789ABCDEF, 0x8000000000000000, 0xFFFFFFFFFFFFFFFF])
+    words([0, 1, -1, 7, -7, 0x12345678, -0x80000000, 0x7FFFFFFF])
+    floats("f32", [0.0f32, -0.0, 1.0, -1.5, 3.4e38, 1e-45, f32(1.0 / 0.0), f32(0.0 / 0.0)])
+    floats("f64", [0.0, -0.0, 1.0, -1.5, 1.7e308, 5e-324, 1.0 / 0.0, 0.0 / 0.0])
+    rounded([0.0, -0.0, 0.5, -0.5, 1.5, 2.5, -2.5, 1e10, -1e10, 1e300, -1e300, 0.0 / 0.0])
+    lanes::[i8, 16]("i8x16", [0i8, 1, -1, 7, -128, 127])
+    lanes::[u8, 16]("u8x16", [0u8, 1, 7, 128, 255])
+    lanes::[i16, 8]("i16x8", [0i16, 1, -1, 0x1234, -0x8000, 0x7FFF])
+    lanes::[u16, 8]("u16x8", [0u16, 1, 0x1234, 0x8000, 0xFFFF])
+    lanes::[i32, 4]("i32x4", [0i32, 1, -1, -0x80000000, 0x7FFFFFFF])
+    lanes::[u32, 4]("u32x4", [0u32, 1, 0x12345678, 0x80000000, 0xFFFFFFFF])
+    lanes::[i64, 2]("i64x2", [1i64, -1, -0x8000000000000000, 0x7FFFFFFFFFFFFFFF])
+    lanes::[u64, 2]("u64x2", [1u64, 0x123456789ABCDEF, 0xFFFFFFFFFFFFFFFF])
+    lanes::[i32, 8]("i32x8", [0i32, 1, -1, -0x80000000, 0x7FFFFFFF])
+    float_lanes::[f32, 4]("f32x4", [0.0f32, -0.0, 1.0, -1.5, 3.4e38, f32(0.0 / 0.0)])
+    float_lanes::[f64, 2]("f64x2", [0.0, -0.0, 1.0, -1.5, 1.7e308, 0.0 / 0.0])
+    atomics("i32", [0i32, 1, -1, 0x12345678, -0x80000000])
+    atomics("u32", [0u32, 1, 0x12345678, 0x80000000, 0xFFFFFFFF])
+    atomics("i64", [0i64, 1, -1, 0x123456789ABCDEF, -0x8000000000000000])
+    atomics("u64", [0u64, 1, 0x123456789ABCDEF, 0x8000000000000000])
+    println("written ${written(32, 0x5A5A)} ${written(256, 7)}")
+    println("reread ${reread(4)}")

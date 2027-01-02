@@ -10,8 +10,7 @@
 ## for it. With one thread, every job is a call.
 use std.collections.Set
 use std.mem.replace
-use pkg.unified.sync.{Arc, Atomic, Mutex}
-use pkg.unified.sync.{Scope, scope}
+use pkg.unified.sync.{Arc, Atomic, Crew, Mutex}
 use pkg.cache.key.Key
 use pkg.cache.run.Owner
 use pkg.driver.protocol.{
@@ -107,6 +106,7 @@ pub struct Shared:
     cache: Arc[Cache]
     threads: usize
     board: Board
+    crew: Crew
     stop: Atomic[bool]
     why: Mutex[Stopped?]
     work: List[Atomic[u64]]
@@ -128,6 +128,7 @@ pub fn new_shared(
             cache,
             threads,
             board: Board::new(if threads == 1: 0 else: threads, SLOTS),
+            crew: Crew::new(),
             stop: Atomic::new(false),
             why: Mutex::new(.None),
             work: [for _ in 0..WORK_KINDS => Atomic::new(0u64)],
@@ -157,17 +158,20 @@ impl Shared:
         [for n in &self.work => n.load(.Relaxed)]
 
 ## Runs `job` as the run's coordinator does, and gives its answer.
+##
+## Cost: no thread for a job whose parts all run one after the other, as those do that
+## find their answers in the cache.
 pub fn run_job(shared: &Arc[Shared], job: List[u8]) -> List[u8]:
-    if shared.get().threads == 1:
-        return coordinate(shared.clone(), job)
-    scope(fn(s: &mut Scope) -> List[u8]:
-        for w in 0..shared.get().threads:
-            mine := shared.clone()
-            _ := s.spawn(fn() -> void: work(mine.clone(), w))
-        answer := coordinate(shared.clone(), job.clone())
-        shared.get().board.close()
-        answer
-    )
+    answer := coordinate(shared.clone(), job)
+    shared.get().board.close()
+    shared.get().crew.join()
+    answer
+
+# Starts the threads of `workers`.
+fn hire(shared: &Arc[Shared], workers: List[usize]) -> void:
+    for w in workers:
+        mine := shared.clone()
+        shared.get().crew.start(fn() -> void: work(mine.clone(), w))
 
 ## [`run_job`] on the calling thread alone. A program that starts no thread calls
 ## it, so that it links none.
@@ -442,7 +446,9 @@ impl Thread:
             return .Err("OP_POOL_START called while a pool is already active")
         spec := JobSpec.Blob(0)
         job := Job { run: frame.run.clone(), slot, coord: false, depth: frame.depth, spec }
-        frame.pool = shared.get().board.pool(want, job)
+        for (pool, hired) in shared.get().board.pool(want, job):
+            frame.pool = .Some(pool)
+            hire(&shared, hired)
         let mut w = writer()
         w.len(frame.pool.as_ref().map(fn(p): Board::workers(p)).unwrap_or(0))
         .Ok(w.bytes)
@@ -525,7 +531,7 @@ impl Thread:
             return .Err("a malformed OP_PAR_MAP request")
         like := Job { run: run.clone(), slot, coord, depth: depth + 1, spec: .Blob(0) }
         jobs := batch(like, specs)
-        self.shared.get().board.share(&jobs, count)
+        hire(&self.shared, self.shared.get().board.share(&jobs, count))
         while true:
             let .Some((at, job)) = jobs.get().take() else:
                 break

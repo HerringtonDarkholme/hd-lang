@@ -33,7 +33,6 @@ use pkg.driver.request.{
     F_APPEND_STD,
     F_COMPUTE_CLASSES,
     F_HAS_GRANTS,
-    F_NATIVE_TARGET,
     F_OPTIMIZED,
     F_WANTS_POSITIONS,
     REQ_GOAL_TESTS,
@@ -371,8 +370,6 @@ pub fn make!(
     let mut made_files: List[(string, Hash128)] = []
     let mut file_places: Map[string, usize] = {}
     let mut programs: List[Compiled] = []
-    nat := selection.engine == .Native
-    features := [nat, nat, nat]
     # Only V8 does work per defined function in each case's instance, which a
     # chunk of a program saves (docs/compiler/engines-and-test-runner.md §19.1).
     let chunks: (u64, u64)? = if selection.engine == .Node:
@@ -382,8 +379,6 @@ pub fn make!(
     let mut base_flags = dp.base_flags(false) | F_WANTS_POSITIONS | F_COMPUTE_CLASSES | F_APPEND_STD
     if !dp.single_file:
         base_flags |= F_HAS_GRANTS
-    if nat:
-        base_flags |= F_NATIVE_TARGET
     if selection.release:
         base_flags |= F_OPTIMIZED
 
@@ -410,7 +405,6 @@ pub fn make!(
             test_link: selection.link,
             flags: base_flags,
             max_workers: 0,
-            features_native: features.clone(),
             packages: pkgs,
             test_chunks: chunks,
             grants: dp.grants(),

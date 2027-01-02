@@ -110,14 +110,8 @@ pub(crate) fn call(
                     stream,
                 })));
             }
-            // Normalize invalid UTF-8 through the text boundary. A native program's text
-            // is the rest of one whose start it wrote itself (`os_rest` of
-            // `lib/std/console.hd`), and may begin inside a character.
-            let line = if caller.data().is_native_memory() {
-                line
-            } else {
-                String::from_utf8_lossy(&line).into_owned().into_bytes()
-            };
+            // The text is the rest of one whose start the program wrote itself (`os_rest`
+            // of `lib/std/console.hd`), and may begin inside a character.
             let to = if out { Stream::Out } else { Stream::Err };
             let result = caller
                 .data_mut()

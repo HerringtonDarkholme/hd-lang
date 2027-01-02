@@ -245,7 +245,7 @@ mod tests {
     /// when cross-target hosts are not present.
     #[test]
     fn all_qbe_targets_compile_stage_il() -> Result<()> {
-        let (_, _, parts) = super::super::own_words()?;
+        let (_, parts) = super::super::own_words()?;
         let mut func_ils: Vec<Vec<u32>> = Vec::new();
         for words in &parts {
             let mut cursor = words.as_slice();

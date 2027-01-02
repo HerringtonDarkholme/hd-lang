@@ -1,6 +1,6 @@
 //! What a small runtime leaves out.
 //!
-//! This host also runs what only hd itself runs: a program over a Wasm memory, and one that
+//! This host also runs what only hd itself runs: a program that
 //! is recorded, replayed or tested, whose calls of the system the host then makes. Nearly
 //! every executable of Linux or macOS needs none of them. Its program is machine code on
 //! the system's own memory and makes those calls itself (`OWN_PROVIDERS` of

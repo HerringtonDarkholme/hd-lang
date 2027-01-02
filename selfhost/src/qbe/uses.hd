@@ -4,11 +4,6 @@
 ## One that a single call names is too, up to a size, and then has no code of
 ## its own. LLVM and Binaryen inline by the same two rules.
 ##
-## In a module with counts of a run (`pkg.qbe.module.Module.counts`), a call is
-## replaced only if it ran often for what the body costs. For hd's own checker
-## that is one call site in a hundred, and its code runs 12% faster than by
-## size: any more copies cost more to fetch than their calls do.
-##
 ## A call that does not return, as a panic's, stays a call: it runs at most
 ## once, and its code would lie between code that runs.
 ##
@@ -16,9 +11,8 @@
 use std.cmp.min
 use pkg.low.program.FUNCTION
 use pkg.low.stored.weighed
-use pkg.qbe.instruction.{next, starts}
 use pkg.qbe.module.Module
-use pkg.qbe.wasm.Bytes
+use pkg.qbe.bytes.Bytes
 
 # The most that a function may cost to be written in place of every call, and that in a
 # program which is made small ([`Module.small`]): one of a call and its arguments, whose
@@ -36,22 +30,13 @@ let MOST_WITH: u32 = 1500
 
 # What is known of a function of the module's own: its cost, that with what is
 # moved to it, which one calls it, or none or more, whether some call of it may have
-# its body in place, as one of a `@cold` function never has, whether it is moved,
-# which of the module's counts is its first, and what of it costs that ran.
+# its body in place, as one of a `@cold` function never has, and whether it is moved.
 struct Use:
     cost: u32
     with: u32
     caller: u32
     open: bool
     moved: bool
-    site: u32
-    hot: u32
-
-# The same for a module with counts, of the code that ran, and how much of all
-# calls one must be for each part of the cost.
-let MOST_HOT: usize = 100
-let MOST_HOT_WITH: usize = 2000
-let RATE: f64 = 0.000015
 
 let NOBODY: u32 = 0xFFFFFFFF
 let MORE: u32 = 0xFFFFFFFE
@@ -60,146 +45,18 @@ pub struct Uses:
     uses: List[Use]
     ## The most that a function may cost to be written in place of every call.
     pub most: usize
-    # How many functions started.
-    started: f64
-    ## How many counts the module's code has.
-    pub sites: usize
-
-# What an instruction costs in place of a call: nothing for one that only names
-# a value or a block, and more for a call, which takes its arguments along and
-# saves registers. `length` is of what follows it.
-fn cost(number: u32, length: usize) -> u32:
-    match number:
-        0x00..=0x03 => 0
-        0x05 => 0
-        0x0B..=0x0C => 0
-        0x0E => u32(length)
-        0x0F => 0
-        0x10..=0x13 => 3
-        0x1A => 0
-        0x20..=0x22 => 0
-        0x41..=0x44 => 0
-        _ => 1
-
-# What [`skipped`] does with each instruction of one byte: how many numbers
-# follow it, `ACCESS` or `STOP`, in the bits above these what it costs, and
-# `SITE` if what follows it has a count of its own.
-let ACCESS: u8 = 3
-let STOP: u8 = 7
-let SITE: u8 = 0x80
-
-fn steps() -> List[u8]:
-    [for number in 0u32..256 => follows(number) | u8(cost(number, 0)) << 3 | (if starts(number):
-        SITE
-    else:
-        0)]
-
-fn follows(number: u32) -> u8:
-    match number:
-        0x02..=0x04 => 1
-        0x0C..=0x0D => 1
-        0x20..=0x26 => 1
-        0x28..=0x3E => ACCESS
-        0x3F..=0x42 => 1
-        # Calls, tables of them, long constants, and what has a prefix.
-        0x0E => STOP
-        0x10..=0x13 => STOP
-        0x1C => STOP
-        0x43..=0x44 => STOP
-        0xD0..=0xD2 => STOP
-        0xFC..=0xFE => STOP
-        _ => 0
-
-# Goes past the instructions that say nothing but what they cost, up to `end`
-# or to one that says more, and gives their cost and how many counts they start.
-# Most of a module's are such: this is [`next`] for them, without what it reads.
-fn skipped(r: &mut Bytes, end: usize, steps: &List[u8]) -> (u32, usize):
-    bytes := &r.bytes
-    let at = r.at
-    let (sum, sites) = (0u32, 0usize)
-    while at < end:
-        step := steps[usize(bytes[at])]
-        let follow = step & STOP
-        if follow == STOP:
-            break
-        at += 1
-        sum += u32(step & ~SITE) >> 3
-        sites += usize(step >> 7)
-        if follow == ACCESS:
-            # An access of a second memory says which.
-            follow = if bytes[at] & 0x40 == 0: 2 else: 3
-        while follow > 0:
-            while bytes[at] >= 0x80:
-                at += 1
-            at += 1
-            follow -= 1
-    r.at = at
-    (sum, sites)
-
-## Whether code goes no further than the instruction before `r`'s place.
-pub fn is_last(r: &Bytes) -> bool:
-    r.bytes[r.at] == 0
 
 ## Reads the bodies of `module`, which `r` has.
 pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
     imported := module.imported_functions
     let mut uses = List::filled(
         module.bodies.len(),
-        Use { cost: 0, with: 0, caller: NOBODY, open: false, moved: false, site: 0, hot: 0 },
+        Use { cost: 0, with: 0, caller: NOBODY, open: false, moved: false },
     )
     let mut edges: List[List[u32]] = [for _ in 0..module.bodies.len() => []]
-    counted := !module.counts.is_empty()
     most := if module.small: MOST_SMALL else: MOST
-    steps := steps()
-    let (site, started) = (0usize, 0.0)
     for k in 0..module.bodies.len():
-        uses[k].site = u32(site)
-        let ran = module.count_of(site)
-        started += ran
-        let hot: u32 = if ran > 0.0: 1 else: 0
-        site += 1
-        r.at = module.bodies[k].from
-        end := module.bodies[k].to
-        match module.bodies[k].names:
-            .Some(names) =>
-                own := direct(&mut uses, &mut edges[k], k, imported, r, names)
-                (uses[k].cost, uses[k].with) = (own + 1, own + 1)
-                uses[k].hot = if ran > 0.0: own + 1 else: 0
-                continue
-            .None => pass
-        for _ in 0..r.index():
-            _ := r.index()
-            _ := r.u8()
-        let sum: u32 = 1
-        while r.at < end:
-            if !counted:
-                let (more, sites) = skipped(r, end, &steps)
-                sum += more
-                site += sites
-                if r.at >= end:
-                    break
-            i := next(r)
-            own := cost(i.number, r.at - i.from)
-            sum += own
-            if ran > 0.0:
-                hot += own
-            if starts(i.number):
-                ran = module.count_of(site)
-                site += 1
-            if i.number == 0xD2 && usize(i.a) >= imported:
-                uses[usize(i.a) - imported].caller = MORE
-            if (i.number == 0x10 || i.number == 0x12) && usize(i.a) >= imported:
-                callee := usize(i.a) - imported
-                known := uses[callee].caller
-                uses[callee].caller = if known == NOBODY && !is_last(r) && (!counted || ran > 0.0):
-                    u32(k)
-                else:
-                    MORE
-                if callee != k && !is_last(r):
-                    edges[k].push(u32(callee))
-        uses[k].cost = sum
-        uses[k].with = sum
-        uses[k].hot = hot
+        uses[k].cost = calls_of(&mut uses, &mut edges[k], k, module, r) + 1
     # Weigh each body by its size after folding calls to tiny callees whose
     # inlined body costs less than the call overhead (3), in up to four
     # bottom-up passes (O(V + E)). Each folded call still costs at least 1
@@ -257,21 +114,20 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         waits[to] -= 1
         if waits[to] == 0:
             ready.push(to)
-    Uses { uses, most, started, sites: site }
+    Uses { uses, most }
 
-# Notes what the function `k` calls by its names, whose rows are at `rows._0`,
-# `rows._1` many, and gives its cost. Its code is at `r`'s place.
-fn direct(
+# Notes what the function `k` calls, and gives its cost.
+fn calls_of(
     uses: &mut List[Use],
     edges: &mut List[u32],
     k: usize,
-    imported: usize,
+    module: &Module,
     r: &mut Bytes,
-    rows: (usize, usize),
 ) -> u32:
-    let (at, count) = rows
-    _ := r.number()
-    let (sum, calls) = weighed(&r.bytes, r.at)
+    imported := module.imported_functions
+    body := &module.bodies[k]
+    let (at, count) = body.names
+    let (sum, calls) = weighed(&r.bytes, body.from)
     r.at = at
     let mut names: List[u32] = List::with_capacity(count)
     for _ in 0..count:
@@ -292,25 +148,10 @@ fn direct(
     sum
 
 impl Uses:
-    ## Which of the module's counts is the function's first.
-    pub fn site(&self, function: usize) -> usize:
-        usize(self.uses[function].site)
-
-    ## What of it costs that ran.
-    pub fn hot(&self, function: usize) -> usize:
-        usize(self.uses[function].hot)
-
-    ## Whether a call of `function` that ran so often should have its body in
-    ## its place, in a function of which so much ran already.
-    pub fn pays(&self, function: usize, ran: f64, hot: usize) -> bool:
-        own := self.hot(function)
-        own <= MOST_HOT && hot + own <= MOST_HOT_WITH && ran > self.started * RATE * f64(own)
-
     pub fn cost(&self, function: usize) -> usize:
         usize(self.uses[function].cost)
 
-    ## All that a function which calls `function` learns here, but for a module with
-    ## counts, in [`SEEN`] bits: whether it is moved, or its cost up to where a call
+    ## All that a function which calls `function` learns here, in [`SEEN`] bits: whether it is moved, or its cost up to where a call
     ## of it stays a call.
     pub fn seen(&self, function: usize) -> u32:
         if self.is_moved(function): 0 else: min(self.uses[function].cost, u32(self.most) + 1)
@@ -323,13 +164,13 @@ impl Uses:
 tests:
     use std.testing.{assert, assert_equal}
     use pkg.low.func.{COLD, Func}
-    use pkg.low.stored.closed
+    use pkg.low.stored.stored
     use pkg.qbe.module.{Code, Module}
-    use pkg.qbe.wasm.bytes_of
+    use pkg.qbe.bytes.bytes_of
     use pkg.types.bytes_out.bytes_out
 
     fn direct_body(f: &Func, callees: &List[usize]) -> (List[u8], List[usize]):
-        (closed(f, 0), callees.clone())
+        (stored(f), callees.clone())
 
     fn module_of(entries: &List[(List[u8], List[usize])]) -> (Module, List[u8]):
         let mut out = bytes_out(0)
@@ -343,18 +184,16 @@ tests:
                 out.u32(FUNCTION)
                 out.u32(u32(*c))
                 out.u32(0)
-            bodies.push(Code { from, to, place: 0, names: .Some((names_at, callees.len())) })
+            bodies.push(Code { from, to, place: 0, names: (names_at, callees.len()) })
         (
             Module {
                 types: [],
                 known: [],
                 functions: [],
                 tables: [],
-                memories: [],
                 globals: [],
                 bodies,
                 named: [],
-                counts: [],
                 imported_functions: 0,
                 c_functions: [],
                 host_functions: [],
@@ -362,27 +201,6 @@ tests:
             },
             out.done(),
         )
-
-    it("skips an instruction as it is read, and costs it the same"):
-        # After each, two numbers of two bytes, and then an access's.
-        steps := steps()
-        for first in 0u32..256:
-            for tail in [
-                [u8(0x82), 0x01, 0x83, 0x02, 0x04, 0x05],
-                [0x42, 0x01, 0x83, 0x02, 0x04, 0x05],
-            ]:
-                let mut code = [u8(first)]
-                code.extend(tail)
-                let mut r = bytes_of(code)
-                let (sum, sites) = skipped(&mut r, 1, &steps)
-                if steps[usize(first)] & STOP == STOP:
-                    assert_equal((first, sum, sites, r.at), (first, 0, 0, 0))
-                    continue
-                at := r.at
-                r.at = 0
-                i := next(&mut r)
-                assert_equal((first, sum, at), (first, cost(i.number, r.at - i.from), r.at))
-                assert_equal((first, sites), (first, if starts(first): 1 else: 0))
 
     it("folds the call cost of a tiny callee without raising MOST"):
         # fn 0: leaf getter (0 ops -> cost 1)

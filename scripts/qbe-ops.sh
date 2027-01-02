@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Writes selfhost/src/qbe/ops.hd, the numbers of QBE's operations, from
-# vendor/qbe, and the numbers in selfhost/src/qbe/rows.hd of the names beside
+# vendor/qbe, and the numbers in selfhost/src/qbe/vector.hd of the names beside
 # them. Run it after a change of vendor/qbe/ops.h: until then QBE refuses
 # what the compiler gives it.
 #
@@ -25,11 +25,11 @@ make -C "$work" clean qbe >/dev/null 2>&1 || { echo "qbe-ops.sh: QBE does not bu
   { print "pub let " toupper($2) ": u32 = " $1 }
 ' > "$root/selfhost/src/qbe/ops.hd"
 
-rows="$root/selfhost/src/qbe/rows.hd"
+rows="$root/selfhost/src/qbe/vector.hd"
 awk '
   FILENAME != ARGV[2] { if ($1 " " $2 == "pub let") { sub(":", "", $3); of[$3] = $6 }; next }
   FNR == 1 {
-    split("ONE TWO SWAP SHIFT NEGATE NOT", names); for (k in names) of[names[k]] = (k - 1) * 2 ^ 24
+    split("ONE TWO SWAP SHIFT NEGATE INVERT", names); for (k in names) of[names[k]] = (k - 1) * 2 ^ 24
     split("I32 I64 F32 F64 V128", types); for (k in types) of[types[k]] = (128 - k) * 2 ^ 16
   }
   /^    0x[0-9A-F]+, # / {
@@ -41,5 +41,5 @@ awk '
     sub(/0x[0-9A-F]+/, sprintf("0x%07X", sum))
   }
   { print }
-' "$root/selfhost/src/qbe/ops.hd" "$rows" > "$work/rows.hd"
-cp "$work/rows.hd" "$rows"
+' "$root/selfhost/src/qbe/ops.hd" "$rows" > "$work/vector.hd"
+cp "$work/vector.hd" "$rows"

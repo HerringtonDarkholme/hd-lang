@@ -55,7 +55,7 @@ use pkg.low.held.{Frame, held}
 use pkg.low.lower.{Binding, Called, Program, Shape, Start, Word, lower as to_low}
 use pkg.low.once.Once
 use pkg.low.runtime.{EXHAUSTED, For, Rt, over as builder}
-use pkg.low.stored.closed
+use pkg.low.stored.stored
 use pkg.low.suspend.Cold
 use pkg.low.variant.class_of
 use pkg.low.wasm
@@ -379,16 +379,8 @@ impl['a] Names['a]:
 
     # Stores `whole`, a function for the machine, as the one being written.
     fn keep(&mut self, whole: low.Func) -> void:
-        let reference: low.Ty = if self.em.link.cx.wasm64: .I64 else: .I32
         params := whole.params.len()
-        f := if wide.needed(&whole):
-            wide.run(&whole, reference, self.em.link.on(OS_MEMORY))
-        else:
-            whole
-        let stack: u64 = 0
-        if f.has_slot() && !self.em.link.on(OS_MEMORY):
-            stack = u64(self.names.from.len()) + 1
-            self.stack()
+        f := if wide.needed(&whole): wide.run(&whole) else: whole
         if self.em.link.on(ORIGINS):
             self.trace(&f)
             self.name_locals(&f, params)
@@ -396,7 +388,7 @@ impl['a] Names['a]:
         to := &mut self.em.code.f
         to.origins = .None
         to.body = names
-        to.packed = .Some(.Low(closed(&f, stack)))
+        to.packed = .Some(.Low(stored(&f)))
         to.coalesced = true
         to.cleaned = true
 

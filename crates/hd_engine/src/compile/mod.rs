@@ -1,6 +1,6 @@
 //! A module to machine code, which a program in hd makes (`selfhost/src/native`).
-//! Here are the check of a module that hd did not link, and how that program gets its own
-//! code: of the words that it has of itself, through QBE and a link.
+//! Here is how that program gets its own code: of the words that it has of itself,
+//! through QBE and a link.
 
 #[cfg(feature = "compiler")]
 mod maker;
@@ -33,37 +33,19 @@ pub struct Options {
     pub epochs: bool,
     /// Whether code counts the instructions that it runs.
     pub counts: bool,
-    /// Whether code records how often each part of it runs.
-    pub records: bool,
-    /// Whether hd's own link wrote the module for this engine: then its section
-    /// [`PROGRAM`] has the program, whose functions are not in Wasm.
-    pub linked: bool,
     /// How many threads compile, at most.
     pub threads: usize,
 }
 
 #[cfg(feature = "compiler")]
 mod builder {
-    use std::ops::Range;
-    use std::sync::{Mutex, PoisonError};
-
     use hd_base::SliceSort as _;
-    use wasmparser::{
-        BinaryReader, FuncToValidate, FuncValidatorAllocations, FunctionBody, Parser, Payload,
-        ValidPayload, Validator, ValidatorResources, WasmFeatures,
-    };
 
     use super::meta::{Meta, bad};
     use super::qbe::{self, Loc, Site};
     use super::units::{Unit, units};
     use super::{FRAMED, INLINED, NO_LOC, NOWHERE};
     use crate::Result;
-    use crate::layout::{EVERY_REQUEST, Layout};
-
-    /// The section with the program of a module for this engine
-    /// (`selfhost/src/link/write.hd`). Of Wasm's sections it has only those that a
-    /// host reads.
-    const PROGRAM: &str = "hd.program";
 
     /// The code of a module, which runs at any address.
     #[derive(Default)]
@@ -104,114 +86,12 @@ mod builder {
         pub func: u32,
     }
 
-    /// How many bytes of functions a thread takes at once: enough that asking for
-    /// them costs nothing beside them, and few enough that threads share a module.
-    const PART: usize = 24 << 10;
-
-    /// The features of the Wasm that hd and its users' modules may use.
-    fn features() -> WasmFeatures {
-        WasmFeatures::WASM2
-            | WasmFeatures::EXTENDED_CONST
-            | WasmFeatures::MEMORY64
-            | WasmFeatures::MULTI_MEMORY
-            | WasmFeatures::TAIL_CALL
-            | WasmFeatures::THREADS
-            | WasmFeatures::WIDE_ARITHMETIC
-    }
-
-    /// Whether hd's own link wrote the module `wasm` for this engine.
-    ///
-    /// cost: a step for each section and each function.
-    pub fn has_program(wasm: &[u8]) -> bool {
-        Parser::new(0).parse_all(wasm).any(
-            |part| matches!(part, Ok(Payload::CustomSection(section)) if section.name() == PROGRAM),
-        )
-    }
-
-    /// Checks all of `wasm` but its functions' code, which it cuts into parts.
-    fn parts(wasm: &[u8]) -> Result<Vec<Part>> {
-        let mut validator = Validator::new_with_features(features());
-        let mut parts: Vec<Part> = Vec::new();
-        if wasm.len() >= INLINED as usize {
-            return Err(bad("the module is too large"));
-        }
-        for payload in Parser::new(0).parse_all(wasm) {
-            let payload = payload.map_err(bad)?;
-            if let ValidPayload::Func(check, body) = validator.payload(&payload).map_err(bad)? {
-                let body = place_of(&body.range());
-                if parts.last().is_none_or(|part| part.size >= PART) {
-                    parts.push(Part::default());
-                }
-                if let Some(part) = parts.last_mut() {
-                    part.size += body.len();
-                    part.checks.push((check, body));
-                }
-            }
-        }
-        Ok(parts)
-    }
-
-    /// Some functions that follow one another.
-    #[derive(Default)]
-    struct Part {
-        /// How many bytes their bodies are.
-        size: usize,
-        /// The checks of each, and where its body is.
-        checks: Vec<(FuncToValidate<ValidatorResources>, Range<usize>)>,
-    }
-
-    impl Part {
-        /// Checks its functions.
-        fn validate(self, wasm: &[u8]) -> Result<()> {
-            let mut allocations = FuncValidatorAllocations::default();
-            for (check, body) in self.checks {
-                let mut validator = check.into_validator(allocations);
-                let start = body.start as u64;
-                let body = FunctionBody::new(BinaryReader::new(&wasm[body], start));
-                validator.validate(&body).map_err(bad)?;
-                allocations = validator.into_allocations();
-            }
-            Ok(())
-        }
-    }
-
-    fn place_of(range: &Range<u64>) -> Range<usize> {
-        range.start as usize..range.end as usize
-    }
-
     /// What a module is compiled to.
     pub struct Compiled {
         /// Its program without the code.
         pub rest: Vec<u8>,
         pub meta: Meta,
-        pub layout: Layout,
         pub code: Code,
-    }
-
-    /// Checks all of `wasm`, a module that hd's own link did not write, before hd
-    /// makes its code.
-    pub fn check(wasm: &[u8]) -> Result<()> {
-        let parts = parts(wasm)?;
-        let cores = std::thread::available_parallelism().map_or(1, usize::from);
-        let others = cores.min(parts.len()).saturating_sub(1);
-        let left = Mutex::new(parts.into_iter());
-        let check = || {
-            loop {
-                // Its own statement, so that others take parts meanwhile.
-                let Some(part) = left.lock().unwrap_or_else(PoisonError::into_inner).next() else {
-                    return Ok(());
-                };
-                part.validate(wasm)?;
-            }
-        };
-        std::thread::scope(|scope| {
-            // cost: a thread for each core, at most one for each part.
-            let others: Vec<_> = (0..others).map(|_| scope.spawn(check)).collect();
-            others.into_iter().fold(check(), |checked, other| {
-                let other = other.join().unwrap_or_else(|_| Err(bad("a check stopped")));
-                checked.and(other)
-            })
-        })
     }
 
     /// Stack size of a thread that runs QBE, whose passes are iterative.
@@ -239,7 +119,7 @@ mod builder {
     }
 
     /// Marker `Odbgloc` base emitted by `selfhost/src/qbe/func.hd` right before
-    /// `Jhlt` in native OS-memory mode (`TRAP_LOC | trap_code`). Fits in QBE's
+    /// `Jhlt` (`TRAP_LOC | trap_code`). Fits in QBE's
     /// 29-bit `Odbgloc` payload (`< 0x2000_0000`).
     const TRAP_LOC: u32 = 0x1FFF_FF00;
     const TRAP_LOC_END: u32 = TRAP_LOC + 32;
@@ -285,9 +165,9 @@ mod builder {
     fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
         let mut code = Code::default();
         // By symbol (`selfhost/src/qbe/il.hd`): the functions, the entries, of which
-        // an import has none but where it is a C library's method, then the requests.
+        // an import has none but where it is a C library's method, then `GO_ON`.
         let functions = meta.functions as usize;
-        let mut places = vec![NOWHERE; functions + meta.known.len() + EVERY_REQUEST.len()];
+        let mut places = vec![NOWHERE; functions + meta.known.len() + 1];
         let add = |code: &mut Code, bytes: &[u8], to: u32| {
             let at = align(&mut code.image, crate::arch::CODE_PAD, to)?;
             code.image.extend(bytes);
@@ -425,7 +305,7 @@ mod builder {
     }
 }
 #[cfg(feature = "compiler")]
-pub use builder::{Code, Compiled, check, has_program, of_words};
+pub use builder::{Code, Compiled, of_words};
 
 #[cfg(all(test, feature = "compiler"))]
 mod tests {

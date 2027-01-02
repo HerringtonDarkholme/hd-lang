@@ -44,7 +44,6 @@ use pkg.driver.request.{
     F_LINTS,
     F_MAP_INSTRUCTIONS,
     F_METADATA_ONLY,
-    F_NATIVE_TARGET,
     F_OPTIMIZED,
     F_BOOTSTRAP,
     F_OS_MEMORY,
@@ -208,8 +207,6 @@ pub struct DriverReq:
     pub max_workers: u32 = 1
     pub order: u8 = 1
     pub order_seed: u64 = 0
-    pub features_native: List[bool] = [false, false, false]
-    pub features_bits: List[u8] = [0, 0, 0]
     pub open_packages_wire: List[u8] = []
     pub sets: List[SetInfo] = []
     pub profile: List[string]? = .None
@@ -252,7 +249,7 @@ struct Gates:
     key: Hash128
 
 fn compute_gates(req: &DriverReq) -> Gates:
-    native := req.has(F_NATIVE_TARGET)
+    native := req.has(F_OS_MEMORY)
     optimized := req.has(F_OPTIMIZED)
     release := req.has(F_RELEASE_PROFILE)
     checked := req.has(F_CHECKED)
@@ -273,13 +270,6 @@ fn compute_gates(req: &DriverReq) -> Gates:
         steps: keyed(native_steps),
         key: keyed(native),
     }
-
-fn features_key(bits: &List[u8], pipeline: Hash128) -> Hash128:
-    let mut h = stable("wasm-target-features")
-    h.hash(pipeline)
-    for b in bits:
-        h.u8(*b)
-    h.finish()
 
 fn child_path_hash(parent: Hash128, kind: u8, seg: string) -> Hash128:
     let mut h = stable("path")
@@ -464,7 +454,7 @@ fn encode_front_start(req: &DriverReq, gates: &Gates) -> List[u8]:
         about_w.len(0)
     about_w.hash(req.toolchains.front)
     about_w.hash(req.toolchains.program)
-    about_w.hash(features_key(&req.features_bits, gates.key))
+    about_w.hash(gates.key)
     about_w.str(req.about_goal_desc)
     for s in &req.sets:
         about_w.u8(if s.fetched: 1 else: 0)
@@ -833,8 +823,6 @@ fn encode_build_request(
     w.hash(pkey)
     w.u8(bits)
     w.u8(extra_bits)
-    for f in &req.features_native:
-        w.u8(if *f: 1 else: 0)
     w.blob(link_settings)
     w.hash(req.toolchains.program)
     w.hash(gates.steps)

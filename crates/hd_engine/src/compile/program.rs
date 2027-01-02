@@ -6,8 +6,7 @@
 
 use crate::{Error, Result};
 
-const MAGIC: [u8; 4] = *b"hdp1";
-const MAGIC_NATIVE: [u8; 4] = *b"hdp2";
+const MAGIC: [u8; 4] = *b"hdp2";
 /// The same, made smaller where that takes little time: what the stage for QBE reads.
 const MAGIC_SMALL: [u8; 4] = *b"hdp3";
 
@@ -19,7 +18,6 @@ pub const C_MODULE: &str = "hd:c";
 pub const KNOWN: usize = 0;
 pub const IMPORTS: usize = 1;
 pub const TABLES: usize = 2;
-pub const MEMORIES: usize = 3;
 pub const GLOBALS: usize = 4;
 pub const STEPS: usize = 5;
 pub const ELEMENTS: usize = 6;
@@ -51,19 +49,11 @@ fn word(bytes: &[u8], at: usize) -> Result<u32> {
 
 impl<'a> Program<'a> {
     pub fn of(bytes: &'a [u8]) -> Result<Program<'a>> {
-        if [MAGIC, MAGIC_NATIVE, MAGIC_SMALL]
-            .iter()
-            .any(|magic| bytes.starts_with(magic))
-        {
+        if bytes.starts_with(&MAGIC) || bytes.starts_with(&MAGIC_SMALL) {
             Ok(Program(bytes))
         } else {
-            Err(Error::msg("not a linked program"))
+            Err(Error::msg("not a program that hd linked for this engine"))
         }
-    }
-
-    /// Whether this linked program uses direct 64-bit native OS pointers (`hdp2`, `hdp3`).
-    pub fn is_native_mem(self) -> bool {
-        !self.0.starts_with(&MAGIC)
     }
 
     /// The function that runs as an instance starts, if one does.

@@ -35,9 +35,8 @@ pub(crate) struct Compiled {
 pub(crate) enum Pre {
     /// Every import, which the workers' instances share.
     Shared(InstancePre<Host>),
-    /// A program that starts threads: each instance adds its own heap
-    /// (`module.rt.thread.heap`), and its threads link as it does.
-    Heap(Linker<Host>, Arc<hd_engine::Module>, TestHostKind),
+    /// A program that starts threads, which link as it does.
+    Threads(InstancePre<Host>, Arc<hd_engine::Module>, TestHostKind),
 }
 
 #[derive(Clone)]
@@ -123,17 +122,14 @@ impl TestEngine {
         } else {
             let mut linker = Linker::new(&self.0.engine);
             define_test(&mut linker, &module.0.module, kind)?;
-            let heap = module.0.module.imports().any(|i| {
-                i.ty().memory().is_some() || (i.module() == "hd:rt" && i.name() == "thread_spawn")
-            });
-            let pre = if heap {
-                Pre::Heap(linker, Arc::clone(&module.0.module), kind)
+            let pre = linker
+                .instantiate_pre(&module.0.module)
+                .map_err(|error| format!("{error:#}"))?;
+            let mut imports = module.0.module.imports();
+            let pre = if imports.any(|i| i.module() == "hd:rt" && i.name() == "thread_spawn") {
+                Pre::Threads(pre, Arc::clone(&module.0.module), kind)
             } else {
-                Pre::Shared(
-                    linker
-                        .instantiate_pre(&module.0.module)
-                        .map_err(|error| format!("{error:#}"))?,
-                )
+                Pre::Shared(pre)
             };
             prepared.insert(kind, pre.clone());
             pre

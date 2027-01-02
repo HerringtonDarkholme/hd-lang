@@ -5,7 +5,6 @@
 ## is out of place stops the stage.
 ##
 ## Cost: one pass over the tables that a function's code can name.
-use std.cmp.min
 use pkg.low.program.{
     BOUNDED,
     C_MODULE,
@@ -13,7 +12,6 @@ use pkg.low.program.{
     CODE,
     CODES,
     CODE_ROW,
-    COUNTS,
     EXPORTS,
     EXPORT_ROW,
     FUNCTION,
@@ -28,7 +26,6 @@ use pkg.low.program.{
     KNOWN,
     KNOWN_ROW,
     LIMITS_ROW,
-    MEMORIES,
     NONE,
     REFERS,
     REFER_ROW,
@@ -39,11 +36,10 @@ use pkg.low.program.{
     Program,
     TEXT,
     TYPED,
-    WIDE,
     number_of,
     program_at,
 }
-use pkg.qbe.wasm.Bytes
+use pkg.qbe.bytes.Bytes
 
 ## A function's type.
 pub struct Signature:
@@ -70,13 +66,10 @@ pub struct Code:
     pub to: usize
     ## What its locations count from.
     pub place: u32
-    ## Of a function in the low-level IR, where the rows of what it names are, and
-    ## how many.
-    pub names: (usize, usize)?
+    ## Where the rows of what it names are, and how many.
+    pub names: (usize, usize)
 
 pub struct Module:
-    ## Whether this module uses direct 64-bit native OS pointers (`hdp2`).
-    pub os_memory: bool = false
     ## Whether its code is made smaller where that takes little time (`hdp3`).
     pub small: bool = false
     pub types: List[*Signature]
@@ -86,16 +79,10 @@ pub struct Module:
     ## The type of each function, the imports first, as for the others.
     pub functions: List[usize]
     pub tables: List[Table]
-    ## Whether each memory has 64-bit addresses.
-    pub memories: List[bool]
     pub globals: List[Global]
     pub bodies: List[Code]
     ## The functions that more than calls name, in no order.
     pub named: List[usize]
-    ## How often code ran when it was recorded, if it was: for each function
-    ## that it has, how often that started, then for each instruction that
-    ## `starts` code (`pkg.qbe.instruction`), how often what follows ran.
-    pub counts: List[f64]
     pub imported_functions: usize
     ## Of C's functions, which are the first imports: how many arguments come
     ## before C's `...`, if it has one.
@@ -109,21 +96,6 @@ pub fn signature(params: List[u8], results: List[u8]) -> *Signature:
     number := number_of(&params, &results)
     box(Signature { params, results, number })
 
-# The counts in the `size` bytes at `r`'s place. Each is a number of five bits
-# and how far to shift it, and a zero comes with how many more follow.
-fn counts(r: &mut Bytes, size: usize) -> List[f64]:
-    let mut out: List[f64] = []
-    end := r.at + size
-    # No more than a module has bytes, whatever they say.
-    while r.at < end && out.len() < r.bytes.len():
-        packed := r.number()
-        if packed == 0:
-            for _ in 0..=min(r.index(), r.bytes.len()):
-                out.push(0.0)
-        else:
-            out.push(f64((packed & 31) << (u32(packed >> 5) & 63)))
-    out
-
 # The value that the one step `op` gives, if it is a number.
 fn constant(op: u32, bits: u64) -> i64?:
     match op:
@@ -134,14 +106,7 @@ fn constant(op: u32, bits: u64) -> i64?:
 impl Code:
     ## How many places its locations can have.
     pub fn span(&self) -> u32:
-        match self.names:
-            .Some((_, count)) => u32(count) + 1
-            .None => u32(self.to - self.from)
-
-impl Module:
-    ## How often the code of the count `site` ran, and 0 if there is none.
-    pub fn count_of(&self, site: usize) -> f64:
-        if site < self.counts.len(): self.counts[site] else: 0.0
+        u32(self.names._1) + 1
 
 # Goes to the first row of the table `part`, whose rows have so many words, and
 # says how many it has.
@@ -204,12 +169,9 @@ pub fn read_module(r: &mut Bytes) -> Module:
         from := code + usize(word(r))
         to := from + usize(word(r))
         place := word(r)
-        count := word(r)
-        let own: (usize, usize)? = .None
-        if count != NONE:
-            own = .Some((names, usize(count)))
-            names += 4 * REFER_ROW * usize(count)
-        bodies.push(Code { from, to, place, names: own })
+        count := usize(word(r))
+        bodies.push(Code { from, to, place, names: (names, count) })
+        names += 4 * REFER_ROW * count
     let mut tables: List[Table] = []
     for k in 0..table(r, of, TABLES, LIMITS_ROW):
         flags := word(r)
@@ -219,10 +181,6 @@ pub fn read_module(r: &mut Bytes) -> Module:
         kept := (bounded && least == most) || k >= imported[usize(TABLE)]
         let fixed: u32? = if kept && least < 1 << 31: .Some(u32(least)) else: .None
         tables.push(Table { fixed, typed: flags & TYPED != 0 })
-    let mut memories: List[bool] = []
-    for _ in 0..table(r, of, MEMORIES, LIMITS_ROW):
-        memories.push(word(r) & WIDE != 0)
-        r.at += 16
     let mut globals: List[Global] = []
     for _ in 0..table(r, of, GLOBALS, GLOBAL_ROW):
         head := word(r)
@@ -248,20 +206,15 @@ pub fn read_module(r: &mut Bytes) -> Module:
         # Whoever imports a table can make it longer.
         if kind == TABLE:
             tables[index].fixed = .None
-    let (at, size) = of.part(COUNTS)
-    r.at = at
     Module {
-        os_memory: of.os_memory,
         small: of.small,
         types,
         known,
         functions,
         tables,
-        memories,
         globals,
         bodies,
         named,
-        counts: counts(r, size),
         imported_functions: imported[usize(FUNCTION)],
         c_functions,
         host_functions,
@@ -272,10 +225,10 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.low.program.{making}
     use pkg.qbe.il.{I32, I64}
-    use pkg.qbe.wasm.bytes_of
+    use pkg.qbe.bytes.bytes_of
 
     it("keeps what a program's code can name"):
-        let mut of = making()
+        let mut of = making(os_memory=true)
         _ := of.bytes(TEXT, &[I32, I32, I64], 0, 3)
         of.row(SIGNATURES, &[1, 1, 1, 9])
         of.row(KNOWN, &[0, 1, 1, 1])
@@ -283,20 +236,17 @@ tests:
         of.row(IMPORTS, &[0, 0, 0, 0, FUNCTION])
         of.row(IMPORTS, &[0, 0, 0, 0, TABLE])
         of.row(FUNCTIONS, &[0, 0])
-        of.row(CODES, &[2, 3, 77, NONE])
+        of.row(CODES, &[2, 3, 77, 0])
         # An import that may grow, one that its owner may lengthen, and one of
         # the program's alone.
         for flags in [0u32, 0, TYPED]:
             of.row(TABLES, &[flags, 3, 0, 0, 0])
         of.row(EXPORTS, &[0, 0, TABLE, 1])
-        of.row(MEMORIES, &[WIDE, 1, 0, 0, 0])
         of.row(GLOBALS, &[u32(I32) | 0x41_0000, 0xFFFFFFFE, 0])
         of.row(GLOBALS, &[u32(I32) | CHANGES | 0x41_0000, 0xFFFFFFFE, 0])
         of.row(ITEMS, &[0, 9])
         of.row(ITEMS, &[NONE, 0])
         of.start = 1
-        # 5, then 1 shifted by 2, then no run of two.
-        _ := of.bytes(COUNTS, &[5, 0x41, 0, 1], 0, 4)
         let mut r = bytes_of(of.done())
         module := read_module(&mut r)
         assert_equal(module.types[0].params.clone(), [I32])
@@ -307,14 +257,12 @@ tests:
         fixed := [for table in &module.tables => table.fixed]
         assert_equal(fixed, [.None, .None, .Some(3)])
         assert_equal([for table in &module.tables => table.typed], [false, false, true])
-        assert_equal(module.memories, [true])
         assert_equal(module.globals[0].value, .Some(-2))
         assert(module.globals[1].value.is_none())
         assert_equal(module.named, [0, 1])
-        assert_equal(module.counts, [5.0, 4.0, 0.0, 0.0])
 
     it("knows C's functions, which come first, and where their `...` starts"):
-        let mut of = making()
+        let mut of = making(os_memory=true)
         text := "hd:copen/2hd:rt".to_utf8()
         _ := of.bytes(TEXT, &text, 0, text.len())
         of.row(IMPORTS, &[0, 4, 1, 3, FUNCTION])

@@ -40,7 +40,7 @@ fn calls_on_regular_files_start_no_thread() {
 }
 
 fn run_main(source: &str) -> hd_host::Captured {
-    let wasm = program_wasm(source, "dev").expect("hello builds");
+    let wasm = program_wasm(source, "checked native").expect("hello builds");
     let setup = HostSetup {
         grants: Grants::default(),
         limits: Limits::default(),

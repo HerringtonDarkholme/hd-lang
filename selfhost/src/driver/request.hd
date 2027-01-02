@@ -36,7 +36,8 @@ pub let F_VERIFY_HITS: u32 = 1 << 12
 pub let F_VERIFY_STORED: u32 = 1 << 13
 pub let F_ARM_PRICES: u32 = 1 << 14
 pub let F_TRACE_ON: u32 = 1 << 15
-## Native code over the system's own memory, whose addresses have 64 bits.
+## For the target `native`: machine code over the system's own memory, whose addresses
+## have 64 bits.
 pub let F_OS_MEMORY: u32 = 1 << 16
 ## The root package is hd's own compiler (`module.rt.own-compiler`), which
 ## [`COMP_BOOTSTRAP`] says.
@@ -49,7 +50,6 @@ pub let F_SESSION_LINKED: u32 = 1 << 21
 pub let F_HAS_GRANTS: u32 = 1 << 22
 pub let F_HAS_QUERY: u32 = 1 << 23
 pub let F_HAS_HOSTS: u32 = 1 << 24
-pub let F_NATIVE_TARGET: u32 = 1 << 25
 pub let F_OPTIMIZED: u32 = 1 << 26
 pub let F_RENDER_TIR: u32 = 1 << 27
 pub let F_EMBED_POSITIONS: u32 = 1 << 28
@@ -60,7 +60,7 @@ pub let F_STD_AS_ROOT: u32 = 1 << 31
 ## The flags of a build for the target `name` (`types.usize.targets`).
 pub fn target_flags(name: string) -> u32:
     match name:
-        "native" => F_WASM64 | F_NATIVE_TARGET | F_OS_MEMORY
+        "native" => F_WASM64 | F_OS_MEMORY
         "wasm64" => F_WASM64
         _ => 0
 
@@ -322,7 +322,6 @@ pub struct CmdReq:
     pub repl_text: string? = .None
     pub flags: u32 = 0
     pub max_workers: u32 = 1
-    pub features_native: List[bool] = [false, false, false]
     pub packages: List[PkgWire] = []
     pub check_roots: List[string]? = .None
     pub query: (u8, u32, string)? = .None
@@ -373,10 +372,6 @@ pub fn encode_cmd_req(req: &CmdReq) -> List[u8]:
         put_opt_str(&mut w, req.repl_text)
     w.u32(req.flags)
     w.u32(req.max_workers)
-    # A program on the system's memory runs on no other engine.
-    only := req.flags & F_OS_MEMORY != 0
-    for f in &req.features_native:
-        w.u8(if *f || only: 1 else: 0)
     w.len(req.packages.len())
     for p in &req.packages:
         w.str(package_ident(p.name))

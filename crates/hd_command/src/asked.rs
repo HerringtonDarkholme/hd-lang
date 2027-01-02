@@ -205,15 +205,11 @@ fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             let key = r.hash();
             whole(r).map(|()| crate::engine::in_process::code(key))
         }
-        // A module that hd's own link did not write, which its code generation trusts.
-        "check module" => hd_host::check_module(r.rest())
-            .map(|()| Vec::new())
-            .map_err(|why| format!("{why:#}")),
         // Where an input of a REPL has its globals beside the others'.
         "place beside" => {
-            let (native_mem, places) = (flag(r), number(r));
+            let slots = number(r);
             whole(r).and_then(|()| {
-                let place = hd_host::place_beside(native_mem, places)
+                let place = hd_host::place_beside(slots)
                     .ok_or("the session has too many globals and tables")?;
                 Ok(place.to_le_bytes().to_vec())
             })
@@ -261,10 +257,7 @@ fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         "open image" => build::open_image(r),
         // What goes in an executable beside its program.
         "own programs" => whole(r).and_then(|()| crate::engine::in_process::own_programs()),
-        "own images" => {
-            let served = flag(r);
-            whole(r).and_then(|()| crate::engine::in_process::own_images(served))
-        }
+        "frames image" => whole(r).and_then(|()| crate::engine::in_process::frames_image()),
         "test package" => test_cmd::handed(r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     }

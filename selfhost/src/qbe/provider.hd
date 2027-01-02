@@ -151,12 +151,13 @@ tests:
     use std.testing.{assert, assert_equal}
     use pkg.host_abi.c.{Outcome, Param, Ret, encode}
     use pkg.low.program.{FUNCTION, FUNCTIONS, IMPORTS, KNOWN, SIGNATURES, TEXT, making}
-    use pkg.qbe.jobs.{bytes_of, open}
+    use pkg.qbe.bytes.bytes_of
+    use pkg.qbe.jobs.open
 
     # The answer to the glue's job for a program that imports the names of `pkg:disk`, whose
     # section `hd.c` is `section`.
     fn glue(names: List[string], section: List[u8]) -> List[u8]:
-        let mut of = making()
+        let mut of = making(os_memory=true)
         module := of.bytes(TEXT, &"pkg:disk".to_utf8(), 0, 8)
         of.row(SIGNATURES, &[0, 0, 0, 9])
         for k in 0..names.len():

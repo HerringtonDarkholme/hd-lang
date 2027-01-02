@@ -2,14 +2,16 @@
 function init.init()
 b0:
   # 13 | OPS := Ops { add: plus, neg: fn(x): -x }
-  set.i32 @binding, &vtable[plus#adapter]
-  set.i32 @binding.1, &vtable[init.init#1]
+  %0 = get.i64 @global24
+  %1 = get.i64 @global40
+  set.i64 @binding, %0
+  set.i64 @binding.1, %1
   # (no span)
   return
 function run(i64 $a, i64 $b) -> i64
 b0:
   # 16 |     (OPS.neg)((OPS.add)(a, b))
-  %0 = get.i32 @binding.1
+  %0 = get.i64 @binding.1
   %x = add.i64 $a, $b
   %1 = sub.i64 0, %x
   return %1
@@ -18,7 +20,7 @@ b0:
   # 11 |     a + b
   %0 = add.i64 $a, $b
   return %0
-function init.init#1(i32 $env, i64 $x, i32 $ctx) -> i64
+function init.init#1(i64 $env, i64 $x, i64 $ctx) -> i64
 b0:
   # 13 | OPS := Ops { add: plus, neg: fn(x): -x }
   %0 = sub.i64 0, $x

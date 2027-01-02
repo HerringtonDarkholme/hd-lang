@@ -20,7 +20,6 @@ use pkg.driver.request.{
     F_HAS_GRANTS,
     F_HAS_QUERY,
     F_LINTS,
-    F_NATIVE_TARGET,
     F_OPTIMIZED,
     F_RELEASE_PROFILE,
     REQ_GOAL_CHECK_TESTS,
@@ -411,7 +410,6 @@ pub struct SeenCmd:
     pub goal_kind: u8
     pub entry: string
     pub flags: u32
-    pub features_native: List[bool]
     pub check_roots: List[string]?
     pub query: (u8, u32, string)?
     pub want_texts: bool
@@ -441,7 +439,6 @@ fn read_seen_cmd(bytes: List[u8]) -> SeenCmd:
         _ := text(&mut r)
     flags := r.u32()
     _ := r.u32()
-    features_native := [r.u8() != 0, r.u8() != 0, r.u8() != 0]
     packages := r.count()
     for _ in 0..packages:
         _ := r.str()
@@ -479,7 +476,6 @@ fn read_seen_cmd(bytes: List[u8]) -> SeenCmd:
         goal_kind,
         entry,
         flags,
-        features_native,
         check_roots,
         query,
         want_texts,
@@ -734,19 +730,7 @@ impl Compiler:
             release := (cmd.flags & F_OPTIMIZED) != 0
             checked := (cmd.flags & F_RELEASE_PROFILE) == 0
             profile := if !release: "" else if checked: " release checked" else: " release"
-            eng := if (cmd.flags & F_NATIVE_TARGET) != 0: " native" else: " node"
             target := wide(target_name(cmd.flags))
-            f0 := cmd.features_native[0]
-            f1 := cmd.features_native[1]
-            f2 := cmd.features_native[2]
-            feats := if !f0 && !f1 && !f2:
-                " portable"
-            else if f0 == f1 && f1 == f2:
-                " own"
-            else:
-                en := fn(b: bool) -> string:
-                    if b: " native" else: " node"
-                " by host:${en(f0)}${en(f1)}${en(f2)}"
             c_tables := (cmd.flags & F_C_TABLES) != 0
             w.u8(if self.reports.is_empty(): 1 else: 0)
             write_reports(w, &self.reports)
@@ -754,7 +738,7 @@ impl Compiler:
                 taken := self.there && there.is_some()
                 self.put_module(w, taken, c_tables && !taken, if taken: cfg_key else: .None)
             entry := if cmd.entry.is_empty(): "" else: " entry=${cmd.entry}"
-            return " module $root_id$entry$target$profile$eng$feats${(if c_tables: " c-tables" else: "")}$image$epochs$exe${shown(there, "there")}"
+            return " module $root_id$entry$target$profile${(if c_tables: " c-tables" else: "")}$image$epochs$exe${shown(there, "there")}"
         if cmd.mode == CMD_CHECK_PKG:
             c_tables := (cmd.flags & F_C_TABLES) != 0
             w.u8(if self.reports.is_empty(): 1 else: 0)
@@ -894,11 +878,7 @@ fn started(setup: &mut Reader) -> (string, string):
 fn durable(r: &mut Reader) -> string:
     let (how, ends) = started(&mut reader(r.blob()))
     _ := r.u8()
-    module := if r.u8() == 0:
-        "${r.u64()}"
-    else:
-        native := flag(r, "native")
-        "stored ${r.blob().len()}$native"
+    module := if r.u8() == 0: "${r.u64()}" else: "stored ${r.blob().len()}"
     provided := libraries(r)
     cwd := r.str()
     " $module $how$provided in=$cwd${flag(r, "resumed")}${flag(r, "replaying")}$ends"

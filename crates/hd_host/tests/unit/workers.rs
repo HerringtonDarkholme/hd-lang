@@ -1,33 +1,4 @@
 mod tests {
-    use hd_host::internals::workers::*;
-
-    /// A cancelled wait for a thread's end wakes its waiter and blocks
-    /// until the waiter has left the wait, with no spin: one notify, and
-    /// one more per millisecond only while a loaded machine has yet to
-    /// wake the waiter.
-    #[test]
-    fn a_cancelled_watch_notifies_its_waiter_once() {
-        use hd_host::EngineConfig;
-        use hd_host::internals::engine_config;
-        use std::sync::atomic::Ordering::SeqCst;
-        let engine = hd_engine::Engine::new(&engine_config(EngineConfig::default())).unwrap();
-        let heap =
-            hd_engine::SharedMemory::new(&engine, hd_engine::MemoryType::shared(1, 1).unwrap())
-                .unwrap();
-        let call = watch(heap, 0, 0).unwrap();
-        // The waiter is asleep in its wait well before this.
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        let before = WATCH_NOTIFIES.load(SeqCst);
-        let started = std::time::Instant::now();
-        drop(call);
-        let waited_ms = started.elapsed().as_millis();
-        let notifies = WATCH_NOTIFIES.load(SeqCst) - before;
-        assert!(
-            notifies >= 1 && notifies as u128 <= waited_ms + 1,
-            "{notifies} notifies in {waited_ms} ms"
-        );
-    }
-
     /// `cli.durable.step.failure`: a step instance's reply gives the
     /// payload of its `Ran`; a refusal, a reply that does not decode, and
     /// one with bytes after it are host failures.

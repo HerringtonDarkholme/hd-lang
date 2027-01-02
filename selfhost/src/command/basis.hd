@@ -39,9 +39,6 @@ pub struct Basis:
     pub shown: string = ""
     ## Its own files, each with the hash of what it holds.
     pub files: List[(string, Hash128)]
-    ## Whether something provides host traits of its packages, so that these
-    ## choose the engine.
-    pub hosted: bool = false
 
 impl Basis:
     ## The place of what the job `made` makes of the files that `held` takes.

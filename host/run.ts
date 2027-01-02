@@ -190,6 +190,11 @@ function runEnd({ panic, frames, cancelled, trapped, status }: RunResult) {
 }
 
 if (isMainThread) {
+  // Whether this process ever had another thread.
+  let threads = false;
+  process.on("worker", () => {
+    threads = true;
+  });
   const bytes = readFileSync(process.argv[2]);
   const spec = process.argv[3] ?? "";
   const config: RunConfig = spec.endsWith(".json") ? JSON.parse(readFileSync(spec, "utf8")) : {};
@@ -223,6 +228,12 @@ if (isMainThread) {
   } finally {
     releaseRelay();
     await output.close();
+  }
+  // The program has ended, and its output is written: with nobody else here,
+  // the end need not wait for V8 to take its heap apart, 4 ms. A thread may
+  // be blocked in a system call, which `exitPast` waits for.
+  if (!threads) {
+    process.exit();
   }
 } else {
   const { module, config, args, limit, port, outputConnection, signals, signalFlag } = workerData;

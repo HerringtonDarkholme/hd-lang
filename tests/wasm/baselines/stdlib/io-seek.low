@@ -4,7 +4,7 @@ function construct()
 b0:
   # 17 |     empty()
   return
-function impl Seek for Cursor.seek(i32 $p0, i32 $p1, i64 $p2) -> (i32, i32, i32, i64, i32)
+function impl Seek for Cursor.seek(i64 $p0, i32 $p1, i64 $p2) -> (i32, i64, i64)
 b0:
   # (no span)
   %0 = equal.i32 $p1, 0
@@ -15,75 +15,60 @@ b1:
   branch %1, b5, b2
 b2:
   # (no span)
-  %2 = load.i64 heap[$p0]
-  %3, %4, %5, %6, %7 = call seek_offset(%2, $p2)
-  %8 = equal.i32 %3, 0
-  branch %8, b4, b3
+  %2 = ptr_of.ptr $p0
+  %3 = load.i64 %2 + 24
+  %4, %5, %6 = call seek_offset(%3, $p2)
+  %7 = equal.i32 %4, 11
+  branch %7, b4, b3
 b3:
   # (no span)
-  %9 = widen_u.i64 %5
-  %10 = widen_u.i64 %7
-  %11 = shl.i64 %10, 32
-  %12 = or.i64 %9, %11
-  set.i32 $v0, 1
-  set.i32 $v1, %4
-  set.i32 $v2, %5
-  set.i64 $v3, %12
-  set.i32 $v4, %7
+  set.i32 $v0, %4
+  set.i64 $v1, %5
+  set.i64 $v2, %6
   jump b10
 b4:
   # (no span)
-  set.i64 $v5, %6
+  set.i64 $v3, %5
   jump b9
 b5:
   # (no span)
-  %13 = load.i32 heap[$p0] + 16
-  %14 = widen_u.i64 %13
-  %15, %16, %17, %18, %19 = call seek_offset(%14, $p2)
-  %20 = equal.i32 %15, 0
-  branch %20, b7, b6
+  %8 = ptr_of.ptr $p0
+  %9 = load.i64 %8 + 16
+  %10, %11, %12 = call seek_offset(%9, $p2)
+  %13 = equal.i32 %10, 11
+  branch %13, b7, b6
 b6:
   # (no span)
-  %21 = widen_u.i64 %17
-  %22 = widen_u.i64 %19
-  %23 = shl.i64 %22, 32
-  %24 = or.i64 %21, %23
-  set.i32 $v0, 1
-  set.i32 $v1, %16
-  set.i32 $v2, %17
-  set.i64 $v3, %24
-  set.i32 $v4, %19
+  set.i32 $v0, %10
+  set.i64 $v1, %11
+  set.i64 $v2, %12
   jump b10
 b7:
   # (no span)
-  set.i64 $v5, %18
+  set.i64 $v3, %11
   jump b9
 b8:
   # (no span)
-  set.i64 $v5, $p2
+  set.i64 $v3, $p2
   jump b9
 b9:
   # (no span)
-  %25 = get.i64 $v5
-  store.i64 heap[$p0], %25
-  %26 = narrow.i32 %25
-  %27 = shr_u.i64 %25, 32
-  %28 = narrow.i32 %27
-  return 0, 0, %26, %25, %28
+  %14 = get.i64 $v3
+  %15 = ptr_of.ptr $p0
+  store.i64 %15 + 24, %14
+  return 11, %14, 0
 b10:
   # (no span)
-  %29 = get.i32 $v0
-  %30 = get.i32 $v1
-  %31 = get.i32 $v2
-  %32 = get.i64 $v3
-  %33 = get.i32 $v4
-  return %29, %30, %31, %32, %33
-function seek_offset(i64 $p0, i64 $p1) -> (i32, i32, i32, i64, i32)
+  %16 = get.i32 $v0
+  %17 = get.i64 $v1
+  %18 = get.i64 $v2
+  return %16, %17, %18
+function seek_offset(i64 $p0, i64 $p1) -> (i32, i64, i64)
 b0:
   # (no span)
   set.i32 $v0, 0
-  set.i32 $v1, 0
-  set.i32 $v2, 0
+  set.i64 $v1, 0
+  set.i64 $v2, 0
   %0 = less_equal_s.i64 0, $p1
   branch %0, b1, b9
 b1:
@@ -173,67 +158,55 @@ b16:
   jump b17
 b17:
   # (no span)
+  %22 = get.i64 @global16
   set.i32 $v0, 3
-  set.i32 $v1, &"seek position is outside u64"
-  set.i32 $v2, 28
-  %22 = get.i32 $v5
-  %23 = get.i64 $v6
-  %24 = unequal.i32 %22, 0
-  branch %24, b18, b19
+  set.i64 $v1, %22
+  set.i64 $v2, 28
+  %23 = get.i32 $v5
+  %24 = get.i64 $v6
+  %25 = unequal.i32 %23, 0
+  branch %25, b18, b19
 b18:
   # (no span)
-  %25 = get.i32 $v5
-  %26 = get.i64 $v6
-  %27 = narrow.i32 %26
-  %28 = shr_u.i64 %26, 32
-  %29 = narrow.i32 %28
-  set.i32 $v9, 0
-  set.i32 $v10, 0
-  set.i32 $v11, %27
-  set.i64 $v12, %26
-  set.i32 $v13, %29
+  %26 = get.i32 $v5
+  %27 = get.i64 $v6
+  set.i32 $v9, 11
+  set.i64 $v10, %27
+  set.i64 $v11, 0
   jump b20
 b19:
   # (no span)
-  %30 = get.i32 $v0
-  %31 = get.i32 $v1
-  %32 = get.i32 $v2
+  %28 = get.i32 $v0
+  %29 = get.i64 $v1
+  %30 = get.i64 $v2
   set.i32 $v0, 0
-  set.i32 $v1, 0
-  set.i32 $v2, 0
-  %33 = widen_u.i64 %31
-  %34 = widen_u.i64 %32
-  %35 = shl.i64 %34, 32
-  %36 = or.i64 %33, %35
-  set.i32 $v9, 1
-  set.i32 $v10, %30
-  set.i32 $v11, %31
-  set.i64 $v12, %36
-  set.i32 $v13, %32
+  set.i64 $v1, 0
+  set.i64 $v2, 0
+  set.i32 $v9, %28
+  set.i64 $v10, %29
+  set.i64 $v11, %30
   jump b20
 b20:
   # (no span)
-  %37 = get.i32 $v9
-  %38 = get.i32 $v10
-  %39 = get.i32 $v11
-  %40 = get.i64 $v12
-  %41 = get.i32 $v13
-  %42 = get.i32 $v0
-  %43 = get.i32 $v1
-  %44 = get.i32 $v2
-  %45 = sub.i32 %42, 1
-  %46 = and.i32 %45, 63
-  %47 = shr_u.i64 1005, %46
-  %48 = narrow.i32 %47
-  %49 = and.i32 %48, 1
-  branch %49, b21, b22
+  %31 = get.i32 $v9
+  %32 = get.i64 $v10
+  %33 = get.i64 $v11
+  %34 = get.i32 $v0
+  %35 = get.i64 $v1
+  %36 = get.i64 $v2
+  %37 = sub.i32 %34, 1
+  %38 = and.i32 %37, 63
+  %39 = shr_u.i64 1005, %38
+  %40 = narrow.i32 %39
+  %41 = and.i32 %40, 1
+  branch %41, b21, b22
 b21:
   # (no span)
-  call release_value[std.io.IoError](%42, %43, %44)
+  call release_value[std.io.IoError](%34, %35, %36)
   jump b22
 b22:
   # (no span)
   set.i32 $v0, 0
-  set.i32 $v1, 0
-  set.i32 $v2, 0
-  return %37, %38, %39, %40, %41
+  set.i64 $v1, 0
+  set.i64 $v2, 0
+  return %31, %32, %33

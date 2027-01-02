@@ -7,11 +7,11 @@ use std.meta.inline
 use std.rt.Drop
 use std.rt.alloc.{owner_of, block_of}
 use std.rt.cycle.marking
-use std.rt.memory.{address_of, load_u32}
+use std.rt.memory.{address_of, load_usize}
 use std.testing.{assert, assert_equal}
 
 fn address(value: &string) -> usize:
-    usize(load_u32(address_of(value)))
+    load_usize(address_of(value))
 
 @inline(.Never)
 fn text(n: usize) -> string:

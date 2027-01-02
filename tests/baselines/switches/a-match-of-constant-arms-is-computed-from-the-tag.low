@@ -32,12 +32,14 @@ b0:
   %0 = less_s.i64 $a, $b
   # (no span)
   return %0
-function corners(i32 $s) -> i32
+function corners(i64 $s) -> i32
 b0:
+  # 70 |         .Dot => 0
+  %0 = ptr_of.ptr $s
   # 69 |     match s:
-  %0 = load.i32 heap[$s]
-  %1 = mul.i32 %0, 2
-  return %1
+  %1 = load.i32 %0
+  %2 = mul.i32 %1, 2
+  return %2
 function code(i32 $c) -> i32
 b0:
   # 61 |         .Red => 7

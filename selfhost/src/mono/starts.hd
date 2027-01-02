@@ -364,7 +364,7 @@ pub struct Started:
 
 ## What provides the packages' traits among the values that the host gives the
 ## functions it runs, those of a session's earlier inputs too. The engine is
-## chosen by it (`cli.host.package.native-cli-choice`).
+## chosen by it (`cli.host.package.cli-choice`).
 @derive(Eq)
 pub enum Providers:
     ## There is no such trait.

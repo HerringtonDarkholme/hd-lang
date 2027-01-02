@@ -1,11 +1,10 @@
 ## The code of all functions put after one another, and the tables that say what code is
 ## where: an image that an engine maps and runs (`crates/hd_engine/src/code.rs`).
 ##
-## First come [`MAGIC`] and nineteen more numbers of eight bytes, which say how long each
-## part is, then the places of the instance's part of the heap, the tables, the program
-## without its code, and from a multiple of [`CODE_ALIGN`] on the code. All code comes first
-## there, then all that seldom runs, so that code which runs shares its pages and cache
-## lines with no other, then all constants.
+## First come [`MAGIC`] and eighteen more numbers of eight bytes, which say how long each
+## part is, then the tables, the program without its code, and from a multiple of
+## [`CODE_ALIGN`] on the code. All code comes first there, then all that seldom runs, so
+## that code which runs shares its pages and cache lines with no other, then all constants.
 ##
 ## The tables that a start or a trap reads are words, and the others, which only a panic or
 ## a profile reads, are [`Rows`].
@@ -14,7 +13,6 @@
 ## before the copy, so the image is written once, at its place.
 use std.cmp.max
 use pkg.hash.le.{u32_at, u64_at}
-use pkg.low.program.MAGIC_NATIVE
 use pkg.native.arch.{Target, relocate, trap_at}
 use pkg.native.object.{
     COLD,
@@ -30,12 +28,12 @@ use pkg.native.object.{
 }
 use pkg.native.rows.{FRAMED, NO_LOC, Rows, no_rows}
 use pkg.native.unit.Unit
-use pkg.qbe.layout.{INLINED, REQUESTS, TRAP_LOC}
+use pkg.qbe.layout.{INLINED, TRAP_LOC}
 use pkg.types.bytes_out.{BytesOut, bytes_onto, bytes_out}
 
-# The bytes `hdengi10`.
-let MAGIC: u64 = 0x303169676E656468
-let HEADER: usize = 20 * 8
+# The bytes `hdengi11`.
+let MAGIC: u64 = 0x313169676E656468
+let HEADER: usize = 19 * 8
 # As the engine's constant of this name, which says why it is no system's page.
 let CODE_ALIGN: usize = 4096
 
@@ -59,9 +57,8 @@ pub struct Linking:
     ## How many functions the module has, and how many of them the outside knows.
     pub functions: usize
     pub known: usize
-    ## Where the instance's part of the heap ends, and its places, each a word.
-    pub end: i64
-    pub places: List[u8]
+    ## Where its part starts of a context that it shares, or 0.
+    pub from: i64
     ## The program without its code.
     pub rest: List[u8]
 
@@ -174,8 +171,9 @@ pub fn linked(
     for k in 0..units.len():
         locate(&units[k], objects[k].cold_locations, places.colds[k], inlined[k], &mut tables)
     # By symbol (`pkg.qbe.il`): the functions, the entries, of which an import has none but
-    # where it is a C library's method, then the requests.
-    let mut symbols = List::filled(of.functions + of.known + REQUESTS.len(), NOWHERE)
+    # where it is a C library's method, then the one that
+    # asks whether to go on.
+    let mut symbols = List::filled(of.functions + of.known + 1, NOWHERE)
     for k in 0..units.len():
         add_sites(&units[k], &objects[k], inlined[k], &mut tables)?
         define(&units[k], &objects[k], places.texts[k], places.colds[k], &mut symbols, &mut tables)?
@@ -280,7 +278,7 @@ fn head(
         frames.row(offset)
         frames.number(size)
     rows := [&tables.colds, &tables.locations, &tables.sites, &bodies, &frames]
-    let mut numbers = of.places.len() + 4 * (of.functions + of.known) + 8 * tables.traps.len()
+    let mut numbers = 4 * (of.functions + of.known) + 8 * tables.traps.len()
     for table in &rows:
         # The index has places of 32 bits.
         if table.bytes.written() > 0xFFFFFFFF:
@@ -292,9 +290,8 @@ fn head(
     for word in [
         MAGIC,
         of.compatibility,
-        u64(of.end),
+        u64(of.from),
         u64(of.rest.len()),
-        u64(of.places.len() / 4),
         u64(places.end),
         u64(places.text),
         u64(of.functions),
@@ -306,7 +303,6 @@ fn head(
         out.u64(u64(table.index.written() / 8))
     for table in &rows:
         out.u64(u64(table.bytes.written()))
-    out.bytes(&of.places, 0, of.places.len())
     # An address is of the last function that starts at it or before it, which is none
     # of those that have no code.
     let mut functions = symbols.slice(0, of.functions)
@@ -329,16 +325,6 @@ fn head(
     out.bytes(&of.rest, 0, of.rest.len())
     padded(&mut out, from + start, 0)
     .Ok(out)
-
-## Whether the program of `image`, which [`linked`] made, is in the system's memory and not in
-## a Wasm one.
-pub fn has_os_memory(image: &List[u8]) -> bool:
-    # How many bytes a row of each of the head's counts has, from the fifth word on. The
-    # sixth and the seventh are of the code.
-    let mut numbers: usize = 0
-    for (k, width) in [4, 0, 0, 4, 4, 8, 8, 8, 8, 8, 8, 1, 1, 1, 1, 1].iter().enumerate():
-        numbers += *width * usize(u64_at(image, 8 * (4 + k)))
-    u32_at(image, HEADER + up(numbers, 4)) == MAGIC_NATIVE
 
 fn padded(out: &mut BytesOut, to: usize, with: u8) -> void:
     while out.written() < to:
@@ -404,32 +390,3 @@ fn filled(
         plus := i64(u64_at(bytes, field + 12))
         relocate(target, image, start, at, i64(to) + plus, u32_at(bytes, field + 8))?
     .Ok(())
-
-tests:
-    use pkg.low.program.MAGIC as MAGIC_WASM
-    use std.testing.assert_equal
-
-    it("the image of a program says whether that is in the system's memory"):
-        with := fn(magic: u32, tables: &Tables) -> bool:
-            places := Places { texts: [], colds: [], rodata: [], hot: 0, text: 0, end: 0 }
-            let mut rest = bytes_out(8)
-            rest.u32(magic)
-            rest.u32(7)
-            of := Linking {
-                target: Target { arm64: false },
-                compatibility: 1,
-                functions: 3,
-                known: 2,
-                end: 0,
-                places: [0, 0, 0, 0],
-                rest: rest.done(),
-            }
-            has_os_memory(&head(&of, &places, &[0, 0, 0, 0, 0], tables, [], 0).unwrap().done())
-        none := Tables { bodies: [NOWHERE, NOWHERE, NOWHERE] }
-        let mut one = Tables { bodies: [NOWHERE, 300, NOWHERE], frames: [(1, 2)], traps: [(3, 4)] }
-        for table in [&mut one.colds, &mut one.locations, &mut one.sites]:
-            table.row(1)
-            table.number(2)
-        for tables in [&none, &one]:
-            assert(with(MAGIC_NATIVE, tables))
-            assert(!with(MAGIC_WASM, tables))

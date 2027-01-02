@@ -179,7 +179,7 @@ it("a built module goes to the table, the cache and the answer"):
                 assert(text.contains("\n  (func \$"))
                 assert(text.contains("    call \$") && !text.contains("    call 1"))
             module := kept.get(said.number).unwrap()
-            assert(module.linked && module.native.is_none())
+            assert(module.native.is_none())
             assert(has(&module.wasm, "hd.positions"))
             for name in ["hd.lines", "hd.names", "hd.inlined"]:
                 assert(!has(&module.wasm, name), name)

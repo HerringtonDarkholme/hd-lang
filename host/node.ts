@@ -14,7 +14,7 @@ import "./node-lifetime.ts";
 import { StdioSources } from "./stdio-sources.ts";
 import { ioError } from "./node-io.ts";
 import { childEnvironment as editedEnvironment } from "./process-env.ts";
-import { isatty, WriteStream } from "node:tty";
+import type { WriteStream } from "node:tty";
 import { sysProvider } from "./node-sys.ts";
 import { signalSource } from "./signals.ts";
 import { receiveReply } from "./worker-control.ts";
@@ -1267,6 +1267,8 @@ export const nodeLayer = {
     // kept for the process: libuv reopens the terminal for it, so the shared
     // descriptor's flags never change, and closing it would close the fd.
     let terminals: Map<number, WriteStream> | undefined;
+    // It loads `node:net`, 1 ms, for the few programs that ask.
+    const tty = () => process.getBuiltinModule("node:tty");
     const traits: DynamicRecord = {
       "hd:Console": {
         terminal_size: (stream: { tag: string }) => {
@@ -1287,7 +1289,7 @@ export const nodeLayer = {
             default:
               throw new HostContract("unknown console stream");
           }
-          if (!isatty(fd)) {
+          if (!tty().isatty(fd)) {
             return Ok(null);
           }
           // cost: one ioctl per query through Node's public tty handle.
@@ -1296,7 +1298,7 @@ export const nodeLayer = {
             terminals ??= new Map();
             let terminal = terminals.get(fd);
             if (!terminal) {
-              terminal = new WriteStream(fd);
+              terminal = new (tty().WriteStream)(fd);
               terminal.unref();
               terminals.set(fd, terminal);
             }
@@ -1314,11 +1316,11 @@ export const nodeLayer = {
           }
           switch (stream.tag) {
             case "Stdout":
-              return isatty(1);
+              return tty().isatty(1);
             case "Stderr":
-              return isatty(2);
+              return tty().isatty(2);
             case "Stdin":
-              return isatty(0);
+              return tty().isatty(0);
             default:
               throw new HostContract("unknown console stream");
           }

@@ -1,14 +1,15 @@
-//! hd's own engine for WebAssembly on the systems that
-//! `build.rs` names: QBE makes machine code of a module (`compile`), and this
-//! runs it for the host (`crates/hd_host`).
+//! hd's own engine on the systems that `build.rs` names: QBE makes machine code of a
+//! program that hd linked for it (`compile`), and this runs it for the host
+//! (`crates/hd_host`). The program's memory is the system's, and its addresses are the
+//! process's own. A program for Wasm runs on Node.
 //!
-//! - `layout.rs` says where code finds what is not in the guest's memory.
+//! - `vmctx.rs` says where code finds what is not in that memory.
 //! - `arch` has what differs by processor, and `os` what differs by system:
 //!   mappings, waits and traps.
 //! - `switch.rs` is the way in and out of code, and `call.rs` the calls both
 //!   ways.
-//! - `code.rs` is a compiled module and its image on disk, `memory.rs` a
-//!   memory, `store.rs`, `instance.rs` and `linker.rs` what runs.
+//! - `code.rs` is a compiled module and its image on disk, `store.rs`,
+//!   `instance.rs` and `linker.rs` what runs.
 
 #![cfg_attr(not(feature = "compiler"), allow(dead_code))]
 #![allow(
@@ -17,7 +18,7 @@
 )]
 #![allow(
     clippy::cast_ptr_alignment,
-    reason = "guest memory accesses may be unaligned; alignment traps are checked explicitly"
+    reason = "a word of an image or a context is where it is aligned"
 )]
 
 mod arch;
@@ -27,9 +28,7 @@ mod compile;
 mod engine;
 mod error;
 mod instance;
-mod layout;
 mod linker;
-mod memory;
 pub mod os;
 mod rodata;
 mod rows;
@@ -43,13 +42,11 @@ pub mod vmctx;
 pub use call::{Func, TypedFunc, WasmParams, WasmResults};
 pub use code::{Module, NativeExport, NativeModuleSpec};
 #[cfg(feature = "compiler")]
-pub use compile::{StageFiles, check, keep_stage};
+pub use compile::{StageFiles, keep_stage};
 pub use engine::{Config, Engine, Loaded, Profiler};
 pub use error::{Error, OtherEngine, OutOfMemory, Result};
-pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};
-pub use layout::{REQUEST, Request, beside};
-pub use linker::{DirectImport, InstancePre, Linker};
-pub use memory::{SharedMemory, WaitResult};
+pub use instance::{Export, Extern, Global, Instance, Table};
+pub use linker::{HostFn, InstancePre, Linker};
 pub use os::{os_notify, os_wait_u32};
 pub use rodata::{Fixup, FixupTarget, MappedRodata, Rodata};
 pub use store::{
@@ -58,7 +55,7 @@ pub use store::{
 pub use trace::{FrameInfo, WasmBacktrace};
 pub use trap::Trap;
 pub use types::{
-    CCaller, ExportType, ExternType, FuncType, GlobalType, ImportType, MemoryType,
-    MemoryTypeBuilder, Mutability, Ref, TableType, V128, Val, ValType,
+    CCaller, ExportType, ExternType, FuncType, GlobalType, ImportType, Mutability, Ref, TableType,
+    V128, Val, ValType,
 };
-pub use vmctx::{VmCtx, VmCtxLayout};
+pub use vmctx::{VmCtx, VmCtxLayout, beside};
