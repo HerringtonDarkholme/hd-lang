@@ -1287,8 +1287,8 @@ from the solver, so neither is checked again.
   - 1 and 20: only def-before-use.
   - 2: only block lists.
   - 3: that no type is body-local, and no `Hole` or `Poison` in a module
-    without errors. The second half runs in the driver's
-    `ModuleFinish` (`selfhost/src/tir/verify.hd`), not in `finish`: an import's error
+    without errors. The second half runs at the end of a
+    module's check (`selfhost/src/tir/verify.hd`), not in `finish`: an import's error
     is reported at the unit, outside the body that reads its poisoned
     name. It fires when neither the module nor the run so far reported
     an error.
@@ -1368,7 +1368,7 @@ from the solver, so neither is checked again.
 ##### Lifetime And The `tir` Entry
 
 - A body's TIR lives in its builder until the body finishes, then moves
-  into the module result. `ModuleFinish` serializes every body of the
+  into the module result. The module's check serializes every body of the
   module into the TIR section of the module's `check` entry. A later
   build reads the entry instead of rechecking.
 - **One entry, under `check_key(m)`.** The TIR is a function of the same

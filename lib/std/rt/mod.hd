@@ -47,7 +47,7 @@ pub use std.rt.hash.{FoldHasher, hash_key}
 pub use std.rt.memory.{
     AsSpan,
     Buffer,
-    Keeper,
+    Kept,
     Ptr,
     Run,
     address_of,
@@ -290,6 +290,7 @@ pub use std.rt.{
     text,
     thread,
     tls,
+    trap,
     wait,
 }
 pub use std.rt.{checked, checked_report} # not in the browser build

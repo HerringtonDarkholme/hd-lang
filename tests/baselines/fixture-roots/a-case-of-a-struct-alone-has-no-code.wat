@@ -3,7 +3,3 @@
 (module
   ;; no code from the subject
 )
-== @build: native
-(module
-  ;; no code from the subject
-)

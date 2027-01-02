@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: v8 release | native release
 # Terminal queries return a bool; inherited child calls keep the existing
 # i32/ProcessError result and the existing Process suspension machinery.

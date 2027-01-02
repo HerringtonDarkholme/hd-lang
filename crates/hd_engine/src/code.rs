@@ -906,8 +906,8 @@ impl Inner {
         self.rows(COLDS)
     }
 
-    /// Sorted `(pc_offset, trap_code)` rows for PC-indexed hardware trap
-    /// decoding (`ud2` on x86-64).
+    /// The offset of each instruction that stops a native program, in order, and its
+    /// trap: what `lib/std/rt/trap.hd` looks in.
     pub fn traps(&self) -> &[Row<2>] {
         self.rows(TRAPS)
     }
@@ -915,17 +915,6 @@ impl Inner {
     /// Base address of executable machine code for this module.
     pub fn code_base(&self) -> usize {
         self.address(0) as usize
-    }
-
-    /// Byte length of executable machine code for this module.
-    pub fn code_len(&self) -> usize {
-        self.code.len()
-    }
-
-    /// Decodes a PC-indexed hardware trap at `pc` in O(log traps).
-    pub fn trap_at(&self, pc: usize) -> Option<u64> {
-        let offset = u32::try_from(pc.checked_sub(self.code_base())?).ok()?;
-        crate::trap::lookup_trap_rows(self.traps(), offset)
     }
 
     /// The address of each of C's functions that the code calls.
@@ -1042,11 +1031,9 @@ mod tests {
         // SAFETY: `bytes` was just produced by `Module::serialize` for `engine`.
         let loaded = unsafe { Module::deserialize(&engine, &bytes)? };
         let traps = module.0.traps();
-        let [at, code] = traps[0].map(u32::from_le_bytes);
+        assert!(!traps.is_empty());
         assert!(traps.is_sorted_by_key(|&[at, _]| u32::from_le_bytes(at)));
         assert_eq!(loaded.0.traps(), traps);
-        let at = loaded.0.code_base() + at as usize;
-        assert_eq!(loaded.0.trap_at(at), Some(code.into()));
         Ok(())
     }
 }

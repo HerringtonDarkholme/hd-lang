@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # #2374: a call through `dyn Step` may run any implementation, so no
 # write summary covers it, and `xs` is `&mut`, whose referent is not

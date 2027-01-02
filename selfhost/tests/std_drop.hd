@@ -210,9 +210,11 @@ let REVIEWED: List[(string, string)] = [
     # read by a caller survives freeing a nonzero room. The hook skips
     # zero-byte dangling places; `free_room` also keeps traced rooms.
     ("rt/memory.hd", "Buffer"),
-    # The private pointer names a room that this !Copy owner alone has. `as_mut` lends
-    # it to the calls of the provider that holds the owner, so each ends before the hook.
-    ("rt/memory.hd", "Keeper"),
+    # The private pointer names the one place of this !Copy value, which only its
+    # methods reach. A loan that `as_mut` gives serves one call of the provider that
+    # holds this, and a call that waits keeps that provider, so none is left when the
+    # provider goes.
+    ("rt/memory.hd", "Kept"),
 ]
 
 it("std's hooks write through no pointer that a caller may read"):

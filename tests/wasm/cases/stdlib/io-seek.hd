@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: v8 release | native release
 # @helper: std/io/seek_offset
 # @helper: std/io/impl Seek for Cursor.seek

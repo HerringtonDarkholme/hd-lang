@@ -481,7 +481,7 @@ impl Known:
 ## what an entry's result is handed to, and the codecs of a host boundary.
 pub fn glue_items(paths: &mut Paths, given: &Settings) -> Set[u32]:
     let mut out: Set[u32] = Set::new()
-    for (module, name) in runtime_items(given.checked, given.report):
+    for (module, name) in runtime_items(given.checked, given.report, given.os_memory):
         _ := out.insert(paths.item("std", module.slice("std.".len(), module.len()), name))
     for name in ["entry_status", "entry_status_error", "entry_status_dyn_ref", "host_provider"]:
         _ := out.insert(paths.item("std", "rt.entry", name))

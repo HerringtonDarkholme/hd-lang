@@ -1,12 +1,12 @@
-# @dump: wat
+# @dump: wat low
 # @build: release | native release
 # expected: `checksum`'s three remainders divide unsigned (#2922): the
 # induction variable, a remainder by a positive constant, its square and
-# the running sum reduced each step are never negative. `native`
-# multiplies by a 31-bit magic number and shifts; V8 keeps `i32.rem_u`.
+# the running sum reduced each step are never negative, and give
+# `rem_u`. V8 and QBE then multiply and shift, each in its own way.
 # `bucketed` divides by a positive non-constant unsigned, still testing
 # it against zero, and keeps `% 1000`: its sum may wrap. `of_param`,
-# `from_below`, `unreduced` and `after_step` keep `i32.rem_s`: their
+# `from_below`, `unreduced` and `after_step` keep `rem_s`: their
 # dividends may be negative.
 fn checksum(n: i32) -> i32:
     let total = +0

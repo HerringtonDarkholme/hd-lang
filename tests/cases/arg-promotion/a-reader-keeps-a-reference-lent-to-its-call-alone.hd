@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # Release (#2949): a small reader inlines and keeps the address of a
 # shared `Ref` lent to its call alone, wherever the place is: a field

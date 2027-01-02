@@ -50,6 +50,9 @@ fn main() {
         path
     };
     let qbe = held("qbe", "../../vendor/qbe");
+    let mut shim = cc::Build::new();
+    shim.std("c11").file("src/os/trap.c");
+    shim.compile("hd_trap");
     if std::env::var_os("CARGO_FEATURE_COMPILER").is_some() {
         let mut build = cc::Build::new();
         // QBE compiles cleanly under GCC, Clang, clang-cl, and MSVC `/std:c11`

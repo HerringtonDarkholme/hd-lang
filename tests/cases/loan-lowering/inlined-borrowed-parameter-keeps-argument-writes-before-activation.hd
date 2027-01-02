@@ -1,4 +1,4 @@
-# @dump: stdout wat
+# @dump: stdout wat low
 # @build: dev | checked | release | native release
 # expected: the shared reservation remains active while an argument
 # writes through a counted alias, before receiver activation.

@@ -1,9 +1,0 @@
-# @dump: wat
-# @build: native release
-# @helper: std/collections.list/impl[T] List[T] #2.fill
-# @helper: std/collections.list/repeat_from
-fn clear(counts: &mut List[u8]) -> void:
-    counts.fill(0)
-
-fn rename(names: &mut List[string]) -> void:
-    names.fill("x")

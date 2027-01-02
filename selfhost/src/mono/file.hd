@@ -681,8 +681,8 @@ tests:
             addressed: [[], [], []],
             written: only(table),
         }
-        functions := [for k in 0..runtime_items(true, true).len() => .Some(key(100 + u64(k)))]
-        runtime := Runtime::of(true, true, &functions)
+        functions := [for k in 0..runtime_items(true, true, true).len() => .Some(key(100 + u64(k)))]
+        runtime := Runtime::of(true, true, true, &functions)
         merging := Merging {
             marks: [RUNTIME, 0, 1],
             runtime: runtime.clone(),

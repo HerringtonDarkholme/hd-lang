@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # Release: a method called through a trait bound is priced at the impl
 # its instance chooses, by the Wasm that impl lowers to: `Square.area` is

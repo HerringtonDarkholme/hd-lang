@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # Release: `mix` prices at about 50 Wasm instructions, inside an ordinary
 # site's threshold and over the threshold a `@cold` function holds its

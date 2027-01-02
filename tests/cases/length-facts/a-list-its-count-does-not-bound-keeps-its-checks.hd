@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # A count bounds a list's length only when each round pushes, nothing
 # shortens the list after, and the test reads the same count: a filtered

@@ -1,0 +1,11 @@
+# @dump: low
+# @build: native release
+# @helper: std/collections.list/impl[T] List[T].truncate
+# Truncation drops its suffix's elements in one loop and copies nothing: a
+# list's buffer is its own. A point replacement drops the old element and
+# stores the new one in place.
+fn truncate(values: &mut List[string], keep: usize) -> void:
+    values.truncate(keep)
+
+fn replace(values: &mut List[string], value: string) -> void:
+    values[0] = value

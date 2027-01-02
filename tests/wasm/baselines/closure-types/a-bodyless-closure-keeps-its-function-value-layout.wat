@@ -6,10 +6,3 @@
     local.get $callback
   )
 )
-== @build: native release
-(module
-  (func $erase (param $callback i32) (result i32)
-    ;; 7 |     callback
-    local.get $callback
-  )
-)

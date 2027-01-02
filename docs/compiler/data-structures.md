@@ -40,11 +40,11 @@ or hashed into a key: its stable form is.
 | `Symbol` | run | interned string (§3.3) | the string |
 | `PackageId` | run | resolved package | the package identity |
 | `FileId` | run | source file | package plus package-relative path |
-| `ModuleId`, `UnitId` | run | module, unit; dense | package plus path |
+| module and unit numbers | run | module, unit; dense | package plus path |
 | `PathId` | run | a node of the stable-path trie (§3.2) | the printed path |
 | `DefId` | run | any declaration, member, variant or impl; a `PathId` whose node is an item | its path (§3.2) |
 | `Ty`, `TyList`, `RowId` | run (global) or body (local) | an InternPool item (§3.9.2) | the entry's own type table (§3.20.2) |
-| `TokenIdx`, `NodeIdx` | file | token, green node | byte offsets |
+| token and node numbers | file | token, green node | byte offsets |
 | `InferVar`, `LocalId`, `SubId`, `LabelId` | body | inference variable, local, sub-body, label | none: never leaves the body |
 | instance row (`pkg.mono.instances`) | build | collected instance | instance key (§3.22) |
 
@@ -179,7 +179,7 @@ Each body's columns are built fresh, not reused per worker.
 `Span { file: FileId, lo: u32, hi: u32 }` is 12 bytes of byte offsets.
 
 - Line and column are computed only when output is rendered.
-- A body stores spans as `NodeIdx` (TIR's `syn` column).
+- A body stores spans as node numbers (TIR's `syn` column).
 - In a `check` entry, positions are written relative to the module's
   code lines (the skim's `code_lines`), so a comment or blank-line
   edit moves them without changing the module's semantic key.
@@ -618,7 +618,7 @@ The full encoding, instruction catalog and builder are in
 | `tags` | `Tag`, 1 byte | everyone; collection scans it alone |
 | `data` | `[u32; 2]` | emission, collection |
 | `ty` | `Ty` | the type sweep, emission |
-| `syn` | `NodeIdx` | diagnostics |
+| `syn` | node number | diagnostics |
 | `extra` | `u32` | operand lists, callee and coercion records |
 | locals: `local_ty`, `local_name`, `local_syn`, `local_flags` | `local_flags` is a `u16` | emission, the checker |
 | subs: `sub_root`, `sub_params`, `sub_flags` (nesting comes from `Topology`, `selfhost/src/tir/topo.hd`) | | emission of closures |

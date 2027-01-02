@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native dev | native checked | native release
 # expected: flag recursion through known closure calls keeps the coinductive true result and short-circuit false result
 trait Ready:
