@@ -48,6 +48,7 @@ pub(crate) mod output;
 pub(crate) mod package;
 mod reply;
 mod rt;
+pub(crate) mod shared_copy;
 mod state;
 
 pub use kind::supported;

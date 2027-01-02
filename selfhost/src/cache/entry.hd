@@ -11,10 +11,10 @@
 ## start, where a section has its table, so the first ones are shorter. RocksDB
 ## and Turbopack keep their blocks so. zstd would make them a third shorter
 ## still, and takes three times as long to write and eight to read.
-use pkg.cache.format.{hash_at, u16_at}
+use pkg.cache.format.hash_at
 use pkg.cache.key.{Key, Kind}
 use pkg.cache.lz4.{Packer, room, unpack}
-use pkg.hash.le.{u32_at, u64_at}
+use pkg.hash.le.{u16_at, u32_at, u64_at}
 use pkg.hash.xxh3.{Hash128, xxh3_128_range}
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 use std.cmp.min

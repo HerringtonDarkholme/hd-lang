@@ -5,7 +5,7 @@
 ## A block is at most 64 KiB here, so each offset that it can hold reaches all
 ## of it. The search is LZ4's own fast one: the last place of each hash of four
 ## bytes, and longer steps where nothing repeats.
-use pkg.hash.le.{u32_at, u64_at}
+use pkg.hash.le.{u16_at, u32_at, u64_at}
 use pkg.types.bytes_out.BytesOut
 use std.cmp.min
 use std.simd.Simd
@@ -19,6 +19,13 @@ let NO_START: usize = 12
 let HASH_BITS: u32 = 12
 # After 2 to the power of this many misses the step is one longer.
 let PATIENCE: usize = 6
+# How far from both ends a sequence is whose literals are one store.
+let SHORT: usize = 32
+# For each distance under sixteen, which of the bytes that far back each of the next sixteen is.
+let REPEATS: List[u8] = [for by in 0..16usize for k in 0..16usize => if by == 0:
+    0u8
+else:
+    u8(k % by)]
 # The most that a store writes past its value.
 let SLACK: usize = 16
 
@@ -111,30 +118,37 @@ pub fn unpack(
         token := usize(from[read])
         read += 1
         let count = token >> 4
-        if count == 15:
-            let .Some((more, next)) = length(from, read, end) else:
-                return false
-            count += more
-            read = next
-        if count > end - read || count > to - w:
-            return false
-        let k: usize = 0
-        while k < count:
-            if read + k + 16 <= from.len():
-                Simd::[u8, 16]::load(from, read + k).store(out, w + k)
-                k += 16
-            else:
-                out[w + k] = from[read + k]
-                k += 1
-        read += count
-        w += count
-        if read == end:
-            return w == to
-        if end - read < 2:
-            return false
-        offset := usize(from[read]) | (usize(from[read + 1]) << 8)
-        read += 2
         let len = (token & 15) + LEAST
+        # Most sequences have both lengths in the token: then two stores and one do, with no
+        # loop, where the ends are far enough.
+        if count < 15 && end - read >= SHORT && to - w >= SHORT:
+            Simd::[u8, 16]::load(from, read).store(out, w)
+            read += count
+            w += count
+        else:
+            if count == 15:
+                let .Some((more, next)) = length(from, read, end) else:
+                    return false
+                count += more
+                read = next
+            if count > end - read || count > to - w:
+                return false
+            let k: usize = 0
+            while k < count:
+                if read + k + 16 <= from.len():
+                    Simd::[u8, 16]::load(from, read + k).store(out, w + k)
+                    k += 16
+                else:
+                    out[w + k] = from[read + k]
+                    k += 1
+            read += count
+            w += count
+            if read == end:
+                return w == to
+            if end - read < 2:
+                return false
+        offset := usize(u16_at(from, read))
+        read += 2
         if len == 15 + LEAST:
             let .Some((more, next)) = length(from, read, end) else:
                 return false
@@ -143,15 +157,21 @@ pub fn unpack(
         if offset == 0 || offset > w - at || len > to - w:
             return false
         before := w - offset
-        let k: usize = 0
         if offset >= 16:
+            Simd::[u8, 16]::load(out, before).store(out, w)
+            let k: usize = 16
             while k < len:
                 Simd::[u8, 16]::load(out, before + k).store(out, w + k)
                 k += 16
         else:
+            # The bytes repeat: as often as they fit into sixteen, and then that again.
+            again := Simd::[u8, 16]::load(out, before)
+                .swizzle_dyn(Simd::load(&REPEATS, offset * 16))
+            step := 16 - 16 % offset
+            let k: usize = 0
             while k < len:
-                out[w + k] = out[before + k]
-                k += 1
+                again.store(out, w + k)
+                k += step
         w += len
     false
 
@@ -215,6 +235,17 @@ tests:
     it("packs a part of a list as it packs that part alone"):
         bytes := [for k in 0..9000usize => u8(k * k / 700 % 251)]
         assert_equal(packed(&bytes, 4096), packed(&byte_slice(&bytes, 4096, 9000), 0))
+
+    it("copies what repeats from any distance, for any length and at any place"):
+        for by in 1..=40usize:
+            for len in [4usize, 15, 16, 18, 19, 33, 70]:
+                # The same bytes again after `by`, and before and after them what does not repeat.
+                lead := noise(by + 3)
+                let mut plain = lead.clone()
+                plain.extend([for k in 0..len => lead[3 + k % by]])
+                assert_equal(unpacked(&packed(&plain, 0), plain.len()), .Some(plain.clone()))
+                plain.extend(noise(64))
+                assert_equal(unpacked(&packed(&plain, 0), plain.len()), .Some(plain.clone()))
 
     it("reads what LZ4 itself wrote"):
         digits := "0123456789"

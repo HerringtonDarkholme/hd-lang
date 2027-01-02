@@ -720,14 +720,12 @@ pub fn put_heap(
         }
         Some(hd_engine::Extern::SharedMemory(memory)) => {
             let cells = memory.data().get(start..end).ok_or_else(past_heap)?;
-            for (cell, byte) in cells.iter().zip(bytes) {
-                // SAFETY: as `reply::shared_heap_bytes`' load: `cell` is a
-                // byte of the mapped heap, and `AtomicU8` has `u8`'s size
-                // and alignment; a relaxed store is what the engine
-                // documents beside guest threads.
-                unsafe { std::sync::atomic::AtomicU8::from_ptr(cell.get()) }
-                    .store(*byte, std::sync::atomic::Ordering::Relaxed);
-            }
+            // SAFETY: as `reply::shared_heap_bytes`' load: the cells are bytes of the mapped
+            // heap, as many as `bytes` has, and a relaxed atomic store is what the engine
+            // documents beside guest threads.
+            unsafe {
+                super::shared_copy::store(std::cell::UnsafeCell::raw_get(cells.as_ptr()), bytes);
+            };
         }
         _ => return Err(past_heap()),
     }

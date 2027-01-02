@@ -1,6 +1,7 @@
 use hd_engine::{Caller, Val, ValType};
 
 use super::Stop;
+use super::shared_copy;
 use super::state::{GuestMemory, Host};
 use crate::codec::{Enc, Wire, encode};
 
@@ -111,7 +112,7 @@ fn validate_native_range(ptr: usize, len: usize) -> hd_engine::Result<()> {
 }
 
 /// Reads `len` bytes directly from a 64-bit guest virtual address `ptr`,
-/// using relaxed `AtomicU8` loads when `atomic` is true (multi-threaded
+/// by relaxed atomic loads when `atomic` is true (multi-threaded
 /// native programs) or a single `memcpy` when single-threaded.
 ///
 /// Cost: O(len).
@@ -122,19 +123,9 @@ pub fn read_native_bytes(ptr: usize, len: usize, atomic: bool) -> hd_engine::Res
         return Ok(Vec::new());
     }
     if atomic {
-        let mut out = Vec::with_capacity(len);
-        for offset in 0..len {
-            // SAFETY: `ptr..ptr + len` is a live guest allocation validated
-            // non-null and non-overflowing above; `AtomicU8` has `u8`'s size
-            // and 1-byte alignment, and a relaxed atomic load avoids data-race
-            // UB beside concurrent guest threads.
-            let byte = unsafe {
-                std::sync::atomic::AtomicU8::from_ptr((ptr + offset) as *mut u8)
-                    .load(std::sync::atomic::Ordering::Relaxed)
-            };
-            out.push(byte);
-        }
-        return Ok(out);
+        // SAFETY: `ptr..ptr + len` is a live guest allocation validated non-null and
+        // non-overflowing above, which the guest's threads alone use meanwhile.
+        return Ok(unsafe { shared_copy::load(ptr as *const u8, len) });
     }
     // SAFETY: `ptr..ptr + len` is a live guest allocation validated non-null,
     // non-overflowing, and `<= isize::MAX` above, and no other guest thread is
@@ -143,7 +134,7 @@ pub fn read_native_bytes(ptr: usize, len: usize, atomic: bool) -> hd_engine::Res
 }
 
 /// Writes `bytes` directly to a 64-bit guest virtual address `ptr`, using
-/// relaxed `AtomicU8` stores when `atomic` is true or a single `memcpy` when
+/// relaxed atomic stores when `atomic` is true or a single `memcpy` when
 /// single-threaded.
 ///
 /// Cost: O(bytes.len()).
@@ -154,15 +145,9 @@ pub fn write_native_bytes(ptr: usize, bytes: &[u8], atomic: bool) -> hd_engine::
         return Ok(());
     }
     if atomic {
-        for (offset, &byte) in bytes.iter().enumerate() {
-            // SAFETY: `ptr..ptr + bytes.len()` is a live writable guest buffer
-            // validated non-null and non-overflowing above; `AtomicU8` has
-            // `u8`'s size and 1-byte alignment.
-            unsafe {
-                std::sync::atomic::AtomicU8::from_ptr((ptr + offset) as *mut u8)
-                    .store(byte, std::sync::atomic::Ordering::Relaxed);
-            }
-        }
+        // SAFETY: `ptr..ptr + bytes.len()` is a live writable guest buffer validated
+        // non-null and non-overflowing above, which the guest's threads alone use meanwhile.
+        unsafe { shared_copy::store(ptr as *mut u8, bytes) };
         return Ok(());
     }
     // SAFETY: `ptr..ptr + bytes.len()` is a live writable guest buffer
@@ -209,7 +194,7 @@ pub fn heap_bytes(
 
 /// A copy of the bytes `start..end` of the shared heap `memory`, or `None`
 /// past its end. The test runner reads a case's draw buffer through it
-/// (`std-testing.runner.buffer`). Cost: one load per byte; a buffer is at
+/// (`std-testing.runner.buffer`). Cost: one load per word; a buffer is at
 /// most 16 KiB (`draw_bytes` in lib/std/testing.hd).
 #[allow(unsafe_code)]
 fn shared_heap_bytes(
@@ -218,28 +203,16 @@ fn shared_heap_bytes(
     end: usize,
 ) -> Option<Vec<u8>> {
     let cells = memory.data().get(start..end)?;
-    Some(
-        cells
-            .iter()
-            .map(|cell| {
-                // SAFETY: `cell` is a byte of the heap, which stays mapped
-                // while `memory` lives, and `AtomicU8` has `u8`'s size and
-                // alignment. A relaxed atomic load is the access that the
-                // engine documents for `SharedMemory::data`, so the copy is sound
-                // even beside a guest store. No guest thread writes the
-                // draw buffer meanwhile, so the copy is the case's own: the
-                // buffer belongs to the case's `Choices`, which is not
-                // `Send`, so only the thread that made it writes it. The
-                // runner reads it (1) during that thread's own
-                // `Choices.show` host call (`TestExecutionShow`), or
-                // (2) once `hd_run::drive` returned before a `show`
-                // (`NativeBodyRunner::run_body`): the thread trapped or
-                // exited, which drops nothing, so no allocation reuses it.
-                unsafe { std::sync::atomic::AtomicU8::from_ptr(cell.get()) }
-                    .load(std::sync::atomic::Ordering::Relaxed)
-            })
-            .collect(),
-    )
+    // SAFETY: the cells are bytes of the heap, which stays mapped while `memory` lives, and
+    // a relaxed atomic load is the access that the engine documents for
+    // `SharedMemory::data`, so the copy is sound even beside a guest store. No guest thread
+    // writes the draw buffer meanwhile, so the copy is the case's own: the buffer belongs to
+    // the case's `Choices`, which is not `Send`, so only the thread that made it writes it.
+    // The runner reads it (1) during that thread's own `Choices.show` host call
+    // (`TestExecutionShow`), or (2) once `hd_run::drive` returned before a `show`
+    // (`NativeBodyRunner::run_body`): the thread trapped or exited, which drops nothing, so
+    // no allocation reuses it.
+    Some(unsafe { shared_copy::load(std::cell::UnsafeCell::raw_get(cells.as_ptr()), cells.len()) })
 }
 
 /// Reads a host call's byte-slice argument starting at parameter index `at`.
