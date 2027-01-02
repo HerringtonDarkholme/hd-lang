@@ -3,15 +3,10 @@
 //! `hd` (`crates/hd_command/tests/command`), on each engine. Tests that re-run
 //! this binary as a child process select their test by its full name, module
 //! included. `no_threads.rs` stays its own binary: it checks that no other
-//! test in the process started the I/O runtime, and `child_signals.rs` has no
-//! test harness.
+//! test in the process started the I/O runtime.
 
-#[path = "../support/mod.rs"]
-mod support;
+#[expect(dead_code, reason = "the unit tests use the rest")]
+#[path = "../support/guest.rs"]
+mod guest;
 
-#[cfg(unix)]
-#[path = "../support/serving.rs"]
-mod serving;
-
-mod ended_instance;
 mod native_companion;

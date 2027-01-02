@@ -1,9 +1,7 @@
 use hd_base::HashSet;
 use hd_host_abi::messages;
 
-use hd_engine::{
-    Caller, DirectImport, FuncType, ImportType, Linker, StoreContextMut, Val, ValType,
-};
+use hd_engine::{Caller, FuncType, HostFn, ImportType, Linker, Val, ValType};
 
 use super::Stop;
 use super::boundary::{self, Data, Delivery};
@@ -27,7 +25,7 @@ pub fn capability(module: &str) -> Option<&str> {
 
 /// Validates `ty`'s result count and types against `kind`, returning the
 /// stack-allocated result types when valid.
-fn result_types(kind: Kind, ty: &FuncType, native_mem: bool) -> Option<[ValType; 2]> {
+fn result_types(kind: Kind, ty: &FuncType) -> Option<[ValType; 2]> {
     let mut rvals = [ValType::I32; 2];
     let mut rlen = 0usize;
     for v in ty.results() {
@@ -37,8 +35,7 @@ fn result_types(kind: Kind, ty: &FuncType, native_mem: bool) -> Option<[ValType;
         rvals[rlen] = v;
         rlen += 1;
     }
-    kind.takes_results(&rvals[..rlen], native_mem)
-        .then_some(rvals)
+    kind.takes_results(&rvals[..rlen]).then_some(rvals)
 }
 
 fn unexpected_signature(kind: Kind) -> hd_engine::Error {
@@ -71,9 +68,8 @@ fn dispatch_call(
     } = call(kind, caller, params)?;
     match (value, out) {
         (Value::Void, []) => {}
-        // Native OS-memory buffer-returning imports deliver the reply via
-        // VmCtx (REPLY_PTR, REPLY_LEN) and declare zero Wasm results.
-        (Value::Int(_), []) if caller.data().is_native_memory() => {}
+        // The `VmCtx` says where the reply is (`REPLY_PTR`, `REPLY_LEN`).
+        (Value::Int(_), []) => {}
         (Value::Int(v), [one]) => *one = int_val(rvals[0], v),
         (Value::Pair(s, v), [a, b]) => {
             *a = int_val(rvals[0], i64::from(s));
@@ -95,30 +91,19 @@ fn dispatch_call(
 ///
 /// cost: O(1) per import, zero hash tables or string clones.
 pub(crate) fn resolve_plain(
-    ctx: &mut StoreContextMut<'_, Host>,
     import: &ImportType<'_>,
-    native_mem: bool,
-) -> hd_engine::Result<DirectImport<Host>> {
+) -> hd_engine::Result<(FuncType, HostFn<Host>)> {
     let (m, n) = (import.module(), import.name());
     let Some(kind) = Kind::of(m, n) else {
         return Err(hd_engine::Error::msg(unsupported_message(m, n)));
     };
-    if crate::WHOLE && matches!(kind, Kind::Rt(super::kind::Rt::Heap)) {
-        let Some(ty) = import.ty().memory().cloned() else {
-            return Err(hd_engine::Error::msg(format!(
-                "the import `{m}` `{n}` is not a memory"
-            )));
-        };
-        let heap = crate::engine::ensure_shared_heap(ctx, ty)?;
-        return Ok(DirectImport::Extern(heap.into()));
-    }
     let Some(ty) = import.ty().func().cloned() else {
         return Err(hd_engine::Error::msg(format!(
             "the import `{m}` `{n}` is not a function"
         )));
     };
-    let results = result_types(kind, &ty, native_mem);
-    Ok(DirectImport::SyncFunc(
+    let results = result_types(kind, &ty);
+    Ok((
         ty,
         Box::new(move |mut caller, params, out| {
             let delivery = dispatch_call(kind, results, &mut caller, params, out)?;
@@ -134,13 +119,7 @@ pub fn define(
     module: &hd_engine::Module,
     defined: &mut HashSet<(String, String)>,
 ) -> Result<(), String> {
-    define_with(
-        linker,
-        module.imports(),
-        module.is_native_mem(),
-        defined,
-        Kind::of,
-    )
+    define_with(linker, module.imports(), defined, Kind::of)
 }
 
 /// Defines the host imports of a session input (docs/compiler/live-execution.md) in the
@@ -150,8 +129,7 @@ pub(crate) fn define_session(
     module: &hd_engine::Module,
     defined: &mut HashSet<(String, String)>,
 ) -> Result<(), String> {
-    let host = module.imports();
-    define_with(linker, host, module.is_native_mem(), defined, Kind::of)
+    define_with(linker, module.imports(), defined, Kind::of)
 }
 
 #[cfg(feature = "compiler")]
@@ -163,7 +141,6 @@ pub(crate) fn define_test(
     define_with(
         linker,
         module.imports(),
-        module.is_native_mem(),
         &mut HashSet::default(),
         |module, name| Kind::with_test(module, name, kind),
     )
@@ -172,7 +149,6 @@ pub(crate) fn define_test(
 fn define_with<'m>(
     linker: &mut Linker<Host>,
     imports: impl Iterator<Item = hd_engine::ImportType<'m>>,
-    native_mem: bool,
     defined: &mut HashSet<(String, String)>,
     kind_of: impl Fn(&str, &str) -> Option<Kind>,
 ) -> Result<(), String> {
@@ -188,13 +164,10 @@ fn define_with<'m>(
         let Some(kind) = kind_of(m, n) else {
             return Err(unsupported_message(m, n));
         };
-        if matches!(kind, Kind::Rt(super::kind::Rt::Heap)) {
-            continue;
-        }
         let Some(ty) = import.ty().func().cloned() else {
             return Err(format!("the import `{m}` `{n}` is not a function"));
         };
-        let results = result_types(kind, &ty, native_mem);
+        let results = result_types(kind, &ty);
         boundary::define(
             linker,
             defined,

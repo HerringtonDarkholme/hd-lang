@@ -6,7 +6,7 @@
 //! The companions of the contracts in `selfhost/src/bin/bindings_cases.hd` are
 //! compiled here (`hd_testkit::host_binding`), so a generator change that breaks
 //! the embedder API fails this test.
-use crate::support;
+use crate::guest::{Do, Guest, Import, ValType};
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -291,7 +291,11 @@ fn setup() -> HostSetup {
 #[test]
 fn instantiation_takes_the_registry_by_value() {
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let (wasm, _) = support::Program::new().finish(5);
+    let wasm = Guest {
+        status: 5,
+        ..Guest::default()
+    }
+    .file();
     let module = engine.load(&wasm).unwrap();
     let mut instance = engine
         .instantiate_with_bindings(
@@ -664,32 +668,31 @@ fn a_malformed_value_fails_the_call_with_the_js_hosts_message() {
     );
 }
 
-/// A module embedding the `Values` contract whose `hd.init` runs `body`
-/// over the imports `make`, `take` and `bad`, at indices 2, 3 and 4.
-fn values_module(body: &[wasm_encoder::Instruction<'static>]) -> Vec<u8> {
-    use wasm_encoder::ValType;
-    let mut p = support::Program::new();
-    assert_eq!(p.import("hd:pkg:values", "make", &[], &[ValType::I32]), 2);
-    assert_eq!(p.import("hd:pkg:values", "take", &[ValType::I32], &[]), 3);
-    assert_eq!(p.import("hd:pkg:values", "bad", &[], &[ValType::I32]), 4);
-    p.instructions(body);
-    let (mut wasm, _) = p.finish(0);
-    // The contract's custom section, which may follow every other one.
-    let mut payload = support::Enc(Vec::new())
-        .bytes(hd_host_abi::schema::SECTION.as_bytes())
-        .0;
-    payload.extend_from_slice(values::CONTRACT);
-    wasm.push(0);
-    wasm.extend_from_slice(&support::Enc(Vec::new()).bytes(&payload).0);
-    wasm
+/// A program embedding `contract` whose `hd.init` runs `init` over `imports`.
+fn program(contract: &[u8], imports: &[Import<'_>], init: &[Do]) -> Vec<u8> {
+    Guest {
+        imports,
+        init,
+        sections: &[(hd_host_abi::schema::SECTION, contract.to_vec())],
+        ..Guest::default()
+    }
+    .file()
 }
 
-fn run_values(
-    body: &[wasm_encoder::Instruction<'static>],
-    made: values::ValuesMakeResult,
-) -> (Outcome, String, Taken) {
+/// Runs `body` over the imports `make`, `take` and `bad`, by their numbers.
+fn run_values(body: &[Do], made: values::ValuesMakeResult) -> (Outcome, String, Taken) {
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine.load(&values_module(body)).unwrap();
+    let module = engine
+        .load(&program(
+            values::CONTRACT,
+            &[
+                ("hd:pkg:values", "make", &[], &[]),
+                ("hd:pkg:values", "take", &[ValType::I64, ValType::I64], &[]),
+                ("hd:pkg:values", "bad", &[], &[]),
+            ],
+            body,
+        ))
+        .unwrap();
     let taken = Taken::default();
     let bindings = values::Bindings::builder()
         .values(Codecs {
@@ -730,19 +733,16 @@ impl std::io::Write for Captured {
 
 #[test]
 fn a_generated_companion_answers_the_guest_through_the_engine() {
-    use wasm_encoder::Instruction as I;
-    // `make`'s result length is `take`'s argument length: the guest hands
-    // the provider's own encoded value back to it.
+    // The guest hands the provider's own encoded value back to it.
     let made = made(true);
-    let (outcome, error, taken) = run_values(&[I::Call(2), I::Call(3)], made.clone());
+    let (outcome, error, taken) = run_values(&[Do::Call(0), Do::Reply, Do::Call(1)], made.clone());
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
     assert_eq!(*taken.borrow(), fields_of(&made));
 }
 
 #[test]
 fn a_provider_value_failing_its_codec_is_a_host_contract_panic_naming_the_method() {
-    use wasm_encoder::Instruction as I;
-    let (outcome, error, _) = run_values(&[I::Call(4), I::Drop], made(false));
+    let (outcome, error, _) = run_values(&[Do::Call(2)], made(false));
     assert!(matches!(outcome, Outcome::Panic { .. }));
     assert!(
         error.starts_with(
@@ -816,26 +816,23 @@ impl handles::File for OpenFile {
     }
 }
 
-/// Runs `body` over `pair`, `$release`, `size`, `dup` and `bad`, at
-/// indices 2 to 6, and reports the outcome, standard error, and the
+/// Runs `body` over `pair`, `$release`, `size`, `dup` and `bad`, by their
+/// numbers, and reports the outcome, standard error, and the
 /// object's drops and calls while the instance is still open and after
 /// it is dropped.
-fn run_handles(body: &[wasm_encoder::Instruction<'static>]) -> (Outcome, String, [usize; 3]) {
-    use wasm_encoder::ValType::I32;
-    let mut p = support::Program::new();
-    assert_eq!(p.import("hd:pkg:files", "pair", &[], &[I32]), 2);
-    assert_eq!(p.import("hd:pkg:file", "$release", &[I32], &[]), 3);
-    assert_eq!(p.import("hd:pkg:file", "size", &[I32], &[I32]), 4);
-    assert_eq!(p.import("hd:pkg:file", "dup", &[I32], &[I32]), 5);
-    assert_eq!(p.import("hd:pkg:files", "bad", &[], &[I32]), 6);
-    p.instructions(body);
-    let (mut wasm, _) = p.finish(0);
-    let mut payload = support::Enc(Vec::new())
-        .bytes(hd_host_abi::schema::SECTION.as_bytes())
-        .0;
-    payload.extend_from_slice(handles::CONTRACT);
-    wasm.push(0);
-    wasm.extend_from_slice(&support::Enc(Vec::new()).bytes(&payload).0);
+fn run_handles(body: &[Do]) -> (Outcome, String, [usize; 3]) {
+    let handle = &[ValType::I32];
+    let wasm = program(
+        handles::CONTRACT,
+        &[
+            ("hd:pkg:files", "pair", &[], &[]),
+            ("hd:pkg:file", "$release", handle, &[]),
+            ("hd:pkg:file", "size", handle, &[]),
+            ("hd:pkg:file", "dup", handle, &[]),
+            ("hd:pkg:files", "bad", &[], &[]),
+        ],
+        body,
+    );
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
     let module = engine.load(&wasm).unwrap();
     let disk = Rc::<Disk>::default();
@@ -862,26 +859,22 @@ fn run_handles(body: &[wasm_encoder::Instruction<'static>]) -> (Outcome, String,
 
 #[test]
 fn a_generated_companion_keeps_returned_handles_until_their_last_release() {
-    use wasm_encoder::Instruction as I;
     // `pair` issues 1 and 2 for one object, `dup` on 2 issues 3 through
     // the `File` dispatch; the object drops at the last release, with no
     // method call.
     let calls = [
-        I::Call(2),
-        I::Drop,
-        I::I32Const(1),
-        I::Call(4),
-        I::Drop,
-        I::I32Const(2),
-        I::Call(5),
-        I::Drop,
-        I::I32Const(2),
-        I::Call(3),
-        I::I32Const(1),
-        I::Call(3),
+        Do::Call(0),
+        Do::I32(1),
+        Do::Call(2),
+        Do::I32(2),
+        Do::Call(3),
+        Do::I32(2),
+        Do::Call(1),
+        Do::I32(1),
+        Do::Call(1),
     ];
     let mut all = calls.to_vec();
-    all.extend([I::I32Const(3), I::Call(3)]);
+    all.extend([Do::I32(3), Do::Call(1)]);
     let (outcome, error, seen) = run_handles(&all);
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
     assert_eq!(seen, [1, 1, 2], "dropped at the last release");
@@ -893,8 +886,7 @@ fn a_generated_companion_keeps_returned_handles_until_their_last_release() {
 
 #[test]
 fn a_handle_in_a_result_that_fails_its_codec_is_released_at_once() {
-    use wasm_encoder::Instruction as I;
-    let (outcome, error, seen) = run_handles(&[I::Call(6), I::Drop]);
+    let (outcome, error, seen) = run_handles(&[Do::Call(4)]);
     assert!(matches!(outcome, Outcome::Panic { .. }));
     assert!(
         error.starts_with(

@@ -16,13 +16,12 @@
 //! Lua's `lua_yieldk` leaves C the same way.
 #![allow(unsafe_code)]
 
-pub use crate::arch::{call_host, call_host_native, switch_to};
+pub use crate::arch::{call_host, switch_to};
 use crate::arch::{first, switch};
 use crate::os::Running;
 
 /// What compiled code and its host tell each other. Compiled code finds it by
-/// `layout::ACTIVATION` (or `vmctx::ACTIVATION` in native-pointer mode), and
-/// `os/trap.c` has its own declaration of it.
+/// `vmctx::ACTIVATION`, and `os/trap.c` has its own declaration of it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Activation {
@@ -94,7 +93,7 @@ pub const RETURNED: u32 = 0;
 pub const CALLS: u32 = 1;
 
 /// Runs `entry(callee, buffer)` on the stack that ends at `stack`, a multiple of
-/// 16, for the memory or the [`crate::VmCtx`] at `context`, and says how it left.
+/// 16, for the [`crate::VmCtx`] at `context`, and says how it left.
 ///
 /// Part of its caller, as [`resume`] is.
 ///

@@ -4,6 +4,7 @@
 //! move a test clock; these check the host serves what it computes
 //! (`cli.resume.time.monotonic`, `cli.resume.time-limit.live`).
 
+use crate::guest::{Do, Guest, ValType};
 use std::time::Duration;
 
 use hd_run::Outcome;
@@ -72,57 +73,28 @@ fn a_resumes_time_limit_counts_from_the_end_of_its_replay() {
     assert!(second.err.contains("panic: time-limit"), "{}", second.err);
 }
 
-/// A real Wasm start executes before the runtime wraps the instance in its
-/// durable engine. The scalar start import checks the host deadline without
-/// needing the exchange buffer, which is attached after instantiation.
+/// A program's start runs before the runtime wraps the instance in its durable
+/// engine. The import that it calls checks the host's deadline and needs no reply.
 fn start_before_live_call() -> Vec<u8> {
-    use wasm_encoder::{
-        CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection,
-        ImportSection, Instruction as I, Module, StartSection, TypeSection, ValType,
-    };
-    let mut types = TypeSection::new();
-    types.ty().function([], [ValType::I32]);
-    types
-        .ty()
-        .function([ValType::I64], [ValType::I32, ValType::I32]);
-    types.ty().function([], []);
-    types.ty().function([ValType::I32], [ValType::I32]);
-    types.ty().function([], [ValType::I64]);
-    let mut imports = ImportSection::new();
-    imports.import("hd:rt", "path_is_windows", EntityType::Function(0));
-    imports.import("hd:Clock", "sleep.start", EntityType::Function(1));
-    imports.import("hd:rt", "hash_seed", EntityType::Function(4));
-    let mut functions = FunctionSection::new();
-    functions.function(2).function(2).function(3);
-    let mut exports = ExportSection::new();
-    exports.export("hd.init", ExportKind::Func, 4);
-    exports.export("hd.poll", ExportKind::Func, 5);
-    let mut start = Function::new([]);
-    start
-        .instruction(&I::Call(0))
-        .instruction(&I::Drop)
-        .instruction(&I::End);
-    let mut init = Function::new([]);
-    init.instruction(&I::Call(2))
-        .instruction(&I::Drop)
-        .instruction(&I::I64Const(0))
-        .instruction(&I::Call(1))
-        .instruction(&I::Drop)
-        .instruction(&I::Drop)
-        .instruction(&I::End);
-    let mut poll = Function::new([]);
-    poll.instruction(&I::I32Const(0)).instruction(&I::End);
-    let mut code = CodeSection::new();
-    code.function(&start).function(&init).function(&poll);
-    let mut module = Module::new();
-    module
-        .section(&types)
-        .section(&imports)
-        .section(&functions)
-        .section(&exports)
-        .section(&StartSection { function_index: 3 })
-        .section(&code);
-    module.finish()
+    let (i32, i64) = (ValType::I32, ValType::I64);
+    Guest {
+        imports: &[
+            ("hd:rt", "path_is_windows", &[], &[i32]),
+            ("hd:Clock", "sleep.start", &[i64], &[i32, i32]),
+            ("hd:rt", "hash_seed", &[], &[i64]),
+        ],
+        start: Some(&[Do::Call(0), Do::Drop]),
+        init: &[
+            Do::Call(2),
+            Do::Drop,
+            Do::At(0),
+            Do::Call(1),
+            Do::Drop,
+            Do::Drop,
+        ],
+        ..Guest::default()
+    }
+    .file()
 }
 
 /// A scalar fact needs no probe.
@@ -135,8 +107,8 @@ impl Probe for NoProbe {
 }
 
 #[test]
-fn a_resumed_deadline_is_unarmed_during_wasm_instantiation() {
-    // A completed scalar fact keeps a real replay pending through Wasm
+fn a_resumed_deadline_is_unarmed_during_instantiation() {
+    // A completed scalar fact keeps a real replay pending through
     // instantiation. It has no unfinished call or repair that could consume
     // the row: only hd.init's hash_seed import can finish this replay.
     let recorded = fresh(usize::MAX, false);

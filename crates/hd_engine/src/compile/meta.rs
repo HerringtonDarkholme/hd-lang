@@ -1,10 +1,8 @@
 //! What the compiler and an instance read of a program besides its code.
 
-use std::ops::Range;
-
 use super::program::{self, C_MODULE, Program, cut};
 use crate::rodata::{Fixup, FixupTarget, Shape};
-use crate::types::{ExternType, FuncType, GlobalType, MemoryType, TableType, ValType};
+use crate::types::{ExternType, FuncType, GlobalType, TableType, ValType};
 use crate::{Error, Result};
 
 /// A constant expression of a global or a segment.
@@ -15,7 +13,7 @@ pub enum Step {
     F32(u32),
     F64(u64),
     V128(u128),
-    /// Byte offset into the instance's `.rodata` mapping (native OS-memory).
+    /// So many bytes into the instance's static data.
     Rodata(u32),
     Global(u32),
     I32Add,
@@ -46,7 +44,6 @@ pub struct Import {
 pub enum Extern {
     Func(u32),
     Table(u32),
-    Memory(u32),
     Global(u32),
 }
 
@@ -57,13 +54,7 @@ pub struct Element {
     pub items: Vec<Option<(u32, u32)>>,
 }
 
-pub struct Data {
-    /// The memory and where in it, or none for a segment that waits.
-    pub active: Option<(u32, Constant)>,
-    pub bytes: Range<usize>,
-}
-
-/// The load-time fixups of the static data of `program`, for the system's memory.
+/// The load-time fixups of the static data of `program`.
 pub fn fixups(program: Program<'_>) -> Result<impl Iterator<Item = Fixup>> {
     let rows = program.rows(program::DATA)?;
     Ok(rows.filter_map(|[kind, offset, to]| {
@@ -93,25 +84,20 @@ pub struct Meta {
     /// The length of the table that only typed code calls through, whose calls
     /// do not look what is there. The program has no other then.
     pub typed: Option<u32>,
-    pub memories: Vec<MemoryType>,
     pub globals: Vec<GlobalType>,
     pub imported_funcs: u32,
     pub imported_tables: u32,
-    pub imported_memories: u32,
     pub imported_globals: u32,
     /// How each global starts that is not an import.
     pub starts: Vec<Constant>,
     pub exports: Vec<(String, Extern)>,
     pub elements: Vec<Element>,
-    pub data: Vec<Data>,
     /// The place in `known` of the function that runs first.
     pub start: Option<u32>,
-    /// Whether this program uses direct 64-bit native OS pointers (`hdp2`).
-    pub native_mem: bool,
     /// Load-time 64-bit pointer fixups inside `.rodata` of a module that no linked
     /// program describes: [`fixups`] has those of one.
     pub rodata_fixups: Box<[Fixup]>,
-    /// How the static data lies in memory (`hdp2`).
+    /// How the static data lies in memory.
     pub rodata: Shape,
 }
 
@@ -177,7 +163,7 @@ const CHANGES: u32 = 0x100;
 /// In place of an operation, for a value of other than one step.
 const STEPPED: u32 = 0;
 
-/// The flags of a table and a memory.
+/// The flags of a table.
 const BOUNDED: u32 = 1;
 const SHARED: u32 = 2;
 const WIDE: u32 = 4;
@@ -185,16 +171,11 @@ const WIDE: u32 = 4;
 /// (`selfhost/src/low/program.hd`).
 const TYPED: u32 = 8;
 
-/// The least and the most of a table or a memory.
+/// The least and the most of a table.
 fn limits([flags, least, high, most, most_high]: [u32; 5]) -> (u64, Option<u64>) {
     let most = u64::from(most) | u64::from(most_high) << 32;
     let least = u64::from(least) | u64::from(high) << 32;
     (least, (flags & BOUNDED != 0).then_some(most))
-}
-
-fn memory(row: [u32; 5]) -> MemoryType {
-    let (least, most) = limits(row);
-    MemoryType::of(least, most, row[0] & WIDE != 0, row[0] & SHARED != 0)
 }
 
 fn table(row: [u32; 5]) -> Result<TableType> {
@@ -209,7 +190,6 @@ fn place(kind: u32, index: u32) -> Result<Extern> {
     Ok(match kind {
         0 => Extern::Func(index),
         1 => Extern::Table(index),
-        2 => Extern::Memory(index),
         3 => Extern::Global(index),
         _ => return Err(cut()),
     })
@@ -229,7 +209,6 @@ impl Meta {
     pub fn read(program: Program<'_>) -> Result<Meta> {
         let mut m = Meta {
             functions: program.functions()?,
-            native_mem: program.is_native_mem(),
             ..Meta::default()
         };
         for [function, at, params, results] in program.rows(program::KNOWN)? {
@@ -249,9 +228,8 @@ impl Meta {
             let module = program.text(module, module_size)?;
             let name = program.text(name, name_size)?;
             if module == C_MODULE {
-                // No host's function has a number below one of these, and a program in
-                // a linear memory has no address to give C.
-                if !m.native_mem || !m.imports.is_empty() || !matches!(ty, Extern::Func(_)) {
+                // No host's function has a number below one of these.
+                if !m.imports.is_empty() || !matches!(ty, Extern::Func(_)) {
                     return Err(cut());
                 }
                 let (symbol, _) = name.split_once('/').unwrap_or((name, ""));
@@ -264,16 +242,10 @@ impl Meta {
                 ty,
             });
         }
-        [
-            m.imported_funcs,
-            m.imported_tables,
-            m.imported_memories,
-            m.imported_globals,
-        ] = imported;
+        [m.imported_funcs, m.imported_tables, _, m.imported_globals] = imported;
         let tables = program.rows(program::TABLES)?;
         let tables = tables.collect::<Vec<_>>();
         m.tables = tables.iter().copied().map(table).collect::<Result<_>>()?;
-        m.memories = program.rows(program::MEMORIES)?.map(memory).collect();
         let steps = program.rows(program::STEPS)?.collect::<Vec<_>>();
         for [head, first, second] in program.rows(program::GLOBALS)? {
             let changes = head & CHANGES != 0;
@@ -313,55 +285,32 @@ impl Meta {
                 bad("a table that no call looks into is not the program's own and full")
             })?);
         }
-        if m.native_mem {
-            let mut parts = Vec::new();
-            for [kind, a, b] in program.rows(program::DATA)? {
-                match kind {
-                    // A start takes them from the image ([`fixups`]): one of
-                    // a megabyte has thousands.
-                    0 | 1 => {}
-                    2 => (m.rodata.writable, m.rodata.size) = (a, b),
-                    3 => parts.push((a, b)),
-                    _ => return Err(cut()),
-                }
-            }
-            m.rodata.parts = parts.into_boxed_slice();
-        } else {
-            let bytes = program.place(program::BYTES)?;
-            for [head, memory, first, second, at, size] in program.rows(program::DATA)? {
-                program.slice(program::BYTES, at, size)?;
-                let at = bytes.start + at as usize;
-                m.data.push(Data {
-                    active: match head & 1 {
-                        0 => None,
-                        _ => Some((memory, constant(head, first, second, &steps)?)),
-                    },
-                    bytes: at..at + size as usize,
-                });
+        let mut parts = Vec::new();
+        for [kind, a, b] in program.rows(program::DATA)? {
+            match kind {
+                // A start takes them from the image ([`fixups`]): one of a megabyte
+                // has thousands.
+                0 | 1 => {}
+                2 => (m.rodata.writable, m.rodata.size) = (a, b),
+                3 => parts.push((a, b)),
+                _ => return Err(cut()),
             }
         }
+        m.rodata.parts = parts.into_boxed_slice();
         Ok(m)
     }
 
-    /// Whether an instance has the memory of another in its store. Then it has a
-    /// part of its own, as they share the heap's address. A shared memory has
-    /// another address in each store (`memory.rs`).
-    ///
-    /// Without a memory it is one that has another's table: each calls functions
-    /// of the other through that, which find their context where the caller's is.
+    /// Whether an instance has a part of another's context in its store: one that has
+    /// that one's table. Each calls functions of the other through it, which find
+    /// their context where the caller's is.
     pub fn is_beside(&self) -> bool {
-        if self.native_mem {
-            return self.imported_tables > 0;
-        }
-        self.memories[..self.imported_memories as usize]
-            .iter()
-            .any(|memory| !memory.is_shared())
+        self.imported_tables > 0
     }
 
     /// The length of the program's table if it can be one whose calls do not look
     /// what is there: the only one, not an import or an export, as long as it may
     /// be, and with a function in each place from the start. The program is its
-    /// store's first, as the table is below that one's part.
+    /// store's first, as the table is in that one's context.
     ///
     /// cost: one step a place.
     fn typed_table(&self) -> Option<u32> {
@@ -406,7 +355,6 @@ impl Meta {
         match place {
             Extern::Func(f) => ExternType::Func(self.signature(f).clone()),
             Extern::Table(t) => ExternType::Table(self.tables[t as usize].clone()),
-            Extern::Memory(k) => ExternType::Memory(self.memories[k as usize].clone()),
             Extern::Global(g) => ExternType::Global(self.globals[g as usize].clone()),
         }
     }

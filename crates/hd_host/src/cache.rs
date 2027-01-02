@@ -133,7 +133,6 @@ fn build_shared(config: &EngineConfig) -> Result<Arc<Shared>, String> {
 pub(crate) fn ondemand(config: &EngineConfig) -> Result<Arc<Shared>, String> {
     if !config.profiler
         && config.compilation_jobs == 1
-        && !config.linked
         && config.max_wasm_stack == EngineConfig::default().max_wasm_stack
     {
         static FAST: [OnceLock<Result<Arc<Shared>, String>>; 4] = [

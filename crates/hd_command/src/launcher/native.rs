@@ -311,8 +311,8 @@ mod tests {
         let host = include_str!("../../../../selfhost/src/host.hd");
         let of = Wanted {
             files: &[("src/main.hd", main), ("src/host.hd", host)],
-            // Its image is made of a module for V8, as that of `hd` itself is.
-            build: "release",
+            build: "release native",
+            wasm_target: "native",
             hosts: &["host.Compiler", "host.Launcher", "host.Page"],
             ..Wanted::default()
         };

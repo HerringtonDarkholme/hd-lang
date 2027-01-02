@@ -7,16 +7,16 @@
 //! (`host/boundary.rs`). The library is `c_pointers/lib.rs`, built inside
 //! the test.
 
+use std::sync::atomic::{AtomicI64, Ordering};
+
 use hd_host::internals::Shared;
 use hd_host::native::c::Library;
 use hd_host::{EngineConfig, HostIo};
 use hd_host_abi::c::{Method as CMethod, Num, Param, Ret, Table};
 use hd_host_abi::schema::{Contract, Interface, Method, Value};
 use hd_run::{Grants, HostSetup, Limits, Outcome};
-use wasm_encoder::{
-    CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
-    Instruction as I, MemorySection, MemoryType, Module as Wasm, TypeSection, ValType,
-};
+
+use crate::guest::{Do, Guest, ValType};
 
 const CELL: &str = "hd:pkg:cell";
 
@@ -82,59 +82,23 @@ fn table() -> Table {
     }
 }
 
-/// A module importing `bump(i32) -> i32` and `sum(i32, i32) -> i32`, whose
-/// `hd.init` runs `init` and whose `hd.poll` is done at once.
-fn module(init: &[I<'_>]) -> Vec<u8> {
-    let mut types = TypeSection::new();
-    types.ty().function([ValType::I32], [ValType::I32]);
-    types
-        .ty()
-        .function([ValType::I32, ValType::I32], [ValType::I32]);
-    types.ty().function([], []);
-    types.ty().function([ValType::I32], [ValType::I32]);
-    let mut imports = ImportSection::new();
-    imports.import(CELL, "bump", EntityType::Function(0));
-    imports.import(CELL, "sum", EntityType::Function(1));
-    let mut functions = FunctionSection::new();
-    functions.function(2).function(3);
-    let mut memory = MemorySection::new();
-    memory.memory(MemoryType {
-        minimum: 1,
-        maximum: None,
-        memory64: false,
-        shared: false,
-        page_size_log2: None,
-    });
-    let mut exports = ExportSection::new();
-    exports.export("hd.x", ExportKind::Memory, 0);
-    exports.export("hd.heap", ExportKind::Memory, 0);
-    exports.export("hd.init", ExportKind::Func, 2);
-    exports.export("hd.poll", ExportKind::Func, 3);
-    let mut body = Function::new([]);
-    for instruction in init {
-        body.instruction(instruction);
+/// A program importing `bump(&mut i64) -> i32` and `sum(&List[f64]) -> i32`, whose
+/// `hd.init` runs `init`.
+fn module(init: &[Do]) -> Vec<u8> {
+    let (one, address) = (&[ValType::I32], ValType::I64);
+    Guest {
+        imports: &[
+            (CELL, "bump", &[address], one),
+            (CELL, "sum", &[address, address], one),
+        ],
+        init,
+        sections: &[
+            (hd_host_abi::schema::SECTION, contract().encode()),
+            (hd_host_abi::c::SECTION, hd_host_abi::c::encode(&[table()])),
+        ],
+        ..Guest::default()
     }
-    body.instruction(&I::End);
-    let mut poll = Function::new([]);
-    poll.instruction(&I::I32Const(0)).instruction(&I::End);
-    let mut code = CodeSection::new();
-    code.function(&body).function(&poll);
-    let mut wasm = Wasm::new();
-    wasm.section(&types)
-        .section(&imports)
-        .section(&functions)
-        .section(&memory)
-        .section(&exports)
-        .section(&code);
-    wasm.section(&wasm_encoder::CustomSection {
-        name: hd_host_abi::schema::SECTION.into(),
-        data: contract().encode().into(),
-    });
-    wasm.section(&wasm_encoder::CustomSection {
-        name: hd_host_abi::c::SECTION.into(),
-        data: hd_host_abi::c::encode(&[table()]).into(),
-    });
-    wasm.finish()
+    .file()
 }
 
 /// The library, built into the test's own folder `folder`, so each test
@@ -183,7 +147,7 @@ fn calls(held: &libloading::Library) -> u32 {
 
 /// Runs `init` with the library bound: its outcome and standard error.
 #[allow(unsafe_code)]
-fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
+fn run(library: &Library, init: &[Do]) -> (Outcome, String) {
     let err = Shared::default();
     let io = HostIo {
         out: Box::new(Shared::default()),
@@ -215,12 +179,14 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
 fn a_misaligned_pointer_argument_fails_the_call_and_runs_no_slot() {
     let (held, library) = library("c-pointers");
     let message = "panic: host-contract: package host: misaligned C pointer argument";
-    // `&mut i64` at 4, and `&List[f64]` of one element at 12.
-    let cases: [(&str, &[I<'_>]); 2] = [
-        ("&mut i64", &[I::I32Const(4), I::Call(0), I::Drop]),
+    // Numbers of the program, and addresses 4 past a multiple of 8.
+    let numbers = Box::leak(Box::new([0i64; 4]));
+    let at = numbers.as_mut_ptr() as usize;
+    let cases: [(&str, &[Do]); 2] = [
+        ("&mut i64", &[Do::At(at + 4), Do::Call(0), Do::Drop]),
         (
             "&List[f64]",
-            &[I::I32Const(12), I::I32Const(1), I::Call(1), I::Drop],
+            &[Do::At(at + 12), Do::At(1), Do::Call(1), Do::Drop],
         ),
     ];
     for (case, body) in cases {
@@ -233,13 +199,13 @@ fn a_misaligned_pointer_argument_fails_the_call_and_runs_no_slot() {
     let (outcome, error) = run(
         &library,
         &[
-            I::I32Const(8),
-            I::Call(0),
-            I::Drop,
-            I::I32Const(16),
-            I::I32Const(1),
-            I::Call(1),
-            I::Drop,
+            Do::At(at + 8),
+            Do::Call(0),
+            Do::Drop,
+            Do::At(at + 16),
+            Do::At(1),
+            Do::Call(1),
+            Do::Drop,
         ],
     );
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
@@ -336,7 +302,7 @@ impl hd_run::durable::Stage for Replay {
 }
 
 /// Runs `init` with the library bound, wrapped in `engine`.
-fn run_wrapped(library: &Library, init: &[I<'_>], engine: &hd_host::Wrapped) -> (Outcome, String) {
+fn run_wrapped(library: &Library, init: &[Do], engine: &hd_host::Wrapped) -> (Outcome, String) {
     let err = Shared::default();
     let io = HostIo {
         out: Box::new(Shared::default()),
@@ -364,57 +330,54 @@ fn run_wrapped(library: &Library, init: &[I<'_>], engine: &hd_host::Wrapped) -> 
     (outcome, String::from_utf8(err.take()).unwrap())
 }
 
-/// Stores `value` at 8, then `bump(8)` and `sum(8, 1)`: `sum` reads what
-/// `bump` left.
-fn bump_then_sum(value: i64) -> Vec<I<'static>> {
-    let at = wasm_encoder::MemArg {
-        offset: 0,
-        align: 3,
-        memory_index: 0,
-    };
-    vec![
-        I::I32Const(8),
-        I::I64Const(value),
-        I::I64Store(at),
-        I::I32Const(8),
-        I::Call(0),
-        I::Drop,
-        I::I32Const(8),
-        I::I32Const(1),
-        I::Call(1),
-        I::Drop,
+/// `bump` of the number at `at`, then `sum` of it, which reads what `bump` left.
+fn bump_then_sum(at: usize) -> [Do; 7] {
+    [
+        Do::At(at),
+        Do::Call(0),
+        Do::Drop,
+        Do::At(at),
+        Do::At(1),
+        Do::Call(1),
+        Do::Drop,
     ]
 }
 
 #[test]
 fn a_c_calls_references_are_its_request_and_its_out_buffer_its_reply() {
     let (held, library) = library("c-pointers-durable");
+    let cell = Box::leak(Box::new(AtomicI64::new(0)));
+    let run = |value: i64, engine: &hd_host::Wrapped| {
+        cell.store(value, Ordering::SeqCst);
+        run_wrapped(&library, &bump_then_sum(cell.as_ptr() as usize), engine)
+    };
     let replay = std::sync::Arc::new(std::sync::Mutex::new(ReplayState::default()));
     let engine: hd_host::Wrapped =
         hd_run::durable::Pipe::new(Box::new(Replay(std::sync::Arc::clone(&replay)))).into_shared();
-    let (outcome, error) = run_wrapped(&library, &bump_then_sum(41), &engine);
+    let (outcome, error) = run(41, &engine);
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
     assert_eq!(calls(&held), 2);
     let bytes = |v: i64| v.to_le_bytes().to_vec();
     {
         let replay = replay.lock().unwrap();
-        // `bump`: the offset, then the `&mut i64`'s bytes before the call;
-        // its reply is the result 0, then the bytes after it.
-        assert_eq!(replay.record[0].0, [vec![8], bytes(41)].concat());
+        // `bump`: 0 for the address, which another run has elsewhere, then the
+        // `&mut i64`'s bytes before the call; its reply is the result 0, then
+        // the bytes after it.
+        assert_eq!(replay.record[0].0, [vec![0], bytes(41)].concat());
         assert_eq!(replay.record[0].1, [vec![0], bytes(42)].concat());
-        // `sum`: the offset and count, then the list's bytes.
-        assert_eq!(replay.record[1].0, [vec![8, 1], bytes(42)].concat());
+        // `sum`: 0 and the count, then the list's bytes.
+        assert_eq!(replay.record[1].0, [vec![0, 1], bytes(42)].concat());
     }
     // Served, `bump` writes 42 back without its slot running: `sum`'s
     // request reads it.
     replay.lock().unwrap().serving = Some(0);
-    let (outcome, error) = run_wrapped(&library, &bump_then_sum(41), &engine);
+    let (outcome, error) = run(41, &engine);
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
     assert_eq!(calls(&held), 2, "no slot ran");
     assert!(!replay.lock().unwrap().diverged);
     // A changed in-buffer is another request.
     replay.lock().unwrap().serving = Some(0);
-    let (outcome, error) = run_wrapped(&library, &bump_then_sum(40), &engine);
+    let (outcome, error) = run(40, &engine);
     assert!(matches!(outcome, Outcome::Panic { .. }));
     assert!(
         error.starts_with("panic: durable-unsupported: diverged at `bump`"),

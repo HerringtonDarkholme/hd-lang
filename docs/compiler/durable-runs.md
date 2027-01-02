@@ -117,7 +117,7 @@ a temporary directory beside its final name, syncs its files and then the
 directory, renames it into place, and syncs `.hd/runs` and each ancestor it
 created. On Unix the directory is mode 0700 and its files 0600. It holds:
 
-- `program.wasm`, the exact bytes that run;
+- `program.native`, the exact bytes that run;
 - `run.json`: the journal format, the host ABI, the provider identities,
   the profile, engine, grant, limits, arguments, working directory and the
   run's origin time. Any hd that reads that journal format, serves that ABI and

@@ -441,7 +441,6 @@ dependencies = [
  "serde",
  "syn 3.0.10",
  "tokio",
- "wasmparser 0.261.0",
 ]
 
 [[package]]
@@ -495,13 +494,11 @@ version = "0.0.17"
 dependencies = [
  "cc",
  "hd_base",
- "hd_testkit",
  "libc",
  "rustix",
  "rustls",
  "tempfile",
  "wasm-encoder 0.261.0",
- "wasmparser 0.261.0",
  "webpki-roots",
  "windows-sys 0.61.2",
 ]

@@ -19,7 +19,7 @@ use pkg.link.origin_map.reason_text
 use pkg.link.origins.{count_note, source_origin}
 use pkg.low.func as low
 use pkg.low.func.{TAIL, Ty}
-use pkg.low.stored.{closed, opened}
+use pkg.low.stored.{restored, stored}
 use pkg.wasm_opt.ins.{
     arg,
     call_anchor,
@@ -154,7 +154,7 @@ fn instrument_low(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mu
     let next = next
     let .Some(.Low(packed)) = &f.packed else:
         return next
-    let (c, stack) = opened(packed)
+    c := restored(packed, 0)
     names := names(&f.body)
     generated := f.origin_item.is_none()
     let mut h = Hooked {
@@ -246,7 +246,7 @@ fn instrument_low(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mu
     f.body = h.body
     if !f.low_origins.is_empty():
         f.low_origins = origins
-    f.packed = .Some(.Low(closed(&h.out, stack)))
+    f.packed = .Some(.Low(stored(&h.out)))
     next
 
 fn instrument(f: &mut Func, l: &Linker, calls: &Calls, next: u32, sites: &mut Out) -> u32:
@@ -392,12 +392,12 @@ tests:
     # past its parameter's address and which names `body`, once hooked: each
     # instruction with its operands, and a call with whom it calls.
     fn low_hooked(item: string?, body: List[Ins], write: fn(&mut low.Func, u32) -> void) -> string:
-        let mut c = low.Func { params: [.I32] }
-        _ := c.block()
-        _ := c.add(.Param, .Some(.I32), &[], imm=0)
-        at := c.add(.Heap, .Some(.Ptr), &[])
-        write(&mut c, at)
-        _ := c.add(.Return, .None, &[])
+        let mut of = low.Func { params: [.I32] }
+        _ := of.block()
+        _ := of.add(.Param, .Some(.I32), &[], imm=0)
+        at := of.add(.Heap, .Some(.Ptr), &[])
+        write(&mut of, at)
+        _ := of.add(.Return, .None, &[])
         let mut l = made(
             &[(0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, ""), (0, 0, "")],
         )
@@ -406,14 +406,14 @@ tests:
             Func {
                 origin_item: item,
                 body,
-                low_origins: [for k in 0..c.op.len() => .Some(u32(k))],
-                packed: .Some(.Low(closed(&c, 0))),
+                low_origins: [for k in 0..of.op.len() => .Some(u32(k))],
+                packed: .Some(.Low(stored(&of))),
             },
         )
         _ := run(&mut l, &hooks())
         let .Some(f) = &l.m.funcs[0] else:
             return "gone"
-        let (c, _) = opened(f.packed.as_ref().unwrap().bytes())
+        c := restored(f.packed.as_ref().unwrap().bytes(), 0)
         assert_equal(c.verify(), .None)
         assert_equal(f.low_origins.len(), c.op.len())
         named := names(&f.body)

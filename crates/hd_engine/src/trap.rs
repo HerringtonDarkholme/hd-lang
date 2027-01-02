@@ -10,15 +10,13 @@ use std::fmt;
 
 use crate::code::module_at;
 use crate::compile::meta::Extern;
-use crate::layout::{REQUEST, Request, TRAPS};
-use crate::store::{ContextBacking, Core};
+use crate::store::Core;
 use crate::switch::{Activation, CALLS, Fault, RETURNED, enter, resume};
+use crate::vmctx::GO_ON;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Trap {
-    /// The first few are in pairs that code picks one of by a condition
-    /// (`compile/func.rs`).
     IndirectCallToNull,
     BadSignature,
     IntegerOverflow,
@@ -85,12 +83,6 @@ impl Trap {
     }
 }
 
-/// What the system said of a fault: `os/trap.c` and `lib/std/rt/trap.hd` have the
-/// same numbers. Another, 2, is of an access of memory.
-const ILLEGAL: u64 = 0;
-pub(crate) const DIVIDE: u64 = 1;
-const STACK: u64 = 3;
-
 /// The function of a native program, std's, that says which trap a fault is.
 const ON_TRAP: &str = "hd.trap";
 
@@ -99,32 +91,24 @@ const ON_TRAP: &str = "hd.trap";
 pub(crate) const ROOM: usize = 16 << 10;
 
 impl Core {
-    /// Which trap the code left by that [`crate::switch::enter`] ran with `context`.
+    /// Which trap the code left by that [`crate::switch::enter`] ran.
     ///
     /// Cost: O(log n) in the traps of the module that stopped, and the instances of
     /// the store to find [`ON_TRAP`].
-    pub(crate) fn trapped(&mut self, context: *const u8) -> Trap {
+    pub(crate) fn trapped(&mut self) -> Trap {
         let asked = self.instances.iter().find_map(|data| {
-            let ContextBacking::VmCtx(own) = data.backing else {
+            let Extern::Func(known) = data.module.export(ON_TRAP)? else {
                 return None;
             };
-            match data.module.export(ON_TRAP)? {
-                Extern::Func(known) => Some((data.module.clone(), known, own)),
-                _ => None,
-            }
+            let context = self.vmctxs[data.context as usize].as_ptr();
+            Some((data.module.0.entry(known), context))
         });
-        let code = match asked {
-            Some((module, known, own)) => {
-                let (entry, callee) = module.0.entry(known);
-                let context = self.vmctxs[own as usize].as_ptr();
-                self.ask(entry, callee, context)
-            }
-            None => {
-                // SAFETY: the fault is of this store's code, which it keeps.
-                unsafe { in_linear_memory(&self.activation, context as usize) }
-            }
-        };
-        Trap::from_code(code).unwrap_or(Trap::MemoryOutOfBounds)
+        // The link gives each program one, but not what Rust made by hand.
+        asked
+            .and_then(|((entry, callee), context)| {
+                Trap::from_code(self.ask(entry, callee, context))
+            })
+            .unwrap_or(Trap::MemoryOutOfBounds)
     }
 
     /// Runs std's `on_trap` on the fault of the activation, whose code does not go on.
@@ -166,7 +150,7 @@ impl Core {
             );
             // It calls no host function: this is the program's deadline, which passed
             // and which the program does not go on to meet.
-            while left == CALLS && (*activation).number == REQUEST + Request::Epoch as u64 {
+            while left == CALLS && (*activation).number == GO_ON {
                 (*activation).buffer.write(0);
                 left = resume(activation);
             }
@@ -180,30 +164,6 @@ impl Core {
             }
         }
     }
-}
-
-/// The trap of a fault in code for a linear memory at `heap`. Its compiler is no
-/// hd program, and its code names the trap: by the address that it writes to
-/// (`layout::TRAPS`), or by the instruction.
-///
-/// # Safety
-/// The code that stopped is still mapped.
-unsafe fn in_linear_memory(activation: &Activation, heap: usize) -> u64 {
-    let fault = &activation.fault;
-    match fault.kind {
-        // SAFETY: the caller's promise.
-        ILLEGAL | DIVIDE => return unsafe { crate::arch::named_trap(fault) },
-        STACK => return Trap::StackOverflow as u64,
-        _ => {}
-    }
-    let from = fault.address.wrapping_sub(heap).cast_signed() as i64 - TRAPS;
-    if (0..256 * 16).contains(&from) {
-        return from.cast_unsigned() / 16;
-    }
-    if (activation.low..activation.high).contains(&fault.address) {
-        return Trap::StackOverflow as u64;
-    }
-    Trap::MemoryOutOfBounds as u64
 }
 
 impl fmt::Display for Trap {

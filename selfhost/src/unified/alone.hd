@@ -86,6 +86,19 @@ impl[T] OnceLock[T]:
         *cell = .Some(value)
         .Ok(())
 
+pub struct Crew:
+    pass
+
+impl Crew:
+    pub fn new() -> Crew:
+        Crew {}
+
+    pub fn start(&self, _code: fn() -> void) -> void:
+        panic("a compiler with one thread starts no other")
+
+    pub fn join(&self) -> void:
+        pass
+
 pub struct Scope['s]:
     pass
 

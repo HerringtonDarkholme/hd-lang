@@ -5,12 +5,40 @@
 pub use std.sync.{Arc, Atomic, Condvar, Mutex, OnceLock}
 pub use std.thread.{Scope, background, scope}
 use std.fs.File
+use std.meta.Send
 use std.num.Integer
 use std.rt.Drop
 use std.rt.cycle.marking
 use std.rt.file.{close_file, read_rest_at, routed}
 use std.rt.memory.is_os_memory
 use std.rt.sys.{LINUX, monotonic, platform}
+use std.rt.thread.{abandon, release, start, wait}
+
+## Threads that end together, each of which any thread may start. A [`Scope`] starts its
+## own on the one thread that has it.
+pub struct Crew:
+    # Their blocks.
+    threads: Mutex[List[usize]]
+
+impl Crew:
+    pub fn new() -> Crew:
+        Crew { threads: Mutex::new([]) }
+
+    ## Starts a thread that runs `code`.
+    pub fn start(&self, code: fn() -> void + Send) -> void:
+        thread := start(code)
+        self.threads.lock(fn(threads): threads.push(thread))
+
+    ## Waits for the threads, none of which starts another any more.
+    pub fn join(&self) -> void:
+        while true:
+            let .Some(thread) = self.threads.lock(fn(threads): threads.pop()) else:
+                return
+            ended := wait(thread)
+            abandon::[void](thread)
+            release(thread)
+            if !ended:
+                panic("a thread of the compiler stopped")
 
 ## The microseconds of the host's clock, if the program is one on the system's memory, which
 ## asks the system itself.

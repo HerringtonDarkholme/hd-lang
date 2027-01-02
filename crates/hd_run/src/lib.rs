@@ -28,7 +28,7 @@ pub use grant::{
     env_notice, refused_path, resolve_path,
 };
 pub use hd_base::path::{canonicalize, plain_path};
-pub use imports::{StartupSummary, module_imports, sections_of, validate_startup_metadata};
+pub use imports::{StartupSummary, validate_startup_metadata};
 
 /// A frame of an engine's backtrace: function index, module byte offset.
 pub type RawFrame = (u32, u32);

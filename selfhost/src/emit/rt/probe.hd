@@ -13,7 +13,7 @@ use pkg.emit.runtime.{Checked, Hooks, Report, Runtime}
 use pkg.emit.sym.{Global, Helper, Sym}
 use pkg.emit.unit.{LOCAL, Unit}
 use pkg.hash.xxh3.Hash128
-use pkg.low.stored.opened
+use pkg.low.stored.restored
 
 ## A function the test provides: its name and signature.
 pub struct Given:
@@ -304,7 +304,7 @@ pub fn unlowered(p: &Program, roots: &List[(string, Helper)]) -> (usize, string?
             continue
         unit := helper(&h, &p)
         wrong := match &unit.main.packed:
-            .Some(.Low(code)) => opened(code)._0.verify()
+            .Some(.Low(code)) => restored(code, 0).verify()
             _ => .Some("it is still in Wasm")
         match wrong:
             .Some(why) => return (seen.len(), .Some("${Sym.Helper(h).text()}: $why"))

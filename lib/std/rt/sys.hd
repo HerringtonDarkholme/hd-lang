@@ -271,8 +271,8 @@ fn wait_once(address: usize, expected: u32, left: i64) -> u32?:
     if system == LINUX:
         time := Time { seconds: left / NANOS, nanos: left % NANOS }
         until := if left < 0: 0usize else: address_of(&time)
-        # `FUTEX_WAIT`. The host may wake it, so it is not `FUTEX_PRIVATE_FLAG`.
-        if syscall(futex_number(), address, 0, i64(expected), until) == 0:
+        # `FUTEX_WAIT_PRIVATE`. The host, which may wake it, is of this process.
+        if syscall(futex_number(), address, 128, i64(expected), until) == 0:
             return .Some(0)
         return match last_error():
             # `EAGAIN`; `EINTR` and `ETIMEDOUT`.
@@ -316,9 +316,9 @@ pub fn os_wait_u32(address: usize, expected: u32, timeout: i64) -> u32:
 pub fn os_notify(address: usize, count: u32) -> u32:
     system := platform()
     if system == LINUX:
-        # `FUTEX_WAKE`, which takes no more than an `i32`.
+        # `FUTEX_WAKE_PRIVATE`, which takes no more than an `i32`.
         most := at_most(i64(count), 0x7FFF_FFFF)
-        woken := syscall(futex_number(), address, 1, most, 0)
+        woken := syscall(futex_number(), address, 129, most, 0)
         return if woken < 0: 0 else: u32(woken)
     if system == MACOS:
         # As above, and `ULF_WAKE_ALL`.

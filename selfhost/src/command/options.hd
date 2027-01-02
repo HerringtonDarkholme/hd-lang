@@ -2,7 +2,7 @@
 ##
 ## Cost: each word is looked at once per flag.
 use pkg.command.compile.Builds
-use pkg.command.engine.{Choice, chosen}
+use pkg.command.engine.{Choice, chosen, for_target}
 use pkg.command.words.{Cap, Flag, Flags, Words}
 use pkg.host.Launcher
 use std.host.Env
@@ -79,7 +79,11 @@ pub fn options(command: Command, list: List[string]) -> Result[Options, string] 
                 name := if runs: "run" else: "build"
                 return .Err("`hd $name` has no option `$word`")
             _ => rest.push(word)
-    engine := chosen(flags.engine)?
+    let mut engine = chosen(flags.engine)?
+    for target in flags.target:
+        if build_format == .Native && target != "native":
+            return .Err("`--format native` needs the target `native`, not `$target`")
+        engine = for_target(engine, target)?
     is_native_build := match command:
         .Build =>
             (
@@ -89,10 +93,6 @@ pub fn options(command: Command, list: List[string]) -> Result[Options, string] 
         .Run => engine.engine.in_process()
         .File => engine.engine.in_process()
     if flags.target == .Some("native"):
-        if !engine.engine.in_process():
-            return .Err(
-                "`--target native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
-            )
         if command == .Build && build_format == .Wasm:
             return .Err("`--format wasm` needs a Wasm target (`wasm32` or `wasm64`), not `native`")
         if command == .Build && !is_native_build:
@@ -114,7 +114,7 @@ pub fn options(command: Command, list: List[string]) -> Result[Options, string] 
                 target: flags.target,
                 jobs: flags.jobs,
                 default,
-                named_engine: engine.named,
+                engine_stays: engine.named || command == .Build,
             },
             caps: flags.caps,
             time_limit: flags.time_limit,

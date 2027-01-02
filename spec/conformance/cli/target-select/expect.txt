@@ -9,6 +9,16 @@ stdout: 4294967295
 run: hd run --target=wasm64
 exit: 0
 stdout: 18446744073709551615
+# Node runs them, so naming the native engine with one is an error.
+run: hd run --target wasm32 --engine native
+exit: 101
+stderr: error: target `wasm32` runs on Node, and the native engine runs `native` alone; leave out `--engine native`, or pass `--target native`
+run: hd run --engine native
+exit: 101
+stderr: error: target `wasm64` runs on Node, and the native engine runs `native` alone; leave out `--engine native`, or pass `--target native`
+run: hd run --target native --engine node
+exit: 101
+stderr: error: target `native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`
 run: hd build --target wasm9
 exit: 101
 no-file: build/debug/widths.wasm

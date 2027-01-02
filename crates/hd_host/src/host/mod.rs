@@ -75,10 +75,10 @@ pub(crate) use output::OutputError;
 pub(crate) use reply::{Ret, deliver_batch, handle, int_arg, usize_arg};
 pub use reply::{bytes, complete, guest_heap_bytes, text, write_native_bytes};
 #[cfg(feature = "testing")]
-pub use reply::{heap_bytes, put_bytes, read_native_bytes};
+pub use reply::{put_bytes, read_native_bytes};
 pub(crate) use state::StepHost;
 pub(crate) use state::working_directory;
-pub use state::{GuestMemory, Host, HostIo};
+pub use state::{Host, HostIo};
 
 /// Why the host stopped the instance, for the driver's panic report.
 #[derive(Debug)]

@@ -275,7 +275,7 @@ fn module!(home: &Home, entry: &HostProvider, name: string) -> Result[string, Re
             return .Err(
                 coded(
                     "native-provider-missing",
-                    "$at: $name has only the C provider `$c`, which a JavaScript host cannot load; add a `js` provider to its `[host]` entry",
+                    "$at: $name has only the C provider `$c`, which a JavaScript host cannot load; add a `js` provider to its `[host]` entry, or build for the target `native`",
                 ),
             )
         return .Err(error("$at: provider for $name must name a file"))
@@ -376,7 +376,7 @@ tests:
         (
             Engine.Node,
             "C",
-            "native-provider-missing: lamp/hd.toml:7: h/lamp@1.0.0/C has only the C provider `bulb`, which a JavaScript host cannot load; add a `js` provider to its `[host]` entry",
+            "native-provider-missing: lamp/hd.toml:7: h/lamp@1.0.0/C has only the C provider `bulb`, which a JavaScript host cannot load; add a `js` provider to its `[host]` entry, or build for the target `native`",
         ),
         (Engine.Native, "Gone", "sum-mismatch: no gone; trait `h/lamp@1.0.0/Gone`"),
         (

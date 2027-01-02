@@ -57,7 +57,7 @@ fn std!() -> Arc[Std] $ FsRead:
     Arc::new(std_of(set, hash))
 
 # The release module of a program whose module `sums` is `text`.
-fn module(std: &Arc[Std], target: string, text: string) -> Arc[List[u8]]:
+fn module(std: &Arc[Std], text: string) -> Arc[List[u8]]:
     set := Arc::new(
         source_set([source_file("src/main.hd", MAIN), source_file("src/sums.hd", text)]),
     )
@@ -66,7 +66,7 @@ fn module(std: &Arc[Std], target: string, text: string) -> Arc[List[u8]]:
         package: "app",
         goal_kind: REQ_GOAL_PROGRAM,
         entry: "main",
-        flags: target_flags(target) | F_APPEND_STD | F_OPTIMIZED | F_RELEASE_PROFILE,
+        flags: target_flags("native") | F_APPEND_STD | F_OPTIMIZED | F_RELEASE_PROFILE,
         max_workers: 0,
         packages: [
             PkgWire {
@@ -93,10 +93,9 @@ fn module(std: &Arc[Std], target: string, text: string) -> Arc[List[u8]]:
     _ := r.u8()
     Arc::new(shared.get().root.get().blobs.read(r.u32()).unwrap())
 
-fn image(module: &Arc[List[u8]], linked: bool, threads: usize, pack: Pack?) -> Made:
+fn image(module: &Arc[List[u8]], threads: usize, pack: Pack?) -> Made:
     asked := Native {
         module: module.clone(),
-        linked,
         # QBE writes an object for this system, and hd has no Mac but those of arm64.
         target: Target { arm64: platform() == MACOS },
         compatibility: 12,
@@ -107,34 +106,32 @@ fn image(module: &Arc[List[u8]], linked: bool, threads: usize, pack: Pack?) -> M
 it("makes the same image on one thread and on several, and of what a store has"):
     std := std!()
     edited := SUMS.replace("x / 7 + 1", "x / 9 + 1")
-    for (target, linked) in [("native", true), ("wasm32", false)]:
-        first := module(&std, target, SUMS)
-        second := module(&std, target, edited)
-        fresh := image(&first, linked, 4, .None)
-        assert_equal(image(&first, linked, 1, .None).image == fresh.image, true, reason=target)
-        assert_equal(fresh.compiled, fresh.units.len())
-        # The first build of a program, whose code the store keeps.
-        kept := image(&first, linked, 4, .Some(no_pack()))
-        assert(kept.image == fresh.image && kept.hits == 0)
-        last := kept.last.clone().unwrap()
-        bytes := no_pack().with(KEY, SALT, &kept.units, &last)
-        pack := fn() -> Pack?: read_pack(bytes.clone(), KEY)
-        # The same module is linked, and no more.
-        again := image(&first, linked, 4, pack())
-        assert(again.image == fresh.image && again.last.is_none())
-        assert_equal((again.hits, again.translated), (fresh.units.len(), 0))
-        # An edit has one function made anew, and the image is that of a build without a store.
-        clean := image(&second, linked, 4, .None)
-        assert(clean.image != fresh.image)
-        for threads in [1usize, 4]:
-            after := image(&second, linked, threads, pack())
-            assert_equal(after.image == clean.image, true, reason="$target on $threads")
-            # `one`, and in Wasm two that have its body.
-            assert_equal(after.compiled, if linked: 1 else: 3)
-            # The code that is of no function is translated each time.
-            few := 2 * after.translated < after.units.len()
-            assert(few, "${after.translated} of ${after.units.len()}")
-        # A pack that has lost its code is no reason for another image.
-        lost := no_pack().with(KEY, SALT, &[], &last)
-        remade := image(&first, linked, 4, read_pack(lost, KEY))
-        assert(remade.image == fresh.image && remade.hits == 0)
+    first := module(&std, SUMS)
+    second := module(&std, edited)
+    fresh := image(&first, 4, .None)
+    assert(image(&first, 1, .None).image == fresh.image)
+    assert_equal(fresh.compiled, fresh.units.len())
+    # The first build of a program, whose code the store keeps.
+    kept := image(&first, 4, .Some(no_pack()))
+    assert(kept.image == fresh.image && kept.hits == 0)
+    last := kept.last.clone().unwrap()
+    bytes := no_pack().with(KEY, SALT, &kept.units, &last)
+    pack := fn() -> Pack?: read_pack(bytes.clone(), KEY)
+    # The same module is linked, and no more.
+    again := image(&first, 4, pack())
+    assert(again.image == fresh.image && again.last.is_none())
+    assert_equal((again.hits, again.translated), (fresh.units.len(), 0))
+    # An edit has one function made anew, and the image is that of a build without a store.
+    clean := image(&second, 4, .None)
+    assert(clean.image != fresh.image)
+    for threads in [1usize, 4]:
+        after := image(&second, threads, pack())
+        assert_equal(after.image == clean.image, true, reason="$threads threads")
+        assert_equal(after.compiled, 1)
+        # The code that is of no function is translated each time.
+        few := 2 * after.translated < after.units.len()
+        assert(few, "${after.translated} of ${after.units.len()}")
+    # A pack that has lost its code is no reason for another image.
+    lost := no_pack().with(KEY, SALT, &[], &last)
+    remade := image(&first, 4, read_pack(lost, KEY))
+    assert(remade.image == fresh.image && remade.hits == 0)

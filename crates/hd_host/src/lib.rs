@@ -4,7 +4,8 @@
 //! (`docs/compiler/back-half.md` §11.4; `docs/compiler/engines-and-test-runner.md` §18; `crates/hd_host/DESIGN.md`
 //! §17.5).
 //!
-//! A program runs in-process: its RC module is compiled by Cranelift, instantiated with the imports of `host/`, and driven by
+//! A program runs in-process: its module is machine code that QBE made
+//! of what hd linked for this engine, instantiated with the imports of `host/`, and driven by
 //! `hd.init`, then `hd.poll` and `hd.wake` until it is done, as the Node
 //! host (`host/core.ts`) drives it. Its standard output, error
 //! and status are the Node host's: a panic stub's report and status 3, an
@@ -88,7 +89,7 @@ pub use code_store::{LockFile, LooseStore, PrivateCode};
 pub use engine::{EngineConfig, Module, NativeEngine, profiler, thread_stack};
 pub(crate) use engine::{engine_config, new_store};
 pub use hd_engine::Loaded;
-pub use host::{GuestMemory, HostIo, Wrapped};
+pub use host::{HostIo, Wrapped};
 pub use instance::NativeInstance;
 pub use network::Network;
 pub(crate) use run::Shared;
@@ -110,9 +111,7 @@ pub use test_engine::{
 pub(crate) use whole::{FILES, Only, WHOLE, only, taken};
 
 #[cfg(feature = "compiler")]
-pub use hd_engine::{StageFiles, keep_stage};
-#[cfg(feature = "compiler")]
-pub use hd_engine::{beside as place_beside, check as check_module};
+pub use hd_engine::{StageFiles, beside as place_beside, keep_stage};
 pub use precompiled::load as load_native;
 #[cfg(feature = "compiler")]
 pub use precompiled::{

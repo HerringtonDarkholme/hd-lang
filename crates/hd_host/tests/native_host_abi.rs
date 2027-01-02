@@ -1,7 +1,6 @@
-//! Phase 4a integration tests for `crates/hd_host`'s zero-copy 64-bit native
-//! pointer host ABI, native worker `watch`, `SessionInfo` v2 + 64-bit
-//! relocations + pure journal-replay rollback, and durable `boundary.rs`
-//! native-pointer capture/replay.
+//! The host's side of a program's calls: what the host reads at a program's addresses
+//! and replies, what a provider borrows, the wait for a thread's end, what a session's
+//! module says of itself, and a durable run's capture and replay of a region.
 #![allow(unsafe_code)]
 
 use std::sync::Arc;
@@ -15,9 +14,9 @@ use hd_engine::{
     Rodata, Store, Val, ValType, os_notify,
 };
 use hd_host::internals::host::boundary::{Len, Region, put_heap, region_bytes};
-use hd_host::internals::host::package::{borrow_native, place_c_ptr_native};
+use hd_host::internals::host::package::{borrow, place_c_ptr_native};
 use hd_host::internals::host::{
-    GuestMemory, Host, Stop, bytes, define, guest_heap_bytes, put_bytes, read_native_bytes, text,
+    Host, Stop, bytes, define, guest_heap_bytes, put_bytes, read_native_bytes, text,
     write_native_bytes,
 };
 use hd_host::internals::native::SuspensionExt as _;
@@ -26,11 +25,7 @@ use hd_host::internals::workers::{WATCH_NOTIFIES, watch_native};
 use hd_host::internals::{NativeInstanceExt as _, Shared};
 use hd_host::{EngineConfig, HostIo, Module, NativeEngine};
 use hd_run::{Grants, HostSetup, Instance as _, Limits, RunEnd};
-use wasm_encoder::{
-    CodeSection, CustomSection, ExportKind, ExportSection, Function, FunctionSection,
-    Instruction as I, MemorySection, MemoryType, Module as WasmModule, TypeSection,
-    ValType as WasmValType,
-};
+use wasm_encoder::{CustomSection, Module as WasmModule};
 
 /// Minimal valid native machine code for `hd.init() -> ()` and
 /// `hd.poll(ctx: i32) -> i32` (returns 0), matching `hd_engine::switch::enter`.
@@ -122,7 +117,6 @@ fn build_native_module(
     // SAFETY: `build_nop_entry_code` emits valid host machine code matching
     // `hd_engine::switch::enter`.
     let module = unsafe { EngineModule::from_native(engine, spec) }.expect("from_native");
-    assert!(module.vmctx_layout().is_some());
     Arc::new(module)
 }
 
@@ -151,9 +145,9 @@ fn default_setup() -> HostSetup {
     }
 }
 
-/// 1. Zero-copy `GuestMemory::Native` guest->host `(ptr, len)` read and
+/// 1. Zero-copy guest->host `(ptr, len)` read and
 ///    host->guest `reply_buf` + `VmCtx` (`REPLY_PTR`/`REPLY_LEN`) delivery,
-///    including >64 KiB payloads that previously required `hd.x` growth.
+///    including payloads past 64 KiB.
 #[test]
 fn native_zero_copy_guest_read_and_large_reply_buf_vmctx_delivery() {
     let native_engine = NativeEngine::new(EngineConfig::default()).expect("native engine");
@@ -176,31 +170,16 @@ fn native_zero_copy_guest_read_and_large_reply_buf_vmctx_delivery() {
     let eng_mod = build_native_module(raw_engine, "hd.init", "hd.poll", imports);
     let host_mod = Module::from_native(Arc::clone(&eng_mod));
 
-    // A. `NativeEngine::instantiate_native_os` connects `Host` in
-    //    `GuestMemory::Native` mode with zero `hd.x` / `c_heap` and drives it.
+    // A. An instance runs to its end.
     let (io, _out, _err) = captured_io();
     let mut inst = native_engine
-        .instantiate_native_os(&host_mod, &default_setup(), io, None)
-        .expect("instantiate_native_os");
-    assert!(inst.host().is_native_memory());
-    assert!(inst.host().memory.is_none());
+        .instantiate_with(&host_mod, &default_setup(), io)
+        .expect("instantiate");
     assert_eq!(inst.init(), RunEnd::Exit(0));
     assert_eq!(hd_run::drive(&mut inst, usize::MAX), RunEnd::Exit(0));
 
-    // Verify `instantiate_native_os` refuses a linear-memory Wasm module.
-    let linear_wasm = minimal_linear_wasm();
-    let linear_mod = native_engine.load(&linear_wasm).expect("load linear wasm");
-    let (io_lin, _, _) = captured_io();
-    assert!(
-        native_engine
-            .instantiate_native_os(&linear_mod, &default_setup(), io_lin, None)
-            .is_err(),
-        "instantiate_native_os must reject a linear-memory Wasm module"
-    );
-
-    // B. Live end-to-end host import invocation in `GuestMemory::Native` mode:
-    //    - Guest -> Host: pass a 128 KiB (>64 KiB!) string via raw 64-bit `(ptr, len)`
-    //      with ZERO `hd.x` copy-in.
+    // B. Live end-to-end host import invocation:
+    //    - Guest -> Host: pass a 128 KiB (>64 KiB!) string via raw 64-bit `(ptr, len)`.
     //    - Host -> Guest: `string_upper` writes >128 KiB reply into `host.reply_buf`
     //      and publishes `(REPLY_PTR, REPLY_LEN)` into `VmCtx`.
     let (io, out, _err) = captured_io();
@@ -221,12 +200,9 @@ fn native_zero_copy_guest_read_and_large_reply_buf_vmctx_delivery() {
     let instance = linker
         .instantiate(&mut store, &eng_mod)
         .expect("instantiate native");
-    assert!(instance.vmctx_ptr(&store).is_some());
-    store.data_mut().attach_native(instance);
-    assert!(store.data().is_native_memory());
-    assert!(store.data().memory.is_none());
+    store.data_mut().attach(instance);
 
-    // Call `hd:rt` `stdout(ptr, len)` with a real 64-bit pointer (no `hd.x`!).
+    // Call `hd:rt` `stdout(ptr, len)` with a real 64-bit pointer.
     let greeting = "zero-copy native stdout!";
     let stdout_fn = linker
         .get(&mut store, "hd:rt", "stdout")
@@ -269,7 +245,7 @@ fn native_zero_copy_guest_read_and_large_reply_buf_vmctx_delivery() {
     assert_eq!(length, large_input.len() as u64);
 
     // Read `(REPLY_PTR, REPLY_LEN)` directly from `VmCtx`!
-    let (reply_ptr, reply_len) = instance.reply(&store).expect("native vmctx reply");
+    let (reply_ptr, reply_len) = instance.reply(&store);
     assert_eq!(reply_len, length);
     assert!(!reply_ptr.is_null());
     let reply_usize = usize::try_from(reply_len).unwrap();
@@ -285,7 +261,7 @@ fn native_zero_copy_guest_read_and_large_reply_buf_vmctx_delivery() {
         .collect();
     let written = put_bytes(&mut store, &huge).expect("put_bytes 192 KiB");
     assert_eq!(written, i64::try_from(huge.len()).unwrap());
-    let (p1, l1) = instance.reply(&store).expect("reply 1");
+    let (p1, l1) = instance.reply(&store);
     let l1_usize = usize::try_from(l1).unwrap();
     assert_eq!(l1_usize, huge.len());
     // SAFETY: `p1..p1 + l1` is `Host::reply_buf`.
@@ -293,7 +269,7 @@ fn native_zero_copy_guest_read_and_large_reply_buf_vmctx_delivery() {
 
     let tiny = b"reused reply buf";
     put_bytes(&mut store, tiny).expect("put_bytes tiny");
-    let (p2, l2) = instance.reply(&store).expect("reply 2");
+    let (p2, l2) = instance.reply(&store);
     let l2_usize = usize::try_from(l2).unwrap();
     assert_eq!(l2_usize, tiny.len());
     // SAFETY: `p2..p2 + l2` is `Host::reply_buf`.
@@ -374,40 +350,7 @@ fn native_zero_copy_guest_read_and_large_reply_buf_vmctx_delivery() {
     assert_eq!(store.data().reply_bytes(), msg.as_bytes());
 }
 
-fn minimal_linear_wasm() -> Vec<u8> {
-    let mut types = TypeSection::new();
-    types.ty().function([], []);
-    types.ty().function([WasmValType::I32], [WasmValType::I32]);
-    let mut funcs = FunctionSection::new();
-    funcs.function(0).function(1);
-    let mut mem = MemorySection::new();
-    mem.memory(MemoryType {
-        minimum: 1,
-        maximum: None,
-        memory64: false,
-        shared: false,
-        page_size_log2: None,
-    });
-    let mut exports = ExportSection::new();
-    exports.export("hd.x", ExportKind::Memory, 0);
-    exports.export("hd.init", ExportKind::Func, 0);
-    exports.export("hd.poll", ExportKind::Func, 1);
-    let mut init = Function::new([]);
-    init.instruction(&I::End);
-    let mut poll = Function::new([]);
-    poll.instruction(&I::I32Const(0)).instruction(&I::End);
-    let mut code = CodeSection::new();
-    code.function(&init).function(&poll);
-    let mut wasm = WasmModule::new();
-    wasm.section(&types)
-        .section(&funcs)
-        .section(&mem)
-        .section(&exports)
-        .section(&code);
-    wasm.finish()
-}
-
-/// 2. `host/package.rs` `borrow_native` (direct 64-bit `&T`, `&mut T`, `&[u8]`,
+/// 2. `host/package.rs` `borrow` (direct 64-bit `&T`, `&mut T`, `&[u8]`,
 ///    `&mut [u8]`, null rejection, alignment rejection, `&mut` overlap
 ///    rejection) and `place_c_ptr_native`.
 #[test]
@@ -445,7 +388,7 @@ fn native_package_borrow_and_c_direct_64bit_pointers() {
         list(4, 5, 1, true),
     ];
     {
-        let mut lent = borrow_native(&params, &regions).expect("borrow_native");
+        let mut lent = borrow(&params, &regions).expect("borrow");
         assert_eq!(*lent.one::<u64>(0).expect("&u64"), 0x1122_3344_5566_7788);
         *lent.one_mut::<u64>(1).expect("&mut u64") += 23;
         assert_eq!(lent.slice::<u8>(2).expect("&[u8]"), &[1, 2, 3, 4, 5]);
@@ -468,7 +411,7 @@ fn native_package_borrow_and_c_direct_64bit_pointers() {
         i64_val(0),
     ];
     assert!(
-        borrow_native(
+        borrow(
             &shared_overlap,
             &[
                 list(0, 1, 4, false),
@@ -481,13 +424,13 @@ fn native_package_borrow_and_c_direct_64bit_pointers() {
 
     // C. Null rejection when `len > 0`, overflow rejection.
     assert_eq!(
-        borrow_native(&[i64_val(0), i64_val(4)], &[list(0, 1, 1, false)])
+        borrow(&[i64_val(0), i64_val(4)], &[list(0, 1, 1, false)])
             .err()
             .unwrap(),
         "a lent reference is null"
     );
     assert_eq!(
-        borrow_native(
+        borrow(
             &[i64_val(usize::MAX - 4), i64_val(8)],
             &[list(0, 1, 1, false)]
         )
@@ -499,7 +442,7 @@ fn native_package_borrow_and_c_direct_64bit_pointers() {
     // D. `&mut` overlap rejection (both directions: mut-then-shared, shared-then-mut).
     let overlap_params = [i64_val(base), i64_val(4), i64_val(base + 12), i64_val(2)];
     assert_eq!(
-        borrow_native(
+        borrow(
             &overlap_params,
             &[list(0, 1, 4, true), list(2, 3, 4, false)]
         )
@@ -508,7 +451,7 @@ fn native_package_borrow_and_c_direct_64bit_pointers() {
         "a `&mut` lent reference overlaps another"
     );
     assert_eq!(
-        borrow_native(
+        borrow(
             &overlap_params,
             &[list(0, 1, 4, false), list(2, 3, 4, true)]
         )
@@ -520,8 +463,7 @@ fn native_package_borrow_and_c_direct_64bit_pointers() {
     // E. Misaligned `u64` / `u32` rejected by `Borrowed::slice` / `Borrowed::one`.
     let raw_bytes = [0u8; 16];
     let misaligned = (raw_bytes.as_ptr() as usize) + 1;
-    let mut lent =
-        borrow_native(&[i64_val(misaligned), i64_val(1)], &[list(0, 1, 4, false)]).unwrap();
+    let mut lent = borrow(&[i64_val(misaligned), i64_val(1)], &[list(0, 1, 4, false)]).unwrap();
     assert!(
         lent.slice::<u32>(0).is_err(),
         "misaligned u32 slice must fail"
@@ -537,7 +479,7 @@ fn native_package_borrow_and_c_direct_64bit_pointers() {
         many_params.push(i64_val(many_base + rev * 8));
         many_regions.push(fixed(i, 8, true));
     }
-    let mut lent = borrow_native(&many_params, &many_regions).expect("64 disjoint &mut u64");
+    let mut lent = borrow(&many_params, &many_regions).expect("64 disjoint &mut u64");
     for i in 0..64usize {
         *lent.one_mut::<u64>(i).unwrap() = (i as u64) + 1;
     }
@@ -545,7 +487,7 @@ fn native_package_borrow_and_c_direct_64bit_pointers() {
     assert_eq!(many[0], 64);
     assert_eq!(many[63], 1);
 
-    // G. `define_c` 64-bit direct pointers (`place_c_ptr_native`): no `c_heap`, no `base + at`.
+    // G. `define_c` 64-bit direct pointers (`place_c_ptr_native`).
     let mut target: u64 = 40;
     let target_ptr = std::ptr::from_mut(&mut target) as usize as u64;
     let text_bytes = b"hd-native-c";
@@ -566,9 +508,9 @@ fn native_package_borrow_and_c_direct_64bit_pointers() {
 }
 
 /// 3. Native worker `watch_native` using `hd_engine::os_wait_u32` /
-///    `os_notify` directly on a heap `AtomicU32` with ZERO `SharedMemory`.
+///    `os_notify` directly on a heap `AtomicU32`.
 #[test]
-fn native_worker_watch_direct_os_wait_and_notify_without_shared_memory() {
+fn a_watch_waits_at_the_programs_word_and_a_cancelled_one_wakes_it() {
     // Reject null and misaligned addresses without spawning a waiter thread.
     assert!(unsafe { watch_native(0, 0) }.is_err());
     let unaligned_buf = [0u8; 8];
@@ -650,21 +592,15 @@ fn session_wasm(words: &[u32]) -> Vec<u8> {
     wasm.finish()
 }
 
-/// 4. What a session's module says of itself, over a Wasm memory and over the
-///    system's, whose data the engine places.
+/// 4. What a session's module says of itself, and that one of a Wasm memory is refused.
 #[test]
-fn a_session_manifest_says_whose_memory_the_module_is_for() {
+fn a_session_manifest_gives_the_epoch_and_the_length_of_the_table() {
     let read = |words: &[u32]| SessionInfo::read(&session_wasm(words));
-    let info = read(&[1, 0, 24, 3, 2, 0, 20]).expect("valid").expect("one");
-    assert!(!info.os_memory);
-    assert_eq!((info.epoch, info.data_bytes, info.table_len), (0, 24, 3));
-    assert_eq!(info.relocations, vec![0, 20]);
     let info = read(&[2, 1, 24, 5, 0]).expect("valid").expect("one");
-    assert!(info.os_memory);
-    assert_eq!((info.epoch, info.data_bytes, info.table_len), (1, 24, 5));
+    assert_eq!((info.epoch, info.table_len), (1, 5));
     for wrong in [
-        // Past its data, an address that the host would not move, and another form.
-        &[1, 0, 24, 3, 1, 21][..],
+        // Of a Wasm memory, with an address to move, and another form.
+        &[1, 0, 24, 3, 0][..],
         &[2, 1, 24, 5, 1, 0],
         &[3, 0, 16, 0, 0],
     ] {
@@ -692,11 +628,9 @@ fn durable_boundary_native_pointer_region_capture_and_put_heap_replay() {
     let mut store = Store::new(raw_engine, host);
     store.set_epoch_deadline(u64::MAX / 2);
     let instance = Instance::new(&mut store, &eng_mod, &[]).expect("instantiate");
-    store.data_mut().attach_native(instance);
-    assert!(matches!(store.data().guest_memory, GuestMemory::Native(_)));
-    assert!(store.data().memory.is_none());
+    store.data_mut().attach(instance);
 
-    // Live guest buffers at real 64-bit pointers (no `hd.heap`!).
+    // Live guest buffers at real 64-bit pointers.
     let mut scalar: u64 = 0xCAFE_BABE_1234_5678;
     let mut array: [u64; 4] = [11, 22, 33, 44];
     let scalar_ptr = std::ptr::from_mut(&mut scalar) as usize;
@@ -745,7 +679,7 @@ fn durable_boundary_native_pointer_region_capture_and_put_heap_replay() {
     put_heap(&mut store, array_ptr, &replayed_array).expect("put_heap array");
     assert_eq!(array, [101, 202, 303, 404]);
 
-    // Reject null (with len > 0) and overflowing regions in native mode.
+    // Reject null (with len > 0) and overflowing regions.
     let bad_null = [Val::I64(0)];
     assert!(region_bytes(&store, &bad_null, fixed_region).is_err());
     assert!(put_heap(&mut store, 0, &[1, 2, 3, 4]).is_err());
@@ -805,12 +739,10 @@ fn build_thread_writer_code() -> (Vec<u8>, Vec<u32>) {
     (code, vec![init, poll, thread_fn])
 }
 
-/// 6. Live `hd:rt` `thread_spawn` on a native-pointer module spawns an OS
-///    worker thread with a fresh compact `VmCtx` (`Instance::make_native`) and
-///    passes a real 64-bit `block` pointer directly to `hd.thread(block, 0)`
-///    with ZERO `SharedMemory`.
+/// 6. `hd:rt` `thread_spawn` starts an OS thread with an instance of its own, whose
+///    `hd.thread(block, 0)` gets the address of the block as it is.
 #[test]
-fn native_thread_spawn_shares_process_va_without_shared_memory() {
+fn a_spawned_thread_writes_at_the_address_it_was_given() {
     let native_engine = NativeEngine::new(EngineConfig::default()).expect("native engine");
     let raw_engine = native_engine.raw_engine();
 
@@ -855,13 +787,12 @@ fn native_thread_spawn_shares_process_va_without_shared_memory() {
 
     let (io, _out, _err) = captured_io();
     let mut inst = native_engine
-        .instantiate_native_os(&host_mod, &default_setup(), io, None)
-        .expect("instantiate_native_os");
-    assert!(inst.host().is_native_memory());
+        .instantiate_with(&host_mod, &default_setup(), io)
+        .expect("instantiate");
     assert!(!inst.host().is_multithreaded());
 
     // Invoke `hd:rt` `thread_spawn(block_ptr)` directly via a linker bound to
-    // `inst`'s store (or through `instantiate_native_os`'s `workers.spawn`).
+    // `inst`'s store.
     let mut linker = Linker::new(raw_engine);
     let mut defined = HashSet::default();
     define(&mut linker, &eng_mod, &mut defined).expect("define");

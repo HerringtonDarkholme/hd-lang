@@ -61,7 +61,7 @@ use pkg.driver.request.{
     F_LINTS,
     F_MAP_INSTRUCTIONS,
     F_METADATA_ONLY,
-    F_NATIVE_TARGET,
+    F_OS_MEMORY,
     F_OPTIMIZED,
     F_RELEASE_PROFILE,
     F_REPORT,
@@ -505,7 +505,7 @@ fn put_compiled(
     w.hash(cmd.req.toolchains.program)
     w.hash(
         pipeline_key(
-            cmd.req.flags & F_NATIVE_TARGET != 0,
+            cmd.req.flags & F_OS_MEMORY != 0,
             cmd.req.flags & F_OPTIMIZED != 0,
             false,
             false,
@@ -595,8 +595,6 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
         flags |= F_EMBED_POSITIONS
     raw_workers := r.u32()
     max_workers := if raw_workers == 0: host_workers else: raw_workers
-    features_native := [r.u8() != 0, r.u8() != 0, r.u8() != 0]
-    features_bits := [for f in &features_native => if *f: 1u8 else: 0u8]
 
     n_pkgs := r.count()
     let mut pkg_idents: List[string] = List::with_capacity(n_pkgs + 1)
@@ -708,8 +706,6 @@ fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
         max_workers,
         order: if probe.order_seed.is_some(): 2 else: 1,
         order_seed: probe.order_seed.unwrap_or(0),
-        features_native,
-        features_bits,
         open_packages_wire: open_w.bytes,
         sets,
         profile: probe.profile,

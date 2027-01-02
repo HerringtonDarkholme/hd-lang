@@ -8,21 +8,18 @@ rust-version.workspace = true
 repository.workspace = true
 # `tools/src/publish_crates.hd` stages `qbe/` and `image.files` into the package.
 include = ["/src/**", "/build.rs", "/qbe/**", "/image.files"]
-description = "hd's own engine for WebAssembly: a module to machine code with QBE, and the runtime that runs it (hd compiler internals, no stable API; install `hd-lang`)"
+description = "hd's own engine: a linked program to machine code with QBE, and the runtime that runs it (hd compiler internals, no stable API; install `hd-lang`)"
 
 [lib]
 name = "hd_engine"
 
 [features]
 default = ["compiler"]
-compiler = [
-    "dep:wasmparser",
-]
+compiler = []
 testing = []
 
 [dependencies]
 hd_base = { workspace = true }
-wasmparser = { version = "0.261.0", default-features = false, features = ["features", "simd", "std", "validate"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.190"
@@ -30,7 +27,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 webpki-roots = "=1.0.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "=1.1.6", default-features = false, features = ["fs", "mm", "param", "std", "thread"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["mm", "param", "std", "thread"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-sys = { version = "=0.61.2", features = [
@@ -48,8 +45,6 @@ windows-sys = { version = "=0.61.2", features = [
 cc = "1"
 
 [dev-dependencies]
-# The pinned Node.
-hd_testkit = { path = "../hd_testkit" }
 # The other side of `tests/tls.rs`, with the features that hd_host has of it.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile = "=3.27.0"

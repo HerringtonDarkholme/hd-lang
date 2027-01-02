@@ -24,9 +24,9 @@ use pkg.native.macho.{MACHO, signed}
 use pkg.types.bytes_out.{BytesOut, bytes_out}
 use pkg.types.wire.{Writer, writer}
 
-let MAGIC: string = "HDEXEC03"
+let MAGIC: string = "HDEXEC04"
 ## How many bytes say where the parts are.
-pub let TRAILER: usize = 64
+pub let TRAILER: usize = 48
 ## Where an image may start in an ELF or a PE file: on a page of any Linux, and where Windows
 ## maps a file from.
 pub let PAGES: usize = 65536
@@ -101,14 +101,11 @@ pub struct Parts:
     pub config: List[u8]
     ## The image that names a panic's frames, or nothing.
     pub frames: List[u8] = []
-    ## The image that serves the program's calls of the system, or nothing.
-    pub serving: List[u8] = []
 
 ## Where [`Parts`] are in a file, and where the last one ends.
 pub struct Places:
     image: usize
     frames: usize
-    serving: usize
     pub end: usize
 
 ## The next multiple of `of`, which is a power of two.
@@ -121,39 +118,34 @@ pub fn zeros_to(out: &mut BytesOut, to: usize) -> void:
     out.bytes(&zeros, 0, zeros.len())
 
 impl Parts:
-    ## Where they are from `start` on, a second image from a multiple of `pages`.
-    pub fn places(&self, start: usize, pages: usize) -> Places:
+    ## Where they are from `start` on.
+    pub fn places(&self, start: usize) -> Places:
         frames := start + self.image.len() + self.config.len()
-        last := frames + self.frames.len()
-        serving := if self.serving.is_empty(): last else: multiple(last, pages)
-        Places { image: start, frames, serving, end: serving + self.serving.len() }
+        Places { image: start, frames, end: frames + self.frames.len() }
 
-    ## Writes them after the bytes of `out`, which end where `places` starts.
-    pub fn write(&self, places: &Places, out: &mut BytesOut) -> void:
+    ## Writes them after the bytes of `out`, which end where they start.
+    pub fn write(&self, out: &mut BytesOut) -> void:
         for part in [&self.image, &self.config, &self.frames]:
             out.bytes(part, 0, part.len())
-        zeros_to(out, places.serving)
-        out.bytes(&self.serving, 0, self.serving.len())
 
     ## Writes the trailer: a part that is not there is at 0.
     pub fn trailer(&self, places: &Places, out: &mut BytesOut) -> void:
         out.u64(u64(places.image))
         out.u64(u64(self.image.len()))
         out.u64(u64(self.config.len()))
-        for (at, part) in [(places.frames, &self.frames), (places.serving, &self.serving)]:
-            out.u64(if part.is_empty(): 0 else: u64(at))
-            out.u64(u64(part.len()))
+        out.u64(if self.frames.is_empty(): 0 else: u64(places.frames))
+        out.u64(u64(self.frames.len()))
         out.str_raw(MAGIC)
 
 ## `parts` after the bytes of `runtime`: an executable in the format of ELF or PE, or with no
 ## runtime a pack.
 pub fn appended(runtime: &List[u8], parts: &Parts) -> List[u8]:
     start := multiple(runtime.len(), PAGES)
-    places := parts.places(start, PAGES)
+    places := parts.places(start)
     let mut out = bytes_out(places.end + TRAILER)
     out.bytes(runtime, 0, runtime.len())
     zeros_to(&mut out, start)
-    parts.write(&places, &mut out)
+    parts.write(&mut out)
     parts.trailer(&places, &mut out)
     out.done()
 
@@ -199,7 +191,6 @@ tests:
             image: bytes(0, 5000, 7, 3),
             config: config.encode(),
             frames: bytes(0, 100, 5, 0),
-            serving: bytes(0, 300, 3, 0),
         }
         (parts, config.program)
 
@@ -263,20 +254,20 @@ tests:
         file := executable(runtime, &parts, name).unwrap()
         (file.len(), hash(&file)._0)
 
-    # Each size and hash is of the file that the writer before this one, in Rust, made of the same
-    # parts.
+    # Each size and hash keeps the bytes of a file as they are. The tests of `hd build` run such
+    # files.
     it("writes an ELF file, and a PE file the same way"):
         elf := "\u{7f}ELF a runtime".to_utf8()
         let (parts, name) = full()
-        assert_equal(made(&elf, parts, name), (131436, 0x74FAE8FE642C8E97))
-        assert_equal(made(&elf, alone(), ""), (70651, 0xCA89F40984D2F0CF))
+        assert_equal(made(&elf, parts, name), (70869, 7648703853415336908))
+        assert_equal(made(&elf, alone(), ""), (70635, 1393061517996099139))
         file := executable(&"MZ and more".to_utf8(), &alone(), "").unwrap()
         assert_equal(file.slice(65536, 70536), alone().image)
 
     it("writes and signs a Mach-O file"):
         let (parts, name) = full()
-        assert_equal(made(&mac(), parts, name), (50290, 0xA8C22EC8D6F96D33))
-        assert_equal(made(&mac(), alone(), ""), (33779, 0x4B81A2D76DCBA9BB))
+        assert_equal(made(&mac(), parts, name), (33778, 10239637760583233705))
+        assert_equal(made(&mac(), alone(), ""), (33779, 15105373387490490396))
 
     it("says why a runtime can hold no program"):
         refused := fn(runtime: List[u8]) -> string:

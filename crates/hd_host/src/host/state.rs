@@ -3,7 +3,6 @@ use hd_host_abi::messages;
 use std::io::{BufRead, Write};
 use std::time::{Duration, Instant};
 
-use hd_engine::Memory;
 use hd_run::Grants;
 
 use super::Stop;
@@ -91,19 +90,6 @@ impl HostIo {
 /// this many bytes is queued for the writer, though the program has not waited.
 pub(crate) const HELD_OUTPUT_BOUND: usize = 64 * 1024;
 
-/// How a [`Host`] accesses guest memory and delivers host replies.
-#[derive(Clone, Copy, Debug, Default)]
-pub enum GuestMemory {
-    /// Wasm linear memory (`hd.x` exchange buffer and `hd.heap` linear heap).
-    #[default]
-    Linear,
-    /// Direct 64-bit process virtual addresses backed by a compact
-    /// [`hd_engine::VmCtx`]. Guest arguments arrive as `(ptr, len)` pointers;
-    /// host replies are written into `Host::reply_buf` and published to
-    /// `VmCtx` (`REPLY_PTR` / `REPLY_LEN`).
-    Native(hd_engine::Instance),
-}
-
 /// The per-instance host state of the store.
 pub struct Host {
     // Drop the reactor first: it cancels pending output before the writer joins.
@@ -113,13 +99,11 @@ pub struct Host {
     own_streams: bool,
     /// Standard output not yet written.
     pub(crate) out: Vec<u8>,
-    pub memory: Option<Memory>,
-    /// Whether this host addresses Wasm linear memory or direct 64-bit OS
-    /// pointers backed by a native [`hd_engine::VmCtx`].
-    pub guest_memory: GuestMemory,
-    /// Reusable host->guest reply buffer for [`GuestMemory::Native`] mode:
-    /// `put_bytes` writes here and publishes `(ptr, len)` into `VmCtx`
-    /// (`REPLY_PTR` / `REPLY_LEN`), removing `hd.x` growth and page caps.
+    /// The instance that this host serves, once it is made. The program passes the
+    /// addresses of its own memory, and `put_bytes` tells the instance's
+    /// [`hd_engine::VmCtx`] where a reply is (`REPLY_PTR`, `REPLY_LEN`).
+    instance: Option<hd_engine::Instance>,
+    /// The last reply's bytes, which each reply uses again.
     pub(crate) reply_buf: Vec<u8>,
     /// The labels of the facts bodies running, innermost last
     /// (`hd:rt` `fact`): a panic report names the innermost.
@@ -168,10 +152,6 @@ pub struct Host {
     /// interface, which each returned C handle holds
     /// (`module.host.package.c-handles`).
     pub(crate) c_handles: Vec<Option<std::sync::Arc<crate::native::c::CTable>>>,
-    /// The guest heap a C call's pointer arguments address
-    /// (`module.host.package.c-references`), and a property case's draw
-    /// buffer (`std-testing.runner.buffer`), once the instance exists.
-    pub(crate) c_heap: Option<hd_engine::Extern>,
     /// Whether the call being dispatched waits for the instance to be
     /// resumed (`crate::native::Answer::Later`).
     pub(crate) parked: bool,
@@ -322,8 +302,7 @@ impl Host {
             output: super::output::Output::new(io.out, io.err),
             own_streams: io.process,
             out: Vec::new(),
-            memory: None,
-            guest_memory: GuestMemory::Linear,
+            instance: None,
             reply_buf: Vec::new(),
             facts: Vec::new(),
             reported: false,
@@ -350,7 +329,6 @@ impl Host {
             c_libraries: empty_c_libraries(),
             c_providers: Vec::new(),
             c_handles: Vec::new(),
-            c_heap: None,
             parked: false,
             fuel: u64::MAX,
             handles: crate::native::Handles::default(),
@@ -399,12 +377,14 @@ impl Host {
         )
     }
 
-    /// Switches this host to direct 64-bit native-pointer mode backed by
-    /// `instance`'s compact [`hd_engine::VmCtx`].
-    pub fn attach_native(&mut self, instance: hd_engine::Instance) {
-        self.guest_memory = GuestMemory::Native(instance);
-        self.memory = None;
-        self.c_heap = None;
+    /// Has this host serve `instance`.
+    pub fn attach(&mut self, instance: hd_engine::Instance) {
+        self.instance = Some(instance);
+    }
+
+    /// The instance that this host serves.
+    pub(crate) fn instance(&self) -> Option<hd_engine::Instance> {
+        self.instance
     }
 
     /// What the program may reach by calls of the capability `key` that it makes
@@ -451,12 +431,6 @@ impl Host {
         })
     }
 
-    /// Whether this host accesses guest memory via direct 64-bit OS pointers.
-    #[must_use]
-    pub fn is_native_memory(&self) -> bool {
-        !crate::WHOLE || matches!(self.guest_memory, GuestMemory::Native(_))
-    }
-
     /// Whether this instance (or a sibling thread sharing its address space)
     /// has spawned native OS threads, requiring atomic byte loads/stores.
     #[must_use]
@@ -466,8 +440,7 @@ impl Host {
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    /// The latest host->guest reply bytes published in [`GuestMemory::Native`]
-    /// mode.
+    /// The bytes of the last reply.
     #[cfg(feature = "testing")]
     #[must_use]
     pub fn reply_bytes(&self) -> &[u8] {
@@ -475,14 +448,12 @@ impl Host {
     }
 
     /// Readies this host for a new store, as a session's rebuild makes one:
-    /// the store's memory and heap are new, and nothing is pending. The
+    /// its instances are new, and nothing is pending. The
     /// record, the streams, standard input and open sockets stay: they are the
     /// world outside the store.
     pub(crate) fn restart(&mut self) {
         self.flush();
-        self.memory = None;
-        self.c_heap = None;
-        self.guest_memory = GuestMemory::Linear;
+        self.instance = None;
         self.reply_buf.clear();
         self.facts.clear();
         self.reported = false;

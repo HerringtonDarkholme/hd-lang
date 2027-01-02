@@ -15,7 +15,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.low.build.{Build, new_build}
 use pkg.low.counted.Counts
 use pkg.low.func.{COLD, Func, Op, SELDOM, TAIL, Ty}
-use pkg.low.stored.closed
+use pkg.low.stored.stored
 use pkg.low.variant.{class_of, class_ty}
 use pkg.low.wide
 use pkg.low.wasm.{Names, Note, write}
@@ -95,22 +95,18 @@ impl Rt:
     pub fn finish(self) -> Unit:
         let mut b = self.ended()
         if b.program.native && wide.needed(&b.f):
-            b.f = wide.run(&b.f, b.reference(), b.program.os_memory)
-        slots := b.f.has_slot() && !b.program.os_memory
-        first := b.names.from.len()
-        if slots:
-            top := b.code.global(.Stack)
-            limit := b.code.global(.StackLimit)
-            _ := b.names.add([.GlobalGet(top)])
-            _ := b.names.add([.GlobalGet(limit)])
-            _ := b.symbol(.Helper(.Panic(EXHAUSTED)))
+            b.f = wide.run(&b.f)
         if !b.program.native:
+            if b.f.has_slot():
+                _ := b.names.add([.GlobalGet(b.code.global(.Stack))])
+                _ := b.names.add([.GlobalGet(b.code.global(.StackLimit))])
+                _ := b.symbol(.Helper(.Panic(EXHAUSTED)))
             write(&b.f, &b.names, &mut b.code)
             return b.code.finish()
         # As `pkg.emit.direct` stores an instance's.
         let mut unit = b.code.finish()
         unit.main.body = b.names.ins
-        unit.main.packed = .Some(.Low(closed(&b.f, if slots: u64(first) + 1 else: 0)))
+        unit.main.packed = .Some(.Low(stored(&b.f)))
         unit.main.coalesced = true
         unit.main.cleaned = true
         unit

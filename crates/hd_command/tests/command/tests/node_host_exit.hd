@@ -66,7 +66,8 @@ it("keeps V8's code of the host in the cache", timeout=3minutes):
         assert_equal((ran.status, ran.stdout, ran.stderr), (0, "said\n", ""))
         if round == 0:
             first = kept!()
-    assert(first.len() > 10, "${first.len()}")
+    # Of the one module that a run starts.
+    assert_equal(first.len(), 1)
     assert_equal(kept!(), first)
 
 it("cuts a start that never ends"):

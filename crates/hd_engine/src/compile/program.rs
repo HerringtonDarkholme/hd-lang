@@ -6,8 +6,7 @@
 
 use crate::{Error, Result};
 
-const MAGIC: [u8; 4] = *b"hdp1";
-const MAGIC_NATIVE: [u8; 4] = *b"hdp2";
+const MAGIC: [u8; 4] = *b"hdp2";
 
 /// The module of the imports that are C's functions, which the system has and no
 /// host gives.
@@ -17,7 +16,6 @@ pub const C_MODULE: &str = "hd:c";
 pub const KNOWN: usize = 0;
 pub const IMPORTS: usize = 1;
 pub const TABLES: usize = 2;
-pub const MEMORIES: usize = 3;
 pub const GLOBALS: usize = 4;
 pub const STEPS: usize = 5;
 pub const ELEMENTS: usize = 6;
@@ -49,16 +47,11 @@ fn word(bytes: &[u8], at: usize) -> Result<u32> {
 
 impl<'a> Program<'a> {
     pub fn of(bytes: &'a [u8]) -> Result<Program<'a>> {
-        if bytes.starts_with(&MAGIC) || bytes.starts_with(&MAGIC_NATIVE) {
+        if bytes.starts_with(&MAGIC) {
             Ok(Program(bytes))
         } else {
-            Err(Error::msg("not a linked program"))
+            Err(Error::msg("not a program that hd linked for this engine"))
         }
-    }
-
-    /// Whether this linked program uses direct 64-bit native OS pointers (`hdp2`).
-    pub fn is_native_mem(self) -> bool {
-        self.0.starts_with(&MAGIC_NATIVE)
     }
 
     /// The function that runs as an instance starts, if one does.

@@ -6,14 +6,14 @@
 ##
 ## Cost: the compiler's build, and what that reports.
 use pkg.command.build.{Wanted, artifact, unless_failed, unless_reported}
-use pkg.command.compile.{Builds, Features, How, Module, Start, exec, module, prebuilt}
+use pkg.command.compile.{Builds, How, Module, Start, Subject, exec, module, prebuilt}
 use pkg.command.denied.{Needs, denied}
 use pkg.command.durable_run.{Durable, start as start_durable}
-use pkg.command.engine.{Choice, chosen, for_module}
+use pkg.command.engine.{Choice, chosen, default_target, for_module, for_target}
 use pkg.command.epilogue.Ended
 use pkg.command.help
 use pkg.command.limits.{Limits, limits}
-use pkg.command.loaded.{Package, alone, load, no_package}
+use pkg.command.loaded.{Package, alone, load, no_package, refitted}
 use pkg.command.node
 use pkg.command.options.{Options, options}
 use pkg.command.places.here
@@ -71,7 +71,9 @@ pub fn start!(
         .Err(report) => return reporter.stop(&[report])
     if ready.durable.is_some():
         if !engine.in_process():
-            return reporter.fail("a durable run needs the native engine; add `--engine native`")
+            return reporter.fail(
+                "a durable run needs the native engine and the target `native`; add `--engine native`",
+            )
         if ready.module.image:
             return reporter.fail("a durable run runs a Wasm module, not a native artifact")
     consent := Consent::new(&ready.table, &options.caps)
@@ -83,7 +85,9 @@ pub fn start!(
         .Err(why) => return reporter.fail(why)
     if engine == .Node:
         if options.profile.is_some():
-            return reporter.fail("guest profiling requires `--engine native`")
+            return reporter.fail(
+                "guest profiling needs the native engine and the target `native`; add `--engine native`",
+            )
         site := match node.ready!(
             &ready.module,
             ready.name,
@@ -166,22 +170,6 @@ fn ended(result: Result[u8, u8]) -> u8:
         .Ok(status) => status
         .Err(status) => status
 
-## The build of a program that runs at once. One with a package host trait may
-## run on another engine than the command's, unless that is named. A durable run
-## keeps the module, which another version of hd may go on with, so that is one for
-## every engine.
-fn how(options: &Options) -> How:
-    How {
-        release: options.release,
-        engine: options.engine.engine,
-        features: if options.durable:
-            Features.Portable
-        else if options.engine.named:
-            Features.Own
-        else:
-            Features.Chosen
-    }
-
 ## Whether a word names a file or a directory, not a NAME.
 fn is_path(word: string) -> bool:
     runnable_file(word).is_some() || word.contains("/") || word.contains("\\")
@@ -214,32 +202,17 @@ fn named!(
     found := unless_failed(package!(name, &options), reporter)?
     if found.program.unread:
         return .Err(reporter.stop(&found.program.problems))
-    if !options.engine.engine.in_process() && found.program.target == .Some("native"):
-        return .Err(
-            reporter.fail(
-                "target `native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
-            ),
-        )
+    subject := found.subject()
+    engine := unless_failed(
+        for_target(options.engine, subject.program.target, free=subject.free),
+        reporter,
+    )?
+    options := Options { ...options, engine }
     chosen := unless_failed(chosen_of(&found, name), reporter)?
     is_task := chosen.file.starts_with("tasks/")
-    # A durable run keeps the module's bytes, so it makes no native image.
-    image := options.release && options.engine.engine.in_process() && !options.durable
-    built := if image:
-        wanted := Wanted {
-            of: found.subject(),
-            entry: chosen.file,
-            root: found.files.directory,
-            name: chosen.name,
-            epochs: options.time_limit.is_some() || options.profile.is_some(),
-            runs: true,
-        }
-        artifact!(&wanted, &options, reporter)?
-    else:
-        let (reports, built) = unless_failed(
-            module!(&found.subject(), .Some(chosen.file), &how(&options)),
-            reporter,
-        )?
-        unless_reported(&reports, built, reporter)?
+    let mut built = module_of!(&found, &subject, &chosen, &options, reporter)?
+    for other in unless_failed(refitted!(&subject, &built, engine), reporter)?:
+        built = module_of!(&found, &other, &chosen, &options, reporter)?
     grants := &found.program.capabilities
     ready := Ready {
         module: built,
@@ -260,6 +233,29 @@ fn named!(
             .None
     }
     .Ok(start!(ready, options, reporter))
+
+# The module of `chosen` of the package `found`, which `subject` is, or its native image
+# in a release. A durable run keeps the module's bytes, so it makes no image.
+fn module_of!(
+    found: &Package,
+    subject: &Subject,
+    chosen: &Runnable,
+    options: &Options,
+    reporter: &mut Reporter,
+) -> Result[Module, u8] $ Console + Env + FsRead + FsWrite + Launcher + Sys:
+    if options.release && subject.program.native() && !options.durable:
+        wanted := Wanted {
+            of: subject.clone(),
+            entry: chosen.file,
+            root: found.files.directory,
+            name: chosen.name,
+            epochs: options.time_limit.is_some() || options.profile.is_some(),
+            runs: true,
+        }
+        return artifact!(&wanted, options, reporter)
+    how := How { release: options.release }
+    let (reports, built) = unless_failed(module!(subject, .Some(chosen.file), &how), reporter)?
+    unless_reported(&reports, built, reporter)
 
 ## Why `word`, which looks like a path, is no NAME.
 fn no_name!(word: string) -> string $ FsRead:
@@ -364,12 +360,12 @@ pub fn stdin!(
         .Ok(engine) => engine
         .Err(why) => return fail(why)
     let mut reporter = Reporter::beside_program(false)
-    default := if engine.engine.in_process(): "native" else: "wasm32"
+    default := default_target(engine.engine)
     ended(
         source!(
             "main.hd",
             .Some(text),
-            Options { engine, builds: Builds { default, named_engine: engine.named } },
+            Options { engine, builds: Builds { default, engine_stays: engine.named } },
             &mut reporter,
         ),
     )
@@ -384,7 +380,10 @@ fn source!(
     if path.extension() != .Some("hd"):
         return .Err(reporter.fail("$file: not an .hd file"))
     found := unless_failed(alone!(file, text, &options.builds), reporter)?
-    let (reports, built) = unless_failed(module!(&found.subject, .None, &how(&options)), reporter)?
+    engine := unless_failed(for_target(options.engine, found.subject.program.target), reporter)?
+    options := Options { ...options, engine }
+    how := How { release: options.release }
+    let (reports, built) = unless_failed(module!(&found.subject, .None, &how), reporter)?
     module := unless_reported(&reports, built, reporter)?
     ready := Ready {
         module,
@@ -422,6 +421,16 @@ fn written!(
                 "--release does not apply to FILE.$kind; its optimization level is recorded in the module",
             ),
         )
+    let mut options = options
+    if !image:
+        # Every Wasm module runs on Node (`cli.wasm.engine`).
+        if options.engine.named && options.engine.engine.in_process():
+            return .Err(
+                reporter.fail(
+                    "$file: a Wasm module runs on Node, and the native engine runs native programs alone; leave out `--engine native`, or build with `--format native` and run that file",
+                ),
+            )
+        options.engine = Choice { engine: .Node, named: true }
     rebuild := "it was not written by this `hd build`; rebuild it with `hd build`"
     module := match unless_failed(prebuilt!(file, image), reporter)?:
         .Built(module) => module
@@ -510,7 +519,7 @@ tests:
         (
             "",
             [
-                "driver module 0 entry=main node portable",
+                "driver module 0 entry=main",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "node run /tmp/hd-run-0()",
             ],
@@ -518,7 +527,7 @@ tests:
         (
             "shop --engine node --time-limit 5s --format json --cap Http=x -- a b",
             [
-                "driver module 0 entry=main node portable",
+                "driver module 0 entry=main",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "node run /tmp/hd-run-0(a,b)",
             ],
@@ -526,7 +535,7 @@ tests:
         (
             "seed --release",
             [
-                "driver module 0 entry=\$tasks.seed release node portable",
+                "driver module 0 entry=\$tasks.seed release",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "node run /tmp/hd-run-0() here=/work",
             ],
@@ -534,7 +543,7 @@ tests:
         (
             "--release --engine native --profile=p",
             [
-                "driver module 0 entry=main target=native release native own image epochs there=/work/build/release/shop.native",
+                "driver module 0 entry=main target=native release image epochs there=/work/build/release/shop.native",
                 "native 7 epochs /work/build/release/shop.native",
                 "exec 7 shop() limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 profile=p 0/0",
             ],
@@ -542,7 +551,7 @@ tests:
         (
             "--release --engine native --durable",
             [
-                "driver module 0 entry=main target=native release native own",
+                "driver module 0 entry=main target=native release",
                 "durable 7 shop() in=/work limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
             ],
         ),
@@ -586,7 +595,7 @@ tests:
             "a.hd --engine node -- x",
             [
                 "single jobs=0 file=a.hd holds=",
-                "driver module 0 entry=a node portable",
+                "driver module 0 entry=a",
                 "write 7 /tmp/hd-run-0/main.wasm",
                 "node run /tmp/hd-run-0(x)",
             ],
@@ -595,7 +604,7 @@ tests:
             "a.hd --release --durable --engine native",
             [
                 "single jobs=0 file=a.hd holds=",
-                "driver module 0 entry=a target=native release native own",
+                "driver module 0 entry=a target=native release",
                 "durable 7 a.hd() in=/work limits: consent: 0/0",
             ],
         ),
@@ -639,7 +648,10 @@ tests:
             "a.hd",
             "`hd run` takes no FILE (`a.hd`); use `hd run` for the package's executable or `hd run NAME` for a named executable or task, and `hd FILE` to run one file",
         ),
-        ("--durable", "a durable run needs the native engine; add `--engine native`"),
+        (
+            "--durable",
+            "a durable run needs the native engine and the target `native`; add `--engine native`",
+        ),
         (
             "--cap Clock=false",
             "denied-capability: the program needs Clock, which `--cap Clock=false` denies, so it does not start",

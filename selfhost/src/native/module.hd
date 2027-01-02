@@ -1,5 +1,5 @@
 ## What the compile of a module needs to know of it besides its code: where its program is,
-## and where the engine puts an instance's part of the heap.
+## and where an instance has its globals, its tables and its imports.
 ##
 ## Cost: a step for each section and each import.
 use pkg.hash.le.u32_at
@@ -12,16 +12,11 @@ use pkg.low.program.{
     KNOWN,
     KNOWN_ROW,
     LIMITS_ROW,
-    MEMORIES,
-    MEMORY,
     Program,
-    SHARED,
     TABLE,
     TABLES,
-    TYPED,
     program_at,
 }
-use pkg.qbe.layout.{REL_RESULTS, STORE, TYPED_ENTRY}
 use pkg.types.wire.cursor
 
 ## The custom sections' number, and that of the one with the code.
@@ -81,91 +76,48 @@ pub struct Shape:
     pub functions: usize
     pub imported: usize
     pub known: usize
-    ## Where an instance's part of the heap ends, or 0 if it is in a context of its own.
-    pub end: i64
-
-# The bytes for the results that no register holds (`crates/hd_engine/src/layout.rs`).
-let RESULTS_SIZE: i64 = 16384
-# No instance's part is below this, as others of its store have theirs there.
-let BESIDE_END: i64 = -0x10000000
+    ## Where its part starts of a context that it shares, or 0 if it has its own.
+    pub from: i64
 
 fn rows(program: &Program, part: usize, words: usize) -> usize:
     program.part(part)._1 / (4 * words)
 
-# How many functions and memories a program imports, and whether it imports a table.
-fn imports(bytes: &List[u8], program: &Program) -> (usize, usize, bool):
-    let (at, size) = program.part(IMPORTS)
-    let (functions, memories, with_table) = (0usize, 0usize, false)
-    for row in 0..size / (4 * IMPORT_ROW):
+# How many functions a program imports, and whether it imports a table.
+fn imports(bytes: &List[u8], program: &Program) -> (usize, bool):
+    let (at, _) = program.part(IMPORTS)
+    let (functions, with_table) = (0usize, false)
+    for row in 0..rows(program, IMPORTS, IMPORT_ROW):
         kind := u32_at(bytes, at + 4 * (IMPORT_ROW * row + 4))
         if kind == FUNCTION:
             functions += 1
-        else if kind == MEMORY:
-            memories += 1
         else if kind == TABLE:
             with_table = true
-    (functions, memories, with_table)
+    (functions, with_table)
 
-# Whether one of a program's first `count` memories is not shared.
-fn has_unshared(bytes: &List[u8], program: &Program, count: usize) -> bool:
-    let (at, _) = program.part(MEMORIES)
-    for row in 0..count:
-        if u32_at(bytes, at + 4 * LIMITS_ROW * row) & SHARED == 0:
-            return true
-    false
-
-# Whether a program has another's memory or table, so that the process which runs it says
-# where its globals are, among those of the other programs there.
-fn is_beside(bytes: &List[u8], program: &Program, memories: usize, with_table: bool) -> bool:
-    if program.os_memory: with_table else: has_unshared(bytes, program, memories)
-
-# How many globals, memories, tables and imported functions a program has.
-fn place_count(program: &Program, functions: usize) -> usize:
-    (
-        rows(program, GLOBALS, GLOBAL_ROW)
-        + rows(program, MEMORIES, LIMITS_ROW)
-        + rows(program, TABLES, LIMITS_ROW)
-        + functions
-    )
-
-## Of a program that needs a place from the process that runs it, such as an input of a
-## REPL: whether it has the system's memory, and for how many things the place is.
-pub fn wants_place(bytes: &List[u8], at: usize) -> (bool, usize)?:
+## For how many globals, tables and imported functions a program needs a place from the
+## process that runs it, if it does: one that has another's table, such as an input of a
+## REPL, shares the other's context.
+pub fn wants_place(bytes: &List[u8], at: usize) -> usize?:
     program := program_at(bytes, at)
-    let (functions, memories, with_table) = imports(bytes, &program)
-    if !is_beside(bytes, &program, memories, with_table):
+    let (functions, with_table) = imports(bytes, &program)
+    if !with_table:
         return .None
-    .Some((program.os_memory, place_count(&program, functions)))
+    .Some(rows(&program, GLOBALS, GLOBAL_ROW) + rows(&program, TABLES, LIMITS_ROW) + functions)
 
 ## The shape of the program that starts at `at`, or why no image of it can be. `place` is
 ## what the process that runs it gave it ([`wants_place`]).
 pub fn shape_of(bytes: &List[u8], at: usize, place: i64?) -> Result[Shape, string]:
     program := program_at(bytes, at)
-    let (functions, memories, with_table) = imports(bytes, &program)
-    let end: i64 = 0
-    if is_beside(bytes, &program, memories, with_table):
-        end = place.ok_or("a module that shares another's memory has no image of its own")?
-    else if !program.os_memory:
-        let (tables_at, tables_size) = program.part(TABLES)
-        tables := tables_size / (4 * LIMITS_ROW)
-        # At most 16 bytes for each place, above the store's part if they have room there.
-        size := 16 * i64(place_count(&program, functions) + 2)
-        let first = STORE
-        if -size < STORE + REL_RESULTS + RESULTS_SIZE:
-            end = STORE
-            first = STORE - size
-        # Then the table that only typed code calls through, from a multiple of 4096 on.
-        typed := if tables > 0 && u32_at(bytes, tables_at) & TYPED != 0:
-            i64(u32_at(bytes, tables_at + 4))
-        else:
-            0
-        if first - TYPED_ENTRY * typed - 4096 <= BESIDE_END:
-            return .Err("the module has too many globals and tables")
+    let (functions, with_table) = imports(bytes, &program)
+    let from: i64 = if with_table:
+        place.ok_or("a module that shares another's table has no image of its own")?
+    else:
+        0
     .Ok(
         Shape {
             functions: usize(u32_at(bytes, at + 8)),
             imported: functions,
             known: rows(&program, KNOWN, KNOWN_ROW),
-            end,
+            from,
         },
     )

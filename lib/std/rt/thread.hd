@@ -4,6 +4,7 @@
 # (r-module.rt.thread.heap). A runtime module, so only std may use it
 # (spec/lang/10-modules.md#r-module.rt.std-only).
 use std.core.Copy
+use std.meta.Send
 use std.rt.unique
 use std.rt.hint.inline
 use std.rt.alloc.{alloc, alloc_frames, free_block, retire}
@@ -96,6 +97,22 @@ pub fn new_block[T]() -> usize:
     store_u32(handoff_of(block), PENDING)
     store_usize(candidates_of(block), 0)
     block
+
+## A new thread's block, whose thread runs `code`, or which ran it here, as its host starts no threads. Its caller is one of its two owners and calls `release`.
+pub fn start['s, T < Send](code: fn() -> T + Send & 's) -> usize:
+    thread := new_block::[T]()
+    if !start_thread(thread, run::[T], code):
+        run_here::[T](thread)
+    thread
+
+@intrinsic("thread_spawn")
+# Writes `run` into `block`'s third word and moves `code` into its sixth,
+# and asks the host for a thread whose instance runs
+# `run(block)` on the frame region of the block's first two
+# (module.rt.thread.spawn); whether the host started it. The block owns
+# the environment's count, so the call here neither runs nor drops `code`.
+fn start_thread[T < Send](block: usize, run: fn(usize) -> void, code: fn() -> T + Send) -> bool:
+    panic("intrinsic")
 
 ## Runs the work in `block` on this thread, as a thread that ended at once, for a host that starts no threads.
 pub fn run_here[T](block: usize) -> void:
