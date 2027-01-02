@@ -2712,7 +2712,9 @@ frame on the **local stack** instead.
 - **The local stack** shares the checked frame region and pointer of
   §23.29. A function reserves its slots at entry and restores the pointer
   at every exit (`enter` and `leave` of `low/wasm.hd`). Slot headers have zero counts;
-  page-table classification keeps references to frame storage uncounted.
+  page-table classification keeps references to frame storage uncounted:
+  the first thread's frames are below the heap, and every other thread's are
+  pages that `block_of` finds in no block (`alloc_frames`).
   A single-use aggregate initializer can write directly into its slot
   when the declaration does not release an older payload. A borrowed
   descriptor retains its own layout and initialization path.
