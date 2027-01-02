@@ -56,7 +56,7 @@ jobs:
       - name: Build hd
         run: |
           bash scripts/build-stages.sh
-          cargo build -j 2 --locked -p hd_command --features native
+          cargo build -j 2 --locked -p hd_command
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
 
       - name: Build the playground's compiler

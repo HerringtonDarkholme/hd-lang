@@ -8,6 +8,7 @@ use pkg.command.check
 use pkg.command.clean
 use pkg.command.crew.{Work, answered, serve}
 use pkg.command.doc
+use pkg.command.epilogue
 use pkg.command.fetch
 use pkg.command.fmt
 use pkg.command.help
@@ -55,6 +56,7 @@ let APART: List[string] = [
     "add",
     "cache",
     "clean",
+    "--epilogue",
     "fetch",
     "fix",
     "fmt",
@@ -105,6 +107,8 @@ fn named!(
         .Some("--worker") =>
             serve!(work)
             0
+        # It starts `hd` once more so when the user's program has ended.
+        .Some("--epilogue") => epilogue.run!()
         # The launcher of an installed program starts it so.
         .Some("--installed") => install.launched!(rest)
         # The launcher's word for no command line, and no terminal to type at.

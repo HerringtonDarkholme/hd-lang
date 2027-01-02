@@ -1,16 +1,13 @@
 ## Sessions of `hd --repl` whose inputs come from a file.
-use pkg.{Place, exits, has_native, place}
+use pkg.{Place, exits, place}
 use std.fs.{FsRead, FsWrite, write_bytes}
 use std.host.Env
 use std.process.Process
 use std.testing.TestRunner
 
 ## The engines of the command under test.
-pub fn engines() -> List[string] $ Env:
-    let mut all = ["node"]
-    if has_native():
-        all.push("native")
-    all
+pub fn engines() -> List[string]:
+    ["node", "native"]
 
 ## A directory `name` outside any package.
 pub fn outside!(name: string) -> Place $ FsWrite + TestRunner:

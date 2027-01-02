@@ -3,17 +3,11 @@
 //! the signals and the process of `hd`, and ends as it does
 //! (`cli.exit.program`).
 //!
-//! Where the program `hd` runs on Node, `hd --launcher` answered it, so the
-//! `hd` that started Node reads from a file what to run ([`Handed`]).
-//!
-//! cost: on `native` nothing beside the run itself; on Node the module once
-//! to a file and back.
+//! cost: nothing beside the run itself.
 
-#[cfg(not(feature = "native"))]
-use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 use hd_base::wire::{Reader, Writer};
 use hd_run::{Consent, Grants, HostSetup, Limit, RunEnd};
@@ -23,48 +17,13 @@ use super::{flag, strings, text, whole};
 use crate::engine::{EngineKind, ProgramLimits};
 use crate::node::CLibrary;
 
-/// Where a program that ran writes how it ended, on standard error, whose
-/// standard output is its own (`cli.json.run.program`): text lines, or with
-/// `--format json` JSON lines (`cli.json.run`), worded by `selfhost/src/diag`
-/// on the `driver` stage.
-pub(crate) struct Reporter {
-    pub(crate) json: bool,
-    pub(crate) errors: usize,
-    pub(crate) warnings: usize,
-}
-
-impl Reporter {
-    pub(crate) fn stderr(json: bool) -> Reporter {
-        Reporter {
-            json,
-            errors: 0,
-            warnings: 0,
-        }
-    }
-
-    fn error(&mut self, message: &str) {
-        self.errors += 1;
-        eprint!("{}", crate::selfhost::error_line(message, self.json));
-    }
-
-    /// An error with no code, such as a rejected command line, and the end
-    /// of the command with status 101 (`cli.exit.hd-failure`).
-    pub(crate) fn fail(&mut self, message: &str) -> u8 {
-        self.error(message);
-        self.finish(crate::HD_FAILURE)
-    }
-
-    /// The end of the command: in JSON mode its summary
-    /// (`cli.json.summary.command-result`), then `status`.
-    pub(crate) fn finish(&self, status: u8) -> u8 {
-        if self.json {
-            eprint!(
-                "{}",
-                crate::selfhost::summary_line(self.errors, self.warnings, [0; 3], status)
-            );
-        }
-        status
-    }
+/// What the command reported before its program began, and whether as JSON
+/// lines.
+#[derive(Clone, Copy)]
+struct Said {
+    json: bool,
+    errors: u64,
+    warnings: u64,
 }
 
 /// A program that is ready to run.
@@ -73,7 +32,7 @@ pub(crate) struct Next {
     pub(crate) engine: EngineKind,
     /// Where `--profile` writes.
     pub(crate) profile: Option<PathBuf>,
-    pub(crate) reporter: Reporter,
+    said: Said,
     pub(crate) module: Module,
     /// On Node, the directory that the program `hd` made for the run
     /// (`selfhost/src/command/node.hd`).
@@ -141,9 +100,11 @@ pub(super) fn read_next(
     };
     let profile = text(r).map(PathBuf::from);
     let site = text(r).map(PathBuf::from);
-    let mut reporter = Reporter::stderr(flag(r));
-    reporter.errors = usize::try_from(r.u64()).unwrap_or(usize::MAX);
-    reporter.warnings = usize::try_from(r.u64()).unwrap_or(usize::MAX);
+    let said = Said {
+        json: flag(r),
+        errors: r.u64(),
+        warnings: r.u64(),
+    };
     Ok(Next {
         host: HostSetup {
             grants,
@@ -154,15 +115,14 @@ pub(super) fn read_next(
         engine,
         profile,
         site,
-        reporter,
+        said,
         module,
         c,
     })
 }
 
-/// Makes the program that the command runs ready. A run in this process only
-/// takes the kept module and hands `Next` over, so it runs inline; one on Node
-/// goes through the disk, so it runs on a worker thread.
+/// Makes the program that the command runs ready: it takes the kept module and
+/// hands `Next` over, so it runs inline.
 pub(super) fn dispatch_exec(r: &mut Reader<'_>) -> super::Dispatch {
     let asked = r.blob().to_vec();
     let module = super::number(r);
@@ -172,13 +132,7 @@ pub(super) fn dispatch_exec(r: &mut Reader<'_>) -> super::Dispatch {
     if let Err(why) = whole(r) {
         return super::Dispatch::Now(Err(why));
     }
-    if HANDED.get().is_none() {
-        super::Dispatch::Now(exec_ready(&asked, module, c, start.as_deref()))
-    } else {
-        super::Dispatch::Later(Box::new(move || {
-            exec_ready(&asked, module, c, start.as_deref())
-        }))
-    }
+    super::Dispatch::Now(exec_ready(&asked, module, c, start.as_deref()))
 }
 
 fn exec_ready(
@@ -193,69 +147,16 @@ fn exec_ready(
         std::env::set_current_dir(start).map_err(|e| format!("{start}: {e}"))?;
     }
     let next = read_next(&mut Reader::new(asked), module, c)?;
-    match HANDED.get() {
-        Some(file) => std::fs::write(file, handed_bytes(asked, &next))
-            .map_err(|e| format!("{}: {e}", file.display()))?,
-        None => *crate::lock(&NEXT) = Some(next),
-    }
+    *crate::lock(&NEXT) = Some(next);
     Ok(Vec::new())
 }
 
 /// The program that the launcher runs once the program `hd` has ended.
 static NEXT: Mutex<Option<Next>> = Mutex::new(None);
 
-/// In `hd --launcher`, the file for the `hd` that runs it.
-static HANDED: OnceLock<PathBuf> = OnceLock::new();
-
-/// Hands what the command runs last over in `file`.
-pub(crate) fn hand_over(file: PathBuf) {
-    let _ = HANDED.set(file);
-}
-
 /// What the command runs last, if it runs a program.
-#[cfg(feature = "native")]
 pub(crate) fn next() -> Option<Next> {
     crate::lock(&NEXT).take()
-}
-
-/// What [`HANDED`] holds: the directory, how to run the program and its
-/// module. No build that needs it has hd's own engine, so there is no image,
-/// no C library and no durable run.
-fn handed_bytes(asked: &[u8], next: &Next) -> Vec<u8> {
-    let mut out = Writer::default();
-    let here = std::env::current_dir().unwrap_or_default();
-    out.str(&here.to_string_lossy());
-    out.blob(asked);
-    out.blob(&next.module.wasm);
-    out.bytes
-}
-
-#[cfg(not(feature = "native"))]
-pub(crate) struct Handed;
-
-#[cfg(not(feature = "native"))]
-impl Handed {
-    /// What `file` holds, which is then removed; none for a command that runs
-    /// no program.
-    pub(crate) fn next(file: &Path) -> Result<Option<Next>, String> {
-        let bytes = match std::fs::read(file) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(format!("{}: {e}", file.display())),
-        };
-        let _ = std::fs::remove_file(file);
-        let mut r = Reader::new(&bytes);
-        let here = r.str();
-        std::env::set_current_dir(here).map_err(|e| format!("{here}: {e}"))?;
-        let asked = r.blob();
-        let module = Module::wasm(r.blob().to_vec());
-        whole(&r)?;
-        Ok(Some(read_next(
-            &mut Reader::new(asked),
-            module,
-            Vec::new(),
-        )?))
-    }
 }
 
 impl Next {
@@ -268,7 +169,6 @@ impl Next {
     /// The same for the guest of a durable run's `engine`, with the program
     /// `hd` around it. One that `resumed` fails where it cannot go on
     /// (`cli.resume.refused`).
-    #[cfg(feature = "native")]
     pub(super) fn run_durable(
         mut self,
         engine: &crate::engine::DurableEngine,
@@ -300,25 +200,82 @@ impl Next {
         )
     }
 
-    /// Says how the program ended, and gives its status. A panic's location
-    /// follows the host's `panic:` line, as a test's report does
-    /// (`flow.panic.report`).
-    fn report(mut self, ended: Result<RunEnd, String>) -> u8 {
-        let ended = match ended {
-            Ok(ended) => ended,
-            Err(why) => return self.reporter.fail(&why),
+    /// Says how the program ended, and gives its status. The program `hd` words
+    /// what follows the host's `panic:` line, as a test's report does
+    /// (`flow.panic.report`), what its engine could not do, and the summary of
+    /// `--format json`.
+    ///
+    /// cost: nothing for a program that ends by itself, unless a flag asks for
+    /// more; else a start of the program `hd`.
+    fn report(self, ended: Result<RunEnd, String>) -> u8 {
+        let ended = ended.and_then(|ended| {
+            let status = ended.report(|text| eprint!("{text}"))?;
+            Ok((ended, status))
+        });
+        let (trap, status, failure) = match ended {
+            Ok((RunEnd::Panic { frames, .. }, status)) => (frames, status, None),
+            Ok((_, status)) => (Vec::new(), status, None),
+            Err(why) => (Vec::new(), crate::HD_FAILURE, Some(why)),
         };
-        match ended.report(|text| eprint!("{text}")) {
-            Ok(code) => {
-                if let RunEnd::Panic { frames, .. } = ended {
-                    match self.module.full_metadata() {
-                        Ok(wasm) => eprint!("{}", crate::selfhost::frame_lines(&wasm, &frames)),
-                        Err(why) => eprintln!("warning: cannot read panic line table: {why}"),
-                    }
-                }
-                self.reporter.finish(code)
-            }
-            Err(why) => self.reporter.fail(&why),
+        let profile = self.profile.as_ref().filter(|_| failure.is_none());
+        if trap.is_empty() && !self.said.json && failure.is_none() && profile.is_none() {
+            return status;
         }
+        let mut out = Writer::default();
+        out.u8(self.said.json.into());
+        out.u64(self.said.errors);
+        out.u64(self.said.warnings);
+        out.u8(status);
+        super::put_text(&mut out, failure.as_deref());
+        out.len_of(&trap);
+        for (function, offset) in &trap {
+            out.u32(*function);
+            out.u32(*offset);
+        }
+        let tables = self.tables(!trap.is_empty(), profile.is_some());
+        let (lines, names) = tables.unwrap_or_else(|why| {
+            eprintln!("warning: cannot read the tables of the program: {why}");
+            Default::default()
+        });
+        super::build::put_sections(&mut out, &lines);
+        super::put_text(
+            &mut out,
+            profile.map(|path| path.to_string_lossy()).as_deref(),
+        );
+        super::build::put_sections(&mut out, &names);
+        *crate::lock(&ENDED) = out.bytes;
+        crate::launcher::epilogue().unwrap_or_else(|why| {
+            eprintln!("error: {}", failure.as_ref().unwrap_or(&why));
+            status
+        })
     }
+
+    /// The sections of the module that name the places of a panic's frames, and
+    /// those that name its functions, where each is asked for.
+    fn tables(&self, lines: bool, names: bool) -> Result<(Sections, Sections), String> {
+        if !lines && !names {
+            return Ok(Default::default());
+        }
+        let module = self.module.full_metadata()?;
+        let (mut of_lines, mut of_names) = (Sections::new(), Sections::new());
+        if lines {
+            let found = hd_run::line_sections(&module, &crate::selfhost::LINE_TABLE)?;
+            of_lines.extend(found.into_iter().map(|(id, body)| (id, body.into_owned())));
+        }
+        if names {
+            let found = hd_run::sections_of(&module, &[2], &crate::selfhost::FUNCTION_NAMES)?;
+            of_names.extend(found.into_iter().map(|(id, body)| (id, body.to_vec())));
+        }
+        Ok((of_lines, of_names))
+    }
+}
+
+type Sections = Vec<(u8, Vec<u8>)>;
+
+/// How the program ended, for the program `hd` that starts again to say it.
+static ENDED: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+/// The job `ended`.
+pub(super) fn ended() -> Vec<u8> {
+    std::mem::take(&mut *crate::lock(&ENDED))
 }

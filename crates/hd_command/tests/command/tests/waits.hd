@@ -1,6 +1,6 @@
 ## What a run does while it waits or computes: a time limit ends either one, and
 ## the output so far is out.
-use pkg.{Place, exits, native, place}
+use pkg.{Place, exits, place}
 use pkg.session.engines
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
@@ -25,7 +25,6 @@ fn started!(
 # A program that reads one line, whose standard input stays open and empty, and
 # others that wait or compute, in `main` or before it.
 it("passes a time limit"):
-    native()
     # cost: a run of 100 ms for each of five programs.
     for (name, text) in [
         ("computing", "pub fn main() -> void:\n    while true: pass\n"),
@@ -83,7 +82,6 @@ it("shows its output before it waits"):
 
 # What is held is bounded: a program that computes on has shown some of it.
 it("shows some of a long output before it ends"):
-    native()
     at := file!(
         "pub fn main() -> void $ Console:\n    line := \"x\".repeat(1000)\n    for _ in 0..80: println(line)\n    while true: pass\n",
     )

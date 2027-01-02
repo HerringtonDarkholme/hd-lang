@@ -87,7 +87,7 @@ pub use network::Network;
 pub use profiles::RuntimeProfile;
 pub(crate) use run::Shared;
 #[cfg(feature = "compiler")]
-pub use run::{Captured, Sample, run_captured, run_captured_with_profile, run_wasm};
+pub use run::{Captured, run_captured, run_captured_with_profile, run_wasm};
 pub use run::{RunOptions, run_native};
 pub use runtime::io::io_started;
 #[cfg(feature = "compiler")]

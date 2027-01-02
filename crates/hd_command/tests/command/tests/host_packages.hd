@@ -8,7 +8,7 @@ use pkg.checked.{own_name, package}
 use pkg.report.names
 use pkg.wasm.{each_op, is_linked}
 use pkg.world.{Files, World, needing, world}
-use pkg.{checkout, exits, native, program}
+use pkg.{checkout, exits, program}
 use std.fs.{FsRead, FsWrite, canonicalize, read_text}
 use std.host.Env
 use std.process.Process
@@ -143,7 +143,6 @@ it("names a trait by the package that owns it, and its version", timeout=3minute
 # `hd build` leaves is for any engine, and has the bytes of the first. Nothing is checked
 # again but for another provider, and nothing linked for a program that is stored.
 fn chosen!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
-    native()
     cases := checkout!().join("spec/conformance/cli/widening-product-portable-host")
     given := package!(
         [

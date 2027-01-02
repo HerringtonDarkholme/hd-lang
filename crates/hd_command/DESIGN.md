@@ -212,14 +212,14 @@ is 47 MB, and those of the others are 2.3 MB.
 
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
 hd are one program, a module per command in `selfhost/src/command`, and `hd`
-starts it as `hd run` starts a program. On `native`, in this process, that is
-`selfhost/src/bin/hd_native.hd`, which has the compiler in itself and keeps its
-heap in the system's memory (`StageDir::command`). Its module holds it in the
-low-level IR, and the engine's code of it is an image like a stage's. A build
-with no native engine runs `selfhost/src/bin/hd.hd` on Node, which asks the
-stages to compile, and so does `HD_WORK`, which counts the stages' work, and a
-published hd-lang, whose packages have no room for the larger one while they
-hold the stages too (`tools/src/publish_crates.hd`, `STAGED`). Its files,
+starts it as `hd run` starts a program, on `native` in this process, on every
+build. That is `selfhost/src/bin/hd_native.hd`, which has the compiler in itself
+and keeps its heap in the system's memory (`StageDir::command`). Its module holds
+it in the low-level IR, and the engine's code of it is an image like a stage's.
+`selfhost/src/bin/hd.hd`, which asks the stages to compile, runs for `HD_WORK`,
+which counts the stages' work, and in a published hd-lang, whose packages have no
+room for the larger one while they hold the stages too
+(`tools/src/publish_crates.hd`, `STAGED`). Its files,
 processes, clock and terminal are std's traits. What std has no name for is the
 one host trait `host.Launcher`: this toolchain's version, lock files that an
 `hd` of another version sees too, and, until the compiler is one program with
@@ -227,9 +227,7 @@ them, its compiles. The program loads every package itself and hands it to the
 compiler, which asks the disk for the listed files alone; a job may ask the
 program something while it runs (`asked.rs`). The
 launcher answers it and decides nothing. A wait for a lock takes a thread, so it
-stops one task of the program alone. Node has no file locks, so there `hd --launcher` holds them, a process
-that answers `host/launcher.ts` one JSON line a call and gives every lock back
-when the program ends. Go's `go` command and Zig's `zig` are one program in
+stops one task of the program alone. Go's `go` command and Zig's `zig` are one program in
 their own language too, but need no launcher, since they compile to native
 code; this one goes when `hd` does (piece 21 of #3384).
 
@@ -386,9 +384,7 @@ next. `repl.rs` holds the session, on a thread of its own, and `prompt.rs` the
 terminal's line editor. Where `hd` compiles in its own process
 (`src/bin/hd_native.hd`) `selfhost/src/unified/repl_desk.hd` has the sources,
 the builds and what each leaves, and `repl.rs` runs what the job `guest` hands
-it. On a build that runs programs on Node the program that
-an input runs has the standard streams of `hd` through that program, since
-those of `hd --launcher` carry its answers.
+it.
 
 1. In package mode the session acts as code inside `src/lib.hd`
    ([`cli.repl.package.lib`](../../spec/cli/command-line.md#r-cli.repl.package.lib)):

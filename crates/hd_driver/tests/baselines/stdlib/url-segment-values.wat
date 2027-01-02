@@ -1625,6 +1625,8 @@
     end
     i32.const 0
     local.set $t6
+    i32.const 0
+    local.set $t5
     local.get $t0
     i32.load $heap offset=32
     local.set $t1

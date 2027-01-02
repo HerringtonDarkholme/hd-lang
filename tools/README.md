@@ -57,13 +57,12 @@ release mode, matching the task launcher.
 `cli-conformance` runs the CLI cases of the conformance suite
 (`spec/conformance/cli-cases.tsv`) against the launcher's compiler, or the one
 that `--hd` names, and applies the rule of `KNOWN_FAILURES.tsv`. The tested
-`hd` needs the `testing` feature for the native release cases, and
-`--features native` for the cases of that engine. The head of
+`hd` needs the `testing` feature for the native release cases. The head of
 `src/conformance/cli_suite.hd` lists the variables that choose cases, engines
 and jobs; name the cases in a local run:
 
 ```sh
-cargo build -p hd_command --features native,testing
+cargo build -p hd_command --features testing
 HD_CONFORMANCE_ONLY=dep-add,fmt HD=hd \
   bash scripts/hd-tools.sh cli-conformance --hd target/debug/hd
 ```

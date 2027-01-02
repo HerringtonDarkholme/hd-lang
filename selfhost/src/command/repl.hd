@@ -34,9 +34,7 @@ enum Lines:
 pub fn terminal!(
 ) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     if $.use(Launcher).target().is_none():
-        return fail(
-            "the REPL runs on the native engine, and this build of hd has none; rebuild with `--features native`",
-        )
+        return fail("the REPL runs on the native engine, and this build of hd has none")
     color := is_terminal(ConsoleStream.Stdout) && $.use(Env).get("NO_COLOR").is_none()
     session!(.Native, .Terminal(color))
 

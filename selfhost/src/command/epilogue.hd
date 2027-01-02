@@ -1,0 +1,184 @@
+## What `hd` says once the user's program, which a command runs last, has ended: the
+## frames of its panic, the names in its profile, an error of `hd` itself, and the JSON
+## summary.
+##
+## The program `hd` has ended by then, and has left the process to the user's: the host
+## (`crates/hd_command/src/asked/run.rs`) starts it again for these words alone, as
+## `hd --epilogue`, and not at all where there is nothing to say.
+##
+## Cost: the start of `hd`, and the tables and the profile once. A program that returns
+## and is asked for no JSON and no profile costs nothing.
+use pkg.command.compile.{asked, job, read_text}
+use pkg.command.report.Reporter
+use pkg.diag.function_names.name_profile
+use pkg.diag.line_table.{RawFrame, defined_names, line_table}
+use pkg.host.Launcher
+use pkg.host_abi.sections.{Section, read_section}
+use pkg.types.wire.Reader
+use std.console.eprint
+use std.fs.{FsRead, FsWrite, read_text as text_of, write_atomic}
+use std.path.Path
+
+# How the program ended, as the host has it.
+struct Ended:
+    # What the command had reported before the program began.
+    json: bool
+    errors: u64
+    warnings: u64
+    status: u8
+    # Why `hd` could not run it.
+    failure: string?
+    # The trap of a panic, innermost first, and the tables of its module.
+    trap: List[RawFrame]
+    lines: List[Section]
+    # The profile that the engine wrote, and the sections that name functions.
+    profile: string?
+    names: List[Section]
+
+fn sections(r: &mut Reader) -> List[Section]:
+    [for _ in 0..r.count() => read_section(r)]
+
+fn read_ended(r: &mut Reader) -> Ended:
+    Ended {
+        json: r.u8() != 0,
+        errors: r.u64(),
+        warnings: r.u64(),
+        status: r.u8(),
+        failure: read_text(r),
+        trap: [for _ in 0..r.count() => (r.u32(), r.u32())],
+        lines: sections(r),
+        profile: read_text(r),
+        names: sections(r),
+    }
+
+## Says it, and gives the status of the command.
+pub fn run!() -> u8 $ Console + FsRead + FsWrite + Launcher:
+    ended := match asked!(job("ended"), read_ended):
+        .Ok(ended) => ended
+        .Err(why) => return Reporter::beside_program(false).fail(why)
+    let mut reporter = Reporter::beside_program(ended.json)
+    reporter.errors = ended.errors
+    reporter.warnings = ended.warnings
+    for why in ended.failure.as_ref():
+        return reporter.fail(why.clone())
+    eprint(frames(&ended.lines, &ended.trap))
+    for path in ended.profile:
+        for why in named!(Path(path), &ended.names).err():
+            return reporter.fail("profile $path: $why")
+    reporter.finish(ended.status)
+
+# The lines of a panic's frames; none of a module that another compiler made, whose
+# tables do not read.
+fn frames(tables: &List[Section], trap: &List[RawFrame]) -> string:
+    if trap.is_empty():
+        return ""
+    match line_table(tables):
+        .Ok(table) =>
+            let mut table = table
+            lines := table.trace(trap).lines(fn(frame): .Some((frame.file, frame.line)))
+            lines.map(fn(line): "    $line\n").join("")
+        .Err(_) => ""
+
+# Names the functions in the profile at `path`, by those of `names` that read.
+fn named!(path: Path, names: &List[Section]) -> Result[void, string] $ FsRead + FsWrite:
+    told := text_of!(path).map_err(fn(error): "$error")?
+    made := name_profile(told, &defined_names(names).unwrap_or({}))
+    write_atomic!(path, made.to_utf8()).map_err(fn(error): "$error")
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.host_abi.sections.CUSTOM
+    use pkg.types.wire.{Writer, writer}
+    use std.console.MemoryConsole
+    use std.fs.{MemoryFs, write_text}
+
+    fn custom(name: string, rest: List[u8]) -> Section:
+        let mut w = writer()
+        w.small(u64(name.len()))
+        w.append(name.to_utf8())
+        w.append(rest)
+        (CUSTOM, w.bytes)
+
+    fn put(w: &mut Writer, tables: &List[Section]) -> void:
+        w.len(tables.len())
+        for (id, body) in tables:
+            w.u8(id)
+            w.blob(body)
+
+    fn optional(w: &mut Writer, text: string?) -> void:
+        w.u8(if text.is_some(): 1 else: 0)
+        for text in text:
+            w.str(text)
+
+    fn said!(
+        json: bool,
+        failure: string?,
+        trap: List[RawFrame],
+        lines: List[Section],
+        profile: string? = .None,
+    ) -> (u8, string, string):
+        let mut w = writer()
+        w.u8(if json: 1 else: 0)
+        w.u64(0)
+        w.u64(2)
+        w.u8(3)
+        optional(&mut w, failure)
+        w.len(trap.len())
+        for (function, offset) in trap:
+            w.u32(function)
+            w.u32(offset)
+        put(&mut w, &lines)
+        optional(&mut w, profile)
+        put(&mut w, &[custom("hd.names", [1, 4, 1, 103])])
+        answer := w.bytes
+        console := MemoryConsole::new()
+        files := MemoryFs::new()
+        $.with(
+            Console=console,
+            FsRead=files,
+            FsWrite=files,
+            Launcher=box(FakeLauncher { compiled: fn(_job): .Ok(answer.clone()) }),
+        ):
+            write_text!(Path("/p.json"), "[\"<wasm function 4>\"]").unwrap()
+            status := run!()
+            assert_equal(console.output(), [])
+            (status, console.error_output().join(""), text_of!(Path("/p.json")).unwrap())
+
+    it("words where a program panicked, and ends as it did"):
+        tables := [
+            custom("hd.code.starts", [1, 9]),
+            custom("hd.lines", [1, 0, 1, 0, 0]),
+            custom("hd.positions", [2, 4, 97, 46, 104, 100, 3, 97, 46, 102, 1, 0, 0, 1, 1, 6]),
+        ]
+        let (status, text, _) = said!(false, .None, [(0, 9), (0, 9)], tables)
+        assert_equal(
+            (status, text),
+            (3, "    a.hd:3 a.f\n    ... frame repeated 1 more time\n"),
+        )
+
+    it("shows no frames of a module whose tables do not read"):
+        let (status, text, _) = said!(false, .None, [(0, 9)], [custom("hd.lines", [5])])
+        assert_equal((status, text), (3, ""))
+
+    it("names the functions of a profile"):
+        let (status, _, profile) = said!(false, .None, [], [], profile=.Some("/p.json"))
+        assert_equal((status, profile), (3, "[\"g\"]"))
+        let (status, text, _) = said!(false, .None, [], [], profile=.Some("/none.json"))
+        assert_equal(status, 101)
+        assert(text.starts_with("error: profile /none.json: "), text)
+
+    it("says why a program did not run, and sums the command up"):
+        let (status, text, _) = said!(false, .Some("no engine"), [], [])
+        assert_equal((status, text), (101, "error: no engine\n"))
+        let (status, text, _) = said!(true, .Some("no engine"), [], [])
+        assert_equal(status, 101)
+        assert(text.contains("\"message\":\"no engine\""), text)
+        assert(text.ends_with("\"ignored\":0,\"status\":101}\n"), text)
+        let (status, text, _) = said!(true, .None, [], [])
+        assert_equal(
+            (status, text),
+            (
+                3,
+                """{"kind":"summary","errors":0,"warnings":2,"passed":0,"failed":0,"ignored":0,"status":3}""" + "\n",
+            ),
+        )

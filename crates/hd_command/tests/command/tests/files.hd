@@ -2,7 +2,7 @@
 ## (`cli.cap.scope.path`, `std-fs.link`): nothing outside them, by name, by
 ## `..` or by a link; and what stays of a temporary directory after it.
 use pkg.session.engines
-use pkg.{exits, native, place, prints, program, unix}
+use pkg.{exits, place, prints, program, unix}
 use std.fs.{FsRead, FsWrite, list_dir, lstat, read_text, remove, remove_dir_all, rename, symlink}
 use std.host.{Env, Sys}
 use std.path.Path
@@ -41,7 +41,6 @@ it("keeps a program to the files under its grants", timeout=2minutes):
 # any moment leads no call outside. The engine on Node has no calls below a handle.
 it("keeps to its grants while a directory becomes a link and back", timeout=2minutes):
     unix("a symbolic link needs a right that a user lacks")
-    native()
     at := place!(
         "swapped",
         [

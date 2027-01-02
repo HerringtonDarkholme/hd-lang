@@ -11,7 +11,7 @@
 ## `src/stock.hd`, and the integration test files `tests/bill.hd`, which uses
 ## billing, and `tests/count.hd`, which uses stock.
 use pkg.report.{counted, counter}
-use pkg.{Place, exits, manifest, native, place, program, reported, set_modified}
+use pkg.{Place, exits, manifest, place, program, set_modified}
 use std.fs.{FsRead, FsWrite, list_dir, stat}
 use std.host.Env
 use std.process.Process
@@ -178,7 +178,6 @@ it("records the programs of a file"):
 # `cli.test.fingerprint`: the engine is part of every fingerprint, and
 # `--affected` works on `native` as on Node.
 it("reruns everything on another engine"):
-    native()
     shop := shop!()
     assert_equal(summary!(&shop, ["--engine", "native"]), PASS)
     assert_equal(summary!(&shop, ["--engine", "native", "--affected"]), SKIPPED)
@@ -253,7 +252,6 @@ fn linked!(n: usize) -> u64 $ Env + FsRead + FsWrite + Process + TestRunner:
 # Cost Model: the collection, the link and the machine code of an affected run
 # are of the test programs that the edit reaches, and of no other.
 it("links the programs that reach an edit, in a package of any size"):
-    reported()
     few := linked!(4)
     assert(few > 0)
     assert_equal(linked!(40), few)

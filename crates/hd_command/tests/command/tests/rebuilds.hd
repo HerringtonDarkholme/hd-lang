@@ -5,7 +5,7 @@
 ## check looks at again is `early_cutoff.hd`.
 use pkg.checked.{Package, package}
 use pkg.wasm.{code, function_names}
-use pkg.{checkout, native, program}
+use pkg.{checkout, program}
 use std.collections.Map
 use std.fs.{FsRead, FsWrite, read_text}
 use std.host.Env
@@ -176,7 +176,6 @@ it("leaves no unit of a loan that an edit changed", timeout=5minutes):
         assert(code(&new, unit) != code(&old, unit), "$reader has the code it had")
 
 it("gives a walk the code of each new fact", timeout=5minutes):
-    native()
     given := rebuilt!([("main", "fact_probe"), ("facts", "facts")])
     text := given.at.read!("src/facts.hd")
     cases := [
@@ -206,7 +205,6 @@ it("gives a walk the code of each new fact", timeout=5minutes):
 # The runtime's functions have another form for each engine, and a link takes
 # what it can from the last one of the program (`Job.key`, `pkg.link.program`).
 it("keeps the runtime's functions of one engine from the other", timeout=5minutes):
-    native()
     given := rebuilt!([("main", "engines")])
     text := given.at.read!("src/main.hd")
     let mut last: Map[string, List[u8]] = {}
