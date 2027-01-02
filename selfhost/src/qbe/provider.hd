@@ -1,0 +1,232 @@
+## The code by which the host calls the methods of a C provider: a C library whose
+## functions serve a program's own host trait (`docs/compiler/native-ffi.md`).
+##
+## The host has each function's address only once it has opened the library, and it
+## looks at a call before C does: a handle is a number in hd and the library's pointer
+## in C, and a durable run has the call in its journal. So there is a function for each
+## import of such a method, which the host calls with the address and the arguments, and
+## which alone knows the types that C gives them. QBE makes its call as the system's
+## own C compiler would.
+##
+## Cost: for a program without such methods nothing, and else one pass over their
+## parameters. A call is a load for each argument and the call itself.
+use std.collections.Map
+use pkg.host_abi.c.{Method, Num, Table, decode}
+use pkg.qbe.func.Func
+use pkg.qbe.il.{Arg, F32, F64, I16, I32, I64, I8, U16, U8}
+use pkg.qbe.ops
+
+let WORD: i64 = 8
+
+## Writes the function for each import that is a method in `section`, what the module has
+## in its section `hd.c`, or says why that is no such section.
+pub fn callers(f: &mut Func, section: List[u8]) -> Result[void, string]:
+    if section.is_empty():
+        return .Ok(())
+    tables := decode(section)?
+    methods := by_import(&tables)
+    env := f.env
+    module := &env.module
+    for k in 0..module.host_functions.len():
+        let (of, name) = module.host_functions[k]
+        for method in methods.get(&(text(f, of)?, text(f, name)?)):
+            caller(f, u32(module.c_functions.len() + k), *method)
+    .Ok(())
+
+fn text(f: &Func, place: (usize, usize)) -> Result[string, string]:
+    let (at, size) = place
+    match string::from_utf8(f.r.bytes.slice(at, at + size)):
+        .Ok(text) => .Ok(text)
+        .Err(_) => .Err("an import's name is no text")
+
+# The methods by the module and the name of the import that calls each. That of a method
+# which may wait only starts it.
+fn by_import(tables: &List[Table]) -> Map[(string, string), *Method]:
+    let mut out: Map[(string, string), *Method] = {}
+    for table in tables:
+        for method in &table.methods:
+            name := if method.suspends: "${method.name}.start" else: method.name
+            _ := out.insert((table.module, name), box(method.clone()))
+    out
+
+# The code of the import `index`. It takes the address of C's function and that of the
+# arguments, a word each: what C has as the method's `self`, the token if it may wait, then
+# as many as the import has, each in the low bytes of its word. It gives the bits of what
+# the import does, in the low ones of 64, or 0.
+fn caller(f: &mut Func, index: u32, method: &Method) -> void:
+    f.open(.Entry(index), &[I64, I64], &[I64])
+    let mut args: List[(u8, Arg)] = []
+    for ty in types_of(method):
+        at := f.two(I64, ops.ADD, .Tmp(1), .Const(WORD * i64(args.len())))
+        args.push((ty, f.one(register(ty), load_of(ty), at)))
+    bits := match result_of(method):
+        .Some(ty) =>
+            to := f.temporary()
+            f.il.c_call(.Some((to, register(ty))), .Tmp(0), &args, .None)
+            bits_of(f, ty, .Tmp(to))
+        .None =>
+            f.il.c_call(.None, .Tmp(0), &args, .None)
+            Arg.Const(0)
+    f.push(I64, bits)
+    f.give()
+    f.close()
+
+# The types of C's parameters.
+fn types_of(method: &Method) -> List[u8]:
+    let mut out = [I64]
+    if method.suspends:
+        out.push(I64)
+    for (_, param) in &method.params:
+        match param:
+            .Bool => out.push(U8)
+            .Num(num) => out.push(type_of(num))
+            .Ref(_, _) => out.push(I64)
+            # The first element's address, and how many there are.
+            .List(_, _) => out.extend([I64, I64])
+            .Str => out.extend([I64, I64])
+    out
+
+# The type of what C's function gives. One of a method that may wait gives nothing yet.
+fn result_of(method: &Method) -> u8?:
+    if method.suspends:
+        return .None
+    match method.result.ret:
+        .Bool => .Some(U8)
+        .Num(num) => .Some(type_of(num))
+        .Handle(_) => .Some(I64)
+        .Void => .None
+        .Bytes => .None
+
+fn type_of(num: Num) -> u8:
+    match num:
+        .I8 => I8
+        .U8 => U8
+        .I16 => I16
+        .U16 => U16
+        .I32 => I32
+        .U32 => I32
+        .I64 => I64
+        .U64 => I64
+        .Usize => I64
+        .F32 => F32
+        .F64 => F64
+
+fn register(ty: u8) -> u8:
+    if [I8, U8, I16, U16].contains(&ty): I32 else: ty
+
+fn load_of(ty: u8) -> u32:
+    if ty == I8:
+        ops.LOADSB
+    else if ty == U8:
+        ops.LOADUB
+    else if ty == I16:
+        ops.LOADSH
+    else if ty == U16:
+        ops.LOADUH
+    else:
+        ops.LOAD
+
+# The bits of a result as hd has it. C leaves anything above a narrow one.
+fn bits_of(f: &mut Func, ty: u8, value: Arg) -> Arg:
+    if ty == I64:
+        value
+    else if ty == F64:
+        f.one(I64, ops.CAST, value)
+    else if ty == F32:
+        f.one(I64, ops.EXTUW, f.one(I32, ops.CAST, value))
+    else if ty == I8:
+        f.one(I64, ops.EXTSB, value)
+    else if ty == U8:
+        f.one(I64, ops.EXTUB, value)
+    else if ty == I16:
+        f.one(I64, ops.EXTSH, value)
+    else if ty == U16:
+        f.one(I64, ops.EXTUH, value)
+    else:
+        f.one(I64, ops.EXTUW, value)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.host_abi.c.{Outcome, Param, Ret, encode}
+    use pkg.low.program.{FUNCTION, FUNCTIONS, IMPORTS, KNOWN, SIGNATURES, TEXT, making}
+    use pkg.qbe.jobs.{bytes_of, open}
+
+    # The answer to the glue's job for a program that imports the names of `pkg:disk`, whose
+    # section `hd.c` is `section`.
+    fn glue(names: List[string], section: List[u8]) -> List[u8]:
+        let mut of = making()
+        module := of.bytes(TEXT, &"pkg:disk".to_utf8(), 0, 8)
+        of.row(SIGNATURES, &[0, 0, 0, 9])
+        for k in 0..names.len():
+            at := of.bytes(TEXT, &names[k].to_utf8(), 0, names[k].len())
+            of.row(IMPORTS, &[module, 8, at, u32(names[k].len()), FUNCTION])
+            of.row(FUNCTIONS, &[0])
+            of.row(KNOWN, &[u32(k), 0, 0, 0])
+        let mut job: List[u8] = [0x6D, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        job.extend(of.done())
+        let mut asked: List[u8] = [0x67]
+        asked.extend(section)
+        open(job).answer(asked).unwrap()
+
+    fn method(name: string, params: List[Param], ret: Ret, suspends: bool = false) -> Method:
+        result := Outcome { ret, fallible: false }
+        Method { name, params: [for p in params => ("x", p)], result, suspends }
+
+    fn section_of(methods: List[Method]) -> List[u8]:
+        encode(&[Table { module: "pkg:disk", trait_name: "Disk", handle: false, methods }])
+
+    # What the section `hd.c` with `methods` adds to the glue, as words.
+    fn added(names: List[string], methods: List[Method]) -> List[u32]:
+        let (with, without) = (glue(names.clone(), section_of(methods)), glue(names, []))
+        # All else is as it was, before it.
+        assert(with.slice(0, without.len()) == without)
+        let mut r = bytes_of(with.slice(without.len(), with.len()))
+        let mut out: List[u32] = []
+        while r.at < r.bytes.len():
+            out.push(u32(r.fixed(4)))
+        out
+
+    # The classes of the arguments of C's call in `words`, by QBE's numbers: 0 to 3 for a
+    # word, a long, a float and a double, and 7 to 10 for the narrow ones.
+    fn call_of(words: &List[u32]) -> List[u32]:
+        for at in 0..words.len() - 2:
+            # A call with or without a result, of the first parameter.
+            if words[at] & 0x3FF == 1002 && words[at] >> 20 == 0:
+                let k = at + 1
+                if words[at] & 1 << 19 != 0:
+                    k += 1
+                return [for a in 0..usize(words[k + 1]) => words[k + 2 + 2 * a] & 15]
+        []
+
+    it("calls C's function with what C has as the method's parameters"):
+        write := method(
+            "write",
+            [
+                .Bool,
+                .Num(.I8),
+                .Num(.U8),
+                .Num(.I16),
+                .Num(.U16),
+                .Num(.U32),
+                .Num(.Usize),
+                .Num(.F32),
+                .Num(.F64),
+                .Ref(.I32, true),
+                .Str,
+                .List(.F64, false),
+            ],
+            .Num(.I32),
+        )
+        # The method's `self` comes first.
+        assert_equal(
+            call_of(&added(["write"], [write])),
+            [1, 8, 7, 8, 9, 10, 0, 1, 2, 3, 1, 1, 1, 1, 1],
+        )
+        # A method that may wait takes a token too.
+        sleep := method("sleep", [.Num(.U32)], .Num(.I32), true)
+        assert_equal(call_of(&added(["sleep.finish", "sleep.start"], [sleep])), [1, 1, 0])
+
+    it("makes code for no other import"):
+        sleep := method("sleep", [], .Num(.I32), true)
+        for names in [["sleep"], ["sleep.finish", "\$release"], ["write"]]:
+            assert_equal(added(names, [sleep.clone()]).len(), 0)

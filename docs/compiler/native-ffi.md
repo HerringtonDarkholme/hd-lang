@@ -96,13 +96,14 @@ Before the guest starts, the host:
 
 Any miss refuses the run, naming the package, the triple and the trait.
 
-Per call, the binder adds the memory's base to each pointer and calls the
-slot with `self`, with no codec. Each distinct C signature gets one
-trampoline, written once per process for the system's own calling
-convention, after Deno's FFI turbocall (`native/c_trampoline.rs`). It takes the slot's address as its
-first argument, so one trampoline serves every slot of its signature.
-Trampolines are planned in preflight, so a processor that has none
-refuses the run before any `create`. There is no limit on arguments.
+Per call, the host adds the memory's base to each pointer and calls the
+slot with `self`, with no codec. The compiler writes the call itself, as
+cbindgen's or Deno's turbocall wrappers do, but ahead of time: for each C
+method that the module imports, the image has a small function that takes
+the slot's address and the arguments in an array, one word each, and calls
+the slot in the system's own convention
+([`provider.hd`](../../selfhost/src/qbe/provider.hd)). The `hd.c` section
+says each C type. There is no limit on arguments.
 The base cannot move mid-call: a shared memory's never does, and only
 the calling instance grows its own.
 
@@ -178,7 +179,9 @@ startup, with `native-provider-missing`.
 - **Per call:** one host call, one addition per pointer, and one
   indirect call. A `!` call adds a reactor wake and two copies of bytes.
 - **Per run:** one `dlopen` and one entry lookup per package library, a
-  `create` per reachable trait, and a trampoline per distinct signature.
+  `create` per reachable trait.
+- **Size:** one function of a few instructions per argument for each C
+  method that the module imports, and four bytes per imported function.
 - Nothing grows with heap, program size or stored state.
 
 ## The C Header

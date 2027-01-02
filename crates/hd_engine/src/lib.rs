@@ -63,7 +63,7 @@ pub use store::{
 pub use trace::{FrameInfo, WasmBacktrace};
 pub use trap::{Trap, TrapTable};
 pub use types::{
-    ExportType, ExternType, FuncType, GlobalType, ImportType, MemoryType, MemoryTypeBuilder,
-    Mutability, Ref, TableType, V128, Val, ValType,
+    CCaller, ExportType, ExternType, FuncType, GlobalType, ImportType, MemoryType,
+    MemoryTypeBuilder, Mutability, Ref, TableType, V128, Val, ValType,
 };
 pub use vmctx::{VmCtx, VmCtxLayout};

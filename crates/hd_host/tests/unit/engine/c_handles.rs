@@ -9,7 +9,6 @@
 //! `c_handles/cursor.rs`, built by `rustc` inside the test.
 
 use hd_host::internals::Shared;
-use hd_host::internals::native::c_trampoline::{CType, Sig, compiles, refuse};
 use hd_host::native::c::Library;
 use hd_host::{EngineConfig, HostIo};
 use hd_host_abi::c::{Method as CMethod, Ret, Table};
@@ -262,8 +261,7 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
 }
 
 /// `open` twice issues 1 and 2; `next` on each reaches its own object;
-/// releasing both runs `destroy` twice. A signature's trampoline compiles
-/// once per process.
+/// releasing both runs `destroy` twice.
 #[test]
 fn a_returned_c_handle_is_called_and_destroyed_at_its_release() {
     let (file, library) = library("round-trip");
@@ -288,20 +286,6 @@ fn a_returned_c_handle_is_called_and_destroyed_at_its_release() {
     );
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
     assert_eq!(file.counts(), (2, 2), "two calls, two destroys");
-    // Every run binds `next`, `int32_t (*)(void *)`, and `open` and
-    // `destroy` share no signature with it: its trampoline compiled once
-    // in this process, however many instances bound it.
-    let next = Sig {
-        params: vec![CType::Ptr],
-        result: Some(CType::I32),
-    };
-    let (again, _) = run(&library, &[I::Call(0), I::Drop]);
-    assert_eq!(again, Outcome::Exit(0));
-    assert_eq!(
-        compiles(&next),
-        1,
-        "one compile for every slot of the signature"
-    );
 }
 
 /// A library's own thread may run its code after the instance closed: a
@@ -496,33 +480,6 @@ fn a_conflict_no_check_saw_refuses_the_run_before_any_create() {
         message.contains("would both take the entry symbol `hd_store_Store`"),
         "{message}"
     );
-    assert!(out.is_empty(), "the guest wrote {out:?}");
-    assert_eq!(file.created(), 0);
-}
-
-/// A slot whose trampoline cannot be compiled, as on a processor
-/// that has none, refuses the run in preflight: before the guest starts
-/// and before any `create` runs (`cli.host.c.create`). The failure is the
-/// test build's, forced for one signature that no other test binds.
-#[test]
-fn a_trampoline_that_cannot_compile_refuses_the_run_before_any_create() {
-    use hd_host_abi::c::{Num, Param};
-    let mut tables = tables();
-    tables[1].methods[0].params = vec![
-        ("a".into(), Param::Num(Num::I16)),
-        ("b".into(), Param::Num(Num::F32)),
-    ];
-    refuse(Sig {
-        params: vec![CType::Ptr, CType::I16, CType::F32],
-        result: Some(CType::I32),
-    });
-    let (file, library) = library_for("trampoline-refused", STORE, &tables);
-    let (message, out) = refused(&guarded(&contract(), &tables), &[library]);
-    assert!(
-        message.contains("a compile failure the test asked for"),
-        "{message}"
-    );
-    assert!(message.contains("store.Cursor"), "{message}");
     assert!(out.is_empty(), "the guest wrote {out:?}");
     assert_eq!(file.created(), 0);
 }

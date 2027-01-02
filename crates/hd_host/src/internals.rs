@@ -217,7 +217,6 @@ pub mod native {
 
         use crate::native::Suspension;
         use crate::native::c_token as token;
-        use crate::native::c_trampoline::{CType, Sig, Trampoline};
 
         /// How many tokens are alive.
         #[must_use]
@@ -226,9 +225,8 @@ pub mod native {
         }
 
         /// Starts a call of the `!` slot `call`,
-        /// `void (*)(void *self, hd_token, int64_t…)`, with `args`, whose
-        /// abort slot is `abort` and whose C result row is `result`, as the
-        /// engine's `.start` does.
+        /// which `caller` calls with `args`, whose abort slot is `abort`
+        /// and whose C result row is `result`, as the engine's `.start` does.
         ///
         /// # Safety
         ///
@@ -240,38 +238,17 @@ pub mod native {
             this: *mut c_void,
             call: *const c_void,
             abort: *const c_void,
+            caller: hd_engine::CCaller,
             args: &[i64],
             result: &hd_host_abi::c::Ret,
         ) -> Suspension {
-            let mut params = vec![CType::Ptr, CType::Ptr];
-            params.extend(args.iter().map(|_| CType::I64));
-            let trampoline = Trampoline::of(&Sig {
-                params,
-                result: None,
-            })
-            .expect("a Cranelift host");
-            let abort_trampoline = Trampoline::of(&Sig {
-                params: vec![CType::Ptr, CType::Ptr, CType::Bool],
-                result: None,
-            })
-            .expect("a Cranelift host");
             let mut values = vec![this as u64];
             values.extend(args.iter().map(|a| a.cast_unsigned()));
             let expect = token::Expect::of(result).expect("a completion row");
-            let slots = token::Slots {
-                this,
-                call,
-                abort,
-                abort_trampoline,
-            };
+            let slots = token::Slots { this, call, abort };
             // SAFETY: the caller's contract, passed on.
-            unsafe { token::start(slots, &trampoline, values, expect) }
+            unsafe { token::start(slots, caller, values, expect) }
         }
-    }
-
-    /// The C call trampolines (`native::c_trampoline`).
-    pub mod c_trampoline {
-        pub use crate::native::c_trampoline::{CType, Sig, Trampoline, compiles, refuse};
     }
 
     /// The handle table's engine-side operations and its bounds.

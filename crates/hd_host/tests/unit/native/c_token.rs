@@ -3,7 +3,7 @@
 //! most once with its `completed` flag (`cli.host.c.thread`,
 //! `cli.host.c.complete`, `cli.host.c.abort`, `cli.host.c.token`,
 //! `cli.host.c.bytes`). The library is this file's own C-ABI functions,
-//! called through the engine's C call trampolines as a loaded library's are.
+//! called as the engine calls a loaded library's.
 mod tests {
     use std::ffi::c_void;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -286,6 +286,21 @@ mod tests {
         worker.join().expect("the worker");
     }
 
+    /// What the compiler makes for the import of a method with `slot`'s parameters.
+    #[allow(unsafe_code)]
+    unsafe extern "C" fn call_slot(slot: *const c_void, args: *const u64) -> u64 {
+        type Slot = unsafe extern "C" fn(*mut c_void, usize, i64, i64, i64);
+        // SAFETY: `begin` has the host call `slot` with its five arguments.
+        unsafe {
+            let slot = std::mem::transmute::<*const c_void, Slot>(slot);
+            let args = args.cast::<i64>();
+            let this = args.cast::<*mut c_void>().read();
+            let token = args.add(1).cast::<usize>().read();
+            slot(this, token, *args.add(2), *args.add(3), *args.add(4));
+        }
+        0
+    }
+
     /// Starts call `id` of `lib` in `mode`, of the C result row `result`.
     #[allow(unsafe_code)]
     fn begin(lib: &Arc<Library>, id: i64, mode: Mode, value: i64, result: &Ret) -> Suspension {
@@ -298,6 +313,7 @@ mod tests {
                 Arc::as_ptr(lib).cast_mut().cast(),
                 f as *const c_void,
                 a as *const c_void,
+                call_slot,
                 &[id, mode as i64, value],
                 result,
             )

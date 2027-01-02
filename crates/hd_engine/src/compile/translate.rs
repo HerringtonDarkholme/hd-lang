@@ -33,6 +33,8 @@ pub struct Work {
     pub choices: u8,
     /// Where the instance's part of the heap ends.
     pub end: i64,
+    /// What the module has in its section `hd.c`, for the glue.
+    pub c_tables: Vec<u8>,
     /// The first function of each part, and how many it has. After an edit they are
     /// known once the first thread has said what functions are made of.
     pub parts: OnceLock<Vec<(u32, u32)>>,
@@ -122,7 +124,7 @@ impl Work {
     /// The job of a part, 0 the glue.
     fn job(&self, part: usize) -> Vec<u8> {
         let Some(part) = part.checked_sub(1) else {
-            return vec![b'g'];
+            return [b"g", &*self.c_tables].concat();
         };
         let (first, count) = self.parts.wait()[part];
         let mut job = vec![b'f'];

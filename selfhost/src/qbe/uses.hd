@@ -351,6 +351,7 @@ tests:
                 counts: [],
                 imported_functions: 0,
                 c_functions: [],
+                host_functions: [],
                 imported_globals: 0,
             },
             out.done(),

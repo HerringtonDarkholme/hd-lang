@@ -21,11 +21,13 @@ use crate::compile::program::Program;
 use crate::compile::units::Units;
 #[cfg(feature = "compiler")]
 use crate::compile::{self, Code, Compiled};
-use crate::compile::{FRAMED, INLINED, NO_LOC, SITE_WORDS};
+use crate::compile::{FRAMED, INLINED, NO_LOC, NOWHERE, SITE_WORDS};
 use crate::layout::{Layout, is_beside, is_given};
 use crate::os::{Map, page_size};
 use crate::rodata::Rodata;
-use crate::types::{ExportType, ExternType, FuncType, GlobalType, ImportType, TableType, Val};
+use crate::types::{
+    CCaller, ExportType, ExternType, FuncType, GlobalType, ImportType, TableType, Val,
+};
 use crate::vmctx::VmCtxLayout;
 use crate::{Engine, Error, Result};
 
@@ -244,7 +246,7 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin8");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin9");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts a page.
@@ -525,6 +527,8 @@ impl Module {
                 "native module `entries` length does not match defined `known` functions",
             ));
         }
+        let imported = std::iter::repeat_n(NOWHERE, imported_funcs as usize);
+        spec.entries.splice(0..0, imported);
         for &(func, _) in &meta.known {
             if func >= meta.functions {
                 return Err(Error::msg("native module `known` function out of range"));
@@ -825,6 +829,7 @@ impl Module {
             module: &import.module,
             name: &import.name,
             ty: meta.extern_type(import.ty),
+            c_caller: self.0.c_caller(import.ty),
         })
     }
 
@@ -917,8 +922,8 @@ impl Inner {
         self.rows::<1>(FUNCS).as_flattened()
     }
 
-    /// Where the entry of each function that the host calls starts, by number
-    /// (`Meta::known`).
+    /// Where the entry of each function that the outside knows starts, by number
+    /// (`Meta::known`), or [`NOWHERE`] for an import that has none.
     pub fn entries(&self) -> &[[u8; 4]] {
         self.rows::<1>(ENTRIES).as_flattened()
     }
@@ -979,12 +984,25 @@ impl Inner {
     /// The code by which the host calls the function at the place `known`, no
     /// import, and that function's own.
     pub fn entry(&self, known: u32) -> (*const u8, *const u8) {
-        let entry = self.entries()[(known - self.meta.imported_funcs) as usize];
+        let entry = self.entries()[known as usize];
         let (func, _) = self.meta.known[known as usize];
         (
             self.address(u32::from_le_bytes(entry) as usize),
             self.function(func),
         )
+    }
+
+    /// What calls the import at `place` if it is a method of a C library.
+    fn c_caller(&self, place: Extern) -> Option<CCaller> {
+        let Extern::Func(known) = place else {
+            return None;
+        };
+        let entry = u32::from_le_bytes(self.entries()[known as usize]);
+        // SAFETY: the translation makes the entry of an import with this type
+        // (`selfhost/src/qbe/provider.hd`), and of no other import.
+        (entry != NOWHERE).then(|| unsafe {
+            std::mem::transmute::<*const u8, CCaller>(self.address(entry as usize))
+        })
     }
 
     /// Which code is at `pc`. None for that of an import or an entry.
@@ -1054,7 +1072,7 @@ mod tests {
     use crate::Trap;
 
     #[test]
-    fn trap_table_persists_across_hdengin8_serialize_roundtrip() -> Result<()> {
+    fn trap_table_persists_across_hdengin9_serialize_roundtrip() -> Result<()> {
         let engine = Engine::default();
         let wasm = [
             0x00, 0x61, 0x73, 0x6d, // \0asm
@@ -1073,7 +1091,7 @@ mod tests {
         ]);
         let module = Module::of_code(&engine, compiled)?;
         let bytes = module.serialize()?;
-        assert_eq!(&bytes[0..8], b"hdengin8");
+        assert_eq!(&bytes[0..8], b"hdengin9");
 
         // SAFETY: `bytes` was just produced by `Module::serialize` for `engine`.
         let loaded = unsafe { Module::deserialize(&engine, &bytes)? };

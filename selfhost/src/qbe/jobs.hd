@@ -12,7 +12,9 @@
 ## the memories, the tables, the imported functions, and the start.
 ## After them is how many counts the module's code has (`pkg.qbe.module`).
 ##
-## `g`: the code between the functions and the engine (`pkg.qbe.glue`).
+## `g`: the code between the functions and the engine (`pkg.qbe.glue`). Then comes what
+## the module has in its section `hd.c`, if it has one: the methods of C libraries that
+## it calls (`pkg.qbe.provider`).
 ##
 ## `f`: some functions of the module. Then come the first one's index and how
 ## many they are, four bytes each.
@@ -40,6 +42,7 @@ use pkg.qbe.glue.glue
 use pkg.qbe.layout.{Layout, layout_of}
 use pkg.qbe.ops
 use pkg.qbe.uses.{SEEN, uses_of}
+use pkg.qbe.provider.callers
 use pkg.qbe.module.{Global, Module, Signature, Table, read_module}
 pub use pkg.qbe.wasm.{bytes_of, program_of}
 use pkg.types.bytes_out.{BytesOut, bytes_out}
@@ -95,6 +98,7 @@ impl Open:
             return .Ok(made_of(&*self.f.env))
         if kind == GLUE:
             glue(&mut self.f)
+            callers(&mut self.f, r.bytes.slice(r.at, r.bytes.len()))?
         else:
             env := self.f.env
             imported := self.imported()
@@ -119,6 +123,7 @@ fn made_of(env: &Env) -> List[u8]:
         named: _,
         counts: ran,
         imported_functions,
+        host_functions: _,
         imported_globals,
     } = module
     let mut out = bytes_out(0)

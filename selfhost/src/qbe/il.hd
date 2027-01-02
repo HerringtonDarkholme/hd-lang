@@ -24,6 +24,12 @@ pub let I64: u8 = 0x7E
 pub let F32: u8 = 0x7D
 pub let F64: u8 = 0x7C
 pub let V128: u8 = 0x7B
+## What only an argument of C's functions is. Where the system says that the caller
+## widens a narrow one, or that it takes less of the stack, QBE does so.
+pub let I8: u8 = 0x78
+pub let U8: u8 = 0x77
+pub let I16: u8 = 0x76
+pub let U16: u8 = 0x75
 
 ## An operand. A constant of a float's type is its bits.
 @derive(Eq, Debug)
@@ -33,7 +39,8 @@ pub enum Arg:
     ## The code of a function of the module, or of an import's stub.
     Func(index: u32)
     ## The code by which the host calls a function that the outside knows, by its
-    ## number among those (`pkg.low.program`).
+    ## number among those (`pkg.low.program`). That of an import is there only where
+    ## the import is a method of a C library (`pkg.qbe.provider`).
     Entry(index: u32)
     ## The code that makes a request of the engine.
     Request(index: u32)
@@ -324,7 +331,7 @@ impl Il:
     pub fn move_call(&mut self, callee: Arg, args: &List[(u8, Arg)]) -> void:
         self.call_with(4, .None, callee, args)
 
-    ## Calls a function that C compiled, which leaves anything above an i32. Its
+    ## Calls a function that C compiled, which leaves anything above a narrow result. Its
     ## parameters after the first `fixed`, if that says a number, are the ones of its
     ## `...`.
     pub fn c_call(
