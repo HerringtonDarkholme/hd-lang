@@ -1,0 +1,11 @@
+# test: a Send crossing closure that reaches a top-level let whose value is written out and that no code assigns is rejected
+# Spec 07 Crossing Closures: fn.crossing.global, fn.crossing.global.written.
+use std.meta.Send
+
+fn spawn[T < Send](code: fn() -> T + Send) -> T:
+    code()
+
+let verbs = ["get", "post"]
+
+fn demo() -> usize:
+    spawn(fn() -> usize: verbs.len()) # diagnostic: crossing-top-level-binding
