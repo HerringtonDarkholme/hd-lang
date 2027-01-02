@@ -31,10 +31,18 @@
 # again, 0.2 s. An edit of a file of hd_native compiles all of it again, on one
 # thread: 180 s and 6.1 GB, until stage0 is a release whose checker and std take
 # the compiler's threads (src/unified/alone.hd).
+#
+# HD_STAGES_HD=PATH, for a checkout that is worked in: an hd of an earlier build
+# (target/release/hd) builds bootstrap.hd in place of stage0, with the threads,
+# so that the edit costs a minute on four cores. The module is the same, since
+# this commit's compiler makes it either way. It keeps the modules that it runs
+# in target/stages/given/, until it is built again. After an edit of lib/std it
+# has no std that it knows, so stage0 does the work once more.
 set -euo pipefail
 # Never let a caller's HD_STAGES or HD_STD make stage0 run this branch's stages
 # or std instead of its own.
 unset HD_STAGES HD_STD
+given="${HD_STAGES_HD:+$(realpath "$HD_STAGES_HD")}"
 
 root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
 mode=build
@@ -61,6 +69,15 @@ record() {
     }' -- "$@"
 }
 
+# stand_aside PACKAGE: puts the files back that others stand in for, which they
+# do for stage0 alone.
+stand_aside() {
+  local file
+  while IFS= read -r file; do
+    mv "$file" "${file%.own}"
+  done < <(find "$1/src" -name '*.hd.own')
+}
+
 # build NAME PACKAGE RECORD: the module or the files of one stage, whose
 # inputs are in the folder PACKAGE of build/ and written down in RECORD.
 build() {
@@ -72,15 +89,20 @@ build() {
   if [[ -f "$package/$files" ]]; then made="$name.files"; fi
   echo "build-stages.sh: building $made" >&2
   if [[ "$name" == hd_native ]]; then
-    # It needs more memory than 32 bits address.
-    (cd "$package" && "$hd" build --release --engine native --target wasm64 --format wasm src/bin/bootstrap.hd)
-    # What stands in for a file is for stage0 alone.
-    for file in $(cd "$package" && find src -name '*.hd.own'); do
-      mv "$package/$file" "$package/${file%.own}"
-    done
     module="$out/.$made"
-    "$hd" --engine native "$built/bootstrap.wasm" -- \
-      "$module" "$package" bin.hd_native "$root/lib/std" "$root/crates/hd_driver/src/rt_entry.hd" 1
+    local own=("$module" "$package" bin.hd_native "$root/lib/std" "$root/crates/hd_driver/src/rt_entry.hd")
+    if [[ -n "$given" ]]; then
+      stand_aside "$package"
+      export HD_JOBS="$cores"
+      [[ -d "${given%/*}/lib/stages" ]] || export HD_STAGES="$out/given"
+      (cd "$package" && HD_BOOTSTRAP=1 "$given" build --release --engine native --format native src/bin/bootstrap.hd)
+      "$given" --engine native "$built/bootstrap.native" -- "${own[@]}" "$cores"
+    else
+      # It needs more memory than 32 bits address.
+      (cd "$package" && "$hd" build --release --engine native --target wasm64 --format wasm src/bin/bootstrap.hd)
+      stand_aside "$package"
+      "$hd" --engine native "$built/bootstrap.wasm" -- "${own[@]}" 1
+    fi
   # V8's build: a module for `native` may use wide arithmetic, which V8 lacks.
   elif [[ ! -f "$package.texts" ]]; then
     (cd "$package" && "$hd" build --release --engine node --format wasm "$entry")
@@ -204,8 +226,27 @@ hd="$(bash "$root/scripts/stage0.sh")"
 cores="${HD_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 at_once=$((cores < 4 ? cores : 4))
 # hd's own package may use `std.rt` (`module.rt.own-compiler`).
-export root out hd HD_CACHE="$out/cache" HD_JOBS=$(((cores + 1) / 2)) HD_BOOTSTRAP=1
-export -f build
+# An hd that cargo built runs the modules of target/stages/, which this run
+# replaces, and the std of the checkout. One of a release has its own.
+if [[ -n "$given" && ! -d "${given%/*}/lib/stages" ]]; then
+  if [[ -n "$(find "$root/lib/std" -newer "$given" -print -quit)" ]]; then
+    echo "build-stages.sh: lib/std is newer than $given, so stage0 builds hd_native" >&2
+    given=
+  elif [[ ! -f "$out/given/hd-stages.manifest" || "$given" -nt "$out/given/hd-stages.manifest" ]]; then
+    if [[ -f "$out/hd-stages.manifest" ]]; then
+      rm -rf "${out:?}/given"
+      mkdir "$out/given"
+      # A new module is a new file, so these stay as they are.
+      ln "$out"/*.wasm "$out/given/"
+      cp "$out/hd-stages.manifest" "$out/given/"
+    else
+      echo "build-stages.sh: target/stages/ has no manifest for $given, so stage0 builds hd_native" >&2
+      given=
+    fi
+  fi
+fi
+export root out hd given cores HD_CACHE="$out/cache" HD_JOBS=$(((cores + 1) / 2)) HD_BOOTSTRAP=1
+export -f build stand_aside
 # The largest first, so that none of them starts last and runs alone. When one
 # fails, the others still finish, and xargs gives the failure.
 # shellcheck disable=SC2016 # the inner shell reads its own arguments

@@ -17,6 +17,7 @@ use pkg.unified.sync.{Arc, Atomic, Mutex}
 pub let PHASE: u8 = 0
 pub let TASK: u8 = 1
 pub let MADE: u8 = 2
+pub let READ: u8 = 3
 
 ## The time of a clock, as a trace has it.
 pub fn micros(now: Instant) -> u64:

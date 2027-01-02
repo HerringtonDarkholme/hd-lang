@@ -17,6 +17,7 @@ use pkg.hash.stable.{ZERO, stable}
 use pkg.hash.xxh3.Hash128
 use pkg.host_abi.bytes.Writer as NamedBytes
 use pkg.host_abi.sections.{
+    C_FUNCTIONS,
     CODE,
     CUSTOM,
     EXPORTS,
@@ -329,7 +330,7 @@ pub fn put_said(w: &mut Writer, module: &BlobSlice) -> void:
             w.str(why)
 
 # What names a panic's frames, beside the module's imports and the places of
-# its functions' code.
+# its functions' code. C's functions are before these, as imports are.
 let LINES: List[string] = ["hd.lines", "hd.positions", STARTS, C_FUNCTIONS]
 
 ## The sections of `module`, and of those `beside` it, that
@@ -371,8 +372,8 @@ fn code_starts(held: &List[u8], code: &Span, start: usize) -> Result[List[u32], 
         c.skip(usize(size))
     .Ok(out)
 
-# The sections that name functions.
-let NAMING: List[string] = ["name", "hd.names", "hd.positions"]
+# The sections that name functions, or move their numbers.
+let NAMING: List[string] = ["name", "hd.names", "hd.positions", C_FUNCTIONS]
 
 ## The module `linked` as a command keeps it: with the section `lines` of its
 ## panics, and without what only the build reads. A native profiler names
@@ -400,7 +401,7 @@ pub fn kept_form(
 fn text_of(linked: &BlobSlice, names: &List[(u32, string)]) -> Result[List[u8], string]:
     held := linked.bytes.get()
     all := spans(held, linked.start, linked.start + linked.len)?
-    naming := name_section(&pick(held, &all, &[IMPORTS, FUNCTIONS], &["name"]), names)?
+    naming := name_section(&pick(held, &all, &[IMPORTS, FUNCTIONS], &["name", C_FUNCTIONS]), names)?
     named := rebuilt(linked, &all, &["name"], &BlobSlice::empty(), &naming)
     wat(named.bytes.get(), .Flat)
 
@@ -590,6 +591,11 @@ tests:
         body := r.blob()
         # After its name: two functions, the first 145 bytes in, the next 3 on.
         assert_equal(body.slice(15, body.len()), [2u8, 0x91, 1, 3])
+        # C's functions are counted before these.
+        calls_c := module([custom(C_FUNCTIONS, [3]), (CODE, [1, 2, 0, 11])])
+        let mut w = writer()
+        put_lines(&mut w, &calls_c, &BlobSlice::empty()).unwrap()
+        assert_equal(reader(w.bytes).u32(), 2)
         cut := module([(CODE, [1, 9, 0, 11])])
         assert_equal(
             put_lines(&mut writer(), &cut, &BlobSlice::empty()),

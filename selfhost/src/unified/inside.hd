@@ -77,7 +77,7 @@ use pkg.unified.sources.{
 }
 use pkg.unified.sync.{Arc, Mutex, background}
 use pkg.unified.test_modules.{AskedRun, TestModules}
-use pkg.unified.trace.{MADE, Trace, begin, micros}
+use pkg.unified.trace.{Begun, MADE, PHASE, Trace, begin, micros}
 use pkg.unified.works.{After, Works, run_all}
 
 # `std.rt.entry`, which std's tree has not.
@@ -212,11 +212,17 @@ impl Inside:
         # A command that compiles refused a wrong cap before.
         size := $.with(Env=self.env):
             cap().unwrap_or(0)
+        trace := self.about.and_then(fn(about): about.trace.clone())
+        publishes := began!(trace.as_ref(), "publish")
+        run.publish!()
+        ended!(trace.as_ref(), publishes)
+        settles := began!(trace.as_ref(), "settle")
         wanted := run.finish!(size, maker)
+        ended!(trace.as_ref(), settles)
         run.store.window.close_all!()
         for why in run.failed.as_ref():
             _ := self.outer.compile!(text_job("cache failed", "$why"))
-        for trace in self.about.and_then(fn(about): about.trace.clone()):
+        for trace in trace:
             _ := self.outer.compile!(trace.get().take(micros(monotonic())))
         if wanted:
             _ := self.outer.compile!(text_job("cache collect", ""))
@@ -823,13 +829,26 @@ impl Inside:
     fn put!(*mut self, kept: List[(At, BlobSlice)]) -> Result[void, string] $ Disk:
         if kept.is_empty(): .Ok(()) else: self.serve!(Arc::new(Task.Put(kept)), 1)
 
+# Begins the phase `name` of the first thread.
+fn began!(trace: (&Arc[Trace])?, name: string) -> Begun? $ Clock:
+    trace := trace?
+    trace.get().tell(micros(monotonic()))
+    .Some(begin(trace, name))
+
+fn ended!(trace: (&Arc[Trace])?, began: Begun?) -> void $ Clock:
+    for (trace, began) in trace.zip(began):
+        trace.get().tell(micros(monotonic()))
+        began.end(trace, PHASE, 0)
+
 # How often a task looked for an entry in vain, by its kind.
 fn note_misses(trace: &Arc[Trace], cache: &Cache) -> void:
     for (number, (_, misses)) in cache.counts().iter().enumerate():
         for kind in kind_of(u16(number)):
             if misses > 0:
-                name := "count miss ${debug(&kind).to_ascii_lowercase()} $misses"
-                begin(trace, name).end(trace, MADE, 0)
+                # The case's name alone.
+                said := debug(&kind)
+                let (_, name) = said.rsplit_once(".").unwrap_or(("", said))
+                begin(trace, "count miss ${name.to_ascii_lowercase()} $misses").end(trace, MADE, 0)
 
 # The file `path` as every command names it, wherever it is run from.
 fn real_file!(path: string) -> string $ FsRead:
