@@ -40,6 +40,8 @@ impl Taken {
         let same = now.iter().zip(&self.last).take_while(|(a, b)| a == b);
         let same = same.count();
         self.samples.u64(self.elapsed());
+        // ruled out: a count of functions, and no address; no stack has more.
+        // ast-grep-ignore: wasm-address-class
         self.samples.u32(u32::try_from(same).unwrap_or(u32::MAX));
         self.samples.len_of(&now[same..]);
         for func in &now[same..] {

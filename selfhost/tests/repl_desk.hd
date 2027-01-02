@@ -85,9 +85,7 @@ impl Bench:
                                 w.str("")
                                 w.u8(1)
                                 w.str("")
-                                w.raw(&[1u8, 0])
                             )
-                        ("guest", "clear") => [1u8, 0]
                         _ => []
                     .Ok(answer)
             }

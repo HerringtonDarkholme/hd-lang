@@ -175,6 +175,8 @@ impl Spawn {
 
     /// Runs a worker instance to its end on a thread of its own, a trap included.
     /// `before` gives its host what it serves, and `after` takes what it left there.
+    ///
+    /// cost: one thread and one instance.
     fn worker(
         self,
         before: impl FnOnce(&mut Host) + Send + 'static,

@@ -748,18 +748,6 @@ impl NativeSession {
         Ok(outcome)
     }
 
-    /// Whether the session still records, which it always does: the launcher
-    /// asks, for the time when a record had a cap.
-    #[must_use]
-    pub fn journal(&self) -> Option<()> {
-        Some(())
-    }
-
-    /// Whether the record passed its cap in the last input: it has none.
-    pub fn take_journal_notice(&mut self) -> bool {
-        false
-    }
-
     /// What the session recorded: a text for each input, event and end.
     #[cfg(feature = "testing")]
     pub(crate) fn told(&self) -> std::io::Result<Vec<String>> {
