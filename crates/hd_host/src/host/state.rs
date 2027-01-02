@@ -210,16 +210,10 @@ pub struct Host {
     /// program that waits itself ([`Host::idle`]).
     pub(crate) cleanup: Option<Instant>,
     timeout_millis: Option<i64>,
-    /// A REPL session's journal (`docs/compiler/live-execution.md` §4), which every host
-    /// call and driver event is recorded in; `None` for every other run.
-    pub journal: Option<hd_run::journal::Recorder>,
-    /// While a session's rebuild replays an input: the record its host
-    /// calls and wakes are served from, instead of being made again
-    /// (`cli.repl.host.once`).
-    pub(crate) replay: Option<hd_run::journal::Replay>,
-    /// The durable engine that wraps this host, which sees every import
-    /// call (`boundary.rs`); `None` for an ordinary run.
-    pub(crate) durable: Option<super::Wrapped>,
+    /// The record of this run's calls, which sees every import call
+    /// (`boundary.rs`): a durable run's, or a REPL session's
+    /// (`docs/compiler/live-execution.md` §4); `None` for an ordinary run.
+    pub(crate) recorded: Option<super::Wrapped>,
     /// Whether standard output and error are dropped: a replayed input's
     /// output was shown when it first ran.
     pub(crate) muted: bool,
@@ -241,9 +235,6 @@ pub struct Host {
     /// calls, in order (`hd_run::durable::TEMP_NAME`): each such call
     /// makes the first, so its intent could record it.
     pub(crate) temp_names: std::collections::VecDeque<std::path::PathBuf>,
-    /// The host calls made, not served from a replay's record, but for the
-    /// `hd:prim` functions: what a session's tests count.
-    pub(crate) calls: u64,
     /// `Workers` and `WorkerPort` (`std-remote.workers.host`).
     pub(crate) workers: crate::workers::State,
     #[cfg(feature = "compiler")]
@@ -298,7 +289,7 @@ impl StepHost {
         host.process_cwd = self.process_cwd;
         host.environment = self.environment;
         host.in_step = true;
-        host.durable = self.step;
+        host.recorded = self.step;
         host
     }
 }
@@ -380,9 +371,7 @@ impl Host {
             interrupt: None,
             cleanup: None,
             timeout_millis: None,
-            journal: None,
-            replay: None,
-            durable: None,
+            recorded: None,
             muted: false,
             durable_replay: false,
             #[cfg(feature = "compiler")]
@@ -390,7 +379,6 @@ impl Host {
             in_step: false,
             dispatching: None,
             temp_names: std::collections::VecDeque::new(),
-            calls: 0,
             workers: crate::workers::State::default(),
             #[cfg(feature = "compiler")]
             sampling: None,
@@ -438,10 +426,8 @@ impl Host {
             return port.map_or_else(String::new, |port| format!("={port}"));
         }
         let own = cfg!(any(target_os = "linux", target_os = "macos"))
-            && self.durable.is_none()
+            && self.recorded.is_none()
             && !self.in_step
-            && self.journal.is_none()
-            && self.replay.is_none()
             && self.environment.is_none()
             && (self.own_streams || key != "Console");
         if !own {
@@ -458,6 +444,17 @@ impl Host {
             text.push_str(entry);
         }
         text
+    }
+
+    /// Whether this is a durable run or its step, whose file changes reach the
+    /// disk before the program sees them and whose steps run apart.
+    pub(crate) fn is_durable(&self) -> bool {
+        self.recorded.as_ref().is_some_and(|pipe| {
+            !pipe
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_session()
+        })
     }
 
     /// Whether this host accesses guest memory via direct 64-bit OS pointers.
@@ -484,10 +481,10 @@ impl Host {
     }
 
     /// Readies this host for a new store, as a session's rebuild makes one:
-    /// the store's memory and heap are new, nothing is pending, and the
-    /// journal starts again as `journal`. The streams, standard input and open
-    /// sockets stay: they are the world outside the store.
-    pub(crate) fn restart(&mut self, journal: hd_run::journal::Recorder) {
+    /// the store's memory and heap are new, and nothing is pending. The
+    /// record, the streams, standard input and open sockets stay: they are the
+    /// world outside the store.
+    pub(crate) fn restart(&mut self) {
         self.flush();
         self.memory = None;
         self.c_heap = None;
@@ -497,8 +494,6 @@ impl Host {
         self.reported = false;
         self.panic = None;
         self.drop_pending();
-        self.journal = Some(journal);
-        self.replay = None;
         self.muted = false;
     }
 

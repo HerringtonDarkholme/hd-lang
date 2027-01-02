@@ -88,7 +88,7 @@ pub fn serving!(
 
 tests:
     use pkg.command.machine.FakeLauncher
-    use pkg.durable.jobs.OP_SESSION_START
+    use pkg.durable.jobs.OP_INPUTS
 
     # A host that gives `answers` in turn, and keeps what it is asked.
     fn host(answers: List[Result[List[u8], string]]) -> (*mut dyn Launcher, *mut List[List[u8]]):
@@ -109,17 +109,13 @@ tests:
         w.bytes
 
     it("the record of a guest is asked for until its job ends"):
-        let mut ask: List[u8] = [ASKED, OP_SESSION_START]
-        # The cap and the id of the session.
-        ask.extend([255u8, 255, 255, 255, 0, 0, 0, 0])
-        ask.extend(List::filled(16, 0u8))
-        let (launcher, asked) = host([.Ok(ask), .Ok([ASKED, 255]), .Ok([ENDED, 7])])
+        let (launcher, asked) = host([.Ok([ASKED, OP_INPUTS]), .Ok([ASKED, 255]), .Ok([ENDED, 7])])
         let mut jobs = records(launcher)
         let mut r = serving!(launcher, &mut jobs, &job("run")).unwrap()
         assert_equal((r.u8(), r.at_end()), (7, true))
         assert_equal(&asked[0], &of("serving", 3, [0, 0, 0, 0x72, 0x75, 0x6E]))
-        # A session's first bytes, and a job that there is none of.
-        assert(asked[1].starts_with(&of("stage", ANSWERED, [1])), "${debug(&asked[1])}")
+        # A session has no input yet, and there is no job 255.
+        assert_equal(&asked[1], &of("stage", ANSWERED, [0, 0, 0, 0]))
         assert(asked[2].starts_with(&of("stage", FAILED, [])), "${debug(&asked[2])}")
         assert_equal(asked.len(), 3)
 

@@ -9,7 +9,6 @@ const action = (op: Request["actions"][number]["op"], extra = {}): Request["acti
   wasm: "AA==",
   source_count: 0,
   live: null,
-  replay: null,
   full: false,
   ...extra,
 });
@@ -27,20 +26,15 @@ test("adapter forwards source prefixes and snapshots raw results and output", as
       ],
       actions: [
         action("open"),
-        action("run", { source_count: 1, live: 1, replay: "AQ==", full: true }),
+        action("run", { source_count: 1, live: 1, full: true }),
         action("run", { source_count: 2 }),
         action("host_calls"),
         action("close"),
       ],
     },
     (sink: Sink) => ({
-      async run(wasm, sources, live, journal) {
-        seen.push([
-          Array.from(wasm),
-          [...sources],
-          live,
-          journal === null ? null : Array.from(journal!),
-        ]);
+      async run(wasm, sources, live) {
+        seen.push([Array.from(wasm), [...sources], live]);
         sink.out("out");
         sink.err("err");
         if (seen.length === 2) {
@@ -56,14 +50,13 @@ test("adapter forwards source prefixes and snapshots raw results and output", as
     }),
   );
   assert.deepEqual(seen, [
-    [[0], [[1, "first"]], 1, [1]],
+    [[0], [[1, "first"]], 1],
     [
       [0],
       [
         [1, "first"],
         [2, "second"],
       ],
-      null,
       null,
     ],
   ]);
@@ -116,12 +109,7 @@ test("journal transport preserves bigint and byte identity for Buffer and Uint8A
   const frames = (await dispatch(
     {
       sources: [],
-      actions: [
-        action("open"),
-        action("journal"),
-        action("recorded", { wasm: Buffer.from(bytes).toString("base64") }),
-        action("close"),
-      ],
+      actions: [action("open"), action("journal"), action("close")],
     },
     () => ({
       run: async () => {
@@ -133,7 +121,6 @@ test("journal transport preserves bigint and byte identity for Buffer and Uint8A
     }),
   )) as { data: unknown }[];
   const decoded = (frames[1]!.data as { record: unknown }).record;
-  assert.deepEqual(decoded, frames[2]!.data);
   const record = decoded as { inputs: { source: unknown; events: unknown[] }[] };
   assert.deepEqual(record.inputs[0]!.source, { $bigint: expected.inputs[0]!.source.toString() });
   assert.deepEqual(record.inputs[0]!.events[0], {

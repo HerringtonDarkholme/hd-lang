@@ -1,85 +1,30 @@
-## The execution journal and replay of a REPL session
-## (`docs/compiler/live-execution.md` §4 and §5), byte for byte as `host/journal.ts`
-## writes and reads it so native and JS sessions replay each other's journals.
+## The record of a REPL's session (`docs/compiler/live-execution.md` §4 and §5):
+## what each input asked its host, and how the input ended. A rebuild of the
+## session runs its inputs again over this record, so no host call is made twice
+## (`cli.repl.host.once`).
 ##
-## `journal = Header Row*`; `Row = kind: u8, index: uleb, len: uleb, payload, crc32: u32 LE`.
+## The session is a run on the import boundary, as a durable one is
+## (`pkg.durable.engine`), whose record stays in memory. So it has no journal
+## file, no intents, and nothing to send again: a call that got no reply left no
+## event. An input that runs for the first time is only recorded, so its host
+## does not wait for an answer and tells many calls at once (`pkg.durable.jobs`,
+## job 19). An input that a rebuild runs again is served each reply, and it
+## diverges where it asks for anything but its next event.
 ##
-## Cost: framing a batch is O(batch bytes) with O(1) method lookup per call site;
-## reading and decoding are one linear pass over the journal; replay advances a
-## cursor in O(1) per event; joining archived chunks is one pass over the chunks.
-use std.hash.crc32
+## Reference: `rr` records what a program reads of its system, and a replay gives
+## it the same; a Temporal workflow and a Restate handler compare each command of
+## a replay with their history, and stop at the first that differs.
+##
+## Cost: an event is its reply's bytes and about ten more; recording one, and
+## serving one, copies them. A replay is one pass over its input's events.
+use std.mem.replace
 use pkg.durable.bytes.{Reader, Writer, reader}
+use pkg.durable.engine.{Before, Call, Part}
+use pkg.durable.replay.{Stop, Waited}
+use pkg.durable.rows.Names
 use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.types.bytes_out.byte_slice
-use pkg.types.wire.{Reader as WireReader, Writer as WireWriter, reader as wire_reader}
 
-## The format number of a `Header` row.
-pub let FORMAT: u64 = 1
-
-## Row kind tags (§4.2).
-pub let KIND_HEADER: u8 = 0
-pub let KIND_INPUT: u8 = 1
-pub let KIND_CALL: u8 = 2
-pub let KIND_FINISH: u8 = 3
-pub let KIND_WAKE: u8 = 4
-pub let KIND_BLOCK: u8 = 5
-pub let KIND_ABORT: u8 = 6
-pub let KIND_CANCEL: u8 = 7
-pub let KIND_END: u8 = 8
-
-## Wire value, end, and recorder-batch event tags shared with
-## `crates/hd_run/src/journal.rs` (`tag::*`).
-pub let VAL_VOID: u8 = 0
-pub let VAL_INT: u8 = 1
-pub let VAL_F64: u8 = 2
-pub let VAL_PAIR: u8 = 3
-pub let END_EXIT: u8 = 0
-pub let END_TRAPPED: u8 = 1
-pub let END_STOPPED: u8 = 2
-pub let END_CANCELLED: u8 = 3
-pub let END_FAILED: u8 = 4
-pub let EV_INPUT: u8 = 1
-pub let EV_CALL: u8 = 2
-pub let EV_FINISH: u8 = 3
-pub let EV_BLOCK: u8 = 4
-pub let EV_ABORT: u8 = 5
-pub let EV_WAKE: u8 = 6
-pub let EV_CANCEL: u8 = 7
-pub let EV_END: u8 = 8
-
-## One framed row: its kind, event index, payload bytes, and total framed length.
-@derive(Eq, Debug)
-pub struct Row:
-    pub kind: u8
-    pub index: u64
-    pub payload: List[u8]
-    pub framed_len: u32
-
-## A host import's scalar result, as the import returned it.
-@derive(Eq, Debug)
-pub enum Value:
-    Void
-    Int(v: i64)
-    ## The IEEE 754 bits of an `f64`.
-    F64(bits: u64)
-    ## Status and value: `(1, handle)` pending, `(0, length)` ready.
-    Pair(status: i32, value: i32)
-
-impl Value:
-    fn tag(&self) -> u8:
-        match self:
-            .Void => VAL_VOID
-            .Int(_) => VAL_INT
-            .F64(_) => VAL_F64
-            .Pair(_, _) => VAL_PAIR
-
-## A host call's arguments: inline when 8 bytes or fewer, else length and digest.
-@derive(Eq, Debug)
-pub enum Request:
-    Args(bytes: List[u8])
-    Digest(len: u64, digest: u64)
-
-## How an input ended, in its `End` row.
+## How an input ended.
 @derive(Eq, Debug)
 pub enum End:
     Exit(status: u8)
@@ -88,216 +33,86 @@ pub enum End:
     Cancelled
     Failed
 
-## One decoded row.
+# The first byte of an event: how a call uses its import, or a wake.
+let CALL: u8 = 0
+let START: u8 = 1
+let FINISH: u8 = 2
+let ABORT: u8 = 3
+let WAIT: u8 = 4
+let WAKE: u8 = 5
+
+# A request's bytes, or past eight of them their number and their hash: a replay
+# only compares them.
 @derive(Eq, Debug)
-pub enum Event:
-    Header(format: u64, execution: Hash128)
-    Input(number: u32, source: Hash128, module: Hash128)
-    Call(module: string, name: string, request: Request, value: Value, result: List[u8]?)
-    Finish(handle: u32, value: Value, result: List[u8]?)
-    Wake(poll: u64, handles: List[u32])
-    Block(handles: List[u32])
-    Abort(handle: u32)
-    Cancel(poll: u64)
-    End(end: End)
+enum Request:
+    Bytes(bytes: List[u8])
+    Digest(len: u64, hash: u64)
 
-## One input as a journal recorded it.
+fn request_of(bytes: List[u8]) -> Request:
+    if bytes.len() <= 8: .Bytes(bytes) else: .Digest(u64(bytes.len()), xxh3_128(&bytes).lo)
+
+# What an input got of its host.
 @derive(Eq, Debug)
-pub struct RecordedInput:
-    pub number: u32
-    pub source: Hash128
-    pub module: Hash128
-    pub events: List[Event]
-    pub end: End?
+enum Event:
+    # A call of the import `site`, and its reply.
+    Call(site: u32, part: Part, request: Request, reply: List[u8])
+    # The driver woke the program after so many polls.
+    Wake(polls: u64, handles: List[u32])
 
-## What a session's journal recorded: its execution id and its inputs, in order.
-@derive(Eq, Debug)
-pub struct Recorded:
-    pub execution: Hash128
-    pub inputs: List[RecordedInput]
+fn put_call(out: &mut Writer, site: u32, part: Part, request: &Request, reply: &List[u8]) -> void:
+    match part:
+        .Finish(handle) =>
+            out.byte(FINISH)
+            out.uleb(u64(handle))
+        .Abort(handle) =>
+            out.byte(ABORT)
+            out.uleb(u64(handle))
+        .Start => out.byte(START)
+        .Wait => out.byte(WAIT)
+        _ => out.byte(CALL)
+    out.uleb(u64(site))
+    match request:
+        .Bytes(bytes) => out.blob(bytes)
+        .Digest(len, hash) =>
+            out.uleb(len)
+            out.u64(hash)
+    out.blob(reply)
 
-## A 64-bit digest of a request's argument bytes (§4.2), matching
-## `hd_base::StableHasher::new("req"); h.bytes(args); h.finish().lo`.
-pub fn request_digest(args: &List[u8]) -> u64:
-    let mut buf: List[u8] = List::with_capacity(7 + args.len())
-    # u32 LE length of "req" (3), then "req".
-    buf.push(3)
-    buf.push(0)
-    buf.push(0)
-    buf.push(0)
-    buf.push(114)
-    buf.push(101)
-    buf.push(113)
-    buf.extend(byte_slice(args, 0, args.len()))
-    xxh3_128(&buf).lo
-
-pub fn request_of(args: &List[u8]) -> Request:
-    if args.len() <= 8: .Args(args.clone()) else: .Digest(u64(args.len()), request_digest(args))
-
-fn uleb_len(value: u64) -> usize:
-    let rest = value >> 7
-    let count: usize = 1
-    while rest != 0:
-        rest >>= 7
-        count += 1
-    count
-
-fn frame_size(index: u64, payload_len: usize) -> usize:
-    1 + uleb_len(index) + uleb_len(u64(payload_len)) + payload_len + 4
-
-## Appends one framed row to `out`.
-pub fn append_parts(out: &mut Writer, kind: u8, index: u64, payload: &List[u8]) -> void:
-    start := out.bytes.len()
-    out.byte(kind)
-    out.uleb(index)
-    out.uleb(u64(payload.len()))
-    out.raw(payload)
-    sum := crc32(&byte_slice(&out.bytes, start, out.bytes.len()))
-    out.u32(sum)
-
-## Reads rows until the end or the first torn or corrupt row; returns the rows
-## and the length of the valid prefix (§4.3).
-pub fn read_rows(bytes: &List[u8]) -> (List[Row], usize):
-    let mut rows: List[Row] = []
-    let mut r = reader(bytes.clone())
-    while true:
-        start := r.at
-        let .Some(kind) = r.byte() else:
-            return (rows, start)
-        if kind > KIND_END:
-            return (rows, start)
-        let .Some(index) = r.uleb() else:
-            return (rows, start)
-        if index != u64(rows.len()):
-            return (rows, start)
-        let .Some(len64) = r.uleb() else:
-            return (rows, start)
-        if len64 > u64(r.left()):
-            return (rows, start)
-        len := usize(len64)
-        let .Some(payload) = r.slice(len) else:
-            return (rows, start)
-        payload_end := r.at
-        let .Some(sum) = r.u32() else:
-            return (rows, start)
-        if sum != crc32(&byte_slice(bytes, start, payload_end)):
-            return (rows, start)
-        if u64(r.at - start) > 0xFFFFFFFF:
-            return (rows, start)
-        framed_len := u32(r.at - start)
-        rows.push(Row { kind, index, payload, framed_len })
-
-fn kind_name(kind: u8) -> string:
-    match kind:
-        _ if kind == KIND_HEADER => "Header"
-        _ if kind == KIND_INPUT => "Input"
-        _ if kind == KIND_CALL => "Call"
-        _ if kind == KIND_FINISH => "Finish"
-        _ if kind == KIND_WAKE => "Wake"
-        _ if kind == KIND_BLOCK => "Block"
-        _ if kind == KIND_ABORT => "Abort"
-        _ if kind == KIND_CANCEL => "Cancel"
-        _ if kind == KIND_END => "End"
-        _ => "?"
-
-fn get_handles(r: &mut Reader) -> List[u32]?:
-    count := r.count()?
-    let mut out: List[u32] = List::with_capacity(count)
-    for _ in 0..count:
-        out.push(r.uleb32()?)
-    .Some(out)
-
-fn get_reply(r: &mut Reader) -> (Value, List[u8]?)?:
-    tag := r.byte()?
-    val_tag := tag & 3
-    let value: Value = match val_tag:
-        _ if val_tag == VAL_VOID => .Void
-        _ if val_tag == VAL_INT => .Int(i64(r.uleb()?))
-        _ if val_tag == VAL_F64 => .F64(r.u64()?)
-        _ =>
-            status := i32(u32(r.uleb()? & 0xFFFFFFFF))
-            val := i32(u32(r.uleb()? & 0xFFFFFFFF))
-            .Pair(status, val)
-    let result: List[u8]? = match tag >> 2:
-        0 => .None
-        1 => .Some(r.blob()?)
-        _ => return .None
-    .Some((value, result))
-
-fn put_reply(out: &mut Writer, value: Value, result: &(List[u8]?)) -> void:
-    out.byte(value.tag() | (if result.is_some(): 4 else: 0))
-    match value:
-        .Void => pass
-        .Int(v) => out.uleb(u64(v))
-        .F64(bits) => out.u64(bits)
-        .Pair(status, val) =>
-            out.uleb(u64(u32(status)))
-            out.uleb(u64(u32(val)))
-    for bytes in result.as_ref():
-        out.blob(bytes)
-
-fn put_handles(out: &mut Writer, handles: &List[u32]) -> void:
+fn put_wake(out: &mut Writer, polls: u64, handles: &List[u32]) -> void:
+    out.byte(WAKE)
+    out.uleb(polls)
     out.uleb(u64(handles.len()))
-    for h in handles:
-        out.uleb(u64(*h))
+    for handle in handles:
+        out.uleb(u64(*handle))
 
-fn decode_row(row: &Row, methods: &mut List[(string, string)]) -> Event?:
-    let mut r = reader(row.payload.clone())
-    kind := row.kind
-    let event: Event = match kind:
-        _ if kind == KIND_HEADER =>
-            format := r.uleb()?
-            .Header(format, r.hash()?)
-        _ if kind == KIND_INPUT =>
-            number := r.uleb32()?
-            source := r.hash()?
-            .Input(number, source, r.hash()?)
-        _ if kind == KIND_CALL =>
-            method64 := r.uleb()?
-            if method64 > u64(methods.len()):
-                return .None
-            method := usize(method64)
-            if method == methods.len():
-                module := r.text()?
-                methods.push((module, r.text()?))
-            let (module, name) = methods[method]
-            len := r.uleb()?
-            let req: Request = if len <= 8: .Args(r.slice(usize(len))?) else: .Digest(len, r.u64()?)
-            let (value, result) = get_reply(&mut r)?
-            .Call(module, name, req, value, result)
-        _ if kind == KIND_FINISH =>
-            handle := r.uleb32()?
-            let (value, result) = get_reply(&mut r)?
-            .Finish(handle, value, result)
-        _ if kind == KIND_WAKE =>
-            poll := r.uleb()?
-            .Wake(poll, get_handles(&mut r)?)
-        _ if kind == KIND_BLOCK => .Block(get_handles(&mut r)?)
-        _ if kind == KIND_ABORT => .Abort(r.uleb32()?)
-        _ if kind == KIND_CANCEL => .Cancel(r.uleb()?)
-        _ if kind == KIND_END =>
-            end_tag := r.byte()?
-            let end: End = match end_tag:
-                _ if end_tag == END_EXIT => .Exit(r.byte()?)
-                _ if end_tag == END_TRAPPED => .Trapped
-                _ if end_tag == END_STOPPED => .Stopped
-                _ if end_tag == END_CANCELLED => .Cancelled
-                _ if end_tag == END_FAILED => .Failed
-                _ => return .None
-            .End(end)
-        _ => return .None
-    if r.at_end(): .Some(event) else: .None
+# The next event, or none at the end.
+fn next_event(r: &mut Reader) -> Event?:
+    kind := r.byte()?
+    if kind == WAKE:
+        polls := r.uleb()?
+        let mut handles: List[u32] = []
+        for _ in 0..r.count()?:
+            handles.push(r.uleb32()?)
+        return .Some(.Wake(polls, handles))
+    let part: Part = match kind:
+        _ if kind == FINISH => .Finish(r.uleb32()?)
+        _ if kind == ABORT => .Abort(r.uleb32()?)
+        _ if kind == START => .Start
+        _ if kind == WAIT => .Wait
+        _ => .Call
+    site := r.uleb32()?
+    len := r.uleb()?
+    let request: Request = if len <= 8: .Bytes(r.slice(usize(len))?) else: .Digest(len, r.u64()?)
+    .Some(.Call(site, part, request, r.blob()?))
 
-## Decodes the rows of one journal, in order, or names the first row whose
-## payload does not decode.
-pub fn decode_rows(rows: &List[Row]) -> Result[List[Event], string]:
-    let mut methods: List[(string, string)] = []
-    let mut out: List[Event] = List::with_capacity(rows.len())
-    for row in rows:
-        match decode_row(row, &mut methods):
-            .Some(event) => out.push(event)
-            .None => return .Err("row ${row.index} (${kind_name(row.kind)}) does not decode")
-    .Ok(out)
+## One input of the session, and what it asked its host.
+pub struct Input:
+    pub number: u32
+    ## The hash of its text.
+    pub source: Hash128
+    ## None while it runs.
+    pub end: End? = .None
+    events: Writer = Writer {}
 
 fn ended(end: End) -> string:
     match end:
@@ -308,865 +123,341 @@ fn ended(end: End) -> string:
         .Cancelled => "was cancelled"
         .Failed => "failed to run"
 
-fn describe(event: (&Event)?) -> string:
-    match event:
-        .None => "nothing more"
-        .Some(.Header(_, _)) => "a header"
-        .Some(.Input(number, _, _)) => "input $number"
-        .Some(.Call(module, name, _, _, _)) => "a call of $module $name"
-        .Some(.Finish(handle, _, _)) => "the finish of operation $handle"
-        .Some(.Wake(poll, _)) => "a wake after $poll polls"
-        .Some(.Block(_)) => "a block"
-        .Some(.Abort(handle)) => "the abort of operation $handle"
-        .Some(.Cancel(_)) => "a cancel"
-        .Some(.End(end)) => "its end: it ${ended(end)}"
+# Whether the host does every call of an import with no record: it answers from
+# its arguments alone, or the program runs its threads again. Output is
+# recorded, so a replay prints nothing.
+fn passes(names: Names) -> bool:
+    match names.module:
+        "hd:prim" => true
+        "hd:rt" =>
+            match names.name:
+                "fact" => true
+                "thread_spawn" => true
+                "thread_watch.start" => true
+                "thread_watch.finish" => true
+                "step_mode" => true
+                "idle" => true
+                "child" => true
+                "names" => true
+                "served" => true
+                "stop" => true
+                _ => false
+        _ => false
 
-fn recorded_events(events: &List[Event]) -> Result[Recorded, string]:
-    if events.is_empty():
-        return .Err("the journal has no header")
-    let execution = match &events[0]:
-        .Header(format, id) if format == FORMAT => id
-        .Header(format, _) => return .Err("the journal has format $format, not $FORMAT")
-        _ => return .Err("the journal has no header")
-    let mut inputs: List[RecordedInput] = []
-    for k in 1..events.len():
-        event := events[k].clone()
-        match event:
-            .Input(number, source, module) =>
-                inputs.push(RecordedInput { number, source, module, events: [], end: .None })
-            other =>
-                if inputs.is_empty():
-                    return .Err("the journal has ${describe(.Some(&other))} outside an input")
-                last := inputs.len() - 1
-                if inputs[last].end.is_some():
-                    return .Err("the journal has ${describe(.Some(&other))} outside an input")
-                match other:
-                    .End(end) => inputs[last].end = .Some(end)
-                    ev => inputs[last].events.push(ev)
-    .Ok(Recorded { execution, inputs })
+# Where a replay is, in the events of the input `index`.
+struct Replay:
+    index: usize
+    events: Reader
 
-## Reads a session's journal into its execution id and its inputs. A torn tail
-## is cut (§4.3); an input it cuts has no end.
-pub fn recorded(bytes: &List[u8]) -> Result[Recorded, string]:
-    let (rows, _) = read_rows(bytes)
-    events := decode_rows(&rows)?
-    recorded_events(&events)
-
-## Reindexes archived chunks into one continuous journal without changing their
-## recorded request/reply payloads. A chunk's method dictionary starts from 0.
-pub fn join_journals(chunks: &List[List[u8]]) -> Result[List[u8], string]:
-    let mut out = Writer::new()
-    let mut execution: Hash128? = .None
-    let mut methods: Map[(string, string), u64] = {}
-    let next: u64 = 0
-    let mut last: u32? = .None
-    for chunk in chunks:
-        let (rows, valid) = read_rows(chunk)
-        if valid != chunk.len():
-            return .Err("an archived journal is cut short")
-        events := decode_rows(&rows)?
-        record := recorded_events(&events)?
-        match execution:
-            .Some(id) if id != record.execution =>
-                return .Err("archived journals belong to different executions")
-            _ => pass
-        if record.inputs.iter().any(fn(input): input.end.is_none()):
-            return .Err("an archived journal has an unfinished input")
-        let local_methods: u64 = 0
-        for k in 0..rows.len():
-            row := &rows[k]
-            event := &events[k]
-            if row.kind == KIND_HEADER:
-                if execution.is_some():
-                    continue
-                execution = .Some(record.execution)
-            match event:
-                .Input(number, _, _) =>
-                    match last:
-                        .Some(prev) if prev >= number =>
-                            return .Err("archived inputs are not in increasing order")
-                        _ => pass
-                    last = .Some(number)
-                _ => pass
-            let mut payload = row.payload.clone()
-            match event:
-                .Call(module, name, _, _, _) =>
-                    let mut r = reader(row.payload.clone())
-                    let .Some(method) = r.uleb() else:
-                        return .Err("truncated session call payload")
-                    if method == local_methods:
-                        local_methods += 1
-                        if r.skip_blob().is_none() || r.skip_blob().is_none():
-                            return .Err("truncated session call payload")
-                    let mut w = Writer::new()
-                    key := (module, name)
-                    match methods.get(&key).copied():
-                        .Some(known) => w.uleb(known)
-                        .None =>
-                            idx := u64(methods.len())
-                            w.uleb(idx)
-                            w.text(module)
-                            w.text(name)
-                            methods[key] = idx
-                    w.take(r.rest())
-                    payload = w.bytes
-                _ => pass
-            append_parts(&mut out, row.kind, next, &payload)
-            next += 1
-    .Ok(out.bytes)
-
-## Wire codecs for `Value` and `End`, shared between Rust (`hd_run`)
-## and `selfhost/src/durable/jobs.hd`.
-pub fn read_wire_value(r: &mut WireReader) -> Value:
-    tag := r.u8()
-    match tag:
-        _ if tag == VAL_VOID => .Void
-        _ if tag == VAL_INT => .Int(i64(r.u64()))
-        _ if tag == VAL_F64 => .F64(r.u64())
-        _ =>
-            status := i32(r.u32())
-            .Pair(status, i32(r.u32()))
-
-pub fn put_wire_value(w: &mut WireWriter, value: Value) -> void:
-    match value:
-        .Void => w.u8(VAL_VOID)
-        .Int(v) =>
-            w.u8(VAL_INT)
-            w.u64(u64(v))
-        .F64(bits) =>
-            w.u8(VAL_F64)
-            w.u64(bits)
-        .Pair(status, val) =>
-            w.u8(VAL_PAIR)
-            w.u32(u32(status))
-            w.u32(u32(val))
-
-pub fn read_wire_end(r: &mut WireReader) -> End:
-    tag := r.u8()
-    match tag:
-        _ if tag == END_EXIT => .Exit(r.u8())
-        _ if tag == END_TRAPPED => .Trapped
-        _ if tag == END_STOPPED => .Stopped
-        _ if tag == END_CANCELLED => .Cancelled
-        _ => .Failed
-
-pub fn put_wire_end(w: &mut WireWriter, end: End) -> void:
-    match end:
-        .Exit(status) =>
-            w.u8(END_EXIT)
-            w.u8(status)
-        .Trapped => w.u8(END_TRAPPED)
-        .Stopped => w.u8(END_STOPPED)
-        .Cancelled => w.u8(END_CANCELLED)
-        .Failed => w.u8(END_FAILED)
-
-pub fn put_wire_reply(w: &mut WireWriter, value: Value, result: &(List[u8]?)) -> void:
-    put_wire_value(w, value)
-    w.u8(if result.is_some(): 1 else: 0)
-    for bytes in result.as_ref():
-        w.blob(bytes)
-
-## Stateful REPL session journal framer (lives in the durable stage).
-## Rust buffers raw events per input and flushes once at input end or cap.
-pub struct SessionRecorder:
-    next: u64 = 0
-    committed: usize = 0
-    cap: usize = 0
-    # Host call site index -> method number + 1 (0 until named).
-    sites: Map[u32, u32] = {}
-    methods: u32 = 0
-    off: bool = false
-
-impl SessionRecorder:
-    pub fn new() -> SessionRecorder:
-        SessionRecorder {}
-
-    ## Starts a fresh journal of at most `cap` bytes with its `Header` row.
-    ## Returns `.None` if even the header exceeds `cap`.
-    pub fn start(&mut self, cap: usize, execution: Hash128) -> List[u8]?:
-        self.next = 0
-        self.committed = 0
-        self.cap = cap
-        self.sites = {}
-        self.methods = 0
-        self.off = false
-        let mut payload = Writer::new()
-        payload.uleb(FORMAT)
-        payload.hash(execution)
-        let mut out = Writer::new()
-        if !self.push(&mut out, KIND_HEADER, &payload.bytes):
-            return .None
-        .Some(out.bytes)
-
-    fn push(&mut self, out: &mut Writer, kind: u8, payload: &List[u8]) -> bool:
-        size := frame_size(self.next, payload.len())
-        if self.committed + out.bytes.len() + size > self.cap:
-            self.off = true
-            return false
-        append_parts(out, kind, self.next, payload)
-        self.next += 1
-        true
-
-    ## Frames a raw batch of buffered events into REPL journal rows under `cap`.
-    ## Returns `.None` if recording stopped at the cap.
-    pub fn flush(&mut self, batch: List[u8], cap: usize) -> Result[List[u8]?, string]:
-        self.cap = cap
-        if self.off:
-            return .Ok(.None)
-        let mut r = wire_reader(batch)
-        let mut out = Writer::new()
-        while r.ok() && !r.at_end():
-            op := r.u8()
-            let mut payload = Writer::new()
-            let kind: u8 = 0
-            match op:
-                # Input: number: u32, source: Hash128, module: Hash128
-                _ if op == EV_INPUT =>
-                    kind = KIND_INPUT
-                    payload.uleb(u64(r.u32()))
-                    payload.hash(r.hash())
-                    payload.hash(r.hash())
-                # Call: site: u32, named: u8 (+module, name), req_kind: u8, value, result?
-                _ if op == EV_CALL =>
-                    kind = KIND_CALL
-                    site := r.u32()
-                    named := r.u8()
-                    let module = ""
-                    let name = ""
-                    if named == 1:
-                        module = r.str()
-                        name = r.str()
-                    match self.sites.get(&site).copied():
-                        .Some(method_id) => payload.uleb(u64(method_id))
-                        .None =>
-                            if named != 1:
-                                return .Err("a session call site was not named")
-                            method_id := self.methods
-                            self.methods += 1
-                            self.sites[site] = method_id
-                            payload.uleb(u64(method_id))
-                            payload.text(module)
-                            payload.text(name)
-                    req_kind := r.u8()
-                    if req_kind == 0:
-                        args := r.blob()
-                        payload.uleb(u64(args.len()))
-                        if args.len() <= 8:
-                            payload.take(args)
-                        else:
-                            payload.u64(request_digest(&args))
-                    else:
-                        len := r.u64()
-                        digest := r.u64()
-                        payload.uleb(len)
-                        payload.u64(digest)
-                    value := read_wire_value(&mut r)
-                    let result: List[u8]? = if r.u8() == 1: .Some(r.blob()) else: .None
-                    put_reply(&mut payload, value, &result)
-                # Finish: handle: u32, value, result?
-                _ if op == EV_FINISH =>
-                    kind = KIND_FINISH
-                    payload.uleb(u64(r.u32()))
-                    value := read_wire_value(&mut r)
-                    let result: List[u8]? = if r.u8() == 1: .Some(r.blob()) else: .None
-                    put_reply(&mut payload, value, &result)
-                # Block: handles: words
-                _ if op == EV_BLOCK =>
-                    kind = KIND_BLOCK
-                    handles := r.words(r.count())
-                    put_handles(&mut payload, &handles)
-                # Abort: handle: u32
-                _ if op == EV_ABORT =>
-                    kind = KIND_ABORT
-                    payload.uleb(u64(r.u32()))
-                # Wake: polls: u64, handles: words
-                _ if op == EV_WAKE =>
-                    kind = KIND_WAKE
-                    payload.uleb(r.u64())
-                    handles := r.words(r.count())
-                    put_handles(&mut payload, &handles)
-                # Cancel: polls: u64
-                _ if op == EV_CANCEL =>
-                    kind = KIND_CANCEL
-                    payload.uleb(r.u64())
-                # End: end
-                _ if op == EV_END =>
-                    kind = KIND_END
-                    match read_wire_end(&mut r):
-                        .Exit(status) =>
-                            payload.byte(END_EXIT)
-                            payload.byte(status)
-                        .Trapped => payload.byte(END_TRAPPED)
-                        .Stopped => payload.byte(END_STOPPED)
-                        .Cancelled => payload.byte(END_CANCELLED)
-                        .Failed => payload.byte(END_FAILED)
-                _ => return .Err("a session journal batch is malformed")
-            if !r.ok():
-                return .Err("a session journal batch is malformed")
-            if !self.push(&mut out, kind, &payload.bytes):
-                return .Ok(.None)
-        if !r.ok():
-            return .Err("a session journal batch is malformed")
-        self.committed += out.bytes.len()
-        .Ok(.Some(out.bytes))
-
-## Stateful REPL session replayer (lives in the durable stage).
-pub struct SessionReplay:
-    record: Recorded? = .None
-    input_index: usize = 0
-    cursor: usize = 0
-    diverged: string? = .None
-
-impl SessionReplay:
-    pub fn new() -> SessionReplay:
-        SessionReplay {}
-
-    pub fn load(&mut self, bytes: &List[u8]) -> Result[&Recorded, string]:
-        rec := recorded(bytes)?
-        self.record = .Some(rec)
-        self.input_index = 0
-        self.cursor = 0
-        self.diverged = .None
-        .Ok(self.record.as_ref().unwrap())
-
-    pub fn start_input(&mut self, index: usize) -> Result[bool, string]:
-        let .Some(rec) = self.record.as_ref() else:
-            return .Err("no session record is loaded")
-        if index >= rec.inputs.len():
-            return .Err("session input index out of bounds")
-        self.input_index = index
-        self.cursor = 0
-        self.diverged = .None
-        .Ok(self.wake_next())
-
-    fn current(&self) -> (&RecordedInput)?:
-        rec := self.record.as_ref()?
-        if self.input_index < rec.inputs.len(): .Some(&rec.inputs[self.input_index]) else: .None
-
-    fn front(&self) -> (&Event)?:
-        input := self.current()?
-        if self.cursor < input.events.len(): .Some(&input.events[self.cursor]) else: .None
-
-    pub fn wake_next(&self) -> bool:
-        match self.front():
-            .Some(.Wake(_, _)) => true
-            _ => false
-
-    fn number(&self) -> u32:
-        match self.current():
-            .Some(input) => input.number
-            .None => 0
-
-    fn diverge(&mut self, message: string) -> string:
-        match self.diverged:
-            .Some(existing) => existing
-            .None =>
-                self.diverged = .Some(message)
-                message
-
-    fn unexpected(&mut self, asked: string) -> string:
-        has := describe(self.front())
-        self.diverge("input ${self.number()} $asked, but the record has $has")
-
-    pub fn call(
-        &mut self,
-        module: string,
-        name: string,
-        args: &List[u8],
-    ) -> Result[(Value, List[u8]?), string]:
-        asked := "called $module $name"
-        match self.front():
-            .Some(.Call(m, n, req, val, res)) if m == module && n == name =>
-                if *req != request_of(args):
-                    return .Err(
-                        self.diverge(
-                            "input ${self.number()} $asked with other arguments than before",
-                        ),
-                    )
-                reply := (val, res.clone())
-                self.cursor += 1
-                .Ok(reply)
-            _ => .Err(self.unexpected(asked))
-
-    pub fn finish(&mut self, handle: u32) -> Result[(Value, List[u8]?), string]:
-        match self.front():
-            .Some(.Finish(h, val, res)) if h == handle =>
-                reply := (val, res.clone())
-                self.cursor += 1
-                .Ok(reply)
-            _ => .Err(self.unexpected("finished operation $handle"))
-
-    pub fn block(&mut self) -> Result[List[u32]?, string]:
-        match self.front():
-            .None => .Ok(.None)
-            .Some(.Block(handles)) =>
-                out := handles.clone()
-                self.cursor += 1
-                .Ok(.Some(out))
-            .Some(_) => .Err(self.unexpected("blocked"))
-
-    pub fn abort(&mut self, handle: u32) -> Result[void, string]:
-        match self.front():
-            .Some(.Abort(h)) if h == handle =>
-                self.cursor += 1
-                .Ok(())
-            _ => .Err(self.unexpected("aborted operation $handle"))
-
-    pub fn wake(&mut self, polls: u64) -> Result[List[u32], string]:
-        match self.front():
-            .Some(.Wake(poll, handles)) if poll == polls =>
-                out := handles.clone()
-                self.cursor += 1
-                .Ok(out)
-            _ => .Err(self.unexpected("waited on the host after $polls polls"))
-
-    pub fn end(&mut self, end: End) -> Result[void, string]:
-        match self.diverged:
-            .Some(why) => return .Err(why)
-            .None => pass
-        if self.front().is_some():
-            return .Err(self.unexpected("${ended(end)} early"))
-        rec_end := match self.current():
-            .Some(input) => input.end
-            .None => .None
-        match rec_end:
-            .Some(r) if r == end => .Ok(())
-            .Some(r) =>
-                .Err(
-                    self.diverge("input ${self.number()} ${ended(end)}, but before it ${ended(r)}"),
-                )
-            .None =>
-                .Err(
-                    self.diverge(
-                        "input ${self.number()} ${ended(end)}, but the record of it is cut short",
-                    ),
-                )
-
-## Combined REPL session journal state held by `Jobs`.
 pub struct Session:
-    pub recorder: SessionRecorder = SessionRecorder {}
-    pub replay: SessionReplay = SessionReplay {}
+    pub inputs: List[Input] = []
+    # The imports that it called, each by its number.
+    imports: List[Names] = []
+    sites: Map[Names, u32] = {}
+    replay: Replay? = .None
 
 impl Session:
     pub fn new() -> Session:
         Session {}
 
-tests:
-    use pkg.types.wire.writer as wire_writer
+    ## The number of the import `names`, and whether the host does all its calls.
+    pub fn site(&mut self, names: Names) -> (u32, bool):
+        let number = u32(self.imports.len())
+        match self.sites.get(&names).copied():
+            .Some(known) => number = known
+            .None =>
+                self.sites[names] = number
+                self.imports.push(names)
+        (number, passes(names))
 
-    fn hex(bytes: &List[u8]) -> string:
-        bytes.map(fn(b): "${*b:02x}").join("")
+    ## The input `number`, whose text has the hash `source`, runs for the first
+    ## time.
+    pub fn input(&mut self, number: u32, source: Hash128) -> void:
+        self.replay = .None
+        self.inputs.push(Input { number, source })
 
-    fn put_int_arg(args: &mut List[u8], v: i64) -> void:
-        let mut w = Writer::new()
-        w.uleb(u64(v))
-        args.extend(w.bytes)
+    ## The input at `index` runs again, over its events.
+    pub fn again(&mut self, index: usize) -> Result[void, string]:
+        if index >= self.inputs.len():
+            return .Err("a session has no such input")
+        # cost: one copy of its events.
+        self.replay = .Some(
+            Replay { index, events: reader(self.inputs[index].events.bytes.clone()) },
+        )
+        .Ok(())
 
-    fn put_float_arg(args: &mut List[u8], bits: u64) -> void:
-        let mut w = Writer::new()
-        w.u64(bits)
-        args.extend(w.bytes)
+    # Where the next event of the input that runs again is, and the event, moved
+    # past; none for an input that runs for the first time.
+    fn next(&mut self) -> (usize, Event?)?:
+        let replay = self.replay.as_mut()?
+        at := replay.events.at
+        .Some((at, next_event(&mut replay.events)))
 
-    fn push_input(w: &mut WireWriter, number: u32, src: string, mod_bytes: string) -> void:
-        w.u8(EV_INPUT)
-        w.u32(number)
-        w.hash(xxh3_128(&src.to_utf8()))
-        w.hash(xxh3_128(&mod_bytes.to_utf8()))
+    # The input asked for what its next event, at `at`, is not: why it diverged.
+    # The event stays the next one, so its end says so too.
+    fn diverged(&mut self, at: usize, why: string) -> string:
+        for replay in self.replay.as_mut():
+            replay.events.at = at
+            return "input ${self.inputs[replay.index].number} $why"
+        why
 
-    fn push_call(
-        w: &mut WireWriter,
+    ## What the host does with a call of the input that runs again.
+    pub fn before(&mut self, call: &Call, request: List[u8]) -> Result[Before, string]:
+        let (site, part) = (call.site, call.part)
+        request := request_of(request)
+        let .Some((at, found)) = self.next() else:
+            return .Err("no input of the session runs again")
+        .Ok(self.served(at, &found, site, part, &request))
+
+    fn served(
+        &mut self,
+        at: usize,
+        found: &(Event?),
         site: u32,
-        named: (string, string)?,
-        args: &List[u8],
-        value: Value,
-        result: List[u8]?,
-    ) -> void:
-        w.u8(EV_CALL)
-        w.u32(site)
-        match named:
-            .Some((m, n)) =>
-                w.u8(1)
-                w.str(m)
-                w.str(n)
-            .None => w.u8(0)
-        w.u8(0)
-        w.blob(args)
-        put_wire_value(w, value)
-        w.u8(if result.is_some(): 1 else: 0)
-        for res in result:
-            w.blob(&res)
+        part: Part,
+        request: &Request,
+    ) -> Before:
+        match found:
+            .Some(.Call(s, p, recorded, reply)) if s == site && p == part =>
+                if recorded == request:
+                    .Serve(reply.clone())
+                else:
+                    asks := self.asks(site, part)
+                    .Diverged(self.diverged(at, "$asks with other arguments than before"))
+            # It waited for nothing when it first ran too, a deadlock.
+            .None if part == .Wait => .Dispatch(0)
+            _ =>
+                why := "${self.asks(site, part)}, but the record has ${self.describe(found)}"
+                .Diverged(self.diverged(at, why))
 
-    fn push_finish(w: &mut WireWriter, handle: u32, value: Value, result: List[u8]?) -> void:
-        w.u8(EV_FINISH)
-        w.u32(handle)
-        put_wire_value(w, value)
-        w.u8(if result.is_some(): 1 else: 0)
-        for res in result:
-            w.blob(&res)
+    ## The input that runs for the first time made a call, and got `reply`.
+    pub fn called(
+        &mut self,
+        site: u32,
+        part: Part,
+        request: List[u8],
+        reply: &List[u8],
+    ) -> Result[void, string]:
+        put_call(&mut self.running()?.events, site, part, &request_of(request), reply)
+        .Ok(())
 
-    fn push_block(w: &mut WireWriter, handles: &List[u32]) -> void:
-        w.u8(EV_BLOCK)
-        w.len(handles.len())
-        w.words(handles)
+    ## The driver wakes the input that runs for the first time.
+    pub fn wake(&mut self, polls: u64, handles: &List[u32]) -> Result[void, string]:
+        put_wake(&mut self.running()?.events, polls, handles)
+        .Ok(())
 
-    fn push_abort(w: &mut WireWriter, handle: u32) -> void:
-        w.u8(EV_ABORT)
-        w.u32(handle)
+    # The input that runs for the first time.
+    fn running(&mut self) -> Result[&mut Input, string]:
+        match self.inputs.last_mut():
+            .Some(input) if input.end.is_none() => .Ok(input)
+            _ => .Err("no input of the session runs")
 
-    fn push_wake(w: &mut WireWriter, polls: u64, handles: &List[u32]) -> void:
-        w.u8(EV_WAKE)
-        w.u64(polls)
-        w.len(handles.len())
-        w.words(handles)
+    ## What wakes the input that runs again, where its driver waits after
+    ## `polls`. Past its last event nothing does, as when it first ran: it
+    ## deadlocks there.
+    pub fn waited(&mut self, polls: u64) -> Result[Waited, Stop]:
+        let .Some((at, found)) = self.next() else:
+            return .Err(.Io("no input of the session runs again"))
+        match &found:
+            .None => .Ok(.Wake([]))
+            .Some(.Wake(after, handles)) if after == polls => .Ok(.Wake(handles.clone()))
+            _ =>
+                has := self.describe(&found)
+                why := "waited on the host after $polls polls, but the record has $has"
+                .Err(.Diverged(self.diverged(at, why)))
 
-    fn push_cancel(w: &mut WireWriter, polls: u64) -> void:
-        w.u8(EV_CANCEL)
-        w.u64(polls)
+    ## The input that runs ended so: why it diverged, if it ran again and did not
+    ## end as its record says.
+    pub fn end(&mut self, end: End) -> Result[string?, string]:
+        let .Some((at, found)) = self.next() else:
+            let input = self.running()?
+            input.end = .Some(end)
+            # A stopped input never runs again (`cli.repl.rebuild.stopped`).
+            if end == .Stopped || end == .Cancelled:
+                input.events = Writer {}
+            return .Ok(.None)
+        let before: End? = .None
+        for replay in self.replay.as_ref():
+            before = self.inputs[replay.index].end
+        let differs: string? = if found.is_some():
+            .Some("${ended(end)} early, but the record has ${self.describe(&found)}")
+        else if before == .Some(end):
+            .None
+        else:
+            .Some("${ended(end)}, but before it ${before.map(ended).unwrap_or("did not end")}")
+        let why: string? = .None
+        for differs in differs:
+            why = .Some(self.diverged(at, differs))
+        self.replay = .None
+        .Ok(why)
 
-    fn push_end(w: &mut WireWriter, end: End) -> void:
-        w.u8(EV_END)
-        put_wire_end(w, end)
+    ## Forgets every input but those at `indexes`, which increase.
+    pub fn keep(&mut self, indexes: &List[u32]) -> void:
+        self.replay = .None
+        let mut next: usize = 0
+        let mut kept: List[Input] = []
+        for (index, input) in replace(&mut self.inputs, []).into_iter().enumerate():
+            if next < indexes.len() && usize(indexes[next]) == index:
+                next += 1
+                kept.push(input)
+        self.inputs = kept
 
-    # Exact vector shared with `website/playground/test/journal.test.ts` (`SHARED_JOURNAL`).
-    fn shared_journal() -> string:
-        (
-            "000011010700000000000000000000000000000042427bb4010121016ff4"
-            + "9b92aa48a5e2dd754a768d92cd38655451d8e889b2b73d5204d3aa0ec02d"
-            + "870f2d11020216000868643a436c6f636b036e6f77000180d095ffbc31ea"
-            + "9a847a020324010a68643a436f6e736f6c650b77726974652e7374617274"
-            + "1ff9808ebc2a9dd86d0301096ed099da02040d000001ffffffffffffffff"
-            + "ff01ffa078210505020109d4d55f5a040606020209808040a50630f80307"
-            + "05090501010082bed05c0608010420244a1407090102478c5744080a0103"
-            + "de127569010b2102db1edfbd0872f61b8e9b61920d252825655451d8e889"
-            + "b2b73d5204d3aa0ec02dd6a29313020c26020868643a50726f6265057363"
-            + "616c6508000000000000044006000000000000e03f03302e359c69a50908"
-            + "0d0200006fb0bc07"
-        )
+    # What a call asks, as a message about the input that makes it has it.
+    fn asks(&self, site: u32, part: Part) -> string:
+        match part:
+            .Finish(handle) => "finished operation $handle"
+            .Abort(handle) => "aborted operation $handle"
+            .Wait => "blocked"
+            _ =>
+                names := self.imports[usize(site)]
+                "called ${names.module} ${names.name}"
 
-    fn every_row_kind_bytes() -> List[u8]:
-        let mut rec = SessionRecorder::new()
-        let mut out = rec.start(1 << 20, Hash128 { lo: 7, hi: 0 }).unwrap()
-        let mut b = wire_writer()
-        push_input(&mut b, 1, "now()\n", "\0asm")
-        push_call(&mut b, 3, .Some(("hd:Clock", "now")), &[], .Int(1_700_000_000_000), .None)
-        let mut line: List[u8] = []
-        put_int_arg(&mut line, 5)
-        line.extend("a line longer than eight bytes".to_utf8())
-        push_call(&mut b, 0, .Some(("hd:Console", "write.start")), &line, .Pair(1, 9), .None)
-        push_call(&mut b, 3, .None, &[], .Int(-1), .None)
-        push_block(&mut b, &[9])
-        push_wake(&mut b, 2, &[9, 1 << 20])
-        push_finish(&mut b, 9, .Int(1), .Some([0]))
-        push_abort(&mut b, 4)
-        push_cancel(&mut b, 2)
-        push_end(&mut b, .Cancelled)
-        push_input(&mut b, 2, "x\n", "\0asm")
-        let mut half: List[u8] = []
-        # 2.5f64 bits = 0x4004000000000000, 0.5f64 bits = 0x3FE0000000000000.
-        put_float_arg(&mut half, 0x4004000000000000)
-        push_call(
-            &mut b,
-            1,
-            .Some(("hd:Probe", "scale")),
-            &half,
-            .F64(0x3FE0000000000000),
-            .Some("0.5".to_utf8()),
-        )
-        push_end(&mut b, .Exit(0))
-        out.extend(rec.flush(b.bytes, 1 << 20).unwrap().unwrap())
+    fn describe(&self, event: &(Event?)) -> string:
+        match event:
+            .None => "nothing more"
+            .Some(.Call(_, .Finish(handle), _, _)) => "the finish of operation $handle"
+            .Some(.Call(_, .Abort(handle), _, _)) => "the abort of operation $handle"
+            .Some(.Call(_, .Wait, _, _)) => "a block"
+            .Some(.Call(site, _, _, _)) =>
+                names := self.imports[usize(site)]
+                "a call of ${names.module} ${names.name}"
+            .Some(.Wake(polls, _)) => "a wake after $polls polls"
+
+    ## The record as a text for each input, event and end, for the tests of a
+    ## host.
+    pub fn told(&self) -> List[string]:
+        let mut out: List[string] = []
+        for input in &self.inputs:
+            out.push("input ${input.number}")
+            let mut events = reader(input.events.bytes.clone())
+            while !events.at_end():
+                out.push(self.describe(&next_event(&mut events)))
+            for end in input.end:
+                out.push("it ${ended(end)}")
         out
 
-    it("matches the JS host SHARED_JOURNAL byte for byte and decodes every row kind"):
-        bytes := every_row_kind_bytes()
-        assert_equal(hex(&bytes), shared_journal())
-        let (rows, valid) = read_rows(&bytes)
-        assert_equal(valid, bytes.len())
-        events := decode_rows(&rows).unwrap()
-        assert_equal(events.len(), 14)
-        assert_equal(crc32(&"123456789".to_utf8()), 0xCBF43926)
-        assert_equal(crc32(&[]), 0)
-        # A torn tail is cut cleanly.
-        torn := bytes.slice(0, bytes.len() - 2)
-        let (back, prefix) = read_rows(&torn)
-        assert_equal(back.len(), 13)
-        assert(prefix < torn.len())
+tests:
+    use pkg.durable.rows.MAIN
 
-    it("stops recording past the cap"):
-        let mut rec = SessionRecorder::new()
-        let mut out = rec.start(80, Hash128 { lo: 0, hi: 0 }).unwrap()
-        let mut b = wire_writer()
-        push_call(&mut b, 0, .Some(("hd:Clock", "now")), &[], .Int(1), .None)
-        push_call(&mut b, 0, .None, &[], .Int(1), .None)
-        push_call(&mut b, 0, .None, &[], .Int(1), .None)
-        out.extend(rec.flush(b.bytes, 80).unwrap().unwrap())
-        assert(out.len() <= 80)
-        let mut more = wire_writer()
-        for _ in 0..10:
-            push_call(&mut more, 0, .None, &[], .Int(1), .None)
-        assert_equal(rec.flush(more.bytes, 80).unwrap(), .None)
-        let mut end_b = wire_writer()
-        push_end(&mut end_b, .Exit(0))
-        assert_equal(rec.flush(end_b.bytes, 80).unwrap(), .None)
+    fn names(module: string, name: string) -> Names:
+        Names { module, name }
 
-    fn two_input_journal() -> List[u8]:
-        let mut rec = SessionRecorder::new()
-        let mut out = rec.start(1 << 20, Hash128 { lo: 9, hi: 0 }).unwrap()
-        let mut b = wire_writer()
-        push_input(&mut b, 1, "a := now()\n", "\0asm1")
-        push_call(&mut b, 0, .Some(("hd:Clock", "now")), &[], .Int(1700), .None)
-        let mut line: List[u8] = []
-        put_int_arg(&mut line, 2)
-        line.extend("hi".to_utf8())
-        push_call(&mut b, 1, .Some(("hd:Console", "write.start")), &line, .Pair(1, 4), .None)
-        push_wake(&mut b, 1, &[4])
-        push_finish(&mut b, 4, .Int(1), .Some([0]))
-        push_end(&mut b, .Exit(0))
-        push_input(&mut b, 2, "while true: pass\n", "\0asm2")
-        push_end(&mut b, .Stopped)
-        out.extend(rec.flush(b.bytes, 1 << 20).unwrap().unwrap())
-        out
+    fn call(site: u32, part: Part) -> Call:
+        Call { scope: MAIN, polls: 1, site, part }
 
-    it("replays recorded inputs and reports divergences"):
-        bytes := two_input_journal()
-        let mut rep = SessionReplay::new()
-        rec := rep.load(&bytes).unwrap()
-        assert_equal((rec.execution, rec.inputs.len()), (Hash128 { lo: 9, hi: 0 }, 2))
-        assert_equal(rec.inputs[0].end, .Some(.Exit(0)))
-        assert_equal(rec.inputs[1].end, .Some(.Stopped))
-        # A torn tail cuts the last input's end.
-        cut := recorded(&bytes.slice(0, bytes.len() - 3)).unwrap()
-        assert_equal(cut.inputs[1].end, .None)
+    # The imports 0 to 3: a clock read, a sleep, its finish and a block.
+    # The session ran three inputs: a clock read, a sleep that its driver
+    # waits for, and one that was stopped.
+    fn ran() -> Session:
+        let mut s = Session::new()
+        for name in ["now", "sleep.start", "sleep.finish"]:
+            _ := s.site(names("hd:Clock", name))
+        _ := s.site(names("hd:rt", "block"))
+        s.input(1, xxh3_128(&[1]))
+        s.called(0, .Call, [], &[7, 7]).unwrap()
+        assert_equal(s.end(.Exit(0)), .Ok(.None))
+        s.input(2, xxh3_128(&[2]))
+        s.called(1, .Start, List::filled(9, 1), &[1, 4]).unwrap()
+        s.wake(1, &[4]).unwrap()
+        s.called(2, .Finish(4), [4], &[]).unwrap()
+        assert_equal(s.end(.Trapped), .Ok(.None))
+        s.input(3, xxh3_128(&[3]))
+        # It is stopped in its next call, which the host tells nothing of.
+        s.called(0, .Call, [], &[8]).unwrap()
+        assert_equal(s.end(.Stopped), .Ok(.None))
+        s
 
-        assert_equal(rep.start_input(0), .Ok(false))
-        assert_equal(rep.call("hd:Clock", "now", &[]), .Ok((.Int(1700), .None)))
-        let mut line: List[u8] = []
-        put_int_arg(&mut line, 2)
-        line.extend("hi".to_utf8())
-        assert_equal(rep.call("hd:Console", "write.start", &line), .Ok((.Pair(1, 4), .None)))
-        assert(rep.wake_next())
-        assert_equal(rep.wake(1), .Ok([4]))
-        assert_equal(rep.finish(4), .Ok((.Int(1), .Some([0]))))
-        assert_equal(rep.end(.Exit(0)), .Ok(()))
-
-        # Wrong method keeps the first divergence.
-        _ := rep.start_input(0).unwrap()
+    it("serves each input what it got, and no event twice"):
+        let mut s = ran()
         assert_equal(
-            rep.call("hd:Clock", "monotonic", &[]),
-            .Err("input 1 called hd:Clock monotonic, but the record has a call of hd:Clock now"),
+            s.told(),
+            [
+                "input 1",
+                "a call of hd:Clock now",
+                "it ended",
+                "input 2",
+                "a call of hd:Clock sleep.start",
+                "a wake after 1 polls",
+                "the finish of operation 4",
+                "it panicked",
+                "input 3",
+                "it was stopped",
+            ],
         )
-        assert(rep.call("hd:Clock", "now", &[]).is_ok())
+        for _ in 0..2:
+            s.again(0).unwrap()
+            assert_equal(s.before(&call(0, .Call), []), .Ok(.Serve([7, 7])))
+            assert_equal(s.end(.Exit(0)), .Ok(.None))
+            s.again(1).unwrap()
+            assert_equal(s.before(&call(1, .Start), List::filled(9, 1)), .Ok(.Serve([1, 4])))
+            assert_equal(s.waited(1), .Ok(.Wake([4])))
+            assert_equal(s.before(&call(2, .Finish(4)), [4]), .Ok(.Serve([])))
+            # Nothing more wakes it, and a block finds nothing pending.
+            assert_equal(s.waited(2), .Ok(.Wake([])))
+            assert_equal(s.before(&call(3, .Wait), []), .Ok(.Dispatch(0)))
+            assert_equal(s.end(.Trapped), .Ok(.None))
+            assert(s.before(&call(0, .Call), []).is_err())
+        s.keep(&[1])
+        assert_equal(s.inputs.map(fn(input): input.number), [2])
+        assert_equal(s.again(1), .Err("a session has no such input"))
+
+    it("stops a replay at the first event that differs"):
+        let mut s = ran()
+        # What the input does, and why it diverges.
+        let cases: List[(usize, Part, u32, List[u8], string)] = [
+            (0, .Call, 0, [1], "input 1 called hd:Clock now with other arguments than before"),
+            (
+                0,
+                .Start,
+                1,
+                [],
+                "input 1 called hd:Clock sleep.start, but the record has a call of hd:Clock now",
+            ),
+            (
+                0,
+                .Finish(3),
+                2,
+                [3],
+                "input 1 finished operation 3, but the record has a call of hd:Clock now",
+            ),
+            (0, .Wait, 3, [], "input 1 blocked, but the record has a call of hd:Clock now"),
+            (
+                1,
+                .Start,
+                1,
+                List::filled(9, 2),
+                "input 2 called hd:Clock sleep.start with other arguments than before",
+            ),
+            (2, .Call, 0, [], "input 3 called hd:Clock now, but the record has nothing more"),
+        ]
+        for (index, part, site, request, why) in cases:
+            s.again(index).unwrap()
+            assert_equal(s.before(&call(site, part), request), .Ok(.Diverged(why)))
+            assert(s.end(.Failed).unwrap().is_some())
+        s.again(0).unwrap()
         assert_equal(
-            rep.end(.Exit(0)),
-            .Err("input 1 called hd:Clock monotonic, but the record has a call of hd:Clock now"),
-        )
-
-        # Wrong arguments diverge.
-        _ := rep.start_input(0).unwrap()
-        _ := rep.call("hd:Clock", "now", &[]).unwrap()
-        let mut other: List[u8] = []
-        put_int_arg(&mut other, 2)
-        other.extend("ho".to_utf8())
-        assert_equal(
-            rep.call("hd:Console", "write.start", &other),
-            .Err("input 1 called hd:Console write.start with other arguments than before"),
-        )
-
-        # Early end diverges.
-        _ := rep.start_input(0).unwrap()
-        _ := rep.call("hd:Clock", "now", &[]).unwrap()
-        assert_equal(
-            rep.end(.Exit(0)),
-            .Err("input 1 ended early, but the record has a call of hd:Console write.start"),
-        )
-
-        # Different end diverges.
-        _ := rep.start_input(1).unwrap()
-        assert_equal(rep.end(.Trapped), .Err("input 2 panicked, but before it was stopped"))
-
-    it("joins archived chunks with renumbered methods and indices"):
-        let mut r1 = SessionRecorder::new()
-        let mut c1 = r1.start(1 << 20, Hash128 { lo: 5, hi: 0 }).unwrap()
-        let mut b1 = wire_writer()
-        push_input(&mut b1, 1, "a\n", "\0asm")
-        push_call(&mut b1, 0, .Some(("hd:Clock", "now")), &[], .Int(10), .None)
-        push_end(&mut b1, .Exit(0))
-        c1.extend(r1.flush(b1.bytes, 1 << 20).unwrap().unwrap())
-
-        let mut r2 = SessionRecorder::new()
-        let mut c2 = r2.start(1 << 20, Hash128 { lo: 5, hi: 0 }).unwrap()
-        let mut b2 = wire_writer()
-        push_input(&mut b2, 2, "b\n", "\0asm")
-        push_call(&mut b2, 0, .Some(("hd:Clock", "now")), &[], .Int(20), .None)
-        push_call(&mut b2, 1, .Some(("hd:Clock", "monotonic")), &[], .Int(30), .None)
-        push_end(&mut b2, .Exit(0))
-        c2.extend(r2.flush(b2.bytes, 1 << 20).unwrap().unwrap())
-
-        joined := join_journals(&[c1, c2]).unwrap()
-        rec := recorded(&joined).unwrap()
-        assert_equal(rec.inputs.len(), 2)
-        assert_equal(rec.inputs[0].number, 1)
-        assert_equal(rec.inputs[1].number, 2)
-        assert_equal(rec.inputs[1].events.len(), 2)
-
-    it("matches pre-digested calls and keeps clock read rows small"):
-        let mut rec = SessionRecorder::new()
-        let mut out = rec.start(1 << 20, Hash128 { lo: 0, hi: 0 }).unwrap()
-        let mut b = wire_writer()
-        push_call(&mut b, 0, .Some(("hd:Clock", "monotonic")), &[], .Int(1), .None)
-        out.extend(rec.flush(b.bytes, 1 << 20).unwrap().unwrap())
-        before := out.len()
-        let mut b2 = wire_writer()
-        push_call(&mut b2, 0, .None, &[], .Int(5000), .None)
-        out.extend(rec.flush(b2.bytes, 1 << 20).unwrap().unwrap())
-        assert_equal(out.len() - before, 1 + 1 + 1 + (1 + 1 + 1 + 2) + 4)
-
-        # Pre-digested long request (`req_kind == 1`) produces the exact same bytes.
-        long := "a line longer than eight bytes".to_utf8()
-        let mut r_raw = SessionRecorder::new()
-        let mut o_raw = r_raw.start(1 << 20, Hash128 { lo: 1, hi: 0 }).unwrap()
-        let mut br = wire_writer()
-        push_call(&mut br, 0, .Some(("hd:Console", "write")), &long, .Pair(-1, -2), .None)
-        o_raw.extend(r_raw.flush(br.bytes, 1 << 20).unwrap().unwrap())
-
-        let mut r_dig = SessionRecorder::new()
-        let mut o_dig = r_dig.start(1 << 20, Hash128 { lo: 1, hi: 0 }).unwrap()
-        let mut bd = wire_writer()
-        bd.u8(EV_CALL)
-        bd.u32(0)
-        bd.u8(1)
-        bd.str("hd:Console")
-        bd.str("write")
-        bd.u8(1)
-        bd.u64(u64(long.len()))
-        bd.u64(request_digest(&long))
-        put_wire_value(&mut bd, .Pair(-1, -2))
-        bd.u8(0)
-        o_dig.extend(r_dig.flush(bd.bytes, 1 << 20).unwrap().unwrap())
-        assert_equal(&o_raw, &o_dig)
-        let (rows, _) = read_rows(&o_dig)
-        events := decode_rows(&rows).unwrap()
-        assert_equal(
-            &events[1],
-            &.Call(
-                "hd:Console",
-                "write",
-                .Digest(u64(long.len()), request_digest(&long)),
-                .Pair(-1, -2),
-                .None,
+            s.waited(1),
+            .Err(
+                .Diverged(
+                    "input 1 waited on the host after 1 polls, but the record has a call of hd:Clock now",
+                ),
             ),
         )
-
-    it("refuses malformed journals, bad checksums and invalid archive joins"):
-        # No header: empty bytes, or starts with a non-Header row.
-        assert_equal(recorded(&[]), .Err("the journal has no header"))
-        let mut no_hdr = Writer::new()
-        let mut inp = Writer::new()
-        inp.uleb(1)
-        inp.hash(Hash128 { lo: 0, hi: 0 })
-        inp.hash(Hash128 { lo: 0, hi: 0 })
-        append_parts(&mut no_hdr, KIND_INPUT, 0, &inp.bytes)
-        assert_equal(recorded(&no_hdr.bytes), .Err("the journal has no header"))
-
-        # Another format number.
-        let mut wrong_fmt = Writer::new()
-        let mut hdr = Writer::new()
-        hdr.uleb(2)
-        hdr.hash(Hash128 { lo: 7, hi: 0 })
-        append_parts(&mut wrong_fmt, KIND_HEADER, 0, &hdr.bytes)
-        assert_equal(recorded(&wrong_fmt.bytes), .Err("the journal has format 2, not 1"))
-
-        # An event outside an input (before any input, and after End).
-        let mut outside = Writer::new()
-        let mut hdr1 = Writer::new()
-        hdr1.uleb(FORMAT)
-        hdr1.hash(Hash128 { lo: 7, hi: 0 })
-        append_parts(&mut outside, KIND_HEADER, 0, &hdr1.bytes)
-        let mut abort = Writer::new()
-        abort.uleb(4)
-        append_parts(&mut outside, KIND_ABORT, 1, &abort.bytes)
         assert_equal(
-            recorded(&outside.bytes),
-            .Err("the journal has the abort of operation 4 outside an input"),
+            s.end(.Exit(0)),
+            .Ok(.Some("input 1 ended early, but the record has a call of hd:Clock now")),
         )
-        after_end := every_row_kind_bytes()
-        let mut w_after = Writer::new()
-        w_after.raw(&after_end)
-        append_parts(&mut w_after, KIND_ABORT, 14, &abort.bytes)
+        s.again(0).unwrap()
+        assert(s.before(&call(0, .Call), []).is_ok())
         assert_equal(
-            recorded(&w_after.bytes),
-            .Err("the journal has the abort of operation 4 outside an input"),
+            s.end(.Exit(4)),
+            .Ok(.Some("input 1 ended with status 4, but before it ended")),
         )
 
-        # A row whose payload does not decode.
-        let mut bad_row = Writer::new()
-        append_parts(&mut bad_row, KIND_HEADER, 0, &hdr1.bytes)
-        append_parts(&mut bad_row, KIND_END, 1, &[9])
-        assert_equal(recorded(&bad_row.bytes), .Err("row 1 (End) does not decode"))
-
-        # A wrong checksum stops the reader at the corrupted row.
-        let mut flipped = every_row_kind_bytes()
-        flipped[40] = flipped[40] ^ 1
-        let (rows, valid) = read_rows(&flipped)
-        assert(rows.len() < 3 && valid < flipped.len())
-
-        # `join_journals`' four refusals (matching `website/playground/test/journal.test.ts`).
-        first := every_row_kind_bytes()
-        let mut r_foreign = SessionRecorder::new()
-        foreign := r_foreign.start(1 << 20, Hash128 { lo: 0, hi: 0 }).unwrap()
-        assert_equal(
-            join_journals(&[first.clone(), foreign]),
-            .Err("archived journals belong to different executions"),
-        )
-        assert_equal(
-            join_journals(&[first.clone(), first.clone()]),
-            .Err("archived inputs are not in increasing order"),
-        )
-        assert_equal(
-            join_journals(&[first.slice(0, first.len() - 1)]),
-            .Err("an archived journal is cut short"),
-        )
-        let mut r_pending = SessionRecorder::new()
-        let mut pending = r_pending.start(1 << 20, Hash128 { lo: 7, hi: 0 }).unwrap()
-        let mut bp = wire_writer()
-        push_input(&mut bp, 3, "busy()", "busy module")
-        pending.extend(r_pending.flush(bp.bytes, 1 << 20).unwrap().unwrap())
-        assert_equal(
-            join_journals(&[first, pending]),
-            .Err("an archived journal has an unfinished input"),
-        )
-
-    it("joins and replays 64-bit native session values and poll counts cleanly"):
-        let high_poll: u64 = 0x0000_0003_0000_0005
-        let high_int: i64 = 0x0000_0004_0000_002A
-        let neg_int: i64 = -0x0000_0002_0000_0001
-        let mut r1 = SessionRecorder::new()
-        let mut c1 = r1.start(1 << 20, Hash128 { lo: 42, hi: 99 }).unwrap()
-        let mut b1 = wire_writer()
-        push_input(&mut b1, 1, "now()\n", "HDNATIV2 chunk1")
-        push_call(&mut b1, 0, .Some(("hd:Clock", "now")), &[], .Int(high_int), .None)
-        push_wake(&mut b1, high_poll, &[7])
-        push_finish(&mut b1, 7, .Int(neg_int), .Some("native-reply".to_utf8()))
-        push_end(&mut b1, .Exit(0))
-        c1.extend(r1.flush(b1.bytes, 1 << 20).unwrap().unwrap())
-
-        let mut r2 = SessionRecorder::new()
-        let mut c2 = r2.start(1 << 20, Hash128 { lo: 42, hi: 99 }).unwrap()
-        let mut b2 = wire_writer()
-        push_input(&mut b2, 2, "monotonic()\n", "HDNATIV2 chunk2")
-        push_call(&mut b2, 0, .Some(("hd:Clock", "monotonic")), &[], .Int(high_int + 1), .None)
-        push_end(&mut b2, .Exit(0))
-        c2.extend(r2.flush(b2.bytes, 1 << 20).unwrap().unwrap())
-
-        joined := join_journals(&[c1, c2]).unwrap()
-        let mut rep = SessionReplay::new()
-        rec := rep.load(&joined).unwrap()
-        assert_equal((rec.execution, rec.inputs.len()), (Hash128 { lo: 42, hi: 99 }, 2))
-        assert_equal(rep.start_input(0), .Ok(false))
-        assert_equal(rep.call("hd:Clock", "now", &[]), .Ok((.Int(high_int), .None)))
-        assert(rep.wake_next())
-        assert_equal(rep.wake(high_poll), .Ok([7]))
-        assert_equal(rep.finish(7), .Ok((.Int(neg_int), .Some("native-reply".to_utf8()))))
-        assert_equal(rep.end(.Exit(0)), .Ok(()))
-        assert_equal(rep.start_input(1), .Ok(false))
-        assert_equal(rep.call("hd:Clock", "monotonic", &[]), .Ok((.Int(high_int + 1), .None)))
-        assert_equal(rep.end(.Exit(0)), .Ok(()))
+    it("leaves to the host what it answers from its arguments, and threads"):
+        let mut s = Session::new()
+        assert_equal(s.site(names("hd:prim", "string_lower")), (0, true))
+        assert_equal(s.site(names("hd:rt", "thread_spawn")), (1, true))
+        assert_equal(s.site(names("hd:Console", "write_sync")), (2, false))
+        assert_equal(s.site(names("hd:rt", "stderr")), (3, false))
+        assert_equal(s.site(names("hd:rt", "thread_spawn")), (1, true))

@@ -25,7 +25,7 @@ After (native on 64-bit OS pointers):
 ## Open Questions
 
 1. Should debug `hd build` (without `--release`) on `native` write a native artifact (`build/debug/NAME`) or keep writing `build/debug/NAME.wasm`? Recommended: write a native executable/image by default and require `--target wasm32|wasm64` (or `--format wasm`) for `.wasm`.
-2. Does the switch wait for a bound on a REPL's replay after Ctrl-C? [Answer 2](#2-what-bounds-a-replay) gives what it costs: all that the kept inputs computed, and a record that no longer ends at `SESSION_CAP` (64 MiB), where a Wasm session writes a checkpoint (`cli.repl.checkpoint.continue`). Recommended: switch with replay, and add the image that bounds it after.
+2. Does the switch wait for a bound on a REPL's replay after Ctrl-C? [Answer 2](#2-what-bounds-a-replay) gives what it costs: all that the kept inputs computed, and a record that no longer ends at 64 MiB, where a Wasm session writes a checkpoint (`cli.repl.checkpoint.continue`). Recommended: switch with replay, and add the image that bounds it after.
 
 ## Problems It Solves
 
@@ -165,7 +165,7 @@ or a long sleep costs a replay nothing, and a long computation costs all of it.
 
 Three limits that follow, none of them fixed yet:
 
-- **The record has no cap on native.** `SESSION_CAP` (64 MiB) makes a Wasm
+- **The record has no cap on native.** 64 MiB make a Wasm
   session write a checkpoint. A native one writes none, and keeps each result
   that the host gave for as long as it lives.
 - **A replay can't be stopped.** It takes the interrupt away while it runs, so a

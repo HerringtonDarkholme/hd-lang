@@ -7,13 +7,17 @@
 //! later input can call is reclaimed by replacing the Store when its bytes
 //! reach the live state. Sparse memory images and numeric host globals
 //! preserve bindings from reclaimed epochs; callable code keeps its epoch.
-//! A completed input also checkpoints when its active journal exceeds its
-//! threshold. Restore reconstructs retained code over the original provider,
-//! restores that image and replays only the active tail.
+//! A completed input also checkpoints when what the inputs since the last one
+//! recorded passes a threshold. Restore reconstructs retained code over the
+//! original provider, restores that image and replays only those inputs.
 //!
 //! On the system's memory there is no image to take, as its addresses are the
 //! process's own. Such a session keeps each module, and undoes a stopped input
-//! by a replay of all its journal into a new store.
+//! by a replay of all its inputs into a new store.
+//!
+//! The record of what the inputs asked the host is the program hd's
+//! (`selfhost/src/durable/session.hd`), behind the boundary that a durable
+//! run's calls cross too (`host/boundary.rs`).
 //!
 //! Historical reload compiles a fresh linked base containing the kept
 //! source prefix, replays its recorded effects once without live calls,
@@ -42,23 +46,18 @@
 //! and the session calls `hd.cancel`, which cancels its root suspension by
 //! `req.cancel.steps`: its `defer` suites run and it is `cancelled`
 //! (`cli.repl.cancel`). Either way it then ends as a panicking input does.
-//!
-//! The journal threshold bounds the active tail in linked sessions;
-//! archived host results remain available for historical reload.
 
 use hd_base::{Hash128, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, MutexGuard, PoisonError};
 
 use hd_engine::Linker;
-use hd_run::journal::{
-    End, InputMeta, Recorder, Replay, SESSION_CAP, SharedStage, join_chunks, load_record,
-};
+use hd_run::durable::{End, Input, Pipe, SharedStage};
 use hd_run::{HostSetup, Instance, RunEnd, StartError};
 
 use crate::cache;
 use crate::engine::{EngineConfig, NativeEngine, new_store};
-use crate::host::{Host, HostIo, define_session, supported, unsupported_message};
+use crate::host::{Host, HostIo, Wrapped, define_session, supported, unsupported_message};
 use crate::instance::NativeInstance;
 use crate::profiles::RuntimeProfile;
 use crate::runtime::reactor::Waker;
@@ -83,10 +82,14 @@ pub struct SessionInfo {
 struct Program<'a> {
     /// What it says of itself, or all of it.
     says: &'a [u8],
-    /// What the record of the session calls it.
+    /// Tells it from the session's other modules.
     code: Hash128,
     native: Option<&'a hd_run::artifact::Native>,
 }
+
+/// How many bytes the inputs since a checkpoint record before the next one: what a
+/// rollback then replays.
+const CHECKPOINT_BOUND: usize = 64 << 20;
 
 /// Where the compiler counts the addresses of a module's data from.
 const SESSION_DATA_BASE: u32 = 16;
@@ -166,15 +169,11 @@ impl SessionInfo {
     }
 }
 
+/// A module that runs in the session, of which it keeps no Wasm bytes.
 struct LinkedModule {
     module: Arc<hd_engine::Module>,
-    /// The hash of its Wasm bytes, which its journal rows name
-    /// (`Recorder::input`): the compiled `module` is all that runs, so
-    /// the session keeps no copy of the bytes.
-    code: Hash128,
     info: SessionInfo,
     number: u32,
-    source: String,
     data: u64,
     keeps_code: bool,
 }
@@ -242,6 +241,9 @@ struct Checkpoint {
     globals: Vec<SavedGlobal>,
     epochs: u32,
     table_len: u64,
+    /// How many inputs of the record it holds, and the bytes of the record then.
+    inputs: usize,
+    recorded: usize,
 }
 
 struct Linked {
@@ -260,21 +262,17 @@ struct Linked {
     /// Completed source inputs, including every input in a rebuilt base.
     sources: Vec<(u32, String)>,
     checkpoint: Option<Checkpoint>,
-    archives: Vec<Vec<u8>>,
-    history: OnceLock<Vec<u8>>,
-    execution: u128,
-    cap: usize,
     cancelled: Option<u32>,
-    /// Retains recoverable evidence if a restore fails after replacing the
-    /// Store. Its old instance handles must never be used in the new Store.
-    restore_failed: Option<Vec<u8>>,
+    /// A restore that replaced the Store failed: no instance here is in the new
+    /// one. The record is as it was, for a rebuild.
+    restore_failed: bool,
     /// Whether its memory is the system's, of which there is no image, so that it
-    /// rolls back by a replay of its journal alone.
+    /// rolls back by a replay of its inputs alone.
     os_memory: bool,
 }
 
 impl Linked {
-    fn new(cap: usize, execution: u128, os_memory: bool) -> Self {
+    fn new(os_memory: bool) -> Self {
         Self {
             instances: HashMap::default(),
             modules: Vec::new(),
@@ -288,12 +286,8 @@ impl Linked {
             compactions: 0,
             sources: Vec::new(),
             checkpoint: None,
-            archives: Vec::new(),
-            history: OnceLock::new(),
-            execution,
-            cap,
             cancelled: None,
-            restore_failed: None,
+            restore_failed: false,
             os_memory,
         }
     }
@@ -315,7 +309,7 @@ fn source_index<'a>(sources: &[(u32, &'a str)]) -> HashMap<u32, &'a str> {
     index
 }
 
-/// A REPL session: its host and its journal. Like the `Engine` methods,
+/// A REPL session: its host and its record. Like the `Engine` methods,
 /// it runs on a thread with at least `thread_stack` of stack.
 pub struct NativeSession {
     /// The store, and the input that runs or ran last.
@@ -329,8 +323,8 @@ pub struct NativeSession {
     /// Set by a `Stopper`; the store's epoch callback, every host call and
     /// the host's wait read it.
     flag: Arc<AtomicBool>,
-    /// The hd stage backing this session's journal and replay.
-    journal_backend: SharedStage,
+    /// What its inputs asked the host, which the host tells it of.
+    record: Wrapped,
     linked: Option<Linked>,
 }
 
@@ -372,7 +366,7 @@ pub struct Ran {
     /// Why the first dropped input was dropped.
     pub reason: Option<String>,
     /// How the new input ended: its outcome, as `hd run` answers it, and
-    /// its journal `End`. `None` when no new input was asked for, or an
+    /// its `End`. `None` when no new input was asked for, or an
     /// input was dropped, so it did not run.
     pub live: Option<(RunEnd, End)>,
 }
@@ -406,12 +400,12 @@ impl Stopper {
 
 impl NativeEngine {
     /// A session with no input yet, its standard streams on `io`, backed by
-    /// the session journal stage `journal`.
+    /// the program `records`, which keeps what its inputs ask the host.
     pub fn session(
         &self,
         setup: &HostSetup,
         io: HostIo,
-        journal: SharedStage,
+        records: SharedStage,
     ) -> Result<NativeSession, StartError> {
         // A stop of an input that computes is an epoch callback's.
         if !self.config.epochs {
@@ -430,12 +424,8 @@ impl NativeEngine {
         );
         let flag = Arc::new(AtomicBool::new(false));
         host.interrupt = Some(Arc::clone(&flag));
-        let execution = crate::sys::random(16)
-            .ok()
-            .and_then(|b| <[u8; 16]>::try_from(b).ok())
-            .map_or(0, u128::from_le_bytes);
-        let recorder = Recorder::new(Arc::clone(&journal), SESSION_CAP, execution);
-        host.journal = Some(recorder);
+        let record = Pipe::session(records).into_shared();
+        host.recorded = Some(Arc::clone(&record));
         let mut run = NativeInstance::stopped(
             new_store(&self.engine, host, true)?,
             Arc::clone(&self.engine),
@@ -450,7 +440,7 @@ impl NativeEngine {
             config: self.config,
             profile: self.profile,
             flag,
-            journal_backend: journal,
+            record,
             linked: None,
         })
     }
@@ -552,7 +542,7 @@ impl NativeSession {
                 .iter()
                 .all(|(number, _)| module.get_export(&format!("hd.init.{number}")).is_some())
             {
-                return self.rebuild_linked(module, code, info, sources, None);
+                return self.rebuild_linked(module, code, info, sources);
             }
         }
         self.run_linked(program, info, sources, live)
@@ -560,33 +550,15 @@ impl NativeSession {
 
     /// Replays historical evidence into a fresh linked base, then adopts
     /// that initialized instance. Later inputs import it without replay.
-    /// The evidence is the session's own journal, or `journal`.
     fn rebuild_linked(
         &mut self,
         module: Arc<hd_engine::Module>,
         code: Hash128,
         info: SessionInfo,
         sources: &[(u32, &str)],
-        journal: Option<&[u8]>,
     ) -> Result<Ran, String> {
-        let cap = self.linked.as_ref().map_or_else(
-            || {
-                self.run
-                    .store
-                    .data()
-                    .journal
-                    .as_ref()
-                    .map_or(SESSION_CAP, |r| r.cap)
-            },
-            |linked| linked.cap,
-        );
-        let source_bytes = journal
-            .or_else(|| self.journal())
-            .ok_or("the session has no historical journal")?
-            .to_vec();
-        let (execution, inputs_meta) = self.load_record(&source_bytes)?;
         self.linked = None;
-        let (ran, instance) = self.run_record(execution, &inputs_meta, &module, code, sources)?;
+        let (ran, instance) = self.run_record(&module, sources)?;
         // A divergent suffix must first be removed from the compiler's
         // program. Its declared ABI is not yet the initialized prefix.
         if !ran.dropped.is_empty() || ran.kept.is_empty() {
@@ -603,17 +575,8 @@ impl NativeSession {
                     .ok_or_else(|| format!("replayed input {number} has no source"))
             })
             .collect::<Result<_, _>>()?;
-        let (number, source) = inputs.last().expect("kept input").clone();
-        let bytes = self
-            .run
-            .store
-            .data()
-            .journal
-            .as_ref()
-            .and_then(Recorder::journal)
-            .ok_or("the rebuilt journal is missing")?
-            .to_vec();
-        let mut linked = Linked::new(cap, execution, info.os_memory);
+        let number = inputs.last().expect("kept input").0;
+        let mut linked = Linked::new(info.os_memory);
         linked.instances.insert(0, instance);
         linked.epochs = 1;
         linked.last_code = Some(code);
@@ -621,29 +584,34 @@ impl NativeSession {
         linked.live_code_bytes = module_code_bytes(&module);
         linked.modules.push(LinkedModule {
             module,
-            code,
             info,
             number,
-            source,
             data: u64::from(SESSION_DATA_BASE),
             keeps_code: true,
         });
         linked.sources = inputs;
-        linked.archives.push(bytes);
         if !linked.os_memory {
             linked.checkpoint = Some(self.capture_linked(&linked)?);
         }
-        self.run.store.data_mut().journal = Some(self.new_recorder(usize::MAX, execution));
         self.linked = Some(linked);
         Ok(ran)
     }
 
-    fn new_recorder(&self, cap: usize, execution: u128) -> Recorder {
-        Recorder::new(Arc::clone(&self.journal_backend), cap, execution)
+    fn record(&self) -> MutexGuard<'_, Pipe> {
+        self.record.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn load_record(&self, bytes: &[u8]) -> Result<(u128, Vec<InputMeta>), String> {
-        load_record(&self.journal_backend, bytes)
+    /// The inputs of the record.
+    fn recorded(&self) -> Result<Vec<Input>, String> {
+        self.record().inputs().map_err(|e| e.to_string())
+    }
+
+    /// Forgets every input of the record but `inputs`, in their order.
+    fn keep<'i>(&self, inputs: impl IntoIterator<Item = &'i Input>) -> Result<(), String> {
+        (self
+            .record()
+            .keep(inputs.into_iter().map(|input| input.index)))
+        .map_err(|e| e.to_string())
     }
 
     fn run_linked(
@@ -663,26 +631,11 @@ impl NativeSession {
             if info.epoch != 0 {
                 return Err("a linked session must start with its base module".into());
             }
-            let recorder = self.run.store.data().journal.as_ref().ok_or("no journal")?;
-            if recorder.journal().is_none() {
-                return Err("the journal is full".into());
-            }
-            let cap = recorder.cap;
-            let execution = recorder.execution;
-            self.run
-                .store
-                .data_mut()
-                .journal
-                .as_mut()
-                .expect("journal")
-                .cap = usize::MAX;
-            Linked::new(cap, execution, info.os_memory)
+            Linked::new(info.os_memory)
         };
         let result = (|| {
-            if linked.restore_failed.is_some() {
-                return Err(
-                    "the linked restore failed; rebuild from its historical journal".into(),
-                );
+            if linked.restore_failed {
+                return Err("the linked restore failed; rebuild it from its record".into());
             }
             let supplied = source_index(sources);
             for (number, previous) in &linked.sources {
@@ -743,10 +696,8 @@ impl NativeSession {
                     .any(|export| export.name().starts_with("hd.session.f."));
             let mut part = LinkedModule {
                 module,
-                code,
                 info,
                 number,
-                source: source.to_owned(),
                 data: 0,
                 keeps_code,
             };
@@ -760,14 +711,14 @@ impl NativeSession {
                 self.instantiate_linked(&part, &mut linked.instances, &linked.globals, None);
             self.run.store.data_mut().interrupt = interrupt;
             part.data = instantiated?;
-            linked.history.take();
             let instance = *linked
                 .instances
                 .get(&part.info.epoch)
                 .ok_or("missing new session instance")?;
-            let outcome = self.input(instance, number, source, part.code)?;
-            let cancelled = matches!(outcome.1, End::Stopped | End::Cancelled);
-            ran.live = Some(outcome);
+            (self.record().input(number, source)).map_err(|e| e.to_string())?;
+            let (outcome, end, _) = self.input(instance, number)?;
+            let cancelled = matches!(end, End::Stopped | End::Cancelled);
+            ran.live = Some((outcome, end));
             if cancelled {
                 linked.cancelled = Some(number);
                 return Ok(ran);
@@ -778,7 +729,7 @@ impl NativeSession {
                 .epoch
                 .checked_add(1)
                 .ok_or("session epoch overflow")?;
-            linked.last_code = Some(part.code);
+            linked.last_code = Some(code);
             linked.table_len = part.info.table_len;
             let code_bytes = module_code_bytes(&part.module);
             if part.keeps_code {
@@ -789,20 +740,9 @@ impl NativeSession {
             linked.modules.push(part);
             if !linked.os_memory {
                 let compact = linked.dead_code_bytes >= self.linked_live_bytes(&linked)?;
-                let journal = self
-                    .run
-                    .store
-                    .data()
-                    .journal
-                    .as_ref()
-                    .and_then(Recorder::journal)
-                    .ok_or("the linked journal is full")?;
-                if journal.len() > linked.cap || compact {
-                    let archive = journal.to_vec();
+                let since = linked.checkpoint.as_ref().map_or(0, |c| c.recorded);
+                if compact || self.record().recorded() - since > CHECKPOINT_BOUND {
                     linked.checkpoint = Some(self.capture_linked(&linked)?);
-                    linked.archives.push(archive);
-                    self.run.store.data_mut().journal =
-                        Some(self.new_recorder(usize::MAX, linked.execution));
                 }
                 if compact {
                     linked.modules.retain(|part| part.keeps_code);
@@ -1056,61 +996,27 @@ impl NativeSession {
             globals,
             epochs: linked.epochs,
             table_len,
+            inputs: linked.sources.len(),
+            recorded: self.record().recorded(),
         })
     }
 
     /// Undoes a stopped input of a session on the system's memory: a new store
-    /// runs each kept input again from the journal, so none calls the host.
+    /// runs each kept input again over its record, so none calls the host.
     ///
     /// Cost: what the kept inputs took without their host calls, and an
     /// instance of each module.
     fn rollback_native_linked(&mut self, linked: &mut Linked) -> Result<(), String> {
-        let current = self
-            .run
-            .store
-            .data()
-            .journal
-            .as_ref()
-            .and_then(Recorder::journal)
-            .ok_or("missing active journal")?
-            .to_vec();
-        let full_bytes = if linked.archives.is_empty() {
-            current
-        } else {
-            let mut chunks: Vec<&[u8]> = linked.archives.iter().map(Vec::as_slice).collect();
-            if !current.is_empty() {
-                chunks.push(&current);
-            }
-            if chunks.len() == 1 {
-                chunks[0].to_vec()
-            } else {
-                join_chunks(&self.journal_backend, &chunks)?
-            }
-        };
-        let mut recorded_inputs = if full_bytes.is_empty() {
-            Vec::new()
-        } else {
-            self.load_record(&full_bytes)?.1
-        };
-        recorded_inputs.retain(|input| {
-            Some(input.number) != linked.cancelled
-                && !matches!(input.end, Some(End::Stopped | End::Cancelled))
-        });
-        linked.restore_failed = Some(full_bytes);
-        linked.history.take();
+        let recorded = self.recorded()?;
+        let kept: Vec<&Input> = (recorded.iter())
+            .filter(|input| !matches!(input.end, Some(End::Stopped | End::Cancelled)))
+            .collect();
+        linked.restore_failed = true;
         linked.instances.clear();
         linked.globals.clear();
         linked.checkpoint = None;
-        linked.archives.clear();
-        let recorder = self.new_recorder(usize::MAX, linked.execution);
-        self.restart(recorder)?;
-        let sources: Vec<(u32, &str)> = linked
-            .sources
-            .iter()
-            .map(|(number, text)| (*number, text.as_str()))
-            .collect();
-        let supplied = source_index(&sources);
-        let mut inputs = recorded_inputs.iter().peekable();
+        self.restart()?;
+        let mut inputs = kept.iter().peekable();
         let mut instances = HashMap::default();
         let globals = HashMap::default();
         let mut data_offsets = Vec::with_capacity(linked.modules.len());
@@ -1122,53 +1028,40 @@ impl NativeSession {
             // The first module of a rebuilt session has all inputs up to its own.
             let mut last = None;
             while let Some(input) = inputs.next_if(|input| input.number <= part.number) {
-                let source = supplied.get(&input.number).copied();
-                let source = source
-                    .filter(|source| input.ran(source))
-                    .ok_or("the native session journal does not match its session input")?;
-                self.replay(instance, input, source, part.code)?;
+                self.replay(instance, input)?;
                 last = Some(input.number);
             }
             if last != Some(part.number) {
-                return Err("the native session journal does not have a kept input".into());
+                return Err("the record of the session does not have a kept input".into());
             }
         }
         if inputs.next().is_some() {
-            return Err("the native session journal has more than the kept inputs".into());
+            return Err("the record of the session has more than the kept inputs".into());
         }
         linked.instances = instances;
         linked.globals = globals;
         for (part, data) in linked.modules.iter_mut().zip(data_offsets) {
             part.data = data;
         }
+        self.keep(kept)?;
         linked.cancelled = None;
-        linked.restore_failed = None;
-        linked.history.take();
+        linked.restore_failed = false;
         Ok(())
     }
 
+    /// Undoes a stopped input, or frees the code that nothing can call: a new
+    /// store takes the checkpoint, and runs each input since again over its record.
     fn restore_linked(&mut self, linked: &mut Linked) -> Result<(), String> {
-        let bytes = self
-            .run
-            .store
-            .data()
-            .journal
-            .as_ref()
-            .and_then(Recorder::journal)
-            .ok_or("missing active journal")?
-            .to_vec();
-        let mut tail_inputs = if bytes.is_empty() {
-            Vec::new()
-        } else {
-            self.load_record(&bytes)?.1
-        };
-        tail_inputs.retain(|input| Some(input.number) != linked.cancelled);
-        linked.restore_failed = Some(bytes);
-        linked.history.take();
+        let recorded = self.recorded()?;
+        let kept: Vec<&Input> = (recorded.iter())
+            .filter(|input| Some(input.number) != linked.cancelled)
+            .collect();
+        linked.restore_failed = true;
         linked.instances.clear();
         linked.globals.clear();
-        let recorder = self.new_recorder(usize::MAX, linked.execution);
-        self.restart(recorder)?;
+        self.restart()?;
+        let held = linked.checkpoint.as_ref().map_or(0, |c| c.inputs);
+        let tail = kept.get(held..).unwrap_or_default();
         let mut instances = HashMap::default();
         let mut globals = HashMap::default();
         let mut data_offsets = Vec::new();
@@ -1228,160 +1121,110 @@ impl NativeSession {
                 }
             }
         }
-        if tail_inputs.len() != linked.modules.len() - count {
-            return Err("the active journal does not match its session epochs".into());
+        let numbers = tail.iter().map(|input| input.number);
+        if !numbers.eq(linked.modules[count..].iter().map(|part| part.number)) {
+            return Err("the record of the session does not match its modules".into());
         }
-        for (part, input) in linked.modules[count..].iter().zip(&tail_inputs) {
-            if part.number != input.number || !input.ran(&part.source) {
-                return Err("the active journal does not match its session input".into());
-            }
+        for (part, input) in linked.modules[count..].iter().zip(tail) {
             data_offsets.push(self.instantiate_linked(part, &mut instances, &globals, None)?);
             let instance = *instances
                 .get(&part.info.epoch)
                 .ok_or("missing replay instance")?;
-            self.replay(instance, input, &part.source, part.code)?;
+            self.replay(instance, input)?;
         }
         linked.instances = instances;
         linked.globals = globals;
         for (part, data) in linked.modules[count..].iter_mut().zip(data_offsets) {
             part.data = data;
         }
+        if kept.len() < recorded.len() {
+            self.keep(kept)?;
+        }
         linked.cancelled = None;
-        linked.restore_failed = None;
-        linked.history.take();
+        linked.restore_failed = false;
         Ok(())
     }
 
-    /// Rebuilds the session in linked base `wasm` from another session's
-    /// `journal`: one the JS host recorded, which must replay here as the
-    /// session's own does.
-    #[cfg(feature = "testing")]
-    pub(crate) fn run_from(
-        &mut self,
-        journal: &[u8],
-        wasm: &[u8],
-        sources: &[(u32, &str)],
-    ) -> Result<Ran, String> {
-        let info = SessionInfo::read(wasm)?.ok_or("not a module of a linked session")?;
-        let program = Program {
-            says: wasm,
-            code: hd_base::hash128(wasm),
-            native: None,
-        };
-        self.rebuild_linked(
-            self.load(&program, &info)?,
-            program.code,
-            info,
-            sources,
-            Some(journal),
-        )
-    }
-
-    /// Replays `inputs` into a new instance of `module`, skipping
-    /// stopped ones; after a divergence, replays the kept ones again.
+    /// Replays the record's inputs into a new instance of `module`, skipping
+    /// stopped ones; after a divergence, replays the kept ones again. The record
+    /// keeps those alone.
     fn run_record(
         &mut self,
-        execution: u128,
-        inputs: &[InputMeta],
         module: &hd_engine::Module,
-        code: Hash128,
         sources: &[(u32, &str)],
     ) -> Result<(Ran, hd_engine::Instance), String> {
+        let inputs = self.recorded()?;
         let supplied = source_index(sources);
         let mut ran = Ran::default();
-        let recorder = self.new_recorder(usize::MAX, execution);
-        self.restart(recorder)?;
-        let instance = self.instantiate(module)?;
-        // The kept inputs, for a second start.
-        let mut kept: Vec<(&InputMeta, &str)> = Vec::new();
+        self.restart()?;
+        let mut instance = self.instantiate(module)?;
+        let mut kept: Vec<&Input> = Vec::new();
         for (at, input) in inputs.iter().enumerate() {
             if matches!(input.end, Some(End::Stopped | End::Cancelled)) {
                 ran.skipped.push(input.number);
                 continue;
             }
             let replayed = match supplied.get(&input.number).copied() {
-                Some(text) if input.ran(text) => {
-                    self.replay(instance, input, text, code).map(|()| text)
-                }
+                Some(text) if input.ran(text) => self.replay(instance, input),
                 Some(_) => Err(format!(
                     "input {} is not the text the session ran",
                     input.number
                 )),
                 None => Err(format!("input {} is not in the session", input.number)),
             };
-            match replayed {
-                Ok(text) => {
-                    ran.kept.push(input.number);
-                    kept.push((input, text));
-                }
-                Err(reason) => {
-                    ran.dropped = inputs[at..].iter().map(|i| i.number).collect();
-                    ran.reason = Some(reason);
-                    break;
-                }
+            if let Err(reason) = replayed {
+                ran.dropped = inputs[at..].iter().map(|i| i.number).collect();
+                ran.reason = Some(reason);
+                break;
             }
+            ran.kept.push(input.number);
+            kept.push(input);
         }
-        let mut instance = instance;
         if !ran.dropped.is_empty() {
-            let recorder = self.new_recorder(usize::MAX, execution);
-            self.restart(recorder)?;
+            self.restart()?;
             instance = self.instantiate(module)?;
-            for (input, text) in kept {
-                self.replay(instance, input, text, code)
+            for input in &kept {
+                self.replay(instance, input)
                     .map_err(|e| format!("the rebuild did not repeat itself: {e}"))?;
             }
         }
+        self.keep(kept)?;
         Ok((ran, instance))
     }
 
-    /// Runs input `input` again from `instance`, with its host calls and
-    /// wakes served from its record and its output dropped. `Err` is a
-    /// divergence: it asked for what the record does not hold, or ended
-    /// otherwise.
-    fn replay(
-        &mut self,
-        instance: hd_engine::Instance,
-        input: &InputMeta,
-        source: &str,
-        code: Hash128,
-    ) -> Result<(), String> {
-        let replay = Replay::new(Arc::clone(&self.journal_backend), input.index)?;
+    /// Runs `input` again from `instance`, with its host calls and wakes served
+    /// from its record and its output dropped. `Err` is a divergence: it asked
+    /// for what the record does not hold, or ended otherwise.
+    fn replay(&mut self, instance: hd_engine::Instance, input: &Input) -> Result<(), String> {
+        (self.record().replay(input.index)).map_err(|e| e.to_string())?;
         let host = self.run.store.data_mut();
-        host.replay = Some(replay);
         host.muted = true;
         // A stop is for the new input, the one the user sees run: it waits
         // until the replay is done.
         let interrupt = host.interrupt.take();
-        let result = self.input(instance, input.number, source, code);
+        let result = self.input(instance, input.number);
         let host = self.run.store.data_mut();
         host.muted = false;
         host.interrupt = interrupt;
-        let mut replay = host
-            .replay
-            .take()
-            .ok_or("the replay ended before its input")?;
-        let (_, end) = result?;
-        replay.end(end)
+        match result? {
+            (_, _, Some(diverged)) => Err(diverged),
+            _ => Ok(()),
+        }
     }
 
-    /// Runs input `number` of the text `source` from `instance`'s exports
-    /// `hd.init.N` and `hd.poll.N`, recording it, and answers how it ended
-    /// and its `End` row. After one that did not end with status 0, it
+    /// Runs input `number` from `instance`'s exports `hd.init.N` and
+    /// `hd.poll.N`, and answers how it ended, and why it diverged from its
+    /// record if it ran again. After one that did not end with status 0, it
     /// resets the instance for the next.
     fn input(
         &mut self,
         instance: hd_engine::Instance,
         number: u32,
-        source: &str,
-        code: Hash128,
-    ) -> Result<(RunEnd, End), String> {
-        let host = self.run.store.data_mut();
+    ) -> Result<(RunEnd, End, Option<String>), String> {
+        let live = !self.record().replaying();
         // A panic or standard error of an earlier input does not hide this
         // one's internal error.
-        host.reported = false;
-        if let Some(journal) = host.journal.as_mut() {
-            journal.input(number, source.as_bytes(), code);
-        }
+        self.run.store.data_mut().reported = false;
         self.run.halt = None;
         self.run.last_trapped = false;
         let result = self.run_entry(
@@ -1389,8 +1232,14 @@ impl NativeSession {
             &format!("hd.init.{number}"),
             &format!("hd.poll.{number}"),
         );
-        let end = self.ended(&result)?;
-        let live = self.run.store.data().replay.is_none();
+        let end = match (&result, self.run.halt) {
+            (Ok(_), Some(halt)) => halt,
+            (Ok(RunEnd::Exit(_)), None) if self.run.last_trapped => End::Trapped,
+            (Ok(RunEnd::Exit(status)), None) => End::Exit(*status),
+            (Ok(RunEnd::Panic { .. } | RunEnd::Stopped | RunEnd::Cancelled), None) => End::Trapped,
+            (Ok(RunEnd::Internal(_) | RunEnd::Diverged) | Err(_), _) => End::Failed,
+        };
+        let diverged = (self.record().end_input(end)).map_err(|e| e.to_string())?;
         // An input that failed to run is an outcome too.
         let outcome = result.unwrap_or_else(RunEnd::Internal);
         if outcome != RunEnd::Exit(0) {
@@ -1409,23 +1258,7 @@ impl NativeSession {
         } else if live {
             self.flag.store(false, Ordering::Relaxed);
         }
-        Ok((outcome, end))
-    }
-
-    /// How the input that ran ended, as its `End` row says, which this
-    /// writes.
-    fn ended(&mut self, result: &Result<RunEnd, String>) -> Result<End, String> {
-        let end = match (result, self.run.halt) {
-            (Ok(_), Some(halt)) => halt,
-            (Ok(RunEnd::Exit(_)), None) if self.run.last_trapped => End::Trapped,
-            (Ok(RunEnd::Exit(status)), None) => End::Exit(*status),
-            (Ok(RunEnd::Panic { .. } | RunEnd::Stopped | RunEnd::Cancelled), None) => End::Trapped,
-            (Ok(RunEnd::Internal(_) | RunEnd::Diverged) | Err(_), _) => End::Failed,
-        };
-        if let Some(journal) = self.run.store.data_mut().journal.as_mut() {
-            journal.end(end)?;
-        }
-        Ok(end)
+        Ok((outcome, end, diverged))
     }
 
     /// Instantiates the session program, whose host imports this defines.
@@ -1474,82 +1307,31 @@ impl NativeSession {
         Ok(outcome)
     }
 
-    /// The session's journal so far, or `None` once recording stopped at
-    /// its cap.
+    /// Whether the session still records, which it always does: the launcher
+    /// asks, for the time when a record had a cap.
     #[must_use]
-    pub fn journal(&self) -> Option<&[u8]> {
-        let current = self.run.store.data().journal.as_ref()?.journal()?;
-        let Some(linked) = &self.linked else {
-            return Some(current);
-        };
-        let tail = linked.restore_failed.as_deref().unwrap_or(current);
-        if linked.archives.is_empty() {
-            return Some(tail);
-        }
-        Some(linked.history.get_or_init(|| {
-            let mut chunks: Vec<_> = linked.archives.iter().map(Vec::as_slice).collect();
-            if !tail.is_empty() {
-                chunks.push(tail);
-            }
-            if chunks.len() == 1 {
-                chunks[0].to_vec()
-            } else {
-                join_chunks(&self.journal_backend, &chunks)
-                    .expect("the session recorded complete journal epochs")
-            }
-        }))
+    pub fn journal(&self) -> Option<()> {
+        Some(())
     }
 
-    /// Forget the guest inputs after a rebuild drops the entire prefix,
-    /// keeping the same provider and its configured journal threshold.
+    /// Whether the record passed its cap in the last input: it has none.
+    pub fn take_journal_notice(&mut self) -> bool {
+        false
+    }
+
+    /// What the session recorded: a text for each input, event and end.
+    #[cfg(feature = "testing")]
+    pub(crate) fn told(&self) -> std::io::Result<Vec<String>> {
+        self.record().told()
+    }
+
+    /// Forgets the guest inputs after a rebuild drops the entire prefix,
+    /// keeping the same provider.
     pub fn clear(&mut self) -> Result<(), String> {
-        let cap = self.linked.as_ref().map_or_else(
-            || {
-                self.run
-                    .store
-                    .data()
-                    .journal
-                    .as_ref()
-                    .map_or(SESSION_CAP, |r| r.cap)
-            },
-            |linked| linked.cap,
-        );
-        let execution = self
-            .linked
-            .as_ref()
-            .map(|linked| linked.execution)
-            .or_else(|| {
-                self.run
-                    .store
-                    .data()
-                    .journal
-                    .as_ref()
-                    .filter(|j| j.journal().is_some())
-                    .map(|r| r.execution)
-            })
-            .ok_or("the session has no journal")?;
-        let recorder = self.new_recorder(cap, execution);
-        self.restart(recorder)?;
+        self.restart()?;
+        self.keep([])?;
         self.linked = None;
         Ok(())
-    }
-
-    /// True once, after the input in which the journal passed its cap and
-    /// recording stopped: the REPL then says that the session can run no
-    /// further input.
-    pub fn take_journal_notice(&mut self) -> bool {
-        self.run
-            .store
-            .data_mut()
-            .journal
-            .as_mut()
-            .is_some_and(Recorder::take_notice)
-    }
-
-    /// The host calls the session made, not served from a record.
-    #[cfg(feature = "testing")]
-    pub(crate) fn host_calls(&self) -> u64 {
-        self.run.store.data().calls
     }
 
     /// A handle that stops or cancels the running input from another
@@ -1615,12 +1397,11 @@ impl NativeSession {
             .map_err(|e| format!("`hd.reset`: {e:#}"))
     }
 
-    /// Replaces the store with a new one over the same host, whose journal
-    /// starts again as `journal`.
-    fn restart(&mut self, journal: Recorder) -> Result<(), String> {
+    /// Replaces the store with a new one over the same host.
+    fn restart(&mut self) -> Result<(), String> {
         let engine = Arc::clone(self.run.engine());
         let mut host = std::mem::replace(self.run.store.data_mut(), Host::placeholder());
-        host.restart(journal);
+        host.restart();
         // A session's engine has epoch checks (`NativeEngine::session`).
         let store = new_store(&engine, host, true).map_err(|e| match e {
             StartError::Refused(m) | StartError::Engine(m) => m,
@@ -1630,6 +1411,7 @@ impl NativeSession {
         self.run = run;
         self.linker = Linker::new(&engine);
         self.hosts.clear();
+        self.record().relink();
         Ok(())
     }
 }
