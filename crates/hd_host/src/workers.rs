@@ -38,8 +38,9 @@ pub(crate) struct Spawn {
     pub(crate) linked: Linked,
 }
 
-/// The imports of a program's threads on the system's memory, found by the first and
-/// shared by the others: a thread of the compiler lives for less than the search takes.
+/// The imports of a program's threads on the system's memory: those of its main instance,
+/// or what the first thread found, if that one has a package's providers or a recorder. A
+/// thread of the compiler lives for less than the search takes.
 /// Those of a program in Wasm memory have its heap too, which a store owns.
 pub(crate) type Linked = Arc<OnceLock<Result<hd_engine::InstancePre<Host>, String>>>;
 
@@ -241,13 +242,13 @@ fn thread_instance(spawn: &Spawn, state: State) -> Result<Started, String> {
     if let Some(rodata) = rodata {
         store.set_shared_rodata(rodata);
     }
-    let linked = |linker: hd_engine::Linker<Host>| {
+    let ready = |linker: hd_engine::Linker<Host>| {
         linker.instantiate_pre(module).map_err(|e| format!("{e:#}"))
     };
     let instance = if module.is_native_mem() {
         let shared = spawn
             .linked
-            .get_or_init(|| imports_of(spawn).and_then(linked));
+            .get_or_init(|| imports_of(spawn).and_then(ready));
         shared
             .as_ref()
             .map_err(String::clone)?
@@ -255,7 +256,7 @@ fn thread_instance(spawn: &Spawn, state: State) -> Result<Started, String> {
     } else {
         let mut linker = imports_of(spawn)?;
         crate::engine::link_heap(&mut linker, &mut store, module)?;
-        linked(linker)?.instantiate(&mut store)
+        ready(linker)?.instantiate(&mut store)
     }
     .map_err(|e| format!("{e:#}"))?;
     if instance.vmctx_ptr(&store).is_some() {
