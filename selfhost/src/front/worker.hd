@@ -246,7 +246,7 @@ impl WorkerDriver:
     pub fn turn(&mut self) -> List[string]:
         self.files.turn()
 
-    ## Parses a standalone file for `syntax KEY` (`crates/hd_native/tests/instance.rs`).
+    ## Parses a standalone file for `syntax KEY`.
     pub fn standalone_file(&mut self, key: string) -> *File:
         for file in self.files.get(key):
             return file

@@ -6,7 +6,6 @@ pub use self.{
     entry,
     files,
     host,
-    jobs,
     key,
     keys,
     locks,

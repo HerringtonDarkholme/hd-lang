@@ -25,14 +25,7 @@ use pkg.qbe.il as q
 use pkg.qbe.il.Arg
 use pkg.qbe.inside.{Places, of as of_place, places, asks_null}
 use pkg.qbe.instruction.{Instruction, VECTOR}
-use pkg.qbe.layout.{
-    MEMORY_GROW,
-    MEMORY_INIT,
-    NOTIFY,
-    REL_REPLY_LEN,
-    REL_REPLY_PTR,
-    WAIT,
-}
+use pkg.qbe.layout.{MEMORY_GROW, MEMORY_INIT, NOTIFY, REL_REPLY_LEN, REL_REPLY_PTR, WAIT}
 use pkg.qbe.ops
 
 # The longest copy that is written out: twice what a call takes to set up.

@@ -145,7 +145,7 @@ pub struct DriverProgram:
     pub capabilities: List[string] = []
     pub dev_capabilities: List[string] = []
 
-## Hashes source bytes identically to `hd_project::content_stamp`.
+## The hash that stands for a source's bytes.
 pub fn content_stamp(bytes: &List[u8]) -> Hash128:
     let mut h = stable("source-content-stamp")
     h.bytes(bytes, 0, bytes.len())

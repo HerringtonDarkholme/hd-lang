@@ -1,11 +1,7 @@
 ## Opaque stage-slot numbers, cross-stage `KvBoard` namespaces, and small
-## shared helpers used by `driver_stage`, `front_stage`, `opt_stage` and
-## `code_stage` over one unified `DriverHost`
-## (`crates/hd_driver/src/host/`; #3384).
-##
-## `crates/hd_driver/src/host/` stays 100% domain-agnostic; `lib.rs` binds
-## these slot numbers to stage factories and the selfhost stages agree on them
-## here.
+## shared helpers that the driver, the front, the optimizer and the code stage
+## use over one `DriverHost` (#3384). `pkg.unified.stages` and the page's
+## `pkg.lsp.web_stages` run the stage of a slot.
 
 # Stage slots (`OP_STAGE_CONFIG`, `OP_STAGE_CALL`, `OP_STAGE_END`, `OP_PAR_MAP`, `OP_POOL_START`).
 pub let SLOT_DRIVER: u8 = 0

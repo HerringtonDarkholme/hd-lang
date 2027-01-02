@@ -43,7 +43,7 @@ pub let NS_LINK_CHUNK: u8 = 47
 pub let NS_LINK_RESULT: u8 = 48
 pub let NS_LINK_DECODED: u8 = 49
 
-## `hd_cache::EntryKind` discriminants (`EntryKind::* as u8`) for back-half cache ops.
+## The kinds of entry (`pkg.cache.entry`) that the back half reads and writes.
 pub let KIND_LINK: u8 = 5
 pub let KIND_OWNED: u8 = 8
 pub let KIND_UNIT: u8 = 9

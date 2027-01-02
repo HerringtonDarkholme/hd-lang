@@ -2952,8 +2952,7 @@ fn libm_zeroinfnan(i: u64) -> bool:
     (i << 1).wrapping_sub(1) >= 0xffdfffffffffffff
 
 # musl pow.c (Arm): exp(y * log(x)), with log in extra precision. It is
-# also the `**` operator at f64, so the backend roots it
-# (crates/hd_driver/src/wasm FLOAT_FNS). Cost: two `match` table lookups and about
+# also the `**` operator at f64, so the backend roots it. Cost: two `match` table lookups and about
 # 60 floating operations.
 @inline(.Never)
 fn float_pow_f64(x: f64, y: f64) -> f64:

@@ -5,8 +5,8 @@
 #
 #     bindings-files OUT FILE...
 #
-# `scripts/build-stages.sh` runs it from the checkout, and `crates/hd_stages`
-# includes OUT in the builds of tests.
+# `scripts/build-stages.sh` runs it from the checkout, and the
+# builds of tests include OUT.
 #
 # Cost: one pass over each contract.
 use std.cli.{Args, args}

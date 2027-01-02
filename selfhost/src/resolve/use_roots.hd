@@ -12,7 +12,7 @@ pub let STD_ONLY: u8 = 5
 ## No root error.
 pub let ROOT_OK: u8 = 255
 
-## Dev-dependency access, as `hd_project::DevAccess`, ordered.
+## Dev-dependency access, ordered.
 pub let ACCESS_NONE: u8 = 0
 pub let ACCESS_UNIT: u8 = 1
 pub let ACCESS_ALL: u8 = 2
@@ -24,7 +24,7 @@ pub struct DevDep:
     pub root: string
     pub cyclic: bool
 
-## What the roots of one module's use paths name (`hd_project::UseRoots`).
+## What the roots of one module's use paths name.
 pub struct UseRoots:
     pub pkg: string
     pub base: string

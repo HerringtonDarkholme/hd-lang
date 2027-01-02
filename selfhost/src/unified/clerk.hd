@@ -3,7 +3,7 @@
 ##
 ## One task takes a request and does it. When the request waits for another
 ## command, the task does, and an idle one takes the next: so a request that
-## waits for nobody costs no switch of tasks, as in [`pkg.cache.jobs`]. With
+## waits for nobody costs no switch of tasks. With
 ## nothing to do the thread sleeps, unless a task is not done with a request:
 ## what that waits for, a time or the host, reaches it on this thread.
 ##

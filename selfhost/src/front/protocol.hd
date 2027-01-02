@@ -22,7 +22,7 @@ pub let NS_SETTLED: u8 = 5
 pub let NS_PARSE: u8 = 6
 pub let NS_STD_INDEX: u8 = 7
 
-# Front `EntryKind` discriminants (`hd_cache::EntryKind::* as u8`).
+# The kinds of entry (`pkg.cache.entry`) that the front half reads and writes.
 pub let KIND_CHECK: u8 = 1
 pub let KIND_GRAPH: u8 = 2
 pub let KIND_PARSE: u8 = 6

@@ -137,7 +137,7 @@ tests:
             Console=console,
             FsRead=files,
             FsWrite=files,
-            Launcher=box(FakeLauncher { compiled: fn(_job): .Ok(answer.clone()) }),
+            Launcher=box(FakeLauncher { compiled: fn(_job): .Ok(answer.clone()) })
         ):
             write_text!(Path("/p.json"), "[\"<wasm function 4>\"]").unwrap()
             status := run!()
@@ -151,10 +151,7 @@ tests:
             custom("hd.positions", [2, 4, 97, 46, 104, 100, 3, 97, 46, 102, 1, 0, 0, 1, 1, 6]),
         ]
         let (status, text, _) = said!(false, .None, [(0, 9), (0, 9)], tables)
-        assert_equal(
-            (status, text),
-            (3, "    a.hd:3 a.f\n    ... frame repeated 1 more time\n"),
-        )
+        assert_equal((status, text), (3, "    a.hd:3 a.f\n    ... frame repeated 1 more time\n"))
 
     it("shows no frames of a module whose tables do not read"):
         let (status, text, _) = said!(false, .None, [(0, 9)], [custom("hd.lines", [5])])
@@ -179,6 +176,7 @@ tests:
             (status, text),
             (
                 3,
-                """{"kind":"summary","errors":0,"warnings":2,"passed":0,"failed":0,"ignored":0,"status":3}""" + "\n",
+                """{"kind":"summary","errors":0,"warnings":2,"passed":0,"failed":0,"ignored":0,"status":3}"""
+                + "\n",
             ),
         )

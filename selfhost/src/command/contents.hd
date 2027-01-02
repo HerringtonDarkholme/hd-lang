@@ -88,7 +88,7 @@ fn rows(bytes: List[u8]) -> Map[string, Row]:
         out[file] = Row { stamp: r.hash(), held: r.hash() }
     if r.ok() && r.at_end(): out else: {}
 
-## The hash of a file that holds `bytes` (`hd_project::content_stamp`).
+## The hash of a file that holds `bytes`.
 pub fn content_hash(bytes: &List[u8]) -> Hash128:
     bytes_stamp(bytes)
 

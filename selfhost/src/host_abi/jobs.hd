@@ -1,5 +1,5 @@
 ## The jobs of the host bindings' stage (`src/bin/host_abi_stage.hd`), as
-## `crates/hd_stages/src/host_abi.rs` writes them.
+## `crates/hd_testkit/src/stage.rs` writes them.
 use pkg.host_abi.bytes.{Reader, Writer}
 use pkg.host_abi.c.{decode as decode_tables, header}
 use pkg.host_abi.javascript.javascript

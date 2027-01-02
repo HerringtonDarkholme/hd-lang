@@ -1,5 +1,4 @@
-## What the driver says of a build when it starts a stage
-## (`crates/hd_driver/src/opt_stage.rs` writes it): its target, and its
+## What the driver says of a build when it starts a stage: its target, and its
 ## profile, overflow mode, engine and level, which pick its pipeline.
 use pkg.hash.stable.ZERO
 use pkg.hash.xxh3.Hash128

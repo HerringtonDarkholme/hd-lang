@@ -35,11 +35,7 @@ pub enum Of:
 # The folders that `HD_STAGE_ONLY` may name a case of: the stages and programs,
 # the syntax (a text's tokens, its tree and what recovery makes of an error), and
 # the code of the linear-memory backend.
-let FOLDERS: List[string] = [
-    "tests",
-    "tests/syntax",
-    "tests/wasm",
-]
+let FOLDERS: List[string] = ["tests", "tests/syntax", "tests/wasm"]
 
 ## The tests of a command: none for one that there is not.
 pub fn tests_of(command: string) -> List[Test]:

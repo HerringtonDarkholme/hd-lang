@@ -4,7 +4,7 @@
 ## facts of the body that make it worth running.
 ##
 ## A build reads its gate inputs only through `Gates`, by step. A cached body's key
-## holds every input (`crates/hd_driver/src/opt.rs`) and, in the toolchain's, this
+## holds every input and, in the toolchain's, this
 ## table.
 use std.testing.assert
 

@@ -318,7 +318,7 @@ tests:
         }
 
     it("writes an entry as the files have it"):
-        # `encode_entry` of `crates/hd_cache/src/store.rs`, v0.0.14.
+        # What hd 0.0.14 wrote, which was in Rust.
         assert_equal(xxh3_128(&entry_encode(&sample())).hex(), "40e7fe974f9a21d382d3f19a15e43254")
 
     it("reads the entry back, and no damaged one"):

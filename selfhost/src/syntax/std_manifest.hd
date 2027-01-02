@@ -1,4 +1,4 @@
-## What a compiler finds std by (`hd_project::std_bundle`): a manifest of
+## What a compiler finds std by: a manifest of
 ## the files that ship as they are, and the bundle that the playground takes
 ## instead of them. `src/bin/std_files.hd` writes both.
 ##
@@ -59,7 +59,7 @@ pub fn archive(magic: string, kind: string, files: &List[File]) -> List[u8]:
             bytes(&mut out, file.text)
     out
 
-## The hash that stands for a source's text (`hd_project::content_stamp`).
+## The hash that stands for a source's text.
 pub fn content_stamp(text: string) -> Hash128:
     bytes_stamp(&text.to_utf8())
 

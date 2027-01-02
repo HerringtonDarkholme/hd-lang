@@ -34,7 +34,7 @@ use std.sync.Arc
 
 let ENTRY: string = "lib/rt_entry.hd"
 
-# The options that each toolchain's key names (`hd_driver::toolchains_for`).
+# The options that each toolchain's key names.
 fn options(std: Hash128) -> string:
     "a1=bounded;std=${std.hex()}"
 

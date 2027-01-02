@@ -1,6 +1,6 @@
 ## The build as the program collection asks: a live [`ProgramEnv`] and
 ## [`Planner`] over the driver's answers
-## (`crates/hd_driver/src/opt_answers.rs` gives them).
+## (`pkg.program.back_host`).
 ##
 ## Each distinct question is asked once. A declaration's record says all
 ## that collection reads of it, so a body's callees take one question, asked

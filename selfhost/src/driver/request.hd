@@ -269,7 +269,7 @@ pub fn fallback_set_id(identity: string) -> Hash128:
     h.str(identity)
     h.finish()
 
-## Computes `pipeline` key matching `hd_driver::pipeline_key`.
+## The key of a pipeline.
 pub fn pipeline_key(
     native: bool,
     optimized: bool,

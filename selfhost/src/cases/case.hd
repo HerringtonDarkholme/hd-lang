@@ -180,7 +180,7 @@ pub fn parse(text: string) -> Result[Case, string]:
 fn words(text: string) -> List[string]:
     text.split_whitespace().collect()
 
-# The file of input `n` of a REPL session, as `hd_project::repl_file` names it.
+# The file of input `n` of a REPL session.
 pub fn repl_file(n: u32) -> string:
     "repl#$n"
 

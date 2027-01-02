@@ -1,6 +1,6 @@
 ## The jobs of `hd check` and `hd lint`: a `"driver-batch"` for what the files
 ## hold (`CMD_FILE_FLAGS`), and one for the checks (`CMD_CHECK_ROLE`), which run
-## beside each other (`hd_driver::sched::pool::run_pool`). [`pkg.command.check_plan`] says
+## beside each other. [`pkg.command.check_plan`] says
 ## what is checked, makes the reports of it, and keeps them.
 ##
 ## Cost: a job's bytes and its answer's, once each way.

@@ -1,5 +1,5 @@
 ## Link-stage host boundary over the unified domain-agnostic `DriverHost`
-## (`pkg.driver.host`, `crates/hd_driver/src/host/`).
+## (`pkg.driver.host`).
 ##
 ## Replaces the old Rust link bridge (`link.rs`, `unit_bytes.rs`, `Crew`) with
 ## direct `DriverHost` RPCs:

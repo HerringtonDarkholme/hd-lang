@@ -1,5 +1,5 @@
 ## Back-half host implementation over the unified domain-agnostic `DriverHost`
-## (`pkg.driver.host`, `crates/hd_driver/src/host/`).
+## (`pkg.driver.host`).
 ##
 ## Replaces the old back-half Rust host (`opt_answers.rs`, `body_facts.rs`,
 ## `tir/body.rs`, `own.rs`, `own/kept.rs`) by running all back-half program

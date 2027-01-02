@@ -1,5 +1,5 @@
 ## Unified, domain-agnostic binary host protocol (`pkg.driver.protocol`),
-## mirrored verbatim in `crates/hd_driver/src/host/mod.rs` (`hd_driver::host::op`).
+## which `pkg.unified.host` and the page answer.
 ## `tests/constants.hd` holds that no two numbers are equal.
 ##
 ## Every request begins with a single opcode byte in `1..=31` or `>= 128`,

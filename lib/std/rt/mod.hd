@@ -128,7 +128,7 @@ pub use std.rt.hint.{InlineHint, inline, Cold, cold}
 # path (spec/lang/10-modules.md#r-module.use.facade.module). Here `alloc` and
 # `wait` name the modules; the functions above keep those names for every
 # other `use std.rt.{...}`. The browser build drops the checked runtime's
-# files, and with them the line that names them (crates/hd_driver/build.rs).
+# files, and with them the line that names them (`selfhost/src/syntax/browser.hd`).
 pub use std.rt.{alloc, bytes, cycle, file, hash, memory, os_alloc, scan, sys, text, thread, wait}
 pub use std.rt.{checked, checked_report} # not in the browser build
 

@@ -1,4 +1,4 @@
-# std.rt.entry: the entry and test-case result functions (hd_driver::RT_SOURCE).
+# std.rt.entry: the entry and test-case result functions.
 use std.format.{Display}
 use std.process.Termination
 use std.error.{Error, report_of}
