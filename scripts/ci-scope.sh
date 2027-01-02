@@ -61,7 +61,7 @@ fi
 # selfhost/STAGES name each input, a file or a folder. The suites' own folders are
 # below.
 stages=$(git show "$head:selfhost/STAGES" | awk '
-  $1 == "hd_native:" || $1 == "frames:" || $1 == "std:" || $1 == "host_abi:" {
+  $1 == "hd_native:" || $1 == "frames:" || $1 == "std:" {
     for (i = 2; i <= NF && $i != "of"; i++) print "selfhost/" $i, "selfhost/" $i "/"
   }
 ' | tr '\n' ' ')

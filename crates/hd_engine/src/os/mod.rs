@@ -1,7 +1,7 @@
 //! OS-specific runtime primitives: page size, the addresses of C's functions
 //! (`c_function`), direct process-address futex wait/wake
-//! (`os_wait_u32`/`os_notify`), virtual memory mappings, shared memory
-//! backing, and what stops compiled code (`trap.c`). Every other module in
+//! (`os_wait_u32`/`os_notify`), virtual memory mappings, and what stops
+//! compiled code (`trap.c`). Every other module in
 //! `hd_engine` is OS-neutral.
 #![allow(unsafe_code)]
 
@@ -39,9 +39,7 @@ pub mod tls {
 }
 
 pub use platform::page_size;
-pub(crate) use platform::{
-    Map, SharedBacking, futex_wait, futex_wake, prepare_stack, reset_stack_guard,
-};
+pub(crate) use platform::{Map, prepare_stack, reset_stack_guard};
 pub(crate) use segments::{Mapping, Segments};
 
 /// What `hd_platform` says: the system in the low byte, and the machine in the

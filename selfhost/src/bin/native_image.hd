@@ -1,10 +1,9 @@
 # Compiles a module to the image that the engine runs ([`pkg.native.compile`]) and says how
 # long each round took, to compare with what the engine makes (`crates/hd_engine/src/compile`).
 #
-#     native-image [--threads N] [--rounds N] [--epochs] [--counts] [--plain] [--pack FILE KEY SALT] MODULE LIKE OUT
+#     native-image [--threads N] [--rounds N] [--epochs] [--counts] [--pack FILE KEY SALT] MODULE LIKE OUT
 #
-# The engine's choices are `--epochs` and `--counts`, and with `--plain` the module is any Wasm,
-# not one that hd linked for this engine.
+# The engine's choices are `--epochs` and `--counts`, and hd linked MODULE for this engine.
 #
 # LIKE is an image of the engine, which says what the images are for: its second word. If it is
 # a file `NAME.native`, OUT is one too, with the same key. With
@@ -34,7 +33,6 @@ struct Wanted:
     rounds: usize = 1
     epochs: bool = false
     counts: bool = false
-    plain: bool = false
     pack: (string, string, string)? = .None
     files: List[string] = []
 
@@ -47,7 +45,6 @@ fn wanted(list: List[string]) -> Wanted?:
             .Some("--rounds") => out.rounds = usize.parse(rest.next()?).ok()?
             .Some("--epochs") => out.epochs = true
             .Some("--counts") => out.counts = true
-            .Some("--plain") => out.plain = true
             .Some("--pack") => out.pack = .Some((rest.next()?, rest.next()?, rest.next()?))
             .Some(file) => out.files.push(file)
             .None => break
@@ -74,7 +71,6 @@ fn made!(wanted: Wanted) -> Result[void, string] $ Clock + Console + FsRead + Fs
     like := read!(wanted.files[1])?
     asked := Asked {
         module: Arc::new(read!(wanted.files[0])?),
-        linked: !wanted.plain,
         epochs: wanted.epochs,
         counts: wanted.counts,
         target: Target { arm64: sys.arch() == .Ok("aarch64") },

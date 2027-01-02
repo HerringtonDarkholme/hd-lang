@@ -94,7 +94,6 @@ impl Run {
     ) -> Result<(), String> {
         let config = EngineConfig {
             compilation_jobs: crate::default_jobs(),
-            linked: true,
             ..EngineConfig::default()
         };
         let engine = TestEngine::new(config)?;

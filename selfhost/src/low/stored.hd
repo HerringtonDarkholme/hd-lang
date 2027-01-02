@@ -134,8 +134,8 @@ fn tys(out: &mut List[u8], all: &List[Ty]) -> void:
     for ty in all:
         out.push(ty_number(*ty))
 
-# What an instruction costs in place of a call, as `pkg.qbe.uses` counts it for
-# Wasm's: nothing for one that only names a value or a block.
+# What an instruction costs in place of a call (`pkg.qbe.uses`): nothing for one that
+# only names a value or a block.
 fn cost(op: Op) -> u32:
     match op:
         .Param => 0
@@ -180,7 +180,7 @@ fn weigh(out: &mut List[u8], f: &Func) -> void:
     for name in calls:
         small(out, name)
 
-## The bytes of `f`.
+## What a unit and a program have of the function `f` (`pkg.low.program.CODE`).
 pub fn stored(f: &Func) -> List[u8]:
     let mut out: List[u8] = List::with_capacity(4 * f.op.len() + 16)
     weigh(&mut out, f)
@@ -220,21 +220,6 @@ pub fn stored(f: &Func) -> List[u8]:
         if op == .Branch:
             small(&mut out, u64(no))
     out
-
-## What a unit and a program have of the function `f` (`pkg.low.program.CODE`):
-## the place past `stack` of whose names are the program's stack's, or 0 for one
-## that has no bytes there, and [`stored`].
-pub fn closed(f: &Func, stack: u64) -> List[u8]:
-    let mut out: List[u8] = []
-    small(&mut out, stack)
-    out.append(&mut stored(f))
-    out
-
-## The function that [`closed`] wrote, and its `stack`.
-pub fn opened(bytes: &List[u8]) -> (Func, u64):
-    let mut r = From { bytes, at: 0 }
-    stack := r.small()
-    (restored(bytes, r.at), stack)
 
 # The bytes and the place of the next.
 struct From['a]:

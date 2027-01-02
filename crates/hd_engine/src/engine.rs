@@ -2,7 +2,6 @@
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::num::NonZeroUsize;
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -36,7 +35,6 @@ pub struct Config {
     pub(crate) stack: usize,
     pub(crate) frames: usize,
     pub(crate) profiler: Option<Profiler>,
-    pub(crate) records: Option<PathBuf>,
 }
 
 impl Default for Config {
@@ -52,14 +50,11 @@ impl Config {
             options: Options {
                 epochs: false,
                 counts: false,
-                records: false,
-                linked: false,
                 threads: usize::MAX,
             },
             stack: 512 << 10,
             frames: 20,
             profiler: None,
-            records: None,
         }
     }
 
@@ -70,25 +65,6 @@ impl Config {
 
     pub fn consume_fuel(&mut self, on: bool) -> &mut Self {
         self.options.counts = on;
-        self
-    }
-
-    /// Has code record how often each part of it runs, in a file in the folder
-    /// `dir` for each module that this process loads: for each function, how
-    /// often it started, then how often what is after each `loop`, `if`,
-    /// `else`, `end` and `br_if` of it ran. In a section `hd.counts` of the
-    /// module, they are what its code is laid out by
-    /// (`Module.counts` of `selfhost/src/qbe/module.hd`).
-    pub fn record(&mut self, dir: &Path) -> &mut Self {
-        self.options.records = true;
-        self.records = Some(dir.to_owned());
-        self
-    }
-
-    /// Takes modules that hd's own link wrote for this engine, whose program is
-    /// not checked. No module from elsewhere may go to such an engine.
-    pub fn linked(&mut self, on: bool) -> &mut Self {
-        self.options.linked = on;
         self
     }
 
@@ -143,7 +119,7 @@ fn static_compatibility_hasher() -> DefaultHasher {
 
 fn compute_compatibility(options: &Options) -> u64 {
     let mut hash = static_compatibility_hasher();
-    (options.epochs, options.counts, options.records).hash(&mut hash);
+    (options.epochs, options.counts).hash(&mut hash);
     hash.finish()
 }
 
@@ -196,14 +172,11 @@ impl Engine {
         Arc::ptr_eq(&a.0, &b.0)
     }
 
-    /// The image of a module, for [`Module::deserialize`].
+    /// The image of `module`, which hd's own link wrote for this engine, for
+    /// [`Module::deserialize`](crate::Module::deserialize).
     #[cfg(feature = "compiler")]
-    pub fn precompile_module(&self, wasm: &[u8]) -> Result<Vec<u8>> {
-        let is_linked = self.0.config.options.linked && compile::has_program(wasm);
-        if !is_linked {
-            compile::check(wasm)?;
-        }
-        compile::image_of(self, wasm, is_linked)
+    pub fn precompile_module(&self, module: &[u8]) -> Result<Vec<u8>> {
+        compile::image_of(self, module)
     }
 
     /// What two engines have in common if one takes the other's images.

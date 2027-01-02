@@ -6,8 +6,7 @@
 ## | `target` | | whether the processor is an AArch64, and what an image names as its engine, without and with checks of the time |
 ## | `code` | a key | 0 if no code is kept, 1 if none is there, or 2 and the entry |
 ## | `keep code` | a key and the entry | |
-## | `check module` | Wasm that hd's link did not write | nothing, or why it is none |
-## | `place beside` | whether a program has the system's memory, and for how many things it needs a place | the place |
+## | `place beside` | for how many things a module needs a place in the context that it shares | the place |
 ##
 ## The entries have machine code, which the host runs: only it can say that no other user
 ## wrote a file, and it writes them beside what the command does next.
@@ -20,7 +19,7 @@ use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.host.Launcher
 use pkg.native.arch.Target
 use pkg.native.artifact.artifact
-use pkg.native.compile.{Asked, compiled, is_last, name_of, place_wanted}
+use pkg.native.compile.{Asked, compiled, place_wanted}
 use pkg.native.pack.{no_pack, pack_key, read_pack, salt_of}
 use pkg.types.bytes_out.bytes_out
 use pkg.types.wire.Writer
@@ -90,15 +89,12 @@ impl Engine:
         else:
             Arc::new(module.wasm.to_list())
         let place: i64? = .None
-        if module.linked:
-            for (os_memory, count) in place_wanted(wasm.get()):
-                let mut w = job("place beside")
-                w.u8(if os_memory: 1 else: 0)
-                w.u64(u64(count))
-                place = .Some(asked!(w, fn(r): i64(r.u64()))?)
-        let mut wanted = Asked {
+        for count in place_wanted(wasm.get()):
+            let mut w = job("place beside")
+            w.u64(u64(count))
+            place = .Some(asked!(w, fn(r): i64(r.u64()))?)
+        wanted := Asked {
             module: wasm.clone(),
-            linked: module.linked,
             epochs,
             target: self.target,
             compatibility: self.named(epochs),
@@ -120,16 +116,6 @@ impl Engine:
         if place.is_none():
             entry = kept!(key)?
         pack := entry.map(fn(entry): read_pack(entry, key).unwrap_or_else(no_pack))
-        if !module.linked:
-            # Only this user writes a pack, and only with the code of a module that passed.
-            let is_checked = false
-            for pack in pack.as_ref():
-                wanted.name = name_of(&wanted)
-                is_checked = is_last(pack, &wanted, wanted.name)
-            if !is_checked:
-                let mut w = job("check module")
-                w.raw(wasm.get())
-                asked!(w, fn(_r): ())?
         made := compiled(wanted, pack.clone())?
         for (pack, last) in pack.zip(made.last.as_ref()):
             let mut w = job("keep code")

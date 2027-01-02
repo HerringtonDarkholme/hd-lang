@@ -29,9 +29,6 @@ pub(crate) enum Rt {
     Panic,
     Fact,
     HashSeed,
-    /// A program's shared heap (`module.rt.thread.heap`): a memory, which
-    /// the instance's engine links itself.
-    Heap,
     ThreadSpawn,
     /// A task's wait for a thread's end: its `.start`, or its `.finish`.
     ThreadWatch {
@@ -119,9 +116,9 @@ impl Kind {
         }
     }
 
-    /// The parameter that holds the length of the exchange buffer bytes a
-    /// call reads as its argument (`call.rs` reads them), if it reads any.
-    /// With the scalar parameters they are the call's request, which a
+    /// The parameter that is the address of the bytes that a call reads as its
+    /// argument, if it reads any; their length is the one after it (`call.rs`
+    /// reads them). With the scalar parameters they are the call's request, which a
     /// journal records and a replay compares.
     pub(crate) fn input(self) -> Option<usize> {
         match self {
@@ -140,17 +137,15 @@ impl Kind {
     /// any provider effect. Integer width compatibility is retained;
     /// floats/references are never silently filled with integer values.
     ///
-    /// In native OS-memory mode (`native_mem`), buffer-returning imports write
-    /// their reply directly into `VmCtx` (`REPLY_PTR`, `REPLY_LEN`) and declare
-    /// zero Wasm results (`results.is_empty()`).
-    pub(crate) fn takes_results(self, results: &[ValType], native_mem: bool) -> bool {
+    /// An import whose reply is in the buffer may have no result: the `VmCtx` says
+    /// where the reply is (`REPLY_PTR`, `REPLY_LEN`).
+    pub(crate) fn takes_results(self, results: &[ValType]) -> bool {
         let integer = |ty: &ValType| matches!(ty, ValType::I32 | ValType::I64);
         let pair = || match results {
             [status, value] => integer(status) && integer(value),
             _ => false,
         };
-        let int_or_native_buf =
-            || matches!(results, [value] if integer(value)) || (native_mem && results.is_empty());
+        let int_or_buffer = || matches!(results, [value] if integer(value)) || results.is_empty();
         match self {
             Self::Host {
                 method,
@@ -159,9 +154,9 @@ impl Kind {
                 Output::Pair => pair(),
                 Output::Void => results.is_empty(),
                 Output::F64 => matches!(results, [ValType::F64]),
-                Output::Int => int_or_native_buf(),
+                Output::Int => int_or_buffer(),
             },
-            Self::Host { finish: true, .. } => int_or_native_buf(),
+            Self::Host { finish: true, .. } => int_or_buffer(),
             Self::Rt(
                 Rt::Abort
                 | Rt::Stderr
@@ -175,8 +170,8 @@ impl Kind {
             ) => results.is_empty(),
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => pair(),
             Self::Given(import) if import.is_start() => pair(),
-            Self::Given(_) => int_or_native_buf(),
-            Self::Prim(Prim::Lower | Prim::Upper | Prim::Scope) => int_or_native_buf(),
+            Self::Given(_) => int_or_buffer(),
+            Self::Prim(Prim::Lower | Prim::Upper | Prim::Scope) => int_or_buffer(),
             _ => matches!(results, [value] if integer(value)),
         }
     }
@@ -253,7 +248,7 @@ impl Kind {
 
     /// The module and name of every import that a run has of this host:
     /// each host method's (`.start` and `.finish` for one that may wait),
-    /// and the runtime's. `hd:rt` `heap` is a memory.
+    /// and the runtime's.
     #[cfg(feature = "testing")]
     pub(crate) fn imports() -> Vec<(&'static str, String)> {
         let mut all = Vec::new();
@@ -265,19 +260,14 @@ impl Kind {
                 all.push((method.trait_.module(), method.name.to_owned()));
             }
         }
-        all.extend(
-            RUNTIME
-                .iter()
-                .filter(|(_, _, kind)| !matches!(kind, Kind::Rt(Rt::Heap)))
-                .map(|(m, n, _)| (*m, (*n).to_owned())),
-        );
+        all.extend(RUNTIME.iter().map(|(m, n, _)| (*m, (*n).to_owned())));
         all
     }
 }
 
 /// The imports no host trait owns (`rt.rs`).
 #[rustfmt::skip]
-const RUNTIME: [(&str, &str, Kind); 25] = [
+const RUNTIME: [(&str, &str, Kind); 24] = [
     ("hd:rt", "block", Kind::Rt(Rt::Block)),
     ("hd:rt", "abort", Kind::Rt(Rt::Abort)),
     ("hd:rt", "stderr", Kind::Rt(Rt::Stderr)),
@@ -286,7 +276,6 @@ const RUNTIME: [(&str, &str, Kind); 25] = [
     ("hd:rt", "fact", Kind::Rt(Rt::Fact)),
     ("hd:rt", "hash_seed", Kind::Rt(Rt::HashSeed)),
     ("hd:rt", "path_is_windows", Kind::Rt(Rt::PathIsWindows)),
-    ("hd:rt", "heap", Kind::Rt(Rt::Heap)),
     ("hd:rt", "thread_spawn", Kind::Rt(Rt::ThreadSpawn)),
     ("hd:rt", "thread_watch.start", Kind::Rt(Rt::ThreadWatch { finish: false })),
     ("hd:rt", "thread_watch.finish", Kind::Rt(Rt::ThreadWatch { finish: true })),

@@ -28,7 +28,7 @@ use pkg.native.object.{Slice, object_at, whole}
 use pkg.native.pack.{Pack, no_pack}
 use pkg.native.qbe.{code_of, end_thread}
 use pkg.native.unit.{KEY_SIZE, Key, NO_KEY, Unit, hash_of, key_at, key_of, place_size}
-use pkg.qbe.jobs.{Open, open, program_of}
+use pkg.qbe.jobs.{Open, open}
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 
 ## The section with the program of a module that hd's own link wrote for this engine, whose
@@ -49,24 +49,19 @@ let CUT: string = "the translation's answer is cut"
 
 ## What an image is made of.
 pub struct Asked:
-    ## Wasm, which the caller has checked if hd's link did not write it.
+    ## One that hd's link wrote.
     pub module: Arc[List[u8]]
-    ## Whether hd's link wrote it, for this engine.
-    pub linked: bool = true
-    ## Whether code looks if it should stop, whether it counts the instructions that it
-    ## runs, and whether it records how often each part of it runs.
+    ## Whether code looks if it should stop, and whether it counts the instructions that
+    ## it runs.
     pub epochs: bool = false
     pub counts: bool = false
-    pub records: bool = false
     pub target: Target
-    ## Stands for the engine and the three choices.
+    ## Stands for the engine and the two choices.
     pub compatibility: u64
     ## At most so many compile.
     pub threads: usize
-    ## Where the globals of a module that shares another's memory are ([`wants_place`]).
+    ## Where a module goes that shares another's context ([`wants_place`]).
     pub place: i64? = .None
-    ## What [`name_of`] gives for it, if the caller has it already.
-    pub name: Key = NO_KEY
 
 ## What became of it.
 pub struct Made:
@@ -105,23 +100,24 @@ pub fn compiled(asked: Asked, pack: Pack?) -> Result[Made, string]:
     let before: List[Before]? = .None
     let old: Facts = no_facts()
     if engine.is_some():
-        name = if asked.name == NO_KEY: name_of(&asked) else: asked.name
+        name = hash_of(asked.module.get().clone())
         for last in last_of(pack.get(), asked.compatibility):
             if last.name == name:
                 for units in units_of(pack.get(), &last.units):
-                    return relinked(&asked, last.rest, last.places, units)
+                    return relinked(&asked, last.rest, units)
             else:
                 old = last.facts
                 before = .Some(last.units)
-    let (program, at) = program_in(&asked)?
-    shape := shape_of(program.get(), at, asked.place)?
-    let (from, to) = section(asked.module.get(), "name").unwrap_or((0, 0))
-    rest := with_names(program.get(), at, asked.module.get(), from, to)
-    job := Arc::new(job_of(&asked, &shape, program.get(), at))
+    program := asked.module.get()
+    let (at, _) = section(program, PROGRAM).ok_or("hd's link did not write the module")?
+    shape := shape_of(program, at, asked.place)?
+    let (from, to) = section(program, "name").unwrap_or((0, 0))
+    rest := with_names(program, at, program, from, to)
+    job := Arc::new(job_of(&asked, &shape, program, at))
     found := translated(&asked, &shape, job, pack.clone(), engine, old, before)?
-    let Found { places, facts, units } = found
-    image := linked(&linking(&asked, &shape, places.clone(), rest.clone()), &units)?
-    last := engine.map(fn(engine): written(name, engine, &rest, &places, &facts, &units))
+    let Found { facts, units } = found
+    image := linked(&linking(&asked, &shape, rest.clone()), &units)?
+    last := engine.map(fn(engine): written(name, engine, &rest, &facts, &units))
     hits := units.iter().filter(fn(unit): unit.kept).count()
     .Ok(
         Made {
@@ -134,38 +130,25 @@ pub fn compiled(asked: Asked, pack: Pack?) -> Result[Made, string]:
         },
     )
 
-fn relinked(
-    asked: &Asked,
-    rest: List[u8],
-    places: List[u8],
-    units: List[Unit],
-) -> Result[Made, string]:
+fn relinked(asked: &Asked, rest: List[u8], units: List[Unit]) -> Result[Made, string]:
     shape := shape_of(&rest, 0, asked.place)?
-    image := linked(&linking(asked, &shape, places, rest), &units)?
+    image := linked(&linking(asked, &shape, rest), &units)?
     .Ok(Made { image, last: .None, hits: units.len(), compiled: 0, translated: 0, units })
 
-fn linking(asked: &Asked, shape: &Shape, places: List[u8], rest: List[u8]) -> Linking:
+fn linking(asked: &Asked, shape: &Shape, rest: List[u8]) -> Linking:
     Linking {
         target: asked.target,
         compatibility: asked.compatibility,
         functions: shape.functions,
         known: shape.known,
-        end: shape.end,
-        places,
+        from: shape.from,
         rest,
     }
 
 ## What `module`, which hd's link wrote, needs as its [`Asked.place`], if it needs one.
-pub fn place_wanted(module: &List[u8]) -> (bool, usize)?:
+pub fn place_wanted(module: &List[u8]) -> usize?:
     let (at, _) = section(module, PROGRAM)?
     wants_place(module, at)
-
-# The program of a module, and where it starts.
-fn program_in(asked: &Asked) -> Result[(Arc[List[u8]], usize), string]:
-    if asked.linked:
-        for (at, _) in section(asked.module.get(), PROGRAM):
-            return .Ok((asked.module.clone(), at))
-    .Ok((Arc::new(program_of(asked.module.get().clone())?), 0))
 
 # What starts a translation (`m` of `pkg.qbe.jobs`).
 fn job_of(asked: &Asked, shape: &Shape, program: &List[u8], at: usize) -> List[u8]:
@@ -173,9 +156,8 @@ fn job_of(asked: &Asked, shape: &Shape, program: &List[u8], at: usize) -> List[u
     job.u8(0x6D)
     epochs := if asked.epochs: 1u8 else: 0
     counts := if asked.counts: 2u8 else: 0
-    records := if asked.records: 4u8 else: 0
-    job.u8(epochs | counts | records)
-    job.u64(u64(shape.end))
+    job.u8(epochs | counts)
+    job.u64(u64(shape.from))
     job.bytes(program, at, program.len())
     job.done()
 
@@ -199,7 +181,6 @@ fn cut(job: &List[u8], imported: usize, is_left: impl Fn(usize) -> bool) -> List
     parts
 
 struct Found:
-    places: List[u8]
     facts: Facts
     units: List[Unit]
     # How many were not translated.
@@ -228,7 +209,6 @@ fn translated(
         for work in work.as_ref():
             start(s, work, threads, &mut others)
         let mut first = open(job.get().clone())
-        places := first.places()
         let facts: Facts = no_facts()
         let mut still: List[Unit?] = []
         if engine.is_some():
@@ -265,7 +245,7 @@ fn translated(
             for (part, units) in done?:
                 parts[part] = units
         count := still.iter().filter(fn(unit): unit.is_some()).count()
-        .Ok(Found { places, facts, units: in_order(parts, still, u32(imported)), still: count })
+        .Ok(Found { facts, units: in_order(parts, still, u32(imported)), still: count })
     )
 
 fn work_of(
@@ -405,41 +385,21 @@ fn in_order(parts: List[List[Unit]], still: List[Unit?], imported: u32) -> List[
     out
 
 # What a store has as its last module: the module's hash; what the code is for, eight bytes; and as
-# words how many the rest of the program and the places are, those, the facts, and for each unit its
-# key and its place.
+# words how many the rest of the program is, that, the facts, and for each unit its key and its
+# place.
 struct Last:
     name: Key
     rest: List[u8]
-    places: List[u8]
     facts: Facts
     units: List[Before]
-
-## Names a module and the kind of engine that takes it.
-pub fn name_of(asked: &Asked) -> Key:
-    module := asked.module.get()
-    let mut all = bytes_out(1 + module.len())
-    # A module that one engine takes, another may refuse.
-    all.u8(if asked.linked: 1 else: 0)
-    all.bytes(module, 0, module.len())
-    hash_of(all.done())
-
-## Whether the last module of `pack` was the one of this `name`, for the engine of `asked`:
-## then it was checked too.
-pub fn is_last(pack: &Pack, asked: &Asked, name: Key) -> bool:
-    let (start, end) = pack.last()
-    if end - start < KEY_SIZE + 16:
-        return false
-    engine := u64_at(pack.bytes(), start + KEY_SIZE)
-    engine == asked.compatibility && key_at(pack.bytes(), start) == name
 
 fn last_of(pack: &Pack, engine: u64) -> Last?:
     bytes := pack.bytes()
     let (start, end) = pack.last()
     head := start + KEY_SIZE + 8
-    if end - start < KEY_SIZE + 16 || u64_at(bytes, head - 8) != engine:
+    if end - start < KEY_SIZE + 12 || u64_at(bytes, head - 8) != engine:
         return .None
-    places := head + 8 + 4 * usize(u32_at(bytes, head))
-    after := places + 4 * usize(u32_at(bytes, head + 4))
+    after := head + 4 + 4 * usize(u32_at(bytes, head))
     if after > end:
         return .None
     let (facts, next) = read_facts(bytes, after)?
@@ -453,13 +413,7 @@ fn last_of(pack: &Pack, engine: u64) -> Last?:
     if at != end:
         return .None
     .Some(
-        Last {
-            name: key_at(bytes, start),
-            rest: byte_slice(bytes, head + 8, places),
-            places: byte_slice(bytes, places, after),
-            facts,
-            units,
-        },
+        Last { name: key_at(bytes, start), rest: byte_slice(bytes, head + 4, after), facts, units },
     )
 
 # All of a last module's units, or none if the store has lost one.
@@ -469,46 +423,14 @@ fn units_of(pack: &Pack, units: &List[Before]) -> List[Unit]?:
         out.push(unit_of(pack, was.clone())?)
     .Some(out)
 
-fn written(
-    name: Key,
-    engine: u64,
-    rest: &List[u8],
-    places: &List[u8],
-    facts: &Facts,
-    units: &List[Unit],
-) -> List[u8]:
-    let mut out = bytes_out(rest.len() + places.len())
+fn written(name: Key, engine: u64, rest: &List[u8], facts: &Facts, units: &List[Unit]) -> List[u8]:
+    let mut out = bytes_out(rest.len())
     name.write(&mut out)
     out.u64(engine)
     out.len(rest.len() / 4)
-    out.len(places.len() / 4)
     out.bytes(rest, 0, rest.len())
-    out.bytes(places, 0, places.len())
     facts.write(&mut out)
     for unit in units:
         unit.key.write(&mut out)
         out.bytes(unit.place.bytes.get(), unit.place.at, unit.place.at + unit.place.size)
     out.done()
-
-tests:
-    use pkg.hash.xxh3.Hash128
-    use pkg.native.pack.read_pack
-
-    it("knows a pack's last module again, for the engine that it was checked for"):
-        module := Arc::new("\0asm".to_utf8())
-        asked := Asked {
-            module,
-            linked: false,
-            target: Target { arm64: false },
-            compatibility: 7,
-            threads: 1,
-        }
-        name := name_of(&asked)
-        last := written(name, 7, &[], &[], &no_facts(), &[])
-        let (key, salt) = (Hash128 { lo: 1, hi: 2 }, Hash128 { lo: 3, hi: 4 })
-        pack := read_pack(no_pack().with(key, salt, &[], &last), key).unwrap()
-        assert(is_last(&pack, &asked, name))
-        assert(!is_last(&no_pack(), &asked, name))
-        assert(!is_last(&pack, &Asked { ...asked.clone(), compatibility: 8 }, name))
-        # As what hd's link wrote, the same bytes are another module.
-        assert(!is_last(&pack, &asked, name_of(&Asked { ...asked.clone(), linked: true })))

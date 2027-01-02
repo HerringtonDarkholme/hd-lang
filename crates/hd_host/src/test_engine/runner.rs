@@ -67,15 +67,14 @@ fn store(prepared: &PreparedTest, host: Host) -> Result<hd_engine::Store<Host>, 
     Ok(store)
 }
 
-/// An instance of `prepared`'s program in `store`; a program that starts
-/// threads adds its heap, and its threads link as it does.
+/// An instance of `prepared`'s program in `store`.
 fn instantiate(
     prepared: &PreparedTest,
     store: &mut hd_engine::Store<Host>,
 ) -> hd_engine::Result<hd_engine::Instance> {
     match &prepared.pre {
         Pre::Shared(pre) => pre.instantiate(&mut *store),
-        Pre::Heap(linker, module, kind) => {
+        Pre::Threads(pre, module, kind) => {
             let engine = &prepared.engine;
             let network = store.data().network;
             store.data_mut().workers.spawn = Some(crate::workers::Spawn {
@@ -86,12 +85,7 @@ fn instantiate(
                 package: None,
                 test: Some(*kind),
             });
-            let mut linker = linker.clone();
-            if !module.is_native_mem() {
-                crate::engine::link_heap(&mut linker, &mut *store, module)
-                    .map_err(hd_engine::Error::msg)?;
-            }
-            linker.instantiate(&mut *store, module)
+            pre.instantiate(&mut *store)
         }
     }
 }
@@ -164,12 +158,6 @@ impl NativeBodyRunner {
             }
             Err(error) => return Err(format!("{error:#}")),
         };
-        // A property case's draw buffer is in the heap (or direct 64-bit OS
-        // memory in native mode), which the runner reads at `show` and after a
-        // trap (`std-testing.runner.buffer`).
-        if instance.vmctx_ptr(&store).is_none() {
-            store.data_mut().c_heap = instance.get_export(&mut store, "hd.heap");
-        }
         let mut instance = NativeInstance::from_test(
             store,
             Arc::clone(&self.prepared.engine.engine),

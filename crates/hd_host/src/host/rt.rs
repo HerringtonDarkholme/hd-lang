@@ -30,12 +30,10 @@ pub(super) fn rt(
             caller.data_mut().begin_panic();
             Ret::void()
         }
-        // A facts body starts, with its label in the buffer (or `(ptr, len)` in
-        // native-pointer mode), or ends (-1).
+        // A facts body starts, with its label, or ends (-1).
         Rt::Fact => {
             // The sentinel is a signed -1; a label's length is unsigned.
-            let len_at = usize::from(caller.data().is_native_memory());
-            if int_arg(params, len_at)? == -1 {
+            if int_arg(params, 1)? == -1 {
                 caller.data_mut().facts.pop();
             } else {
                 let label = text(caller, params, 0)?;
@@ -125,8 +123,7 @@ pub(super) fn rt(
             Ret::int(i64::from(started))
         }
         // A task's wait for a thread's end (`module.rt.thread.running`):
-        // always pending, on its waiter thread (`workers::watch` or
-        // `workers::watch_native`).
+        // always pending, on its waiter thread (`workers::watch_native`).
         Rt::ThreadWatch { finish: false } => {
             // `seen` is a word's bits, which an i32 carries as they are.
             let seen = i32::try_from(int_arg(params, 1)?)
@@ -134,28 +131,16 @@ pub(super) fn rt(
                 .cast_unsigned();
             let address = usize_arg(params, 0)?;
             let host = caller.data_mut();
-            let call = if host.is_native_memory() {
-                if address == 0
-                    || !address.is_multiple_of(align_of::<std::sync::atomic::AtomicU32>())
-                {
-                    return Err(Stop::Contract(
-                        "a thread's watch address is null or misaligned".into(),
-                    )
-                    .into());
-                }
-                #[allow(unsafe_code)]
-                // SAFETY: `address` is non-null, 4-byte aligned, and points to
-                // a live guest thread block `AtomicU32` owned by the task until
-                // the watch completes or its abort returns.
-                unsafe { crate::workers::watch_native(address, seen) }
-                    .map_err(|e| Stop::Internal(format!("no thread waits for a thread: {e}")))?
-            } else {
-                let heap = (host.workers.heap.clone())
-                    .ok_or_else(|| Stop::Internal("a thread's wait with no shared heap".into()))?;
-                let addr = u64::try_from(address).unwrap_or(u64::MAX);
-                crate::workers::watch(heap, addr, seen)
-                    .map_err(|e| Stop::Internal(format!("no thread waits for a thread: {e}")))?
-            };
+            if address == 0 || !address.is_multiple_of(align_of::<std::sync::atomic::AtomicU32>()) {
+                let why = "a thread's watch address is null or misaligned";
+                return Err(Stop::Contract(why.into()).into());
+            }
+            #[allow(unsafe_code)]
+            // SAFETY: `address` is non-null, 4-byte aligned, and points to
+            // a live guest thread block `AtomicU32` owned by the task until
+            // the watch completes or its abort returns.
+            let call = unsafe { crate::workers::watch_native(address, seen) }
+                .map_err(|e| Stop::Internal(format!("no thread waits for a thread: {e}")))?;
             let h = (host.reactor.native(call, WATCH))
                 .ok_or_else(|| Stop::Internal("a thread's wait ended before it began".into()))?;
             Ret::pair(1, h)
@@ -193,23 +178,11 @@ pub(super) fn rt(
             })
         }
         Rt::Step { finish } if crate::WHOLE => return crate::steps::call(finish, caller, params),
-        // ruled out: the heap is a memory, never called (`link.rs`). Where the host is not
-        // whole no program uses the network, and none has steps.
-        Rt::Heap | Rt::Step { .. } | Rt::Names => {
+        // ruled out: where the host is not whole no program uses the network, and none has steps.
+        Rt::Step { .. } | Rt::Names => {
             return Err(Stop::Internal("an import that no program calls".into()).into());
         }
     })
-}
-
-/// A string that a primitive gives. On OS memory the reply is the string's own
-/// bytes, whose length the context says; in the exchange buffer its length is
-/// before it.
-fn string(host: &Host, value: String) -> Ret {
-    if host.is_native_memory() {
-        Ret::bytes(value.into_bytes())
-    } else {
-        Ret::value(&value)
-    }
 }
 
 /// An `hd:prim` import: answered from its arguments alone.
@@ -229,12 +202,11 @@ pub(super) fn prim(
             } else {
                 t.to_uppercase()
             };
-            string(caller.data(), s)
+            Ret::bytes(s.into_bytes())
         }
         Prim::Scope => {
             let key = text(caller, params, 0)?;
-            let scope = caller.data().scope(&key);
-            string(caller.data(), scope)
+            Ret::bytes(caller.data().scope(&key).into_bytes())
         }
         // `std.testing.snapshot`'s hook: the failing call's text, which
         // holds its site, goes to the case's state in an update run.

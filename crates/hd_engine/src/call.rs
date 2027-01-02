@@ -6,15 +6,12 @@ use std::marker::PhantomData;
 use std::pin::{Pin, pin};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
-use std::time::Duration;
 
-use crate::layout::{EVERY_REQUEST, REQUEST, Request};
 use crate::os::Mapping;
-use crate::store::{
-    AsContextMut, Caller, ContextBacking, Core, Inner, Link, StoreContextMut, UpdateDeadline,
-};
+use crate::store::{AsContextMut, Caller, Core, Inner, Link, StoreContextMut, UpdateDeadline};
 use crate::switch::{Activation, CALLS, RETURNED, enter, resume};
 use crate::types::{FuncType, Val, ValType};
+use crate::vmctx::GO_ON;
 use crate::{AsContext, Error, Result, Trap};
 
 type Sync<T> = dyn Fn(Caller<'_, T>, &[Val], &mut [Val]) -> Result<()> + Send + std::marker::Sync;
@@ -30,7 +27,7 @@ pub(crate) enum Run<T: 'static> {
     Sync(Box<Sync<T>>),
     /// One that can wait.
     Async(Box<Waits<T>>),
-    /// A function of another memory's instance.
+    /// A function of an instance in another context.
     Other(Func),
 }
 
@@ -351,10 +348,7 @@ async fn drive<T: 'static>(
 ) -> Result<()> {
     store.core.prepare()?;
     let data = &store.core.instances[instance as usize];
-    let context = match data.backing {
-        ContextBacking::Heap(heap) => store.core.heaps[heap as usize].address(),
-        ContextBacking::VmCtx(vmctx) => store.core.vmctxs[vmctx as usize].as_ptr(),
-    };
+    let context = store.core.vmctxs[data.context as usize].as_ptr();
     let (entry, callee) = data.module.0.entry(known);
     let nested = Nested {
         core: &raw mut store.core,
@@ -390,7 +384,7 @@ async fn drive<T: 'static>(
             }
             _ => {
                 let trace = store.core.trace_trap();
-                let trap = store.core.trapped(context);
+                let trap = store.core.trapped();
                 if trap == Trap::StackOverflow {
                     crate::os::reset_stack_guard(&store.core.activation);
                 }
@@ -412,16 +406,8 @@ async unsafe fn host_call<T: 'static>(
     number: u64,
     buffer: *mut u128,
 ) -> Result<()> {
-    if number >= REQUEST {
-        let index = (number - REQUEST) as usize;
-        let request = *EVERY_REQUEST
-            .get(index)
-            .ok_or_else(|| Error::msg(format!("unknown engine request {index}")))?;
-        // SAFETY: the caller's promise.
-        let args = unsafe { &mut *buffer.cast::<[u128; 6]>() };
-        let result = serve(store, request, args.map(|arg| arg as u64))?;
-        args[0] = result.into();
-        return Ok(());
+    if number == GO_ON {
+        return go_on(store);
     }
     let Link { func, instance } = &store.links[number as usize];
     let (func, instance) = (Arc::as_ptr(func), *instance);
@@ -482,76 +468,14 @@ async unsafe fn answer<T: 'static>(
     Ok(())
 }
 
-/// Does what the engine does for code.
-fn serve<T: 'static>(store: &mut Inner<T>, request: Request, args: [u64; 6]) -> Result<u64> {
-    let instance = args[0] as usize;
-    let core = &mut store.core;
-    let heap = |core: &Core| {
-        let memory = core.instances[instance].memories[args[1] as usize];
-        memory as usize
-    };
-    match request {
-        Request::Epoch => {
-            match store.on_epoch.take() {
-                None => return Err(Trap::Interrupt.into()),
-                Some(mut callback) => {
-                    let next = callback(StoreContextMut(store));
-                    store.on_epoch.get_or_insert(callback);
-                    match next? {
-                        UpdateDeadline::Continue(delta) => store.core.set_deadline(delta),
-                        UpdateDeadline::Interrupt => return Err(Trap::Interrupt.into()),
-                    }
-                }
-            }
-            Ok(0)
-        }
-        Request::MemoryGrow => {
-            let heap = &core.heaps[heap(core)];
-            Ok(heap.grow(args[2]).unwrap_or(u64::MAX))
-        }
-        Request::MemoryInit => {
-            let [_, _, segment, to, from, length] = args;
-            let data = &core.instances[instance];
-            let bytes = if data.dropped[segment as usize] {
-                &[]
-            } else {
-                data.module.0.data(segment as usize)
-            };
-            let end = from.checked_add(length).ok_or(Trap::MemoryOutOfBounds)?;
-            let bytes = bytes
-                .get(from as usize..end as usize)
-                .ok_or(Trap::MemoryOutOfBounds)?;
-            core.heaps[heap(core)].write(to, bytes)?;
-            Ok(0)
-        }
-        Request::DataDrop => {
-            core.instances[instance].dropped[args[1] as usize] = true;
-            Ok(0)
-        }
-        Request::Wait => {
-            let [_, _, address, expected, timeout, _] = args;
-            let Some(memory) = &core.heaps[heap(core)].shared else {
-                return Err(Trap::AtomicWaitNonSharedMemory.into());
-            };
-            // A negative time is no limit.
-            let timeout = i64::try_from(timeout)
-                .ok()
-                .map(|n| Duration::from_nanos(n.cast_unsigned()));
-            Ok(memory.atomic_wait32(address, expected as u32, timeout)? as u64)
-        }
-        Request::Notify => {
-            let [_, _, address, count, ..] = args;
-            let heap = &core.heaps[heap(core)];
-            if let Some(memory) = &heap.shared {
-                return Ok(memory.atomic_notify(address, count as u32)?.into());
-            }
-            if !address.is_multiple_of(4) {
-                return Err(Trap::HeapMisaligned.into());
-            }
-            if !heap.has(address, 4) {
-                return Err(Trap::MemoryOutOfBounds.into());
-            }
-            Ok(0)
-        }
+/// Decides whether code goes on that the engine's epoch passed the deadline of.
+fn go_on<T: 'static>(store: &mut Inner<T>) -> Result<()> {
+    let mut callback = store.on_epoch.take().ok_or(Trap::Interrupt)?;
+    let next = callback(StoreContextMut(store));
+    store.on_epoch.get_or_insert(callback);
+    match next? {
+        UpdateDeadline::Continue(delta) => store.core.set_deadline(delta),
+        UpdateDeadline::Interrupt => return Err(Trap::Interrupt.into()),
     }
+    Ok(())
 }

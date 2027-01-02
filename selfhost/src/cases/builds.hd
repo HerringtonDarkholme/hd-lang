@@ -142,12 +142,7 @@ pub fn make(
 ) -> Result[Made, string]:
     emits := is_emit(goal)
     let mut on = Drive {
-        wasm_target: if *goal == Goal.Bodies:
-            "wasm32"
-        else if build.target == "native":
-            "native"
-        else:
-            program.wasm_target
+        wasm_target: if *goal == Goal.Bodies: "wasm32" else: program.wasm_target
     }
     let mut req = request(driver, goal, build, program, &mut on)?
     let .Some(last) = program.repl.filter(fn(_it): emits || *goal == Goal.Bodies) else:
@@ -224,6 +219,9 @@ pub fn request(
         | flag(alone, F_RENDER_TIR)
     )
     if !bodies:
+        # hd's own engine runs the target of its name alone.
+        if build.target == "native":
+            on.wasm_target = "native"
         req.flags |= (
             flag(build.release, F_OPTIMIZED)
             | flag(build.release && (links || session), F_RELEASE_PROFILE)

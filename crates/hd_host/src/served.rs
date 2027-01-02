@@ -1,7 +1,6 @@
 //! The host calls of an instance that may not make them itself, served by a
 //! program of std's own (`lib/std/served_internal.hd`) in a second instance, on
-//! a thread of its own: of a run that is recorded or replayed, of a test case,
-//! and of a program in Wasm memory. Its providers are hd's, as those of a plain
+//! a thread of its own: of a run that is recorded or replayed, and of a test case. Its providers are hd's, as those of a plain
 //! native run are, so the host needs none of its own.
 //!
 //! The instance's call is encoded as it crossed, so a journal holds the same

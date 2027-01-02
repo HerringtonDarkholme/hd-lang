@@ -1,21 +1,15 @@
 //! macOS implementation of OS primitives: `MAP_JIT` with W^X toggle
-//! (`pthread_jit_write_protect_np`), unlinked-file shared memory backing,
-//! and a striped wait table for atomic wait/notify.
+//! (`pthread_jit_write_protect_np`), and waits on an address.
 #![allow(unsafe_code)]
 
-use std::collections::VecDeque;
-use std::ffi::CString;
 use std::fs::File;
 use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::os::unix::ffi::OsStrExt;
+use std::os::fd::AsRawFd;
 use std::ptr::null_mut;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::OnceLock;
+use std::sync::atomic::AtomicU32;
 
 use super::Protect;
-use crate::memory::WaitResult;
 use crate::switch::Activation;
 use crate::{Error, Result};
 
@@ -143,34 +137,6 @@ impl Map {
         Ok(())
     }
 
-    /// Puts `length` bytes of a file descriptor at `from`, shared with whoever
-    /// else maps them.
-    fn share_fd(&self, from: usize, length: usize, fd: RawFd) -> Result<()> {
-        let page = page_size();
-        assert!(
-            from.is_multiple_of(page) && from + length <= self.length,
-            "a range past the mapping"
-        );
-        if length == 0 {
-            return Ok(());
-        }
-        let prot = libc::PROT_READ | libc::PROT_WRITE;
-        let flags = libc::MAP_SHARED | libc::MAP_FIXED;
-        // SAFETY: it replaces pages of this mapping alone.
-        let res = unsafe { libc::mmap(self.first.add(from).cast(), length, prot, flags, fd, 0) };
-        if res == libc::MAP_FAILED {
-            return Err(io::Error::last_os_error().into());
-        }
-        Ok(())
-    }
-
-    /// A file's `length` bytes, which are all of it, for reads and writes.
-    pub fn shared(file: &File, length: usize) -> Result<Map> {
-        let map = Map::reserve(length)?;
-        map.share_fd(0, length, file.as_raw_fd())?;
-        Ok(map)
-    }
-
     /// `length` bytes of `file` starting at page-aligned `offset`, mapped
     /// read-only (later made executable in part).
     pub fn file_range(file: &File, offset: u64, length: usize) -> Result<Map> {
@@ -219,99 +185,8 @@ pub fn prepare_stack(map: &Map, guard: usize, size: usize) -> Result<()> {
 pub fn reset_stack_guard(_activation: &Activation) {}
 
 // ---------------------------------------------------------------------------
-// Shared memory backing (unlinked temporary file)
+// Futex wait / wake
 // ---------------------------------------------------------------------------
-
-/// A file-backed shared memory region that multiple stores can map at distinct
-/// addresses and grow repeatedly with `ftruncate`. (macOS `shm_open` rejects a
-/// second `ftruncate` with `EINVAL`.)
-pub struct SharedBacking {
-    file: OwnedFd,
-}
-
-impl SharedBacking {
-    pub fn new(_max_bytes: usize) -> Result<SharedBacking> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir();
-        let pid = std::process::id();
-        for _ in 0..16 {
-            let seq = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = dir.join(format!("hd-heap-{pid}-{seq}"));
-            let cpath = CString::new(path.as_os_str().as_bytes())
-                .map_err(|_| Error::msg("temp path contains NUL"))?;
-            let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_CLOEXEC;
-            // SAFETY: a valid C string, and a mode for the file it makes.
-            let fd = unsafe { libc::open(cpath.as_ptr(), flags, 0o600 as libc::c_uint) };
-            if fd >= 0 {
-                // SAFETY: a valid C string. The file goes from its folder at
-                // once, so that a process that is killed leaves none.
-                unsafe { libc::unlink(cpath.as_ptr()) };
-                // SAFETY: `open` gave this descriptor, and nothing else has it.
-                let file = unsafe { OwnedFd::from_raw_fd(fd) };
-                return Ok(SharedBacking { file });
-            }
-            let err = io::Error::last_os_error();
-            if err.kind() != io::ErrorKind::AlreadyExists {
-                return Err(err.into());
-            }
-        }
-        Err(Error::msg("could not create shared memory backing file"))
-    }
-
-    pub fn map_into(&self, map: &Map, from: usize, length: usize) -> Result<()> {
-        map.share_fd(from, length, self.file.as_raw_fd())
-    }
-
-    pub fn grow(&self, new_bytes: u64) -> Option<()> {
-        let size = libc::off_t::try_from(new_bytes).ok()?;
-        // SAFETY: `self.file` is an open writable regular file descriptor.
-        (unsafe { libc::ftruncate(self.file.as_raw_fd(), size) } == 0).then_some(())
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Futex wait / wake (64-bucket striped wait table on canonical word address)
-// ---------------------------------------------------------------------------
-
-const BUCKETS: usize = 64;
-
-struct Waiter {
-    cond: Condvar,
-    woken: AtomicBool,
-}
-
-type WaitMap = hd_base::HashMap<usize, VecDeque<Arc<Waiter>>>;
-
-fn bucket_for(key: usize) -> &'static Mutex<WaitMap> {
-    static TABLE: OnceLock<[Mutex<WaitMap>; BUCKETS]> = OnceLock::new();
-    let table =
-        TABLE.get_or_init(|| std::array::from_fn(|_| Mutex::new(hd_base::HashMap::default())));
-    let hash = (key.wrapping_mul(0x9E37_79B9_7F4A_7C15_usize)) >> 58;
-    &table[hash & (BUCKETS - 1)]
-}
-
-/// Wakes up to `count` waiters on `word`.
-#[expect(clippy::unnecessary_wraps, reason = "matches linux::futex_wake")]
-pub fn futex_wake(word: &AtomicU32, count: u32) -> Result<u32> {
-    let key = std::ptr::from_ref(word) as usize;
-    let mut map = bucket_for(key)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    let mut woken = 0u32;
-    if let Some(queue) = map.get_mut(&key) {
-        while woken < count
-            && let Some(waiter) = queue.pop_front()
-        {
-            waiter.woken.store(true, Ordering::Release);
-            waiter.cond.notify_one();
-            woken += 1;
-        }
-        if queue.is_empty() {
-            map.remove(&key);
-        }
-    }
-    Ok(woken)
-}
 
 // What libc++ and Apple's own libraries wait by. `os_sync_wait_on_address` is the
 // same call, from macOS 14.4 on.
@@ -335,56 +210,4 @@ pub fn address_wake(word: *const AtomicU32) {
     let operation = UL_COMPARE_AND_WAIT | ULF_WAKE_ALL | ULF_NO_ERRNO;
     // SAFETY: the kernel only looks up the address.
     unsafe { __ulock_wake(operation, word.cast(), 0) };
-}
-
-/// Waits while `*word == expected`, for at most `timeout`.
-pub fn futex_wait(
-    word: &AtomicU32,
-    expected: u32,
-    timeout: Option<Duration>,
-) -> Result<WaitResult> {
-    let key = std::ptr::from_ref(word) as usize;
-    let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
-    let mut map = bucket_for(key)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if word.load(Ordering::SeqCst) != expected {
-        return Ok(WaitResult::Mismatch);
-    }
-    let waiter = Arc::new(Waiter {
-        cond: Condvar::new(),
-        woken: AtomicBool::new(false),
-    });
-    map.entry(key).or_default().push_back(waiter.clone());
-    loop {
-        if waiter.woken.load(Ordering::Acquire) {
-            return Ok(WaitResult::Ok);
-        }
-        if let Some(end) = deadline {
-            let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                if let Some(queue) = map.get_mut(&key)
-                    && let Some(pos) = queue.iter().position(|w| Arc::ptr_eq(w, &waiter))
-                {
-                    queue.remove(pos);
-                    if queue.is_empty() {
-                        map.remove(&key);
-                    }
-                    return Ok(WaitResult::TimedOut);
-                }
-                // Already popped by a concurrent wake.
-                return Ok(WaitResult::Ok);
-            }
-            let (guard, _) = waiter
-                .cond
-                .wait_timeout(map, left)
-                .unwrap_or_else(PoisonError::into_inner);
-            map = guard;
-        } else {
-            map = waiter
-                .cond
-                .wait(map)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
-    }
 }

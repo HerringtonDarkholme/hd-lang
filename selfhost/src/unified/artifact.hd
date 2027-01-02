@@ -51,8 +51,6 @@ pub struct Module:
     ## The module's bytes; empty for a native image.
     pub wasm: BlobSlice
     pub native: Native? = .None
-    ## Whether this compiler linked it, in this command.
-    pub linked: bool = false
     ## The key that its native image gets; zero when nothing may reuse that.
     pub key: Hash128 = ZERO
     ## What names the program over its edits: where its sources or its file are.
@@ -218,7 +216,7 @@ impl ArtifactSink:
         .Ok(.None)
 
     fn module(&self, wasm: BlobSlice, key: Hash128?) -> Module:
-        Module { wasm, linked: true, key: key.unwrap_or(ZERO), program: self.program }
+        Module { wasm, key: key.unwrap_or(ZERO), program: self.program }
 
     ## The answer to the run that gave `reply` and `blobs`: puts the lines of
     ## its panics in the module, has `write` keep a build without a report
@@ -617,6 +615,6 @@ tests:
         let mut r = reader(prebuilt(.Ok(text), &mut kept))
         assert_equal((r.u8(), r.u8(), r.u8(), r.str(), r.u64()), (1, 0, 0, "not a Wasm module", 0))
         module := kept.get(0).unwrap()
-        assert(!module.linked && module.key == ZERO)
+        assert_equal(module.key, ZERO)
         kept.set_native(0, Native { at: 4, key: hash(2), metadata: BlobSlice::empty() }).unwrap()
         assert_equal(kept.get(0).unwrap().native.unwrap().at, 4)

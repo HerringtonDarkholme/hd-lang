@@ -199,15 +199,11 @@ fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             crate::engine::in_process::keep_code(key, r.rest().to_vec());
             Ok(Vec::new())
         }
-        // A module that hd's own link did not write, which its code generation trusts.
-        "check module" => hd_host::check_module(r.rest())
-            .map(|()| Vec::new())
-            .map_err(|why| format!("{why:#}")),
         // Where an input of a REPL has its globals beside the others'.
         "place beside" => {
-            let (native_mem, places) = (flag(r), number(r));
+            let slots = number(r);
             whole(r).and_then(|()| {
-                let place = hd_host::place_beside(native_mem, places)
+                let place = hd_host::place_beside(slots)
                     .ok_or("the session has too many globals and tables")?;
                 Ok(place.to_le_bytes().to_vec())
             })

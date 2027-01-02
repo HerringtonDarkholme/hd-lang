@@ -60,8 +60,7 @@ pub(crate) enum Data {
     },
 }
 
-/// A C reference argument: its offset (or 64-bit pointer in native mode) is
-/// parameter `at`.
+/// A C reference argument: its address is parameter `at`.
 #[derive(Clone, Copy, Debug)]
 pub struct Region {
     pub at: usize,
@@ -245,13 +244,12 @@ fn put_scalars(out: &mut Vec<u8>, vals: &[Val]) {
 }
 
 /// The arguments `params` as a journal holds them. The system chooses each run's
-/// addresses on native memory, so a resume passes others: the place of each of
-/// `regions` is 0 there, and its bytes follow. Linear memory has the same places in
-/// each run.
+/// addresses, so a resume passes others: the place of each of `regions` is 0 there,
+/// and its bytes follow.
 ///
-/// cost: a copy of the arguments on native memory.
-fn placeless<'a>(host: &Host, params: &'a [Val], regions: &[Region]) -> Cow<'a, [Val]> {
-    if !host.is_native_memory() || regions.is_empty() {
+/// cost: a copy of the arguments of a call that has regions.
+fn placeless<'a>(params: &'a [Val], regions: &[Region]) -> Cow<'a, [Val]> {
+    if regions.is_empty() {
         return Cow::Borrowed(params);
     }
     let mut kept = params.to_vec();
@@ -364,26 +362,17 @@ impl Site {
                 if !r.ok() {
                     return Err(journal_error(&hd_run::durable::unreadable()));
                 }
-                let native = caller.data().is_native_memory();
-                let (mut args, bytes) = self.rebuild(resend, native).ok_or_else(|| {
+                let (mut args, bytes) = self.rebuild(resend).ok_or_else(|| {
                     Stop::Internal(format!(
                         "a durable resume cannot send `{}` `{}` again from its request",
                         self.module, self.name
                     ))
                 })?;
-                if native {
-                    if let Data::Exchange(Some(k)) = self.data
-                        && let Some(slot) = args.get_mut(k)
-                    {
-                        let ptr = if bytes.is_empty() {
-                            0u64
-                        } else {
-                            bytes.as_ptr() as usize as u64
-                        };
-                        *slot = Val::I64(ptr.cast_signed());
-                    }
-                } else {
-                    put_bytes(caller, &bytes)?;
+                if let Data::Exchange(Some(k)) = self.data
+                    && !bytes.is_empty()
+                    && let Some(slot) = args.get_mut(k)
+                {
+                    *slot = Val::I64((bytes.as_ptr() as usize as u64).cast_signed());
                 }
                 self.dispatch(
                     caller,
@@ -400,7 +389,7 @@ impl Site {
     /// The arguments and exchange buffer bytes of a call whose request is
     /// `request`: the inverse of `request`, for a resume's resend. `None`
     /// for a C call, whose arguments point into the guest heap.
-    fn rebuild(&self, request: &[u8], native: bool) -> Option<(Vec<Val>, Vec<u8>)> {
+    fn rebuild(&self, request: &[u8]) -> Option<(Vec<Val>, Vec<u8>)> {
         let Data::Exchange(len) = self.data else {
             return None;
         };
@@ -408,7 +397,7 @@ impl Site {
         let mut args = Vec::with_capacity(self.params.len());
         for (k, ty) in self.params.iter().enumerate() {
             if let Some(buf) = len
-                && (k == buf || (native && k == buf + 1))
+                && (k == buf || k == buf + 1)
             {
                 args.push(match ty {
                     ValType::I64 => Val::I64(0),
@@ -433,9 +422,8 @@ impl Site {
         }
         let bytes = request.get(at..)?.to_vec();
         if let Some(k) = len {
-            let len_idx = if native { k + 1 } else { k };
             let n = i64::try_from(bytes.len()).ok()?;
-            *args.get_mut(len_idx)? = match self.params.get(len_idx)? {
+            *args.get_mut(k + 1)? = match self.params.get(k + 1)? {
                 ValType::I64 => Val::I64(n),
                 _ => Val::I32(i32::try_from(n).ok()?),
             };
@@ -521,8 +509,7 @@ impl Site {
         }
     }
 
-    /// The bytes of `region` in the guest heap (or at a direct 64-bit pointer
-    /// in [`super::GuestMemory::Native`] mode).
+    /// The bytes of `region` in the program's memory.
     fn region(
         caller: &mut Caller<'_, Host>,
         params: &[Val],
@@ -545,34 +532,29 @@ impl Site {
     fn request(&self, caller: &mut Caller<'_, Host>, params: &[Val]) -> hd_engine::Result<Vec<u8>> {
         let mut request = Vec::new();
         let given = params;
-        let skip = if caller.data().is_native_memory() {
-            2
-        } else {
-            1
-        };
         match &self.data {
             Data::Exchange(None) => put_scalars(&mut request, params),
-            // The argument bytes' length (and pointer in native mode) are
-            // theirs, not scalar parameters.
+            // The address and length of the argument bytes are theirs, not
+            // scalar parameters.
             Data::Exchange(Some(i)) => {
                 let (before, after) = params.split_at(*i);
                 put_scalars(&mut request, before);
-                put_scalars(&mut request, after.get(skip..).unwrap_or_default());
+                put_scalars(&mut request, after.get(2..).unwrap_or_default());
                 request.extend(bytes(caller, params, *i)?);
             }
             Data::Heap(regions) => {
-                put_scalars(&mut request, &placeless(caller.data(), params, regions));
+                put_scalars(&mut request, &placeless(params, regions));
                 for region in regions {
                     request.extend(Self::region(caller, params, *region)?);
                 }
             }
             Data::Lent { len, regions } => {
-                let params = &*placeless(caller.data(), params, regions);
+                let params = &*placeless(params, regions);
                 match len {
                     Some(i) => {
                         let (before, after) = params.split_at(*i);
                         put_scalars(&mut request, before);
-                        put_scalars(&mut request, after.get(skip..).unwrap_or_default());
+                        put_scalars(&mut request, after.get(2..).unwrap_or_default());
                     }
                     None => put_scalars(&mut request, params),
                 }
@@ -632,9 +614,7 @@ impl Site {
         }
         let rest = &reply[at..];
         match &self.data {
-            // A reply of no bytes has a length too, which a program on native
-            // memory reads after the call.
-            Data::Exchange(_) if rest.is_empty() && !caller.data().is_native_memory() => Ok(()),
+            // One of no bytes has a length too, which the program reads after the call.
             Data::Exchange(_) => put_bytes(caller, rest).map(drop),
             Data::Heap(regions) | Data::Lent { regions, .. } => {
                 let mut rest = rest;
@@ -688,8 +668,7 @@ impl Probe for HostProbe<'_> {
     }
 }
 
-/// Reads `region` from the guest heap (in [`super::GuestMemory::Linear`] mode)
-/// or directly from its 64-bit pointer (in [`super::GuestMemory::Native`] mode).
+/// The bytes of `region` in the program's memory.
 pub fn region_bytes(
     store: impl hd_engine::AsContext<Data = Host>,
     params: &[Val],
@@ -699,38 +678,12 @@ pub fn region_bytes(
     super::reply::guest_heap_bytes(store, at, len).ok_or_else(past_heap)
 }
 
-/// Writes `bytes` at `start` of the guest heap (or directly to 64-bit pointer
-/// `start` in [`super::GuestMemory::Native`] mode).
-#[allow(unsafe_code)]
+/// Writes `bytes` at the address `start` of the program's memory.
 pub fn put_heap(
     caller: &mut impl hd_engine::AsContextMut<Data = Host>,
     start: usize,
     bytes: &[u8],
 ) -> hd_engine::Result<()> {
-    let mut cx = caller.as_context_mut();
-    if cx.data().is_native_memory() {
-        return super::write_native_bytes(start, bytes, cx.data().is_multithreaded())
-            .map_err(|_| past_heap());
-    }
-    let end = start.checked_add(bytes.len()).ok_or_else(past_heap)?;
-    match cx.data().c_heap.clone() {
-        Some(hd_engine::Extern::Memory(memory)) => {
-            memory
-                .data_mut(&mut cx)
-                .get_mut(start..end)
-                .ok_or_else(past_heap)?
-                .copy_from_slice(bytes);
-        }
-        Some(hd_engine::Extern::SharedMemory(memory)) => {
-            let cells = memory.data().get(start..end).ok_or_else(past_heap)?;
-            // SAFETY: as `reply::shared_heap_bytes`' load: the cells are bytes of the mapped
-            // heap, as many as `bytes` has, and a relaxed atomic store is what the engine
-            // documents beside guest threads.
-            unsafe {
-                super::shared_copy::store(std::cell::UnsafeCell::raw_get(cells.as_ptr()), bytes);
-            };
-        }
-        _ => return Err(past_heap()),
-    }
-    Ok(())
+    let threaded = caller.as_context_mut().data().is_multithreaded();
+    super::write_native_bytes(start, bytes, threaded).map_err(|_| past_heap())
 }

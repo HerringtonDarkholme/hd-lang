@@ -1,13 +1,14 @@
 ## The code between a module's functions and the engine: a stub for each
-## import, an entry for each function that the host calls, and one for each request.
+## import, an entry for each function that the host calls, and one that asks the engine
+## whether to go on.
 ##
-## The engine's own functions take the heap's address, a number that says what
+## The engine's own functions take the context's address, a number that says what
 ## is asked, and a buffer of the caller's, which has the arguments and then the
 ## results, each in 16 bytes.
 use pkg.qbe.ops
 use pkg.qbe.func.{Func, Value}
 use pkg.qbe.il.{Arg, I32, I64}
-use pkg.qbe.layout.{REL_HOST_CALL, REQUEST, REQUESTS}
+use pkg.qbe.layout.{GO_ON, HOST_CALL}
 use std.cmp.max
 
 let SLOT: i64 = 16
@@ -21,7 +22,7 @@ fn slot(f: &mut Func, buffer: Arg, k: usize) -> Arg:
 
 # Leaves for the engine, which answers in `buffer`.
 fn ask(f: &mut Func, number: Arg, buffer: Arg) -> void:
-    callee := f.field(f.store_off(REL_HOST_CALL))
+    callee := f.field(HOST_CALL)
     f.il.call(.None, callee, &[(I64, f.heap), (I64, number), (I64, buffer)])
 
 ## Writes all of it.
@@ -33,8 +34,7 @@ pub fn glue(f: &mut Func) -> void:
         import(f, k)
     for k in env.module.imported_functions..env.module.known.len():
         entry(f, k)
-    for k in 0..REQUESTS.len():
-        request(f, u32(k))
+    go_on(f)
 
 # An import's stub. A direct call of the import goes to the address that its
 # instance has for it: this, or another instance's function.
@@ -73,18 +73,11 @@ fn entry(f: &mut Func, index: usize) -> void:
     f.give()
     f.close()
 
-# The code that makes a request of the engine, which a function calls.
-fn request(f: &mut Func, index: u32) -> void:
-    count := usize(REQUESTS[usize(index)])
-    params := List::filled(count, I64)
-    f.open(.Request(index), &params, &[I64])
+# The code that a function calls where its time is over.
+fn go_on(f: &mut Func) -> void:
+    f.open(.GoOn, &[], &[])
     f.take_heap()
-    # The engine reads as many as the one with the most has.
-    values := buffer(f, 6)
-    for k in 0..count:
-        to := slot(f, values, k)
-        f.put(Value { arg: .Tmp(u32(k)), ty: I64 }, to)
-    ask(f, .Const(REQUEST + i64(index)), values)
-    f.take(I64, values)
+    none := buffer(f, 0)
+    ask(f, .Const(GO_ON), none)
     f.give()
     f.close()

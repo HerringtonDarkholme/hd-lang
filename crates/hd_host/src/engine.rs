@@ -36,10 +36,6 @@ pub struct EngineConfig {
     /// (`Config::consume_fuel`), so that a stage's work can be reported
     /// (`HD_WORK`'s `stage_fuel`). It is in the same key.
     pub metered: bool,
-    /// Whether the modules are what hd's own link wrote for this engine
-    /// (`Config::linked`): then a function may be in hd's low-level IR. A Wasm
-    /// file has no such function, and one that has is refused.
-    pub linked: bool,
 }
 
 static PROFILER: std::sync::OnceLock<hd_engine::Profiler> = std::sync::OnceLock::new();
@@ -75,7 +71,6 @@ impl Default for EngineConfig {
             epochs: true,
             profiler: PROFILER.get().is_some(),
             metered: false,
-            linked: false,
         }
     }
 }
@@ -285,32 +280,6 @@ impl NativeEngine {
         self.instantiate_native(m, host, None, Entry::Step, None)
     }
 
-    /// Instantiates a native-pointer [`Module`] (built via
-    /// [`hd_engine::Module::from_native`]) in [`crate::host::GuestMemory::Native`]
-    /// mode: allocates a compact per-instance [`hd_engine::VmCtx`] with zero
-    /// `Heap`/`SharedMemory` reservations, skips `hd:rt` `heap` linking, and
-    /// attaches `Host` directly to `VmCtx` (`REPLY_PTR`/`REPLY_LEN`).
-    pub fn instantiate_native_os(
-        &self,
-        m: &Module,
-        setup: &HostSetup,
-        io: HostIo,
-        bindings: Option<crate::native::Bindings>,
-    ) -> Result<NativeInstance, StartError> {
-        if m.0.vmctx_layout().is_none() {
-            return Err(StartError::Engine(
-                "instantiate_native_os requires a native-pointer module with VmCtx layout".into(),
-            ));
-        }
-        self.instantiate_native(
-            m,
-            host_of(setup, io, crate::Network::ALL),
-            bindings,
-            Entry::Main,
-            None,
-        )
-    }
-
     fn instantiate_native(
         &self,
         m: &Module,
@@ -324,7 +293,6 @@ impl NativeEngine {
             Entry::Worker => "hd.worker",
             Entry::Step => "hd.step",
         };
-        let native_os = m.0.vmctx_layout().is_some();
         // A send starts a worker on this module (`std-remote.workers.host`).
         host.workers.spawn = Some(crate::workers::Spawn {
             config: self.config,
@@ -377,13 +345,10 @@ impl NativeEngine {
                 )?;
             }
             define(linker, &m.0, &mut defined).map_err(StartError::Engine)?;
-            if !native_os {
-                link_heap(linker, &mut store, &m.0).map_err(StartError::Engine)?;
-            }
             linker.instantiate(&mut store, &m.0)
         } else {
-            Linker::instantiate_direct(&mut store, &m.0, |ctx, import| {
-                crate::host::resolve_plain(ctx, &import, native_os)
+            Linker::instantiate_direct(&mut store, &m.0, |import| {
+                crate::host::resolve_plain(&import)
             })
         };
         let instance = match instantiated {
@@ -399,28 +364,13 @@ impl NativeEngine {
             Err(error) => return Err(StartError::Engine(error.to_string())),
         };
         let linker_kept = linker.filter(|_| durable.is_some());
-        let mut run = if native_os {
-            NativeInstance::from_native_instance(
-                store,
-                Arc::clone(&self.engine),
-                instance,
-                "hd.init",
-                poll,
-            )?
-        } else {
-            // A C call's pointer arguments, and the references a native call
-            // lends its provider (`module.host.package.native-references`),
-            // address the guest heap, which a module exports when it has
-            // either.
-            store.data_mut().c_heap = instance.get_export(&mut store, "hd.heap");
-            NativeInstance::from_instance(
-                store,
-                Arc::clone(&self.engine),
-                instance,
-                "hd.init",
-                poll,
-            )?
-        };
+        let mut run = NativeInstance::from_instance(
+            store,
+            Arc::clone(&self.engine),
+            instance,
+            "hd.init",
+            poll,
+        )?;
         // Wrap durable runs after Wasm instantiation (so a module's `start`
         // section does not hit the durable boundary before `resume_durable`),
         // and keep the linker only for durable runs that may resend calls.
@@ -452,7 +402,6 @@ pub fn engine_config(config: EngineConfig) -> hd_engine::Config {
     let mut c = hd_engine::Config::new();
     c.epoch_interruption(config.epochs)
         .consume_fuel(config.metered)
-        .linked(config.linked)
         // A panic report lists every frame (cli.test.report.frame). A frame
         // takes at least 16 bytes of the Wasm stack, so this bound drops none.
         // A backtrace is taken only on a trap, into a vector of this capacity.
@@ -463,44 +412,6 @@ pub fn engine_config(config: EngineConfig) -> hd_engine::Config {
         .compile_threads(config.compilation_jobs)
         .profiler(PROFILER.get().copied().filter(|_| config.profiler));
     c
-}
-
-/// Returns the store's shared heap, creating one of `ty` on first use and
-/// retaining it on `host.workers.heap` for any threads the program spawns.
-pub(crate) fn ensure_shared_heap(
-    ctx: &mut hd_engine::StoreContextMut<'_, Host>,
-    ty: hd_engine::MemoryType,
-) -> hd_engine::Result<hd_engine::SharedMemory> {
-    if let Some(heap) = ctx.data().workers.heap.clone() {
-        return Ok(heap);
-    }
-    let heap = hd_engine::SharedMemory::new(ctx.engine(), ty)?;
-    ctx.data_mut().workers.heap = Some(heap.clone());
-    Ok(heap)
-}
-
-/// Links the shared heap of a program that starts threads
-/// (`module.rt.thread.heap`): the store's own, a thread's, or a new one of
-/// the module's import type, which the store keeps for the threads it
-/// starts. Nothing for a module that imports no heap.
-pub(crate) fn link_heap(
-    linker: &mut Linker<Host>,
-    store: &mut Store<Host>,
-    module: &hd_engine::Module,
-) -> Result<(), String> {
-    let Some(ty) = module.imports().find_map(|i| {
-        (i.module() == "hd:rt" && i.name() == "heap")
-            .then(|| i.ty().memory().cloned())
-            .flatten()
-    }) else {
-        return Ok(());
-    };
-    let mut ctx = hd_engine::AsContextMut::as_context_mut(&mut *store);
-    let heap = ensure_shared_heap(&mut ctx, ty).map_err(|e| format!("{e:#}"))?;
-    linker
-        .define(&mut *store, "hd:rt", "heap", heap)
-        .map(|_| ())
-        .map_err(|e| format!("{e:#}"))
 }
 
 /// The message of a run that needs epoch checks on code compiled without
@@ -592,9 +503,7 @@ pub struct Module(
 );
 
 impl Module {
-    /// Wraps a native-pointer [`hd_engine::Module`] (created via
-    /// [`hd_engine::Module::from_native`]) for instantiation with
-    /// [`NativeEngine::instantiate_native_os`].
+    /// Wraps a [`hd_engine::Module`] made by [`hd_engine::Module::from_native`].
     #[must_use]
     pub fn from_native(module: Arc<hd_engine::Module>) -> Self {
         Self(module, None)

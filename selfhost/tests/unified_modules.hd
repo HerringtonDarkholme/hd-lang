@@ -179,7 +179,7 @@ it("a built module goes to the table, the cache and the answer"):
                 assert(text.contains("\n  (func \$"))
                 assert(text.contains("    call \$") && !text.contains("    call 1"))
             module := kept.get(said.number).unwrap()
-            assert(module.linked && module.native.is_none())
+            assert(module.native.is_none())
             assert(has(&module.wasm, "hd.positions"))
             assert(!has(&module.wasm, "hd.names") && !has(&module.wasm, "hd.inlined"))
             # All else of the linked module is there, in its order.

@@ -77,16 +77,9 @@ pub struct Stage {
     name: String,
     engine: NativeEngine,
     module: Module,
-    linked: Linked,
-    grants: Grants,
-}
-
-enum Linked {
     /// Every import, shared by each call's instance.
-    Shared(InstancePre<Host>),
-    /// A stage that starts threads: each call adds its own shared heap
-    /// (`module.rt.thread.heap`).
-    Heap(Linker<Host>),
+    linked: InstancePre<Host>,
+    grants: Grants,
 }
 
 /// A stage's run, to its end.
@@ -157,16 +150,9 @@ impl Stage {
         )
         .map_err(start_error)?;
         define(&mut linker, &module.0, &mut defined)?;
-        let heap = module.0.imports().any(|i| i.ty().memory().is_some());
-        let prepared = if heap {
-            Linked::Heap(linker)
-        } else {
-            Linked::Shared(
-                linker
-                    .instantiate_pre(&module.0)
-                    .map_err(|e| format!("{e:#}"))?,
-            )
-        };
+        let linked = linker
+            .instantiate_pre(&module.0)
+            .map_err(|e| format!("{e:#}"))?;
         // Every trait but the stage's streams is totally denied, so a
         // stage that reached one anyway sees `NotGranted`.
         let denied = crate::abi::CAPABILITIES
@@ -188,7 +174,7 @@ impl Stage {
             name: name.to_owned(),
             engine,
             module,
-            linked: prepared,
+            linked,
             grants,
         })
     }
@@ -228,24 +214,11 @@ impl Stage {
         let mut store = crate::new_store(&self.engine.engine, host, self.engine.config.epochs)
             .map_err(start_error)?;
         let (name, engine) = (self.name.clone(), Arc::clone(&self.engine.engine));
-        let run: Run = match &self.linked {
-            Linked::Shared(pre) => {
-                let pre = pre.clone();
-                Box::pin(async move {
-                    let instance = pre.instantiate_async(&mut store).await;
-                    run(&name, engine, store, instance).await
-                })
-            }
-            Linked::Heap(linker) => {
-                let mut linker = linker.clone();
-                let module = Arc::clone(&self.module.0);
-                crate::engine::link_heap(&mut linker, &mut store, &module)?;
-                Box::pin(async move {
-                    let instance = linker.instantiate_async(&mut store, &module).await;
-                    run(&name, engine, store, instance).await
-                })
-            }
-        };
+        let pre = self.linked.clone();
+        let run: Run = Box::pin(async move {
+            let instance = pre.instantiate_async(&mut store).await;
+            run(&name, engine, store, instance).await
+        });
         Ok(Resident {
             name: self.name.clone(),
             err,
@@ -275,14 +248,7 @@ async fn run(
     let entries = |store: &mut Store<Host>| -> hd_engine::Result<_> {
         let init = instance.get_typed_func::<(), ()>(&mut *store, "hd.init")?;
         let poll = instance.get_typed_func::<i32, i32>(&mut *store, "hd.poll")?;
-        // The exchange buffer, and the heap that the references a call lends
-        // its provider address (or compact VmCtx in native-pointer mode).
-        if instance.vmctx_ptr(&*store).is_some() {
-            store.data_mut().attach_native(instance);
-        } else {
-            store.data_mut().memory = instance.get_memory(&mut *store, "hd.x");
-            store.data_mut().c_heap = instance.get_export(&mut *store, "hd.heap");
-        }
+        store.data_mut().attach(instance);
         Ok((init, poll))
     };
     let (init, poll) = entries(&mut store).map_err(|e| format!("{e:#}"))?;

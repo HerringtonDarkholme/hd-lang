@@ -14,7 +14,6 @@
 ##
 ## Cost: about four words an instruction, and nothing is read back.
 use std.mem.replace
-use pkg.qbe.layout.REQUESTS
 use pkg.qbe.ops
 use pkg.types.bytes_out.{BytesOut, bytes_out}
 
@@ -42,8 +41,8 @@ pub enum Arg:
     ## number among those (`pkg.low.program`). That of an import is there only where
     ## the import is a method of a C library (`pkg.qbe.provider`).
     Entry(index: u32)
-    ## The code that makes a request of the engine.
-    Request(index: u32)
+    ## The code that asks the engine whether to go on.
+    GoOn
 
 # The first word of all, a function's record, and what is no operation.
 let WORDS: u32 = 0x57454251
@@ -85,16 +84,12 @@ pub struct Site:
     ## The location of the call.
     pub caller: u32
 
-# What a body has on the program's stack: how much, or a slot of it, or a
-# native stack allocation hoisted to block 0 for QBE `mem.c`.
-enum Frame:
-    ## The temporary that is the number of bytes.
-    All(to: u32)
-    ## The one that is how far the slot is from their start, that number, and how
-    ## many bytes it has.
-    Slot(to: u32, of: u32, size: u32)
-    ## Native hardware stack allocation (`ALLOC8` / `ALLOC16`), hoisted to block 0.
-    NativeSlot(to: u32, align_op: u32, size: u32)
+# Some bytes of the function's frame: the temporary that is their address, the operation
+# (`ALLOC8` or `ALLOC16`), and how many they are.
+struct Slot:
+    to: u32
+    op: u32
+    size: u32
 
 ## Some functions, as words.
 pub struct Il:
@@ -106,15 +101,11 @@ pub struct Il:
     # Where the function's record starts, and the code of its first block.
     record: usize
     first: usize
-    # What its first block starts with: how many bytes each body takes on the
-    # program's stack, and where in them each of its slots is.
-    frames: List[Frame]
-    # The symbols of the entries and the requests, after those of functions.
+    # What its first block starts with.
+    slots: List[Slot]
+    # The symbols of the entries and of `GoOn`, after those of functions.
     entries: u32
-    requests: u32
-    ## How often the next block runs, as its label says it
-    ## (`QBE_LABEL` in `vendor/qbe/qbe.h`), or 0 if nobody knows.
-    pub weight: u32
+    go_on: u32
 
 ## An empty one for a module of so many functions, of which the outside knows
 ## `known`.
@@ -123,13 +114,12 @@ pub fn il(functions: usize, known: usize) -> Il:
     Il {
         out: bytes_out(0),
         symbols: [],
-        known: List::filled(functions + known + REQUESTS.len(), 0),
+        known: List::filled(functions + known + 1, 0),
         record: 0,
         first: 0,
-        frames: [],
+        slots: [],
         entries,
-        requests: entries + u32(known),
-        weight: 0,
+        go_on: entries + u32(known),
     }
 
 # The class of a type: 0 for i32, up to 4 for v128.
@@ -160,7 +150,7 @@ impl Il:
                 return self.out.u64(u64(value))
             .Func(index) => index
             .Entry(index) => self.entries + index
-            .Request(index) => self.requests + index
+            .GoOn => self.go_on
         number := self.symbol(symbol)
         self.pair(number, 0)
 
@@ -190,7 +180,7 @@ impl Il:
         self.pair(FUNCTION | (1 << 8) | (1 << 10) | (given << 16), 0)
         symbol := match name:
             .Entry(index) => self.entries + index
-            .Request(index) => self.requests + index
+            .GoOn => self.go_on
             .Func(index) => index
             _ => panic("a function has a symbol")
         number := self.symbol(symbol)
@@ -205,34 +195,21 @@ impl Il:
     ##
     ## Cost: the function's words move once if a body has slots.
     pub fn end(&mut self, temporaries: usize, blocks: u32) -> void:
-        if !self.frames.is_empty():
+        if !self.slots.is_empty():
             code := self.out.cut(self.first)
-            for frame in replace(&mut self.frames, []):
-                match frame:
-                    .All(to) => self.none(to, I32, ops.FRAME)
-                    .Slot(to, of, size) => self.two(to, I64, ops.SLOT, .Tmp(of), .Const(i64(size)))
-                    .NativeSlot(to, align_op, size) =>
-                        self.one(to, I64, align_op, .Const(i64(size)))
+            for slot in replace(&mut self.slots, []):
+                self.one(slot.to, I64, slot.op, .Const(i64(slot.size)))
             self.out.bytes(&code, 0, code.len())
         length := (self.out.written() - self.record) / 4
         self.out.set_u32(self.record + 4, u32(length))
         self.out.set_u32(self.record + 16, u32(temporaries))
         self.out.set_u32(self.record + 20, blocks)
 
-    ## `to` is how many bytes a body takes on the program's stack: those of its
-    ## slots that stay there (`slots` in `vendor/qbe/slots.c`).
-    pub fn frame(&mut self, to: u32) -> void:
-        self.frames.push(.All(to))
-
-    ## `to` is how far a slot of `size` bytes is from the start of those that
-    ## `of` counts. It is only added to where that is.
-    pub fn slot(&mut self, to: u32, of: u32, size: u32) -> void:
-        self.frames.push(.Slot(to, of, size))
-
-    ## `to` is the 64-bit address of `size` bytes on the native hardware stack,
-    ## hoisted to block 0 so QBE `mem.c` promotes non-escaping slots to registers.
-    pub fn native_slot(&mut self, to: u32, align_op: u32, size: u32) -> void:
-        self.frames.push(.NativeSlot(to, align_op, size))
+    ## `to` is the address of `size` bytes of the function's frame. `op` makes them in the
+    ## first block, where QBE moves those to registers whose address only goes to reads
+    ## and writes (`vendor/qbe/mem.c`).
+    pub fn slot(&mut self, to: u32, op: u32, size: u32) -> void:
+        self.slots.push(Slot { to, op, size })
 
     ## Says after a function's end where its body is in the module, which its
     ## symbols are, and which bodies are in it in place of calls, whose
@@ -377,7 +354,7 @@ impl Il:
         self.sets(to, ty, ops.RESULT, 0)
 
     pub fn label(&mut self, label: u32) -> void:
-        self.pair(LABEL | (replace(&mut self.weight, 0) << 10), label)
+        self.pair(LABEL, label)
 
     pub fn jump(&mut self, to: u32) -> void:
         self.pair(JUMP, to)

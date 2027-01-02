@@ -1,190 +1,38 @@
-## Which of QBE's operations each instruction is, for those that are one.
+## The operations of SIMD128, by their numbers in `pkg.low.lanes`.
 ##
-## A row is a word: what an operation takes, plus the type that it gives, by its
-## number in a module, from the bit 16 on, plus the operation. They are written
-## as numbers, with their names beside them, for the compiler that builds the
-## stages keeps a list of those as bytes, and makes one of names by code.
+## Most are one of QBE's, which a row of [`VECTORS`] says: what it takes, plus the type
+## that it gives, by its number in a module, from the bit 16 on, plus the operation. The
+## rows are written as numbers, with their names beside them, for the compiler that
+## builds the stages keeps a list of those as bytes, and makes one of names by code.
 ## `scripts/qbe-ops.sh` renews the numbers of the names.
+##
+## Cost: O(1) an operation.
+use pkg.low.lanes.{BITSELECT, CONST, NOT, SHUFFLE}
+use pkg.qbe.func.Func
+use pkg.qbe.il.{Arg, V128}
+use pkg.qbe.ops
 
 # What an operation takes: one operand, two, the second and then the first, two
-# with a count last, or one that a zero comes before. `NOT` is `TWO` with every
+# with a count last, or one that a zero comes before. `INVERT` is `TWO` with every
 # bit of its result turned.
-pub let ONE: u32 = 0
-pub let TWO: u32 = 1 << 24
-pub let SWAP: u32 = 2 << 24
-pub let SHIFT: u32 = 3 << 24
-pub let NEGATE: u32 = 4 << 24
-pub let NOT: u32 = 5 << 24
+let ONE: u32 = 0
+let TWO: u32 = 1 << 24
+let SWAP: u32 = 2 << 24
+let SHIFT: u32 = 3 << 24
+let NEGATE: u32 = 4 << 24
+let INVERT: u32 = 5 << 24
 
-pub fn takes(row: u32) -> u32:
+fn takes(row: u32) -> u32:
     row & 0xFF00_0000
 
-pub fn type_of(row: u32) -> u8:
+fn type_of(row: u32) -> u8:
     u8((row >> 16) & 0xFF)
 
-pub fn operation(row: u32) -> u32:
+fn operation(row: u32) -> u32:
     row & 0xFFFF
 
-## The type and the operation of each load, and the operation of each store, in
-## the order of their instructions.
-pub let LOADS: List[u32] = [
-    0x07F004A, # I32 LOAD
-    0x07E004A, # I64 LOAD
-    0x07D004A, # F32 LOAD
-    0x07C004A, # F64 LOAD
-    0x07F0044, # I32 LOADSB
-    0x07F0045, # I32 LOADUB
-    0x07F0046, # I32 LOADSH
-    0x07F0047, # I32 LOADUH
-    0x07E0044, # I64 LOADSB
-    0x07E0045, # I64 LOADUB
-    0x07E0046, # I64 LOADSH
-    0x07E0047, # I64 LOADUH
-    0x07E0048, # I64 LOADSW
-    0x07E0049, # I64 LOADUW
-]
-pub let STORES: List[u32] = [
-    0x000003F, # STOREW
-    0x0000040, # STOREL
-    0x0000041, # STORES
-    0x0000042, # STORED
-    0x000003D, # STOREB
-    0x000003E, # STOREH
-    0x000003D, # STOREB
-    0x000003E, # STOREH
-    0x000003F, # STOREW
-]
-
-## The first instruction of [`SCALARS`].
-pub let FIRST_SCALAR: u32 = 0x5B
-
-## The instructions from `f32.eq` to `i64.extend32_s` by number: what each
-## takes, the type that it gives, and its operation, empty for one that is more
-## (`pkg.qbe.arithmetic`).
-pub let SCALARS: List[u32] = [
-    0x17F002D, # TWO I32 CEQS
-    0x17F0032, # TWO I32 CNES
-    0x17F0031, # TWO I32 CLTS
-    0x17F002F, # TWO I32 CGTS
-    0x17F0030, # TWO I32 CLES
-    0x17F002E, # TWO I32 CGES
-    0x17F0035, # TWO I32 CEQD
-    0x17F003A, # TWO I32 CNED
-    0x17F0039, # TWO I32 CLTD
-    0x17F0037, # TWO I32 CGTD
-    0x17F0038, # TWO I32 CLED
-    0x17F0036, # TWO I32 CGED
-    0x07F0016, # ONE I32 LZCNT
-    0x07F0015, # ONE I32 TZCNT
-    0x07F0017, # ONE I32 POPCNT
-    0x17F0001, # TWO I32 ADD
-    0x17F0002, # TWO I32 SUB
-    0x17F000C, # TWO I32 MUL
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x17F000E, # TWO I32 AND
-    0x17F000F, # TWO I32 OR
-    0x17F0010, # TWO I32 XOR
-    0x37F0013, # SHIFT I32 SHL
-    0x37F0011, # SHIFT I32 SAR
-    0x37F0012, # SHIFT I32 SHR
-    0x37F0061, # SHIFT I32 ROTL
-    0x37F0014, # SHIFT I32 ROTR
-    0x07E0016, # ONE I64 LZCNT
-    0x07E0015, # ONE I64 TZCNT
-    0x07E0017, # ONE I64 POPCNT
-    0x17E0001, # TWO I64 ADD
-    0x17E0002, # TWO I64 SUB
-    0x17E000C, # TWO I64 MUL
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x17E000E, # TWO I64 AND
-    0x17E000F, # TWO I64 OR
-    0x17E0010, # TWO I64 XOR
-    0x37E0013, # SHIFT I64 SHL
-    0x37E0011, # SHIFT I64 SAR
-    0x37E0012, # SHIFT I64 SHR
-    0x37E0061, # SHIFT I64 ROTL
-    0x37E0014, # SHIFT I64 ROTR
-    0x07D0065, # ONE F32 FABS
-    0x07D0003, # ONE F32 NEG
-    0x07D0006, # ONE F32 CEIL
-    0x07D0005, # ONE F32 FLOOR
-    0x07D0007, # ONE F32 FTRUNC
-    0x07D0060, # ONE F32 RINT
-    0x07D0004, # ONE F32 SQRT
-    0x17D0001, # TWO F32 ADD
-    0x17D0002, # TWO F32 SUB
-    0x17D000C, # TWO F32 MUL
-    0x17D0008, # TWO F32 DIV
-    0x17D0067, # TWO F32 FMIN
-    0x17D0068, # TWO F32 FMAX
-    0x17D0066, # TWO F32 FCOPYSIGN
-    0x07C0065, # ONE F64 FABS
-    0x07C0003, # ONE F64 NEG
-    0x07C0006, # ONE F64 CEIL
-    0x07C0005, # ONE F64 FLOOR
-    0x07C0007, # ONE F64 FTRUNC
-    0x07C0060, # ONE F64 RINT
-    0x07C0004, # ONE F64 SQRT
-    0x17C0001, # TWO F64 ADD
-    0x17C0002, # TWO F64 SUB
-    0x17C000C, # TWO F64 MUL
-    0x17C0008, # TWO F64 DIV
-    0x17C0067, # TWO F64 FMIN
-    0x17C0068, # TWO F64 FMAX
-    0x17C0066, # TWO F64 FCOPYSIGN
-    0x07F0062, # ONE I32 TRUNCL
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x07E0053, # ONE I64 EXTSW
-    0x07E0054, # ONE I64 EXTUW
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x0000000, # NONE
-    0x07D005B, # ONE F32 SWTOF
-    0x07D005C, # ONE F32 UWTOF
-    0x07D005D, # ONE F32 SLTOF
-    0x07D005E, # ONE F32 ULTOF
-    0x07D0056, # ONE F32 TRUNCD
-    0x07C005B, # ONE F64 SWTOF
-    0x07C005C, # ONE F64 UWTOF
-    0x07C005D, # ONE F64 SLTOF
-    0x07C005E, # ONE F64 ULTOF
-    0x07C0055, # ONE F64 EXTS
-    0x07F005F, # ONE I32 CAST
-    0x07E005F, # ONE I64 CAST
-    0x07D005F, # ONE F32 CAST
-    0x07C005F, # ONE F64 CAST
-    0x07F004F, # ONE I32 EXTSB
-    0x07F0051, # ONE I32 EXTSH
-    0x07E004F, # ONE I64 EXTSB
-    0x07E0051, # ONE I64 EXTSH
-    0x07E0053, # ONE I64 EXTSW
-]
-
-## The conversions of floats that clamp, from `i32.trunc_sat_f32_s` on.
-pub let CLAMPS: List[u32] = [
-    0x07F0069, # I32 STOSIS
-    0x07F006A, # I32 STOUIS
-    0x07F006B, # I32 DTOSIS
-    0x07F006C, # I32 DTOUIS
-    0x07E0069, # I64 STOSIS
-    0x07E006A, # I64 STOUIS
-    0x07E006B, # I64 DTOSIS
-    0x07E006C, # I64 DTOUIS
-]
-
-## The instructions of vectors by number, as in [`SCALARS`]. An empty operation
-## is that of an instruction with more than operands, or of none.
-pub let VECTORS: List[u32] = [
+# An empty operation is that of one with more than operands, or of none.
+let VECTORS: List[u32] = [
     0x0000000, # NONE
     0x0000000, # NONE
     0x0000000, # NONE
@@ -221,7 +69,7 @@ pub let VECTORS: List[u32] = [
     0x0000000, # NONE
     0x0000000, # NONE
     0x17B00A3, # TWO V128 VEQ8
-    0x57B00A3, # NOT V128 VEQ8
+    0x57B00A3, # INVERT V128 VEQ8
     0x27B00A7, # SWAP V128 VGTS8
     0x27B00AF, # SWAP V128 VGTU8
     0x17B00A7, # TWO V128 VGTS8
@@ -231,7 +79,7 @@ pub let VECTORS: List[u32] = [
     0x17B00AB, # TWO V128 VGES8
     0x17B00B2, # TWO V128 VGEU8
     0x17B00A4, # TWO V128 VEQ16
-    0x57B00A4, # NOT V128 VEQ16
+    0x57B00A4, # INVERT V128 VEQ16
     0x27B00A8, # SWAP V128 VGTS16
     0x27B00B0, # SWAP V128 VGTU16
     0x17B00A8, # TWO V128 VGTS16
@@ -241,7 +89,7 @@ pub let VECTORS: List[u32] = [
     0x17B00AC, # TWO V128 VGES16
     0x17B00B3, # TWO V128 VGEU16
     0x17B00A5, # TWO V128 VEQ32
-    0x57B00A5, # NOT V128 VEQ32
+    0x57B00A5, # INVERT V128 VEQ32
     0x27B00A9, # SWAP V128 VGTS32
     0x27B00B1, # SWAP V128 VGTU32
     0x17B00A9, # TWO V128 VGTS32
@@ -400,7 +248,7 @@ pub let VECTORS: List[u32] = [
     0x0000000, # NONE
     0x17B007B, # TWO V128 VMUL64
     0x17B00A6, # TWO V128 VEQ64
-    0x57B00A6, # NOT V128 VEQ64
+    0x57B00A6, # INVERT V128 VEQ64
     0x27B00AA, # SWAP V128 VGTS64
     0x17B00AA, # TWO V128 VGTS64
     0x27B00AE, # SWAP V128 VGES64
@@ -443,66 +291,10 @@ pub let VECTORS: List[u32] = [
     0x07B011E, # ONE V128 VUWTOFD
 ]
 
-## The atomic operations on a byte, which those on 2, 4 and 8 follow, and the
-## types and the widths that each has, in the order of their instructions.
-pub let ATOMICS: List[u32] = [
-    0x0000125, # ATLOAD8
-    0x0000129, # ATSTORE8
-    0x000012D, # ATADD8
-    0x0000131, # ATSUB8
-    0x0000135, # ATAND8
-    0x0000139, # ATOR8
-    0x000013D, # ATXOR8
-    0x0000141, # ATSWAP8
-    0x0000145, # ATCAS8
-]
-pub let WIDTHS: List[u32] = [
-    0x07F0002, # I32 2
-    0x07E0003, # I64 3
-    0x07F0000, # I32
-    0x07F0001, # I32 1
-    0x07E0000, # I64
-    0x07E0001, # I64 1
-    0x07E0002, # I64 2
-]
-
-## By the lanes of a vector, of 8 to 64 bits: the operations that load one, make
-## all of one, put one in, take it out, and store one.
-pub let LOAD_ONE: List[u32] = [
-    0x07F0045, # I32 LOADUB
-    0x07F0047, # I32 LOADUH
-    0x07F004A, # I32 LOAD
-    0x07E004A, # I64 LOAD
-]
-pub let SPLAT: List[u32] = [
-    0x00000D8, # VSPLAT8
-    0x00000D9, # VSPLAT16
-    0x00000DA, # VSPLAT32
-    0x00000DB, # VSPLAT64
-]
-pub let PUT: List[u32] = [
-    0x00000E0, # VINS8
-    0x00000E1, # VINS16
-    0x00000E2, # VINS32
-    0x00000E3, # VINS64
-]
-pub let GET: List[u32] = [
-    0x00000E7, # VGET8U
-    0x00000E9, # VGET16U
-    0x00000EA, # VGET32
-    0x00000EB, # VGET64
-]
-pub let STORE_ONE: List[u32] = [
-    0x000003D, # STOREB
-    0x000003E, # STOREH
-    0x000003F, # STOREW
-    0x0000040, # STOREL
-]
-
-## The instructions that take a lane out or put one in, from
-## `i8x16.extract_lane_s` on: the lane's type and the operation, of which those that
-## take one out have the higher numbers.
-pub let TAKES: List[u32] = [
+# The operations that take a lane out or put one in: the lane's type and the operation,
+# of which those that take one out have the higher numbers.
+let FIRST_LANE: u32 = 0x15
+let LANES: List[u32] = [
     0x07F00E6, # I32 VGET8S
     0x07F00E7, # I32 VGET8U
     0x07F00E0, # I32 VINS8
@@ -518,53 +310,80 @@ pub let TAKES: List[u32] = [
     0x07C00EB, # F64 VGET64
     0x07C00E5, # F64 VINSD
 ]
-## The operations that widen the lanes of half a vector, from
-## `v128.load8x8_s` on.
-pub let WIDENS: List[u32] = [
-    0x00000B5, # VEXTLS8
-    0x00000BB, # VEXTLU8
-    0x00000B6, # VEXTLS16
-    0x00000BC, # VEXTLU16
-    0x00000B7, # VEXTLS32
-    0x00000BD, # VEXTLU32
-]
 
-## Integer comparisons in the order of their instructions, of 32 and of 64
-## bits.
-pub let COMPARISONS: List[u32] = [
-    0x0000019, # CEQW
-    0x000001A, # CNEW
-    0x000001E, # CSLTW
-    0x0000022, # CULTW
-    0x000001C, # CSGTW
-    0x0000020, # CUGTW
-    0x000001D, # CSLEW
-    0x0000021, # CULEW
-    0x000001B, # CSGEW
-    0x000001F, # CUGEW
-    0x0000023, # CEQL
-    0x0000024, # CNEL
-    0x0000028, # CSLTL
-    0x000002C, # CULTL
-    0x0000026, # CSGTL
-    0x000002A, # CUGTL
-    0x0000027, # CSLEL
-    0x000002B, # CULEL
-    0x0000025, # CSGEL
-    0x0000029, # CUGEL
-]
-## Each one's opposite, by its place there.
-pub let OPPOSITES: List[usize] = [
-    1, 0, 8, 9, 6, 7, 4, 5, 2, 3, 11, 10, 18, 19, 16, 17, 14, 15, 12, 13,
-]
+## Writes the operation `number`, its operands on the stack, and leaves its result
+## there. `lane` is the one that it takes or puts, and `low` and `high` are the 16 bytes
+## that a constant has or a shuffle goes by.
+pub fn vector(f: &mut Func, number: u32, lane: u32, low: u64, high: u64) -> Result[void, string]:
+    row := VECTORS[usize(number)]
+    op := operation(row)
+    if op != ops.NONE:
+        b := f.pop()
+        let (how, ty) = (takes(row), type_of(row))
+        r := if how == ONE:
+            f.one(ty, op, b)
+        else if how == SWAP:
+            f.two(ty, op, b, f.pop())
+        else if how == SHIFT:
+            # The machine takes a count modulo the width.
+            let by: Arg = match b:
+                .Const(k) => .Const(k & 63)
+                _ => b
+            f.two(ty, op, f.pop(), by)
+        else if how == NEGATE:
+            f.two(ty, op, f.vector(0, 0), b)
+        else if how == INVERT:
+            turned(f, f.two(ty, op, f.pop(), b))
+        else:
+            f.two(ty, op, f.pop(), b)
+        f.push(ty, r)
+        return .Ok(())
+    if number == CONST:
+        f.push(V128, f.vector(low, high))
+    else if number == SHUFFLE:
+        b := f.pop()
+        a := f.pop()
+        to := f.temporary()
+        f.il.shuffle(to, a, b, low, high)
+        f.push(V128, .Tmp(to))
+    else if number == NOT:
+        a := f.pop()
+        f.push(V128, turned(f, a))
+    else if number == BITSELECT:
+        c := f.pop()
+        b := f.pop()
+        a := f.pop()
+        ones := f.two(V128, ops.VAND, a, c)
+        zeros := f.two(V128, ops.VANDN, b, c)
+        f.push(V128, f.two(V128, ops.VOR, ones, zeros))
+    else if number >= FIRST_LANE && usize(number - FIRST_LANE) < LANES.len():
+        row := LANES[usize(number - FIRST_LANE)]
+        let (ty, op) = (type_of(row), operation(row))
+        b := f.pop()
+        to := f.temporary()
+        if op >= ops.VGET8S:
+            f.il.get_lane(to, ty, op, b, lane)
+            f.push(ty, .Tmp(to))
+        else:
+            f.il.lane(to, V128, op, f.pop(), b, lane)
+            f.push(V128, .Tmp(to))
+    else:
+        return .Err("no translation of the operation ${number:#x} on vectors")
+    .Ok(())
+
+# Every bit of a vector turned.
+fn turned(f: &mut Func, a: Arg) -> Arg:
+    let all: u64 = 0xFFFFFFFFFFFFFFFF
+    ones := f.vector(all, all)
+    f.two(V128, ops.VXOR, a, ones)
 
 tests:
     use std.testing.assert_equal
-    use pkg.qbe.ops
+    use pkg.low.lanes.{EQ, EXTRACT, SHL}
 
     it("the numbers are those of the names"):
-        assert_equal(SCALARS[0], TWO | (0x7F << 16) | ops.CEQS)
-        assert_equal(COMPARISONS[19], ops.CUGEL)
-        assert_equal(takes(VECTORS[255]), ONE)
-        assert_equal(type_of(LOADS[13]), 0x7E)
-        assert_equal(operation(LOADS[13]), ops.LOADUW)
+        eq := VECTORS[usize(EQ[0])]
+        assert_equal((takes(eq), type_of(eq), operation(eq)), (TWO, V128, ops.VEQ8))
+        assert_equal(takes(VECTORS[usize(SHL[3])]), SHIFT)
+        assert_equal(operation(VECTORS[255]), ops.VUWTOFD)
+        assert_equal(operation(LANES[usize(EXTRACT[3] - FIRST_LANE)]), ops.VGET64)

@@ -42,7 +42,6 @@ use pkg.link.statics.Statics
 use pkg.low.build.new_build
 use pkg.host_abi.sections.{C_FUNCTIONS, STARTS}
 use pkg.low.program.C_MODULE
-use pkg.low.stored.closed
 use pkg.low.wasm.{Names, write as write_wasm}
 use pkg.tir.body.INLINED
 use pkg.types.bytes_out.{BytesOut, bytes_out}
@@ -251,10 +250,7 @@ pub fn write(
     let mut native: Bodies? = if l.p.native: .Some(bodies(l.p.os_memory)) else: .None
     let mut code = code_of(l, &s, keeps, native.as_mut())?
     if s.start.is_some():
-        start := heap_start(&s.segments, s.memory.pages, l.p.memory64, l.p.native)
-        match &mut native:
-            .Some(native) => native.low(&start, &[])
-            .None => code.body(&start)
+        code.body(&heap_start(&s.segments, s.memory.pages, l.p.memory64))
 
     w.custom(&"hd.build", [1, if l.p.optimized: 1 else: 0])
     if l.p.threads && l.p.memory64 && !l.p.os_memory:
@@ -732,15 +728,9 @@ fn constant(out: &mut List[u8], v: u8, bits: u64) -> void:
             out.push(if k < 8: u8(bits >> (8 * k) & 0xFF) else: 0)
 
 ## The start function of a program on a shared heap: the first instance to run
-## it grows the heap and copies the static data there; a thread's leaves it. It is
-## in the low-level IR in a native build, and else in Wasm. LLVM's linker makes such
-## a function too (`__wasm_init_memory` of `lld/wasm/Writer.cpp`).
-pub fn heap_start(
-    segments: &List[(usize, usize)],
-    pages: u32,
-    memory64: bool,
-    native: bool,
-) -> List[u8]:
+## it grows the heap and copies the static data there; a thread's leaves it. LLVM's linker
+## makes such a function too (`__wasm_init_memory` of `lld/wasm/Writer.cpp`).
+pub fn heap_start(segments: &List[(usize, usize)], pages: u32, memory64: bool) -> List[u8]:
     let mut b = new_build(memory64)
     word := b.reference()
     ready := b.address(b.f.number(word, HEAP_READY))
@@ -755,8 +745,6 @@ pub fn heap_start(
     b.place(after)
     _ := b.f.add(.Return, .None, &[])
     b.settle()
-    if native:
-        return closed(&b.f, 0)
     let mut code = new_code("", [], [], memory64)
     write_wasm(&b.f, &Names {}, &mut code)
     [encode(&code.finish().main, false).bytes..., 0x0B]
@@ -867,7 +855,6 @@ fn allocation_kinds(w: &Numbers, previous: (&Session)?) -> List[u8]:
     out
 
 tests:
-    use pkg.low.stored.opened
     use std.testing.{assert, assert_equal}
 
     it("the first instance alone grows a shared heap and copies the static data there"):
@@ -875,17 +862,10 @@ tests:
         # Its locals; whether the word at 8 was 0, and is 1 now; an `if`; one more
         # page; 16 bytes at 16 and 8 at 56.
         assert_equal(
-            heap_start(&segments, 2, false, false),
+            heap_start(&segments, 2, false),
             [
                 0, 0x41, 8, 0x41, 0, 0x41, 1, 0xFE, 0x48, 2, 0, 0x45, 0x04, 0x40, 0x41, 1, 0x40, 0,
                 0xAC, 0x1A, 0x41, 16, 0x41, 0, 0x41, 16, 0xFC, 8, 0, 0, 0x41, 56, 0x41, 0, 0x41, 8,
                 0xFC, 8, 1, 0, 0x0B, 0x0B,
             ],
         )
-        for (pages, grows) in [(1u32, 0usize), (2, 1)]:
-            for memory64 in [false, true]:
-                let (f, stack) = opened(&heap_start(&segments, pages, memory64, true))
-                assert_equal((f.verify(), stack), (.None, 0))
-                assert_equal(f.op.iter().filter(fn(op): *(*op) == .Grow).count(), grows)
-                data := [for i in 0..f.op.len() if f.op[i] == .Data => f.imm[i]]
-                assert_equal(data, [16, 1 << 32 | 8])

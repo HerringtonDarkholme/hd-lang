@@ -173,10 +173,7 @@ pub(super) fn session(
         args: Vec::new(),
         program: String::new(),
     };
-    let engine = host::NativeEngine::new(host::EngineConfig {
-        linked: true,
-        ..host::EngineConfig::default()
-    })?;
+    let engine = host::NativeEngine::new(host::EngineConfig::default())?;
     let session = engine.session(&setup, host::HostIo::process(), records);
     let session = session.map_err(|error| match error {
         hd_run::StartError::Refused(message) | hd_run::StartError::Engine(message) => message,

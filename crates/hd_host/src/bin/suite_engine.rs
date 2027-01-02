@@ -246,10 +246,6 @@ fn setup() -> HostSetup {
 fn run(wasm: &[u8], header: &Header) -> Result<Ran, String> {
     given::give(&header.given, given);
     let failed = |why| format!("native: {why}");
-    let linked = |config| EngineConfig {
-        linked: true,
-        ..config
-    };
     if let Some(tests) = &header.tests {
         let kind = host_kind(
             !header.given.is_empty(),
@@ -257,7 +253,7 @@ fn run(wasm: &[u8], header: &Header) -> Result<Ran, String> {
         );
         run_cases(
             wasm,
-            linked(EngineConfig::default()),
+            EngineConfig::default(),
             kind,
             header.id,
             &cases(tests)?,
@@ -268,7 +264,7 @@ fn run(wasm: &[u8], header: &Header) -> Result<Ran, String> {
     if header.steps.is_empty() {
         // Compiled as `hd run` compiles it, without the epoch checks that a
         // scenario's deadline and a test's time limit need.
-        let config = linked(EngineConfig::run(None, false));
+        let config = EngineConfig::run(None, false);
         let ran = hd_host::run_captured(config, wasm, &setup());
         let ran = ran.map_err(failed)?;
         return Ok(Ran {
@@ -286,7 +282,7 @@ fn run(wasm: &[u8], header: &Header) -> Result<Ran, String> {
     };
     let steps: Option<Vec<Step>> = header.steps.iter().map(step).collect();
     let steps = steps.ok_or_else(|| format!("native has no such steps: {:?}", header.steps))?;
-    let config = linked(EngineConfig::default());
+    let config = EngineConfig::default();
     let ran = drive_steps(config, wasm, &setup(), &steps).map_err(failed)?;
     Ok(Ran {
         values: ran.values,

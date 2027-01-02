@@ -73,7 +73,7 @@ pub fn stage_key(metered: bool) -> Result<Hash128, String> {
     stage_engine(1, metered).map(|engine| salt(&engine.engine))
 }
 
-/// Compiles a release image, without the code cache.
+/// Compiles the image of `wasm`, a program that hd's link wrote, without the code cache.
 #[cfg(feature = "compiler")]
 pub fn precompile(wasm: &[u8], jobs: usize, epochs: bool) -> Result<Vec<u8>, String> {
     precompile_on(&engine(jobs, epochs)?, wasm)
@@ -128,16 +128,14 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
 }
 
 /// Compiles the image of hd's own program, which an ordinary run loads. hd's
-/// own link wrote the module `wasm` (`EngineConfig::linked`), so it may be one
-/// for the system's memory, whose functions are not in Wasm. Its code counts the
-/// instructions it runs when `metered` (`EngineConfig::metered`).
+/// own link wrote the module `wasm`. Its code counts the instructions it runs when
+/// `metered` (`EngineConfig::metered`).
 #[cfg(feature = "compiler")]
 pub fn precompile_program(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u8>, String> {
     let config = EngineConfig {
         compilation_jobs: jobs,
         epochs: false,
         profiler: false,
-        linked: true,
         metered,
         ..EngineConfig::default()
     };
@@ -236,7 +234,7 @@ unsafe fn load_on(
     let Some((engine, module)) = loaded else {
         let e = first.map_or_else(String::new, |e| format!("{e:#}"));
         return Err(format!(
-            "incompatible native module: {e}; rebuild with `hd build --release`, or build `--format wasm` for a portable module"
+            "incompatible native module: {e}; rebuild with `hd build --release`"
         ));
     };
     let package = NativeEngine::package_for_summary(&native.metadata, native.summary, &module)

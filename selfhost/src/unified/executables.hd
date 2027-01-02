@@ -17,7 +17,6 @@ use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.host_abi.sections.{IMPORTS, imports, pick, spans}
 use pkg.native.executable.{CLibrary, Config, Parts, appended, executable}
-use pkg.native.link.has_os_memory
 use pkg.types.wire.Reader
 use pkg.unified.blobs.BlobSlice
 use std.fs.{
@@ -148,7 +147,7 @@ impl Runtimes:
         needs: &Needs,
         config: &Config,
     ) -> Result[List[u8], string] $ FsRead + Launcher:
-        more := needs.provided || !config.libraries.is_empty() || !has_os_memory(&image)
+        more := needs.provided || !config.libraries.is_empty()
         name := if needs.network || (more && self.os != "windows"): RUNTIME else: OFFLINE
         path := self.find!(name)?
         # Only `HD_RUNTIME` can name the other one: say so now, not when it runs.

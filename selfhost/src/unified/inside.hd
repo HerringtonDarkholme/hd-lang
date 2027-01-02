@@ -630,11 +630,7 @@ impl Inside:
                     id.hash(root)
                     id.str(built.file)
                     id.u64(u64(at))
-                    module := Module {
-                        wasm: wasm.clone(),
-                        linked: true,
-                        program: .Some(id.finish()),
-                    }
+                    module := Module { wasm: wasm.clone(), program: .Some(id.finish()) }
                     w.u8(2)
                     self.image!(module, code == TIMED, .Own)?.write(&mut w)
             w.u8(if built.here: 1 else: 0)
@@ -720,12 +716,7 @@ impl Inside:
         match work.str():
             "repl" =>
                 desk := self.repl.ok_or(NO_SESSION)?
-                w.raw(
-                    &desk.guest!(
-                        &mut work,
-                        fn!(wasm): self.image!(Module { wasm, linked: true }, true, .Own)
-                    )?
-                )
+                w.raw(&desk.guest!(&mut work, fn!(wasm): self.image!(Module { wasm }, true, .Own))?)
             "durable" => self.durable!(&mut work, &mut w)?
             kind => return .Err("no guest asks anything in a job `$kind`")
         self.outer.compile!(w.bytes)
@@ -743,7 +734,7 @@ impl Inside:
             w.u8(0)
             w.u64(at)
         else:
-            module := Module { wasm: BlobSlice::from_list(r.blob()), linked: true }
+            module := Module { wasm: BlobSlice::from_list(r.blob()) }
             w.u8(2)
             self.image!(module, code == TIMED, .Own)?.write(w)
         w.raw(&r.rest())

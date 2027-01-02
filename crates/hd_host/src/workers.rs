@@ -3,8 +3,8 @@
 //!
 //! What a worker is sent and replies is hd's (`lib/std/workers_internal.hd`): the host
 //! starts the instance (`hd:rt` `worker`), which runs `hd.init`, then `hd.worker`, and
-//! has the two open files of their socket. Where hd does not make that socket, as for a
-//! program in Wasm memory, on Windows and in a run that the host records, each
+//! has the two open files of their socket. Where hd does not make that socket, as on
+//! Windows and in a run that the host records, each
 //! `Workers.send` has an instance of its own, which serves the one frame.
 //!
 //! Cost: one thread and one instance per start.
@@ -41,13 +41,10 @@ pub(crate) struct Spawn {
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) spawn: Option<Spawn>,
-    /// The shared heap of a program in Wasm memory that spawned a thread, or of a
-    /// thread: its instances run on one heap (`module.rt.thread.heap`).
-    pub(crate) heap: Option<hd_engine::SharedMemory>,
     /// The `.rodata` mapping of a program on the system's memory, with its
     /// writable static tail. Every thread instance attaches it.
     pub(crate) rodata: Option<Arc<hd_engine::MappedRodata>>,
-    /// Shared across native-pointer threads sharing the process address space;
+    /// Shared across the threads sharing the process address space;
     /// set once `thread_spawn` starts a native OS thread so host reads/writes
     /// switch to relaxed `AtomicU8` accesses.
     pub(crate) threaded: Arc<AtomicBool>,
@@ -235,16 +232,10 @@ fn thread_instance(spawn: &Spawn, state: State) -> Result<Started, String> {
         )?;
         crate::host::define(&mut linker, module, &mut defined)?;
     }
-    // Nothing for a program on the system's memory.
-    crate::engine::link_heap(&mut linker, &mut store, module)?;
     let instance = linker
         .instantiate(&mut store, module)
         .map_err(|e| format!("{e:#}"))?;
-    if instance.vmctx_ptr(&store).is_some() {
-        store.data_mut().attach_native(instance);
-    } else {
-        store.data_mut().memory = instance.get_memory(&mut store, "hd.x");
-    }
+    store.data_mut().attach(instance);
     let start = instance
         .get_func(&mut store, "hd.thread")
         .ok_or_else(|| "the module exports no `hd.thread`".to_owned())?;
@@ -260,13 +251,9 @@ pub(crate) fn start_thread(host: &Host, block: usize) -> bool {
     let Some(spawn) = host.workers.spawn.clone() else {
         return false;
     };
-    let native = host.is_native_memory();
-    if native {
-        host.workers.threaded.store(true, Ordering::Release);
-    }
+    host.workers.threaded.store(true, Ordering::Release);
     let state = State {
         spawn: Some(spawn.clone()),
-        heap: host.workers.heap.clone(),
         rodata: host.workers.rodata.clone(),
         threaded: Arc::clone(&host.workers.threaded),
         ends_with_thread: host.workers.ends_with_thread,
@@ -292,15 +279,7 @@ pub(crate) fn start_thread(host: &Host, block: usize) -> bool {
                 }
             };
             let _ = tx.send(true);
-            // An address crosses back as the bits of its class: an `i32`
-            // on Wasm32, an `i64` on Wasm64 and on the system's memory.
-            let wide = (start.ty(&store).params().next())
-                .is_some_and(|t| matches!(t, hd_engine::ValType::I64));
-            let at = if wide {
-                Val::I64((block as u64).cast_signed())
-            } else {
-                Val::I32(u32::try_from(block).unwrap_or_default().cast_signed())
-            };
+            let at = Val::I64((block as u64).cast_signed());
             let call = |store: &mut hd_engine::Store<_>, stopped: i32| {
                 start.call(store, &[at, Val::I32(stopped)], &mut [])
             };
@@ -308,12 +287,10 @@ pub(crate) fn start_thread(host: &Host, block: usize) -> bool {
                 end_with_thread(&mut store, held, &error);
                 // ruled out: a trap here leaves its waiters as they were.
                 let _ = call(&mut store, 2);
-                if native {
-                    // The state word is the fifth of the block
-                    // (`thread_start` in `selfhost/src/emit/rt/entry.hd`).
-                    let state = block + 4 * size_of::<u64>();
-                    let _ = hd_engine::os_notify(state as *const AtomicU32);
-                }
+                // The state word is the fifth of the block
+                // (`thread_start` in `selfhost/src/emit/rt/entry.hd`).
+                let state = block + 4 * size_of::<u64>();
+                let _ = hd_engine::os_notify(state as *const AtomicU32);
             }
             if spawn.engine.counts() {
                 crate::engine::count_fuel(&mut store);
@@ -423,7 +400,7 @@ fn watch_by(
     Ok(Suspension::new(call, |(), _| Ok(Vec::new())))
 }
 
-/// [`watch_by`] for the word at `address` of the system's memory.
+/// [`watch_by`] for the word at `address`.
 ///
 /// # Safety
 /// `address` must point to a live, 4-byte-aligned [`AtomicU32`] that remains
@@ -443,23 +420,6 @@ pub unsafe fn watch_native(address: usize, seen: u32) -> std::io::Result<Suspens
         },
         move || {
             let _ = hd_engine::os_notify(address as *const AtomicU32);
-        },
-    )
-}
-
-/// [`watch_by`] for the word at `address` of `heap`.
-pub fn watch(
-    heap: hd_engine::SharedMemory,
-    address: u64,
-    seen: u32,
-) -> std::io::Result<Suspension> {
-    let waits = heap.clone();
-    watch_by(
-        move || {
-            let _ = waits.atomic_wait32(address, seen, None);
-        },
-        move || {
-            let _ = heap.atomic_notify(address, u32::MAX);
         },
     )
 }

@@ -1,14 +1,10 @@
-//! Compact, cache-line-aligned VM context (`VmCtx`) for native-pointer
-//! instances.
-//!
-//! Unlike linear-memory Wasm instances (which reserve `BELOW = 2 GiB` below an
-//! 8 GiB or 262 GiB `Heap`), a native-pointer instance allocates only a small
-//! buffer (~17 KiB + 16 bytes per global/table/import slot) rooted directly in
-//! `r15` (x86-64) or `x28` (ARM64) at fixed positive offsets:
+//! What compiled code finds by one register, `r15` on x86-64 and `x28` on ARM64: a
+//! small buffer (some 17 KiB and 16 bytes for each global, table and import) whose
+//! parts are at fixed offsets:
 //!
 //! ```text
 //! vmctx + 0     ACTIVATION   (*mut Activation)
-//! vmctx + 8     HOST_CALL    (call_host_native fn ptr)
+//! vmctx + 8     HOST_CALL    (call_host fn ptr)
 //! vmctx + 16    EPOCH        (*const AtomicU64)
 //! vmctx + 24    DEADLINE     (u64)
 //! vmctx + 32    RAN          (u64, fuel counter)
@@ -17,8 +13,6 @@
 //! vmctx + 56    RODATA_BASE  (*const u8, read-only .rodata base)
 //! vmctx + 64    COPY         (memmove wrapper)
 //! vmctx + 72    FILL         (memset wrapper)
-//! vmctx + 80    INSTANCE_ID  (u64, instance index in store)
-//! vmctx + 88    RECORDS      (*mut u64, profile counters or 0)
 //! vmctx + 1024  RESULTS      (16 KiB multi-value spill area)
 //! vmctx + 17408 SLOTS        (globals, tables, imported functions: 16 B each)
 //! vmctx + n     ENTRIES      (the functions that typed code calls by number:
@@ -28,10 +22,9 @@
 //!
 //! A module that imports another's table, as each later input of a REPL session
 //! does, shares that one's context, so that a call between the two is one of
-//! the module's own. Its part holds its instance's number, its records and its
-//! `.rodata` base, then its slots, at an offset that its code holds
-//! (`layout::end`). Only a module whose table others can have gets a context with
-//! the addresses for that, of which just the parts in use have memory.
+//! the module's own. Its part holds its `.rodata` base, then its slots, at an offset
+//! that its code holds ([`beside`]). Only a module whose table others can have gets a
+//! context with the addresses for that, of which just the parts in use have memory.
 //!
 //! Prior art: V8's `IsolateData` (rooted in `kRootRegister`) and Wasmtime's
 //! `VMContext` (compact per-instance buffer with known positive offsets).
@@ -41,8 +34,8 @@
 
 use std::alloc::{Layout as AllocLayout, alloc_zeroed, dealloc};
 use std::ptr::NonNull;
+use std::sync::atomic::{AtomicI64, Ordering};
 
-use crate::layout::{BESIDE_CONTEXT, CONTEXT};
 use crate::os::Map;
 use crate::{Error, OutOfMemory, Result};
 
@@ -57,34 +50,52 @@ pub const REPLY_LEN: usize = 48;
 pub const RODATA_BASE: usize = 56;
 pub const COPY: usize = 64;
 pub const FILL: usize = 72;
-pub const INSTANCE_ID: usize = 80;
-pub const RECORDS: usize = 88;
 pub const RESULTS: usize = 1024;
-pub const RESULTS_SIZE: usize = crate::layout::RESULTS_SIZE.cast_unsigned() as usize;
+/// The bytes for the results of a function that no register holds: Wasm allows one
+/// 1,000.
+pub const RESULTS_SIZE: usize = 16 << 10;
 /// First byte offset for per-module globals, tables, and imported functions.
 pub const SLOTS_OFFSET: usize = RESULTS + RESULTS_SIZE;
 /// Stride in bytes of each per-module slot (16 bytes for `v128` / pair alignment).
 pub const SLOT_STRIDE: usize = 16;
 /// The bytes of a function that typed code calls by number.
-pub const TYPED_ENTRY: usize = crate::layout::TYPED_ENTRY.cast_unsigned() as usize;
+pub const TYPED_ENTRY: usize = 8;
 /// What the place of the first of those is a multiple of.
 pub const ENTRIES_ALIGN: usize = 4096;
 /// Cache-line alignment of the `VmCtx` allocation.
 pub const ALIGN: usize = 64;
 
+/// The number that code calls the host by, as if it were a function, where the
+/// engine's epoch passed the store's deadline. Those of host functions are below.
+pub const GO_ON: u64 = 1 << 32;
+
+/// Where in a context the parts of the modules that share it start, which is past
+/// that of any program, and how long one that they may share is.
+const BESIDE: i64 = 256 << 20;
+const ROOM: i64 = 2 << 30;
+
+/// Where the next module goes that shares another's context. Two modules of a
+/// process never share a place, so any two can be in one store.
+static NEXT: AtomicI64 = AtomicI64::new(BESIDE);
+
+/// The place of a module with so many globals, tables and imported functions,
+/// `slots`, that shares another's context.
+#[must_use]
+pub fn beside(slots: usize) -> Option<i64> {
+    let size = i64::try_from(slots).ok()?.checked_add(1)?;
+    let size = size.checked_mul(SLOT_STRIDE.cast_signed() as i64)?;
+    let size = Some(size).filter(|&size| size < ROOM)?;
+    let start = NEXT.fetch_add(size, Ordering::Relaxed);
+    (start + size <= ROOM).then_some(start)
+}
+
+/// Whether this process gave out the place `from`. Code for one that another did
+/// does not run here.
+pub(crate) fn is_given(from: i64) -> bool {
+    (BESIDE..NEXT.load(Ordering::Relaxed)).contains(&from)
+}
+
 const _: () = {
-    use crate::layout;
-    assert!(ACTIVATION == (layout::ACTIVATION - layout::STORE).cast_unsigned() as usize);
-    assert!(HOST_CALL == (layout::HOST_CALL - layout::STORE).cast_unsigned() as usize);
-    assert!(EPOCH == (layout::EPOCH - layout::STORE).cast_unsigned() as usize);
-    assert!(DEADLINE == (layout::DEADLINE - layout::STORE).cast_unsigned() as usize);
-    assert!(RAN == (layout::RAN - layout::STORE).cast_unsigned() as usize);
-    assert!(REPLY_PTR == (layout::REPLY_PTR - layout::STORE).cast_unsigned() as usize);
-    assert!(REPLY_LEN == (layout::REPLY_LEN - layout::STORE).cast_unsigned() as usize);
-    assert!(RODATA_BASE == (layout::RODATA_BASE - layout::STORE).cast_unsigned() as usize);
-    assert!(COPY == (layout::COPY - layout::STORE).cast_unsigned() as usize);
-    assert!(FILL == (layout::FILL - layout::STORE).cast_unsigned() as usize);
-    assert!(RESULTS == (layout::RESULTS - layout::STORE).cast_unsigned() as usize);
     assert!(SLOTS_OFFSET.is_multiple_of(SLOT_STRIDE));
     assert!(SLOTS_OFFSET.is_multiple_of(ALIGN));
 };
@@ -95,9 +106,7 @@ const _: () = {
 pub struct VmCtxLayout {
     /// Where the module's part starts in another's context, or 0 in its own.
     pub from: usize,
-    /// The places of the instance's number, its records and its `.rodata`.
-    pub instance: usize,
-    pub records: usize,
+    /// The place of the address of its `.rodata`.
     pub rodata: usize,
     pub globals_offset: usize,
     pub globals_count: usize,
@@ -128,17 +137,15 @@ impl VmCtxLayout {
         typed: Option<usize>,
     ) -> Option<VmCtxLayout> {
         let own = VmCtxLayout {
-            instance: INSTANCE_ID,
-            records: RECORDS,
             rodata: RODATA_BASE,
             ..VmCtxLayout::default()
         };
         let layout = own.with_slots(SLOTS_OFFSET, globals, tables, imported_funcs, typed)?;
-        (layout.total_size <= BESIDE_CONTEXT.cast_unsigned() as usize).then_some(layout)
+        (layout.total_size <= BESIDE.cast_unsigned() as usize).then_some(layout)
     }
 
     /// The layout of a module with the given counts that shares another's
-    /// context, where its part starts at `from` (`layout::end`).
+    /// context, where its part starts at `from` ([`beside`]).
     ///
     /// Cost: O(1).
     #[must_use]
@@ -150,18 +157,10 @@ impl VmCtxLayout {
     ) -> Option<VmCtxLayout> {
         let own = VmCtxLayout {
             from,
-            instance: from,
-            records: from + 8,
-            rodata: from + SLOT_STRIDE,
+            rodata: from,
             ..VmCtxLayout::default()
         };
-        own.with_slots(
-            from + 2 * SLOT_STRIDE,
-            globals,
-            tables,
-            imported_funcs,
-            None,
-        )
+        own.with_slots(from + SLOT_STRIDE, globals, tables, imported_funcs, None)
     }
 
     fn with_slots(
@@ -265,7 +264,7 @@ impl VmCtx {
     ///
     /// Cost: O(size), and addresses alone for the room.
     pub fn with_room(size: usize) -> Result<VmCtx> {
-        let room = CONTEXT.cast_unsigned() as usize;
+        let room = ROOM.cast_unsigned() as usize;
         let layout = AllocLayout::from_size_align(room, ALIGN)
             .map_err(|_| Error::msg("invalid VmCtx layout"))?;
         let map = Map::reserve(room)?;
@@ -389,8 +388,6 @@ mod tests {
             RODATA_BASE,
             COPY,
             FILL,
-            INSTANCE_ID,
-            RECORDS,
             RESULTS,
             layout.global_offset(0),
             layout.table_offset(0),
@@ -408,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn native_module_instantiation_allocates_zero_heaps() -> Result<()> {
+    fn an_instance_has_its_static_data_with_the_addresses_in_it() -> Result<()> {
         let engine = Engine::default();
         let mut bytes = vec![0u8; 32];
         bytes[0..8].copy_from_slice(b"hdnative");
@@ -445,13 +442,11 @@ mod tests {
         let mut store = Store::new(&engine, ());
         let instance = Instance::new(&mut store, &module, &[])?;
 
-        // Zero linear-memory Heaps / BELOW reservations were created!
-        assert_eq!(store.0.core.heaps.len(), 0);
         assert_eq!(store.0.core.vmctxs.len(), 1);
         assert!(store.0.core.vmctxs[0].len() < 64 << 10);
 
-        let vmctx_ptr = instance.vmctx_ptr(&store).expect("native vmctx");
-        let rodata_base = instance.rodata_base(&store).expect("native rodata");
+        let vmctx_ptr = instance.vmctx_ptr(&store);
+        let rodata_base = instance.rodata_base(&store);
         assert!(!vmctx_ptr.is_null());
         assert!(!rodata_base.is_null());
         assert_eq!(store.0.core.vmctxs[0].get(RODATA_BASE), rodata_base as u64);
