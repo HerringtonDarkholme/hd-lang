@@ -23,6 +23,7 @@ use pkg.tir.count.{AT_OPERATION, PART_DYNAMIC_RECEIVER}
 use pkg.tir.tag
 use pkg.types.intern.NONE
 use pkg.types.pool
+use std.cmp.max
 
 ## What a call reaches: a function, or one that suspends; a method through a trait
 ## value; an intrinsic at its type arguments; an operation of a primitive type,
@@ -136,8 +137,9 @@ fn called(
     if !l.is_block(ret)?:
         tys := l.tys(ret)?
         vs := call(l, &to, &tys, args)
-        if !vs.is_empty() && l.b.tail_calls.binary_search(&i).is_ok():
-            l.note(usize(vs[0]), TAIL)
+        if l.b.tail_calls.binary_search(&i).is_ok():
+            # The call is one instruction, and each result past the first another.
+            l.note(l.f.op.len() - max(vs.len(), 1), TAIL)
         l.vals[i] = vs
         return .Ok(())
     at := match room:

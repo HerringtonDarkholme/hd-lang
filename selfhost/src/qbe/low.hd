@@ -69,9 +69,6 @@ struct Body['a]:
     wide: bool
     # Whether the module uses direct 64-bit native OS pointers (`hdp2`).
     os_memory: bool
-    # Whether the body has any `Op.Slot` (prevents tail calls from popping a
-    # frame that holds a live stack slot).
-    has_slots: bool
     # What the names are that it has numbers for, and the location of the first.
     names: List[Name]
     first: u32
@@ -202,13 +199,11 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
     os_memory := f.env.module.os_memory
     wide := os_memory || f.env.module.memories.first().unwrap_or(false)
     code := restored(&f.r.bytes, f.r.at)
-    has_slots := code.op.contains(&Op.Slot)
     inside := places(&code, wide)
     let mut b = Body {
         f: &code,
         wide,
         os_memory,
-        has_slots,
         names: read_names(&mut *f, names),
         first: f.shift,
         stack,
@@ -226,7 +221,7 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
         size_arg: .Const(0),
         place: .Const(0),
     }
-    if has_slots && !os_memory:
+    if !os_memory && code.has_slot():
         b.open(&mut *f)
     for k in 0..code.blocks.len():
         # Block 0 goes on from what is before the body.
@@ -354,6 +349,15 @@ impl['a] Body['a]:
         self.set_global(f, top, new)
         self.start = if self.wide: new else: f.one(q.I64, ops.EXTUW, new)
         self.frame = f.two(q.I64, ops.ADD, f.heap, self.start)
+
+    # Whether call `i` may be a jump, for which they are given back: none of what it
+    # gets is among them (`pkg.low.tail`), and nothing reads them after it.
+    fn jumps(&self, f: &mut Func, i: usize) -> bool:
+        if self.f.known[i] & TAIL == 0:
+            return false
+        if self.size != NO_VALUE:
+            self.close(f)
+        true
 
     # Gives them back.
     fn close(&self, f: &mut Func) -> void:
@@ -588,7 +592,7 @@ impl['a] Body['a]:
                 height := f.stack.len() - count
                 # A panic's or cold call stays a call, not its body.
                 stops := code.op[i + 1] == .Stop || code.known[i] & COLD != 0
-                last := code.known[i] & TAIL != 0 && !self.has_slots
+                last := self.jumps(f, i)
                 call(f, self.function(imm), last, stops)?
                 self.take(f, height)
             .CallValue =>
@@ -597,7 +601,7 @@ impl['a] Body['a]:
                 f.at = self.first + u32(imm)
                 self.push(f, from + 1, to)
                 height := f.stack.len() - (count - 1)
-                last := code.known[i] & TAIL != 0 && !self.has_slots
+                last := self.jumps(f, i)
                 call_value(f, a, f.env.module.types[of], last)
                 self.take(f, height)
             .Poll =>

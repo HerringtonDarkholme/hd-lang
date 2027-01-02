@@ -41,7 +41,7 @@
     i64.const 0
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i64]"
+    return_call $"println[i64]"
   )
   (func $"impl Shape.radius" (param $self i32) (result i64)
     ;; 26 |             .Circle(r) => r

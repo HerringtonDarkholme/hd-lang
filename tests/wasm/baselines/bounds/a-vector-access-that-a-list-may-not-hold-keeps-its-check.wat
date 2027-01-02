@@ -543,12 +543,11 @@
     call $"impl[T] Drop for Buffer[T].drop[List[u32]]"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[u32]"
-    ;; 72 |     items := [for i in 0..22 => u32(i)]
     local.get $t0
     i32.const 184
     i32.add
     global.set $stack
+    return_call $"println[u32]"
   )
   (func $from_any (param $items i32) (param $from i32) (result i32) (local $total i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 14 |     while items.len() - at >= 4:

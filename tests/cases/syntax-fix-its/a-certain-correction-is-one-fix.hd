@@ -4,8 +4,6 @@
 # characters before and inside the edits, which are in UTF-8 bytes.
 use std.fs.{read_text!, FsRead}
 
-const LIMIT: i32 = 10
-
 pub struct Value: pass
 
 enum Cell[T]:
@@ -13,6 +11,10 @@ enum Cell[T]:
     Empty
 
 fn thirteenth(pair: (i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32, i32)) -> i32: pair.12
+
+fn limit() -> i32:
+    const LIMIT: i32 = 10
+    LIMIT
 
 fn empty() -> Map[string, i32]: {:}
 

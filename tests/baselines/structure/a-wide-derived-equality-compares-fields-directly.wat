@@ -79,12 +79,11 @@
     call $"derive Eq for Row.eq"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[bool]"
-    ;; 15 |     row := Row { a: 1, b: 2, c: 3, d: 4, e: 5 }
     local.get $t0
     i32.const 96
     i32.add
     global.set $stack
+    return_call $"println[bool]"
   )
   (func $"derive Eq for Row.eq" (param $self i32) (param $other i32) (result i32)
     ;; (no span)

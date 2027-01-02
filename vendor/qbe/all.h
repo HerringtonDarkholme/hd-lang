@@ -1118,7 +1118,6 @@ void unsignedfp(Fn *);
 void sinkvalues(Fn *);
 Ins *tailcall(Blk *);
 Ins *lastcall(Blk *);
-int hasalloc(Fn *);
 
 /* ifopt.c */
 int ifconvert(Fn *fn);

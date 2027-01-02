@@ -207,12 +207,11 @@
     end
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
-    ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
+    return_call $"println[i32]"
   )
   (func $kept (param $xs i32) (result i32)
     ;; 14 |     n := xs[1].n

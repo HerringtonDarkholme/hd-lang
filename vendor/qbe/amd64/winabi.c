@@ -793,7 +793,7 @@ static RegisterUsage lower_func_parameters(Fn* func) {
   }
 
   func->inargs =
-      hasalloc(func) ? -1 : (int)(4 * (slot_offset - SHADOW_SPACE_SIZE / 4 - 4));
+      func->vararg ? -1 : (int)(4 * (slot_offset - SHADOW_SPACE_SIZE / 4 - 4));
 
   // If there was an `env`, it was passed in RAX, so copy it into the env ref.
   if (!req(R, env)) {

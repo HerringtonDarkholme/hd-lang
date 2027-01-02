@@ -51,7 +51,7 @@
     i64.trunc_sat_f64_s
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i64]"
+    return_call $"println[i64]"
   )
   (func $make (param $x f64) (result i32) (local $t0 i32)
     ;; 14 |     box(P3 { a: x, b: x + 1.0, c: x + 2.0 })
@@ -214,7 +214,7 @@
     i64.trunc_sat_f64_s
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i64]"
+    return_call $"println[i64]"
   )
   (func $make (param $x f64) (result i32) (local $t0 i32)
     ;; 14 |     box(P3 { a: x, b: x + 1.0, c: x + 2.0 })

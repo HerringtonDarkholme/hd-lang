@@ -46,7 +46,7 @@ b3:
   # 21 |     println(i64(total))
   %14 = get.f64 $total
   %15 = int_of_s.i64.f64 %14
-  call println[i64](%15, $provider0, $provider0.vtable)
+  call println[i64](%15, $provider0, $provider0.vtable) !tail
   # 17 |     let total = 0.0
   return
 function make(f64 $x) -> i32

@@ -3055,41 +3055,30 @@ frame, so a panic's backtrace stays whole.
   release build, `int_wrapping_add` in any), each the value's only use,
   with only reads of locals and non-trapping integer operations between
   (rule 5).
-- **Emission** flags the call's last `Ins::Call` or `Ins::CallIndirect`
-  (`Site::tail`), of an instance or through the table, and clears every
-  flag of a body whose frame holds a closure image, a drive buffer or
-  locals kept in memory, which a call may read by address; a wide call
-  (§23.29), whose arguments or results are in the frame, loses its
-  flag. A trait-object slot's adapter (`Helper::DynSlot`) flags its call
-  of the method in an optimized build.
-- **The link's last step** (`opt::tail`, after the final `opt::blocks`)
-  decides, as LLVM's `isInTailCallPosition` and Cranelift's
-  `return_call` lowering do: a flagged call jumps where only `end`s, an
-  `else` to its `end`, `br` to a block's end, results kept in locals and
-  read back, restores of `Global::Stack`, `return` and the body's end
-  follow it, and the callee's results are the caller's. The restores move
-  before the jump; the code after it, which nothing reaches, goes. Every
-  other flag clears. Running last, every earlier pass sees a plain call;
-  Binaryen instead keeps `return_call` through its passes as a call that
-  ends its block. Cost: two linear passes per body with a flag.
-- **Loops** (`loop_back` of `opt::tail`, before the jumps): a
-  flagged call of the function itself, followed by a run of adds and
-  settled values (`local.get`, constants, integer arithmetic that cannot
-  trap) and then a way out, becomes a jump to a `loop` around the body:
-  tail recursion elimination with an accumulator, as LLVM's
-  `TailRecursionElimination` (`accumulator.tr`) and Pion's `pir_tco`
-  (`__tco_acc`) do. The run computes, before the parameters change, the
-  sum it would add to the result; the jump adds it to a fresh
-  accumulator, sets the parameters, hoists the way out's restores and
-  branches back. Every `return` and the body's end then add the
-  accumulator, so another flagged call there stays a call. Each turn
-  starts by zeroing the locals the body may read before it sets them,
-  as the function's entry did. A tree sum (`check(left) +
-  check(right)`, `fib`) keeps the first call and loops the second.
-  Wasm's `i32.add` and `i64.add` wrap, so the reassociation keeps every
-  result, and nothing that runs can trap. Where LLVM rewrites in its IR,
-  hd marks in TIR and rewrites the final Wasm, so the run's code and the
-  frame's restores are final.
+- **Lowering** keeps the mark (`TAIL` of `pkg.low.func`) where the function
+  returns at once what the call gives, and nothing that runs after it is
+  read (`pkg.low.tail`), as LLVM's `isInTailCallPosition` decides. The
+  runtime's functions say so themselves (`Rt.last`).
+- **The frame goes before the jump.** IR rule 2 speaks of the program's
+  locals. Lowering has slots of its own too, where a value lies that is
+  passed by address, so `pkg.low.tail` follows each slot's address through
+  arithmetic and variables to the operands of the marked calls, and a call
+  that it reaches loses its mark. A function that stores such an address
+  loses them all, as what it reads may be one then. This is LLVM's
+  `AllocaDerivedValueTracker`. A backend gives the frame back right before
+  a marked call, and never asks again: `pkg.low.wasm` restores the stack
+  pointer between the arguments and the `return_call`, and QBE makes the
+  epilogue before its jump. Cost: one visit per use of a slot's address.
+  A wide call (§23.29) has its arguments in the frame and stays a call.
+- **Loops** (`looped` of `pkg.low.tail`): a marked call of the function
+  itself becomes a jump to its start: tail recursion elimination with an
+  accumulator, as LLVM's `TailRecursionElimination` (`accumulator.tr`) and
+  Pion's `pir_tco` (`__tco_acc`) do. What the way out adds to the result
+  goes into a sum before the parameters change, and every other return
+  adds the sum, so another marked call there stays a call. A tree sum
+  (`check(left) + check(right)`, `fib`) keeps the first call and loops the
+  second. Adds wrap, so the new order keeps every result, and nothing that
+  runs can trap.
 - **Engines**: V8 jumps. On `native` QBE makes the jump (`Jtail` in
   `vendor/qbe`, LLVM's sibling calls); a call with more arguments on the
   stack than its caller has stays a call, as making room would move the

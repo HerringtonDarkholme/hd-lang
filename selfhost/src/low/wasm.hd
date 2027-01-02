@@ -734,6 +734,10 @@ impl['a] Writer['a]:
             .Some(.GlobalGet(id)) => self.out.push(.Ins(.GlobalSet(id)))
             _ => panic("the program's stack is a variable")
 
+    # Whether call `i` is a jump that they go back before.
+    fn gives_back(&self, i: usize) -> bool:
+        self.size > 0 && self.f.known[i] & (TAIL | COLD) == TAIL
+
     # Gives them back.
     fn leave(&mut self) -> void:
         self.out.push(.Get(self.frame))
@@ -800,9 +804,11 @@ impl['a] Writer['a]:
     fn code(&mut self, b: u32, follow: u32) -> void:
         f := self.f
         last := f.block_end(usize(b)) - 1
+        let gone = false
         for i in usize(f.blocks[usize(b)])..last:
             if self.all[i].live:
                 self.one(i)
+                gone = gone || self.gives_back(i)
         let (yes, no) = self.next[usize(b)]
         match f.op[last]:
             .Jump => self.go(b, yes, follow)
@@ -810,7 +816,7 @@ impl['a] Writer['a]:
             .Stop => self.plain(op.UNREACHABLE)
             .Return =>
                 self.run(last)
-                if self.size > 0:
+                if self.size > 0 && !gone:
                     self.leave()
                 if !f.results.is_empty() || follow != END:
                     self.plain(op.RETURN)
@@ -1315,6 +1321,9 @@ impl['a] Writer['a]:
         if f.known[i] & COLD != 0:
             self.out.push(.Cold(u32(i)))
             return
+        # What the call gets is not in the function's bytes (`pkg.low.tail`).
+        if self.gives_back(i):
+            self.leave()
         if self.names.notes.contains_key(&u32(f.imm[i])):
             self.out.push(.Noted(u32(i)))
             return
@@ -1388,7 +1397,7 @@ impl['a] Writer['a]:
 
     # What call `i` is.
     fn called(&self, i: usize) -> List[Ins]:
-        tail := self.f.known[i] & TAIL != 0 && self.size == 0
+        tail := self.f.known[i] & TAIL != 0
         [for ins in self.names.of(self.f.imm[i]) => match ins:
             .Call(to, site) if tail => .Call(to, Site { at: site.at, tail })
             .CallIndirect(of, site) if tail => .CallIndirect(of, Site { at: site.at, tail })
@@ -1660,14 +1669,15 @@ tests:
             "V128Const 3 4; set 1; get 0; get 1; get 1; I8x16Shuffle 4 3; SimdMem 11 0 4 0; get 0",
         )
 
-    it("a function with bytes of its own gives them back after its last call"):
-        given := "get 1; call 0; get 1; i32 8; I32Add; global.set 0"
+    it("a function with bytes of its own gives them back before it jumps"):
+        given := "I32Load 0 2 0; get 1; i32 8; I32Add; global.set 0; call 0 tail"
         for (own, wanted) in [(false, "get 0; call 0 tail"), (true, given)]:
             let mut b = building(1)
-            at := if own: b.room(8) else: b.param(0)
+            at := if own: b.load(.I32, b.room(8), 0) else: b.param(0)
             results := b.call(.Helper(.Alloc), &[at], &[.I32])
             b.last(&results)
-            assert(code_of(b).ends_with(wanted), wanted)
+            code := code_of(b)
+            assert(code.ends_with(wanted), code)
 
     it("the exchange buffer is a memory with addresses of 32 bits, whatever the heap has"):
         for memory64 in [false, true]:

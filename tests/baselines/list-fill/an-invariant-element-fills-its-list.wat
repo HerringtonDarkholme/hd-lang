@@ -627,12 +627,11 @@
     i32.add
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
-    ;; 51 |     s := "hd" + "!"
     local.get $t0
     i32.const 24
     i32.add
     global.set $stack
+    return_call $"println[usize]"
   )
   (func $shades (param $n i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $jumps i64)
     ;; 45 |     [for _ in 0..n => .Named(s)]

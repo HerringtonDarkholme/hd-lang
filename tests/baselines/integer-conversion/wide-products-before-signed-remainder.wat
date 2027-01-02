@@ -26,7 +26,7 @@
     call $square
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $square (param $x i64) (param $d i32) (result i32)
     ;; 13 |     i32(x * x) % d

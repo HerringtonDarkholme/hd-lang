@@ -250,12 +250,11 @@
     call $"impl[T] Drop for Buffer[T].drop[List[*Cell]]"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[bool]"
-    ;; 30 |     a := box(Cell { alive: true, name: "a" })
     local.get $t0
     i32.const 48
     i32.add
     global.set $stack
+    return_call $"println[bool]"
   )
   (func $flag_at (param $cells i32) (param $x i32) (param $y i32) (result i32)
     ;; 27 |     cells[y][x].alive

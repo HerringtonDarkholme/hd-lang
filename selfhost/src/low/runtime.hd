@@ -16,6 +16,7 @@ use pkg.low.build.{Build, new_build}
 use pkg.low.counted.Counts
 use pkg.low.func.{COLD, Func, Op, SELDOM, TAIL, Ty}
 use pkg.low.stored.closed
+use pkg.low.tail
 use pkg.low.variant.{class_of, class_ty}
 use pkg.low.wide
 use pkg.low.wasm.{Names, Note, write}
@@ -94,6 +95,7 @@ impl Rt:
     ## Cost: O(instructions).
     pub fn finish(self) -> Unit:
         let mut b = self.ended()
+        tail.keep(&mut b.f)
         if b.program.native && wide.needed(&b.f):
             b.f = wide.run(&b.f, b.reference(), b.program.os_memory)
         slots := b.f.has_slot() && !b.program.os_memory

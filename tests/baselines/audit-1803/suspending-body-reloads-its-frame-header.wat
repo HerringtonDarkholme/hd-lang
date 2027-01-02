@@ -503,6 +503,6 @@
     i32.const 4
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[string]"
+    return_call $"println[string]"
   )
 )

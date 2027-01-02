@@ -267,7 +267,7 @@
     call $middle'1
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $middle'2 (param $callback i32) (result i32) (local $t0 i32)
     ;; 12 |     work := fn() -> i32:
@@ -559,7 +559,7 @@
     call $middle'1
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $middle'2 (param $callback i32) (result i32) (local $t0 i32)
     ;; 12 |     work := fn() -> i32:

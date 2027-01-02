@@ -216,12 +216,11 @@
     call $"impl[T] Drop for Buffer[T].drop[usize]"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
-    ;; 20 |     let xs = [1.5, -2.5]
     local.get $t0
     i32.const 48
     i32.add
     global.set $stack
+    return_call $"println[usize]"
   )
   (func $total (param $xs i32) (result f64) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $s f64)
     ;; 9 |     for i in 0..xs.len():

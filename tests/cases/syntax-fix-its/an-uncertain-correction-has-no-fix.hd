@@ -35,7 +35,7 @@ fn f(): [...copy(value)]
 
 fn f(): [...value.]
 
-# A `const`, an `as` or variant type arguments in a form the legacy fixes do not cover.
+# A `const` without a value, and an `as` or variant type arguments in a form that no fix covers.
 const LIMIT: i32
 
 const LIMIT: i32 =

@@ -3167,7 +3167,8 @@ sinkvalues(Fn *fn)
  * its imm) and b returns its results as they are; else 0.  The target's
  * lowering of calls makes a jump of it, and of b's end a Jtail, where the
  * arguments that go on the stack have room in the place of the function's
- * own: a sibling call, as in LLVM. */
+ * own: a sibling call, as in LLVM.  The IL asks only where no argument is an
+ * address of the function's own memory, which goes with its frame. */
 Ins *
 tailcall(Blk *b)
 {
@@ -3209,22 +3210,6 @@ lastcall(Blk *b)
 	for (i=&b->ins[b->nins]; i>b->ins;)
 		if ((--i)->op == Ocall)
 			return i;
-	return 0;
-}
-
-/* whether fn has memory in its frame, which a call may have the address of */
-int
-hasalloc(Fn *fn)
-{
-	Blk *b;
-	Ins *i;
-
-	if (fn->vararg)
-		return 1;
-	for (b=fn->start; b; b=b->link)
-		for (i=b->ins; i<&b->ins[b->nins]; i++)
-			if (isalloc(i->op) || i->op == Osalloc)
-				return 1;
 	return 0;
 }
 

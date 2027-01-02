@@ -87,16 +87,19 @@
   )
   (func $countdown (param $n i64)
     ;; 17 |     if n > 0:
-    local.get $n
-    i64.const 0
-    i64.gt_s
-    if
-    ;; 18 |         countdown(n - 1)
+    loop
       local.get $n
-      i64.const 1
-      i64.sub
-      call $countdown
+      i64.const 0
+      i64.gt_s
+      if
+    ;; 18 |         countdown(n - 1)
+        local.get $n
+        i64.const 1
+        i64.sub
+        local.set $n
+        br 1
     ;; 17 |     if n > 0:
+      end
     end
   )
   (func $odd (param $n i64) (result i32)
