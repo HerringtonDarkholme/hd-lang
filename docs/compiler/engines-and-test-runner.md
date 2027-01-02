@@ -65,17 +65,17 @@ give it. `hd_host::EngineConfig` holds these settings.
   Source/manifest/toolchain and engine compatibility keys determine reuse;
   no accumulated cache-directory scan or native-image hash is needed for a
   direct run. Installed commands keep an artifact hash check.
-- **Per-function machine code** (`hd_host::code_cache`), kept as
+- **Per-function machine code** (`selfhost/src/native`), kept as
   `clpack` entries of the compiled cache. The key is a hash of QBE's input for
-  the function (`hd_engine/src/compile/units.rs`), which abstracts direct call
+  the function (`selfhost/src/native/unit.hd`), which abstracts direct call
   targets but not global indices, type immediates or constants, so emitted
   bodies hold no program-wide dense number besides call targets
   ([Numbering](lowering-catalog.md#numbering)).
 - **One pack per program.** The engine asks for one function at a time, so a
   `clpack` holds every function of one program, keyed by what names the
   program over its edits and by `Engine::precompile_compatibility_hash` (target,
-  settings, and the sources of QBE, the engine and the stage that makes QBE's
-  input). `hd run` names it by its sources' root, entry, profile and pipeline,
+  settings, and the sources of QBE, the engine and the program that makes
+  images). `hd run` names it by its sources' root, entry, profile and pipeline,
   `hd FILE.wasm` by the file's path, and `hd test` by package directory, program
   path and chunk index, so a different chunk order can cost hits. The name says
   only where to look. Each function inside is found by its own key, so a wrong
@@ -86,7 +86,7 @@ give it. `hd_host::EngineConfig` holds these settings.
   checks, translates nor compiles it. The in-process module cache compares the
   complete Wasm bytes.
 - **Of an edited module, only what changed is translated**
-  (`hd_engine/src/compile/kept.rs`). QBE's input for a function is made of its
+  (`selfhost/src/native/kept.hd`). QBE's input for a function is made of its
   code with what that names, the codes of the bodies in place of its calls,
   what a call reads of each function that it calls (its type, and whether its
   body goes in place of the call), and facts of the whole module: types, globals,
@@ -107,11 +107,11 @@ give it. `hd_host::EngineConfig` holds these settings.
 - **Private entries.** A pack is machine code that the engine runs, so it is
   published with mode 0600 and read only when the reader owns it, it has
   one link and no group or other permission, and the path is no symbolic
-  link (`LooseStore::get_private`). On Windows the same rule is the
+  link (`LooseStore::get_private`, `PrivateCode`). On Windows the same rule is the
   file's owner SID and DACL: owned by the running user, with no ACE
   letting another trustee write, append, delete or change the ACL, in a
   `clpack` directory made and checked the same way; a store that fails
-  is not used (`code_cache/windows.rs`).
+  is not used (`code_store/windows.rs`).
 
 ### 18.3 Instantiation
 

@@ -96,23 +96,23 @@ engine runs on x86-64 Linux and Windows, on a CPU with SSE4.2, `popcnt`,
 says so; `hd` without the feature runs there on Node. The build compiles QBE,
 so it needs a C compiler.
 
-1. The compiler stage `qbe` (`selfhost/src/qbe`), written in hd, translates the
-   module to QBE's input: words, which QBE takes without reading any text. The
-   stage runs on the engine itself. `target/stages/qbe.files` has what it
-   answers for its own module, so nothing else is needed to start it.
-   Its machine code goes to a file beside the other stages' images, which the
-   next process maps (`hd_engine::keep_stage`), and a release holds that file.
+1. The program `selfhost/src/native`, written in hd, makes a whole image of a
+   module. It translates each function to QBE's input: words, which QBE takes
+   without reading any text. QBE compiles each by itself, on as many threads as
+   the build has, and the program links the code. The command `hd` has it in its
+   own process. The engine runs it for a module that it gets as Wasm
+   (`hd_engine/src/compile/maker.rs`), after it has checked the module.
    It writes the body of a small function, or of one with a single caller, in
    place of a call (`selfhost/src/qbe/uses.hd`). A stack trace names those
    functions all the same. A module can hold how often each part of its code
    ran (`Config::record`). Then only the calls that ran most are replaced, and
    code that never ran is apart from the rest.
-2. QBE compiles each function by itself, on as many threads as the build has,
-   and `hd_engine/src/compile` checks the module and links the code. A function's
-   words do not say where it is in the module, so a store that keeps its code
-   by their hash has it again after an edit elsewhere
-   (`hd_engine/src/compile/units.rs`,
-   [compile caches](../docs/compiler/engines-and-test-runner.md#182-compile-caches)).
+2. The engine's copy of that program needs machine code too.
+   `target/stages/image.files` has the program and QBE's input for it, so the
+   crate links it with QBE alone (`hd_engine/src/compile/mod.rs`), and nothing
+   else is needed to start. Its image goes to a file beside the other stages'
+   images, which the next process maps (`hd_engine::keep_stage`), and a release
+   holds that file.
 3. The rest of `hd_engine` is what running needs: memories, tables, traps,
    calls both ways, epochs, counts of what ran, stack traces and profiles.
 

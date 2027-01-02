@@ -1,0 +1,56 @@
+## What the code of this process is, for a profiler of the system
+## ([`pkg.command.symbols`]), which hd code cannot ask through a host trait.
+##
+## Cost: a call of the system each, and a copy of the code.
+use std.num.Integer
+use std.rt.bytes.ByteBuffer
+use std.rt.memory.{AsSpan, copy_bytes, keep_alive}
+use std.rt.sys
+
+## The systems that [`here`] gives.
+pub let LINUX: u32 = sys.LINUX
+pub let WINDOWS: u32 = sys.WINDOWS
+
+@extern("c", fixed=3)
+fn openat(directory: i32, path: usize, flags: i32, mode: u32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn mmap(address: usize, bytes: usize, protection: i32, flags: i32, file: i32, offset: i64) -> usize:
+    panic("extern")
+
+@extern("c")
+fn close(file: i32) -> i32:
+    panic("extern")
+
+## The system, whether the processor is an AArch64, and the number of the process, 0 on
+## Windows.
+pub fn here() -> (u32, bool, u32):
+    system := sys.platform()
+    (system, sys.is_arm(), if system == sys.WINDOWS: 0 else: sys.process_id())
+
+## Nanoseconds on the system's clock that only goes on, by which `perf` records.
+pub fn monotonic() -> u64:
+    u64(sys.monotonic())
+
+## The `size` bytes at `address`, which the caller knows to be there.
+pub fn code_at(address: usize, size: usize) -> List[u8]:
+    let mut out = List::[u8].with_capacity(size)
+    to := out.spare(size)
+    copy_bytes(to.address, address, size)
+    out.advance(size)
+    out
+
+## Maps a page of `file`, a path from the working directory, as code for as long as the
+## process runs: `perf` finds the file by that mapping in what it recorded. Whether it did.
+pub fn map_code(file: string) -> bool:
+    path := "$file\0".to_utf8()
+    # From the working directory, to read.
+    opened := openat(-100, path.span_base().address, 0, 0)
+    keep_alive(&path)
+    if opened < 0:
+        return false
+    # `PROT_READ | PROT_EXEC` and `MAP_PRIVATE`, where the system wants it.
+    at := mmap(0, 4096, 5, 2, opened, 0)
+    _ := close(opened)
+    at != usize::max_value()

@@ -1,7 +1,6 @@
 //! The native-image boundary authorized by #2385: hd loads an artifact
 //! the user selected, an artifact its build/install command produced, or
-//! the image of a module hd built itself that it keeps in its compiled
-//! cache (`code_cache::compile_image`).
+//! the image of a module hd built itself.
 
 #[cfg(feature = "compiler")]
 use std::path::{Path, PathBuf};
@@ -53,17 +52,26 @@ pub fn compatibility(epochs: bool) -> Result<u64, String> {
     engine(1, epochs).map(|engine| engine.engine.compatibility())
 }
 
+/// What stands for `engine` and its settings in the keys of its images and of the code
+/// that the program `hd` keeps (`salt_of` of `selfhost/src/native/pack.hd`).
+#[cfg(feature = "compiler")]
+fn salt(engine: &hd_engine::Engine) -> Hash128 {
+    let mut of = hd_base::StableHasher::new("engine");
+    of.u64(engine.compatibility());
+    of.finish()
+}
+
 /// The native compiler's version, target and compilation settings, with
 /// or without epoch checks.
 #[cfg(feature = "compiler")]
 pub fn precompile_key(epochs: bool) -> Result<Hash128, String> {
-    engine(1, epochs).map(|engine| crate::code_cache::salt(&engine.engine))
+    engine(1, epochs).map(|engine| salt(&engine.engine))
 }
 
 /// [`precompile_key`] of a compiler stage's image ([`precompile_stage`]).
 #[cfg(feature = "compiler")]
 pub fn stage_key(metered: bool) -> Result<Hash128, String> {
-    stage_engine(1, metered).map(|engine| crate::code_cache::salt(&engine.engine))
+    stage_engine(1, metered).map(|engine| salt(&engine.engine))
 }
 
 /// Compiles a release image, without the code cache.
@@ -83,18 +91,14 @@ pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u
 /// The image of stage `name` that folder `dir` keeps, of `wasm`, for the
 /// tests: every test process that has the same module maps one file. When it
 /// is missing the first process makes it, on every core, and the others wait.
-/// It takes the machine code of each function that did not change since the
-/// last image of `name` there, as [`precompile_reusing`] does, and replaces
-/// that image.
+/// It replaces the last image of `name` there.
 ///
-/// cost: one engine and one look at the file; a compile of a new module, and
-/// after an edit of one function the translation of each function and the hash
-/// of it.
+/// cost: one engine and one look at the file, and a compile of a new module.
 #[cfg(feature = "compiler")]
 pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String> {
     let jobs = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     let engine = stage_engine(jobs, false)?;
-    let salt = crate::code_cache::salt(&engine.engine);
+    let salt = salt(&engine.engine);
     let mut key = hd_base::StableHasher::new("kept-stage-v1");
     key.hash(salt);
     key.hash(hd_base::hash128(wasm));
@@ -113,14 +117,7 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
     if kept() {
         return Ok(path);
     }
-    let packs = crate::code_cache::owned(crate::LooseStore::new(dir.join("functions")));
-    let image = if let Some(packs) = packs {
-        crate::code_cache::precompile_with(&*packs, &engine.engine, name.as_bytes(), wasm)
-            .0
-            .map_err(|e| format!("{e:#}"))?
-    } else {
-        precompile_on(&engine, wasm)?
-    };
+    let image = precompile_on(&engine, wasm)?;
     let image = hd_run::artifact::encode(image, wasm, key)?;
     // Under its name only when it is whole.
     let mut new = tempfile::NamedTempFile::new_in(dir).map_err(io)?;
@@ -166,41 +163,6 @@ fn precompile_on(engine: &NativeEngine, wasm: &[u8]) -> Result<Vec<u8>, String> 
 #[cfg(feature = "compiler")]
 fn precompile_span(jobs: usize) -> hd_base::trace::Span {
     hd_base::trace::span("phase", || format!("native precompile jobs={jobs}"))
-}
-
-/// [`precompile`] that reuses the machine code of each function that the last
-/// build of `artifact` (its output path) had too, from the installed code
-/// cache (#2826); without one, [`precompile`]. The image is the same either
-/// way. `linked` says that hd's own link wrote the module for this engine
-/// (`EngineConfig::linked`).
-#[cfg(feature = "compiler")]
-pub fn precompile_reusing(
-    wasm: &[u8],
-    jobs: usize,
-    artifact: &[u8],
-    epochs: bool,
-    linked: bool,
-) -> Result<Vec<u8>, String> {
-    let engine = engine_of(EngineConfig {
-        compilation_jobs: jobs,
-        epochs,
-        linked,
-        ..EngineConfig::default()
-    })?;
-    let Some(packs) = crate::code_cache::installed() else {
-        return precompile_on(&engine, wasm);
-    };
-    let span = precompile_span(jobs);
-    let (image, stats) =
-        crate::code_cache::precompile_with(&*packs, &engine.engine, artifact, wasm);
-    drop(span);
-    drop(hd_base::trace::span("phase", || {
-        format!(
-            "native precompile: compiled {}, reused {}",
-            stats.compiled, stats.hits
-        )
-    }));
-    image.map_err(|e| format!("{e:#}"))
 }
 
 /// Loads the same native image for an embedder's ordinary host registration.
@@ -297,15 +259,11 @@ unsafe fn load_on(
 
 /// The module `image` holds, or `None` when this engine cannot run it
 /// (another version, target or setting), which is a miss.
-#[cfg(feature = "compiler")]
+#[cfg(feature = "testing")]
 #[must_use]
 pub fn load_image(engine: &hd_engine::Engine, image: &[u8]) -> Option<hd_engine::Module> {
     let _trace = hd_base::trace::span("phase", || "native load image".into());
-    // SAFETY: `image` is `Module::serialize` output that hd wrote to a
-    // private entry of its compiled cache: owner-only, read only when the
-    // reader owns it alone, with its key in the header and a checksum over
-    // its bytes (`code_cache::Packs`), the rules its function packs of
-    // native code already follow. The engine checks that the image is of its
-    // own version and settings before it maps any code.
+    // SAFETY: the caller's image is one that hd made. The engine checks that it is of
+    // its own version and settings before it maps any code.
     unsafe { hd_engine::Module::deserialize(engine, image) }.ok()
 }

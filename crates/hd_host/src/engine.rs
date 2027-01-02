@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use hd_base::HashSet;
-#[cfg(feature = "compiler")]
 use hd_engine::{Linker, Store};
 use hd_run::{HostSetup, Instance, LoadError, StartError};
 
@@ -616,16 +615,6 @@ impl NativeEngine {
         &self.engine
     }
     pub fn load(&self, wasm: &[u8]) -> Result<Module, LoadError> {
-        self.load_of(None, wasm)
-    }
-
-    /// [`NativeEngine::load`] of a program that `program` names over its
-    /// edits: only the functions that changed since its last run compile.
-    pub fn load_of(
-        &self,
-        program: Option<hd_base::Hash128>,
-        wasm: &[u8],
-    ) -> Result<Module, LoadError> {
         if wasm.get(..4) != Some(b"\0asm") {
             return Err(LoadError::NotHd("not a Wasm module".into()));
         }
@@ -633,7 +622,7 @@ impl NativeEngine {
         let shared = cache::ondemand(&self.config).map_err(LoadError::Engine)?;
         shared
             .cache
-            .get_or_compile(&shared.engine, program, wasm)
+            .get_or_compile(&shared.engine, wasm)
             .map(|module| Module(module, package))
             .map_err(|e| LoadError::Engine(format!("{e:#}")))
     }

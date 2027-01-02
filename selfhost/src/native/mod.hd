@@ -1,24 +1,20 @@
-## A module to machine code: bytes in, the image that an engine runs out. It is hd's form of
-## what `crates/hd_engine/src/compile` and the code around it do in Rust, and makes the same
-## bytes. What each part replaces:
+## A module to machine code: bytes in, the image that an engine runs out. Nothing else makes
+## machine code: the program `hd` calls this in its own process, and the engine
+## (`crates/hd_engine`) runs `src/bin/image_stage.hd` for a module that it gets as Wasm.
 ##
-## - `compile.hd`: `compile`, `cut`, `translated`, `in_order` and the pool of
-##   `compile/mod.rs`, the threads and jobs of `compile/translate.rs`, and `Kept::last` and
-##   `Kept::keep` of `compile/units.rs`. The translation is a call of `pkg.qbe.jobs`, where
-##   Rust runs its stage.
-## - `module.hd`: `section` and `end_of` of `compile/mod.rs`, and what `layout.rs` says of
-##   where an instance's part of the heap ends.
-## - `kept.hd`: `compile/kept.rs`.
-## - `unit.hd`: `Key` and `Place` of `compile/units.rs`.
-## - `object.hd`: `Object` of `compile/units.rs`, which is read where it is.
-## - `qbe.hd`: `compile/qbe.rs`, and with it all of QBE that the compiler calls.
-## - `sha256.hd`: the crate `sha2`, by a C function beside the engine's.
-## - `link.hd`: `link`, `named` and `align` of `compile/mod.rs`, and `Module::serialize` and
-##   the header of `code.rs`.
-## - `arch.hd`: `apply_relocation`, `PAD` and the patch of a trap of `arch/*.rs`.
-## - `pack.hd`: `Pack`, `pack_key` and `salt` of `crates/hd_host/src/code_cache.rs`.
-## - `artifact.hd`: `encode` of `crates/hd_run/src/artifact.rs` and the projection of
-##   `imports.rs`.
+## - `compile.hd`: the whole way, on threads, with what a store keeps of earlier modules.
+##   The translation is a call of `pkg.qbe.jobs`.
+## - `module.hd`: the sections of a module, and where an instance's part of the heap ends.
+## - `kept.hd`: what a store keeps of the last module, to translate only what an edit changed.
+## - `unit.hd`: the key of a function's code, and what its code refers to.
+## - `object.hd`: a function's machine code as QBE gives it, which is read where it is.
+## - `qbe.hd`: QBE, the backend (`crates/hd_engine/qbe`): all of it that the compiler calls.
+## - `sha256.hd`: the hash of a key, by a C function beside QBE.
+## - `process.hd`: what the code of this process is, for a profiler of the system.
+## - `link.hd`: the code and tables of all functions to one image (`code.rs` loads it).
+## - `arch.hd`: what a relocation and a trap are on each processor.
+## - `pack.hd`: the file that holds a program's code over its edits.
+## - `artifact.hd`: the container of an image that outlives its process, and what it imports.
 ##
 ## Rust keeps what loads and runs an image: `Module::deserialize` and the mapping of its code,
 ## `Meta::read`, the instances and their memory, and the trap handler. It also gives
@@ -28,4 +24,4 @@
 ## hd did not link is checked by `wasmparser` before it comes here.
 ##
 ## Only hd's own build may compile this (`module.rt.own-compiler`): `HD_BOOTSTRAP=1 hd check`.
-pub use self.{absent, arch, artifact, compile, kept, link, module, object, pack, qbe, sha256, unit}
+pub use self.{absent, arch, artifact, compile, kept, link, module, object, pack, process, qbe, sha256, unit}

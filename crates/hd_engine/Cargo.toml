@@ -6,8 +6,8 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-# `tools/src/publish_crates.hd` stages `qbe/` and `qbe.files` into the package.
-include = ["/src/**", "/build.rs", "/qbe/**", "/qbe.files"]
+# `tools/src/publish_crates.hd` stages `qbe/` and `image.files` into the package.
+include = ["/src/**", "/build.rs", "/qbe/**", "/image.files"]
 description = "hd's own engine for WebAssembly: a module to machine code with QBE, and the runtime that runs it (hd compiler internals, no stable API; install `hd-lang`)"
 
 [lib]
@@ -16,16 +16,12 @@ name = "hd_engine"
 [features]
 default = ["compiler"]
 compiler = [
-    "dep:rayon",
-    "dep:sha2",
     "dep:wasmparser",
 ]
 testing = []
 
 [dependencies]
 hd_base = { workspace = true }
-rayon = { version = "1", optional = true }
-sha2 = { version = "0.10", default-features = false, optional = true }
 wasmparser = { version = "0.261.0", default-features = false, features = ["features", "simd", "std", "validate"], optional = true }
 
 [target.'cfg(unix)'.dependencies]

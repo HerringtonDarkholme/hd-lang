@@ -34,17 +34,17 @@ module = "bin.parse_check"
 name = "std-files"
 module = "bin.std_files"
 
-# The stage that translates a module for hd's own engine
-# (`crates/hd_engine/src/compile`).
+# Makes the image of one module for hd's own engine (`crates/hd_engine/src/compile`), where no
+# program `hd` runs yet. It builds only with `HD_BOOTSTRAP=1` (`module.rt.own-compiler`).
 [[executable]]
-name = "qbe-stage"
-module = "bin.qbe_stage"
+name = "image-stage"
+module = "bin.image_stage"
 
-# Not a stage: writes what that stage answers for its own module, which
+# Not a stage: writes what the first machine code of that program is made of, which
 # `scripts/build-stages.sh` runs.
 [[executable]]
-name = "qbe-files"
-module = "bin.qbe_files"
+name = "image-files"
+module = "bin.image_files"
 
 # Not a stage: makes machine code as `pkg.native` does, to compare with the engine's.
 # It builds only with `HD_BOOTSTRAP=1` (`module.rt.own-compiler`).
@@ -73,7 +73,7 @@ module = "bin.host_abi_stage"
 name = "durable-stage"
 module = "bin.durable_stage"
 
-# Not a stage: compiles the program `hd` for the system's memory, which
+# Not a stage: compiles `hd` and `image-stage` for the system's memory, which
 # `scripts/build-stages.sh` runs.
 [[executable]]
 name = "bootstrap"

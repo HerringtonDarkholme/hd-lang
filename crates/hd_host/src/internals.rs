@@ -128,8 +128,8 @@ pub mod cache {
 pub mod cancel {
     pub use crate::cancel::*;
 }
-pub mod code_cache {
-    pub use crate::code_cache::*;
+pub mod code_store {
+    pub use crate::code_store::*;
 }
 pub mod codec {
     pub use crate::codec::*;

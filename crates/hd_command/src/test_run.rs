@@ -12,7 +12,7 @@ use hd_base::wire::{Reader, Writer};
 
 use crate::asked::{flag, module, whole};
 use crate::lock;
-use crate::test_cmd::{Package, package};
+use crate::test_cmd::package;
 
 mod in_process;
 
@@ -74,9 +74,7 @@ pub(crate) fn here(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package()?;
     skip_used(r);
-    let property = flag(r)
-        .then(|| Ok::<_, String>(module(r)?.wasm))
-        .transpose()?;
+    let property = flag(r).then(|| module(r)).transpose()?;
     let directory = PathBuf::from(r.str());
     let programs: Vec<_> = (0..r.count()).map(|_| r.u32() as usize).collect();
     whole(r)?;
@@ -86,10 +84,15 @@ pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             std::fs::write(&path, wasm).map_err(|e| format!("{}: {e}", path.display()))
         };
         if let Some(engine) = property {
-            write("engine.wasm", &engine)?;
+            write("engine.wasm", engine.wasm()?)?;
         }
         for (i, at) in programs.into_iter().enumerate() {
-            write(&format!("program-{i}.wasm"), program(&package, at)?)?;
+            let module = package
+                .built
+                .get(at)
+                .and_then(|built| built.module.as_ref());
+            let module = module.ok_or("internal: a test program was not built")?;
+            write(&format!("program-{i}.wasm"), module.wasm()?)?;
         }
         let closed = crate::node::run_batch(&directory, package.root(), &mut |line| {
             tell.event(LINE, |w| w.str(line));
@@ -128,13 +131,6 @@ pub(crate) fn tested(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
         *held = Some(events);
     }
     Ok(out)
-}
-
-/// The module of a test program.
-fn program(package: &Package, at: usize) -> Result<&[u8], String> {
-    let built = package.built.get(at);
-    let wasm = built.and_then(|built| built.wasm.as_deref());
-    wasm.ok_or_else(|| "internal: a test program was not built".to_owned())
 }
 
 /// The programs and the other modules that a run has, which it starts with: the program

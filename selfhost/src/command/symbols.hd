@@ -18,27 +18,12 @@ use pkg.diag.line_table.function_names
 use pkg.host.Launcher
 use pkg.host_abi.bytes.Writer as Named
 use pkg.host_abi.sections.CUSTOM
+use pkg.native.process.{LINUX, WINDOWS, code_at, here, map_code, monotonic}
 use pkg.types.wire.{Reader, reader, writer}
 use std.fs.{FsError, FsWrite, OpenOptions}
 use std.host.{Env, env}
-use std.num.Integer
 use std.path.Path
-use std.rt.bytes.ByteBuffer
-use std.rt.memory.{AsSpan, copy_bytes, keep_alive}
-use std.rt.sys
 use std.text.StringBuilder
-
-@extern("c", fixed=3)
-fn openat(directory: i32, path: usize, flags: i32, mode: u32) -> i32:
-    panic("extern")
-
-@extern("c")
-fn mmap(address: usize, bytes: usize, protection: i32, flags: i32, file: i32, offset: i64) -> usize:
-    panic("extern")
-
-@extern("c")
-fn close(file: i32) -> i32:
-    panic("extern")
 
 # A module whose code is at `address` in this process, the `nth` from 0.
 struct Loaded:
@@ -64,21 +49,22 @@ pub fn run!() -> u8 $ Console + Env + FsWrite + Launcher:
         .Err(why) => fail("HD_PROFILE=$profiler: $why")
 
 fn tell!(profiler: string, loaded: &Loaded) -> Result[void, string] $ FsWrite:
-    system := sys.platform()
-    process := if system == sys.WINDOWS: 0 else: sys.process_id()
+    let (system, arm, process) = here()
     if profiler == "perfmap":
-        if system == sys.WINDOWS:
+        if system == WINDOWS:
             return .Err("no profiler reads a perf map on Windows")
         # The profiler looks for it there, whatever `TMPDIR` says.
         file := Path("/tmp/perf-$process.map")
         return add!(file, loaded.nth == 0, perf_map(loaded).to_utf8()).map_err(fn(e): "$e")
-    if system != sys.LINUX:
+    if system != LINUX:
         return .Err("only `perf` on Linux reads a jitdump")
     file := "jit-$process.dump"
     first := loaded.nth == 0
-    dumped := jit_dump(loaded, code_at(loaded), process, u64(sys.monotonic()), sys.is_arm())
+    size := loaded.symbols.last().map(fn(s): s.end).unwrap_or(0)
+    code := code_at(usize(loaded.address), usize(size))
+    dumped := jit_dump(loaded, code, process, monotonic(), arm)
     add!(Path(file), first, dumped).map_err(fn(e): "$e")?
-    if first && !mark(file):
+    if first && !map_code(file):
         return .Err("$file: cannot map it")
     .Ok(())
 
@@ -177,29 +163,6 @@ fn jit_dump(loaded: &Loaded, code: List[u8], process: u32, now: u64, arm: bool) 
         out.u8(0)
         out.append(code.slice(usize(s.start), usize(s.end)))
     out.bytes
-
-# The code of the module, out of the process.
-fn code_at(loaded: &Loaded) -> List[u8]:
-    size := usize(loaded.symbols.last().map(fn(s): s.end).unwrap_or(0))
-    let mut out = List::[u8].with_capacity(size)
-    to := out.spare(size)
-    copy_bytes(to.address, usize(loaded.address), size)
-    out.advance(size)
-    out
-
-# Maps a page of `file` as code, for as long as the process runs: `perf` finds the file by
-# that mapping in what it recorded.
-fn mark(file: string) -> bool:
-    path := "$file\0".to_utf8()
-    # From the working directory, to read.
-    opened := openat(-100, path.span_base().address, 0, 0)
-    keep_alive(&path)
-    if opened < 0:
-        return false
-    # `PROT_READ | PROT_EXEC` and `MAP_PRIVATE`, where the system wants it.
-    at := mmap(0, 4096, 5, 2, opened, 0)
-    _ := close(opened)
-    at != usize::max_value()
 
 tests:
     use std.fs.{FsRead, MemoryFs, read_bytes}

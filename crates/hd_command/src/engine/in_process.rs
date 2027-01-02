@@ -17,14 +17,6 @@ pub(crate) fn libraries(c: &[crate::node::CLibrary]) -> Vec<host::native::c::Lib
         .collect()
 }
 
-/// The code cache of this command's engines in this process
-/// (`docs/compiler/engines-and-test-runner.md` §18.2): compiled functions
-/// kept in the compiled cache, under its cap, while the value lives. An
-/// engine made after it reuses the functions an earlier run compiled.
-pub(crate) fn code_cache() -> Option<host::CodeCache> {
-    host::install_code_cache(crate::native_code())
-}
-
 /// Runs a built program to its end with the process's standard streams.
 /// An unhandled Ctrl-C ends `hd` by its signal (`cli.cancel.kill`), so
 /// the run sets no interrupt, and its code has no epoch checks unless its
@@ -38,32 +30,20 @@ pub(super) fn run(
     sampling: Option<&host::Samples>,
     durable: Option<&super::DurableEngine>,
 ) -> Result<RunEnd, String> {
-    let image = module.image();
+    let native = module.native()?;
     let io = host::HostIo::process();
     let libraries = libraries(c);
     let options = host::RunOptions {
         sample: sampling,
         c: &libraries,
         engine: durable,
-        program: module.program,
         ..Default::default()
     };
-    match image {
-        hd_run::artifact::Image::Wasm(wasm) | hd_run::artifact::Image::Linked(wasm) => {
-            let _code = code_cache();
-            let mut config = host::EngineConfig::run(host.limits.wall_ms, sampling.is_some());
-            config.compilation_jobs = crate::default_jobs();
-            config.linked = matches!(image, hd_run::artifact::Image::Linked(_));
-            host::run_wasm(config, wasm, host, io, &options)
-        }
-        // SAFETY: the CLI only passes an explicitly selected native
-        // artifact or its own build/install output, held open for this run.
-        // Its writers publish replacements instead of modifying existing
-        // mapped files; each library is one the root manifest consented to.
-        hd_run::artifact::Image::Native(native) => unsafe {
-            host::run_native(native, host, io, &options)
-        },
-    }
+    // SAFETY: the CLI only passes an explicitly selected native
+    // artifact or its own build/install output, held open for this run.
+    // Its writers publish replacements instead of modifying existing
+    // mapped files; each library is one the root manifest consented to.
+    unsafe { host::run_native(native, host, io, &options) }
 }
 
 pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
@@ -87,7 +67,7 @@ pub(crate) fn target() -> Result<Vec<u8>, String> {
 ///
 /// cost: one read of a file.
 pub(crate) fn code(key: hd_base::Hash128) -> Vec<u8> {
-    let Some(store) = host::private_code(crate::native_code()) else {
+    let Some(store) = host::PrivateCode::of(crate::native_code()) else {
         return vec![0];
     };
     match store.read(&key) {
@@ -99,7 +79,7 @@ pub(crate) fn code(key: hd_base::Hash128) -> Vec<u8> {
 /// Keeps `entry` as [`code`] of `key`, beside what the command does next.
 pub(crate) fn keep_code(key: hd_base::Hash128, entry: Vec<u8>) {
     crate::behind(move || {
-        if let Some(store) = host::private_code(crate::native_code()) {
+        if let Some(store) = host::PrivateCode::of(crate::native_code()) {
             store.write(&key, &entry);
         }
     });
@@ -256,8 +236,6 @@ pub(crate) struct Packs {
 /// A program of [`Packs`], which hd linked, with its grants and C providers.
 pub(crate) struct Pack<'a> {
     pub(crate) name: String,
-    /// Names it among the builds that take machine code from each other.
-    pub(crate) artifact: &'a std::path::Path,
     pub(crate) module: crate::asked::build::Module,
     pub(crate) grants: hd_run::Grants,
     pub(crate) c: &'a [crate::node::CLibrary],
@@ -278,7 +256,7 @@ impl Packs {
 
     /// Adds `pack`: what starts it, and the words before its own.
     pub(crate) fn add(&mut self, pack: Pack<'_>) -> Result<(String, Vec<String>), String> {
-        let native = crate::asked::build::image_bytes(pack.module, pack.artifact, false)?;
+        let native = crate::asked::build::image_bytes(pack.module)?;
         let frames = crate::selfhost::frames_image()?;
         let frames = std::fs::read(&frames).map_err(|e| format!("{}: {e}", frames.display()))?;
         let images = host::standalone::Images {
@@ -323,32 +301,12 @@ fn serving_image(imports: &[(String, String)]) -> Result<Vec<u8>, String> {
     Ok(Vec::new())
 }
 
-/// A build's release image (#2826): each function that the last build of
-/// `out` compiled too takes that build's machine code from the code cache, so
-/// an edit recompiles only the functions it changed. `linked` says that hd
-/// linked the module itself.
-pub(crate) fn precompile_reusing(
-    wasm: &[u8],
-    out: &std::path::Path,
-    epochs: bool,
-    linked: bool,
-) -> Result<Vec<u8>, String> {
-    let _code = code_cache();
-    let artifact = out.as_os_str().as_encoded_bytes();
-    host::precompile_reusing(wasm, crate::default_jobs(), artifact, epochs, linked)
-}
-
 /// The stack a test worker thread needs to host a guest.
 pub(crate) fn worker_stack() -> usize {
     host::thread_stack(&host::EngineConfig::default())
 }
 
-/// A session, and the code cache its inputs share with earlier runs, which goes
-/// after it.
-struct Live {
-    session: host::NativeSession,
-    _code: Option<host::CodeCache>,
-}
+struct Live(host::NativeSession);
 
 /// A session of a REPL on this process's own streams, which the program `hd`
 /// shares.
@@ -361,8 +319,6 @@ pub(super) fn session(
         args: Vec::new(),
         program: String::new(),
     };
-    // Before the engine, so its inputs reuse earlier runs' functions.
-    let code = code_cache();
     let engine = host::NativeEngine::new(host::EngineConfig {
         linked: true,
         ..host::EngineConfig::default()
@@ -371,10 +327,7 @@ pub(super) fn session(
     let session = session.map_err(|error| match error {
         hd_run::StartError::Refused(message) | hd_run::StartError::Engine(message) => message,
     })?;
-    Ok(Box::new(Live {
-        session,
-        _code: code,
-    }))
+    Ok(Box::new(Live(session)))
 }
 
 impl super::Stop for host::Stopper {
@@ -390,35 +343,28 @@ impl super::Stop for host::Stopper {
 #[allow(unsafe_code)]
 impl super::Session for Live {
     fn stopper(&self) -> std::sync::Arc<dyn super::Stop> {
-        std::sync::Arc::new(self.session.stopper())
+        std::sync::Arc::new(self.0.stopper())
     }
 
     fn run(
         &mut self,
-        module: hd_run::artifact::Image<'_>,
+        native: &hd_run::artifact::Native,
         sources: &[(u32, &str)],
         live: Option<u32>,
     ) -> Result<host::Ran, String> {
-        match module {
-            hd_run::artifact::Image::Wasm(wasm) | hd_run::artifact::Image::Linked(wasm) => {
-                self.session.run(wasm, sources, live)
-            }
-            // SAFETY: the image is one that the program `hd` made in this process.
-            hd_run::artifact::Image::Native(native) => unsafe {
-                self.session.run_image(native, sources, live)
-            },
-        }
+        // SAFETY: the image is one that the program `hd` made in this process.
+        unsafe { self.0.run_image(native, sources, live) }
     }
 
     fn clear(&mut self) -> Result<(), String> {
-        self.session.clear()
+        self.0.clear()
     }
 
     fn recording(&self) -> bool {
-        self.session.journal().is_some()
+        self.0.journal().is_some()
     }
 
     fn take_journal_notice(&mut self) -> bool {
-        self.session.take_journal_notice()
+        self.0.take_journal_notice()
     }
 }

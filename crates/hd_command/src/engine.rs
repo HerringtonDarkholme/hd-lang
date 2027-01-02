@@ -111,7 +111,7 @@ pub(crate) fn run(
             if durable.is_some() {
                 return Err("a durable run needs the native engine; add `--engine native`".into());
             }
-            if module.native.is_some() {
+            if matches!(module, crate::asked::build::Module::Native(_)) {
                 return Err("a .native module does not run on Node; build `--format wasm` for a portable module".into());
             }
             let site = site.ok_or("internal: the program has no directory to run in")?;
@@ -138,7 +138,7 @@ pub(crate) trait Session {
 
     fn run(
         &mut self,
-        module: hd_run::artifact::Image<'_>,
+        native: &hd_run::artifact::Native,
         sources: &[(u32, &str)],
         live: Option<u32>,
     ) -> Result<hd_host::Ran, String>;
