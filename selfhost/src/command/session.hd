@@ -94,7 +94,8 @@ pub struct Shell:
     joined: u8 = 0
     dropped: List[usize] = []
     kept: List[(usize, string)] = []
-    # Whether the record of host calls has room, and became full.
+    # Whether the record of host calls has room, and became full, as Node's can: this
+    # process's own has no cap.
     room: bool = true
     full: bool = false
 
@@ -246,10 +247,6 @@ impl Shell:
         w := self.job("close")
         _ := self.asked!(w, fn(_r): pass)
 
-fn read_state(r: &mut Reader) -> (bool, bool):
-    room := r.u8() == 1
-    (room, r.u8() == 1)
-
 impl Session for Shell:
     fn keep(&mut self, number: usize, text: string) -> void:
         self.inputs[number] = text
@@ -328,12 +325,7 @@ impl Session for Shell:
         let mut w = self.job("run")
         put_maybe(&mut w, live)
         put_maybe(&mut w, before)
-        let (ran, state) = self.served!(w, fn(r):
-            ran := read_ran(r)
-            (ran, read_state(r))
-        )?
-        self.recorded(state)
-        ran
+        self.served!(w, read_ran)?
 
     fn clear!(&mut self) -> Result[void, string]:
         for node in self.node:
@@ -341,9 +333,7 @@ impl Session for Shell:
             self.recorded((true, false))
             return .Ok(())
         w := self.job("clear")
-        state := self.served!(w, read_state)?
-        self.recorded(state)
-        .Ok(())
+        self.served!(w, fn(_r): pass)
 
     fn commit(&mut self, afresh: bool) -> void:
         self.joined = if afresh: 2 else: 1

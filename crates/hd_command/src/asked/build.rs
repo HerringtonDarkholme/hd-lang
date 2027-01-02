@@ -1,5 +1,5 @@
-//! The modules and images that the program `hd` hands over to run (`hd run`). One stays here, by its number, until the
-//! command ends.
+//! The modules and images that the program `hd` hands over to run (`hd run`). One stays
+//! here, by its number, until the command ends.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
