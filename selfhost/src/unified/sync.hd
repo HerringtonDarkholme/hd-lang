@@ -3,19 +3,15 @@
 ## this module's place (`selfhost/STAGES`), so what `pkg.unified` needs of
 ## `std.sync` and `std.thread` it takes from here.
 ##
-## And how a thread without capabilities reads a file that the first one has open.
+## And how a thread without capabilities reads a file that the first one opened: where
+## the system keeps it.
 use std.fs.File
-use std.rt.{file_read_rest_at, routed}
+use std.rt.routed
+pub use std.rt.{Mapped}
 pub use std.sync.{Arc, Atomic, Condvar, Mutex, OnceLock}
 pub use std.thread.{Scope, background, scope}
 
-## The system's number of `file`, which any thread may read by it while the file is open;
-## none for one that is not the system's.
-pub fn number_of(file: &dyn File) -> i32?:
-    .Some(routed(file.host_handle()?)?.number)
-
-## The `len` bytes from `start` of the file `number`, or none when it has fewer.
-pub fn read_from(number: i32, start: u64, len: usize) -> List[u8]?:
-    let mut out: List[u8] = List::with_capacity(len)
-    _ := file_read_rest_at(number, &mut out, start, len)
-    if out.len() == len: .Some(out) else: .None
+## The first `len` bytes of `file`, which has them, for any thread; `.None` for a file
+## that is not the system's, or that it maps none of.
+pub fn mapped(file: &dyn File, len: usize) -> Mapped?:
+    Mapped::of(routed(file.host_handle()?)?.number, len)

@@ -8,7 +8,7 @@
 ## handles it names. Bytes are read, compared, hashed, copied and freed outside.
 use std.cmp.min
 use std.mem.take
-use pkg.unified.sync.{Arc, Mutex}
+use pkg.unified.sync.{Arc, Mapped, Mutex}
 use pkg.driver.protocol.{
     GATHER_BLOB,
     GATHER_BLOB_IF_CHANGED,
@@ -28,28 +28,32 @@ use pkg.hash.le.u32_at
 use pkg.hash.xxh3.xxh3_128
 use pkg.types.bytes_out.{byte_slice, bytes_out}
 use pkg.types.wire.{Reader, Writer, reader, writer}
-use pkg.unified.packed.{Packed, packed}
+use pkg.unified.packed.{Bytes, Packed, packed}
 
 ## Bytes `start..start + len` of a buffer that threads share, or of a section of
 ## a cache entry that is packed.
 @derive(Clone)
 pub struct BlobSlice:
-    bytes: Arc[List[u8]]
+    bytes: Bytes
     packed: Arc[Packed]? = .None
     pub start: usize
     pub len: usize
 
 impl BlobSlice:
     pub fn empty() -> BlobSlice:
-        BlobSlice { bytes: Arc::new([]), start: 0, len: 0 }
+        BlobSlice { bytes: .Made(Arc::new([])), start: 0, len: 0 }
 
     ## The bytes `start..start + len` of `bytes`, which has them.
     pub fn part(bytes: Arc[List[u8]], start: usize, len: usize) -> BlobSlice:
-        BlobSlice { bytes, start, len }
+        BlobSlice { bytes: .Made(bytes), start, len }
+
+    ## The bytes `start..start + len` of `file`, which has them.
+    pub fn in_file(file: Arc[Mapped], start: usize, len: usize) -> BlobSlice:
+        BlobSlice { bytes: .InFile(file), start, len }
 
     pub fn whole(bytes: Arc[List[u8]]) -> BlobSlice:
         len := bytes.get().len()
-        BlobSlice { bytes, start: 0, len }
+        BlobSlice { bytes: .Made(bytes), start: 0, len }
 
     pub fn from_list(bytes: List[u8]) -> BlobSlice:
         BlobSlice::whole(Arc::new(bytes))
@@ -61,7 +65,7 @@ impl BlobSlice:
             return self.sub(place.start - self.start, place.end - place.start)
         of := packed(self.bytes.clone(), place)?
         len := of.len
-        .Some(BlobSlice { bytes: Arc::new([]), packed: .Some(Arc::new(of)), start: 0, len })
+        .Some(BlobSlice { bytes: .Made(Arc::new([])), packed: .Some(Arc::new(of)), start: 0, len })
 
     ## The buffer that it is a part of, from `start` on. Cost: one that is packed
     ## is unpacked whole, once: a reader of a part takes [`BlobSlice.to_list`].
@@ -95,7 +99,9 @@ impl BlobSlice:
 
     ## This slice's bytes as a buffer: its own if it is all of that, or a copy.
     pub fn buffer(&self) -> Arc[List[u8]]:
-        if self.is_whole(): self.bytes.clone() else: Arc::new(self.to_list())
+        match &self.bytes:
+            .Made(bytes) if self.is_whole() => bytes.clone()
+            _ => Arc::new(self.to_list())
 
     ## Appends this slice's bytes directly into `w` with zero intermediate list.
     pub fn write_into(&self, w: &mut Writer) -> void:

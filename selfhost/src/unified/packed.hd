@@ -6,11 +6,23 @@
 ## Cost: what a reader looks at, in whole blocks, each once.
 use pkg.cache.entry.{Place, block_of, block_range, blocks_in, plain_len, unpack_block, unpacked}
 use pkg.types.bytes_out.BytesOut
-use pkg.unified.sync.{Arc, OnceLock}
+use pkg.unified.sync.{Arc, Mapped, OnceLock}
 use std.cmp.{max, min}
 
+## Bytes that threads share: of a list, or of a file that the system has mapped.
+@derive(Clone)
+pub enum Bytes:
+    Made(Arc[List[u8]])
+    InFile(Arc[Mapped])
+
+impl Bytes:
+    pub fn get(&self) -> &List[u8]:
+        match self:
+            .Made(bytes) => bytes.get()
+            .InFile(file) => file.get().bytes()
+
 pub struct Packed:
-    entry: Arc[List[u8]]
+    entry: Bytes
     place: Place
     pub len: usize
     blocks: List[OnceLock[List[u8]]]
@@ -18,7 +30,7 @@ pub struct Packed:
 
 ## The packed section at `place` of `entry`, whose sum is right; `.None` when
 ## it says to have more bytes than it can.
-pub fn packed(entry: Arc[List[u8]], place: Place) -> Packed?:
+pub fn packed(entry: Bytes, place: Place) -> Packed?:
     len := plain_len(entry.get(), place)?
     blocks := [for _ in 0..blocks_in(len) => OnceLock::new()]
     .Some(Packed { entry, place, len, blocks, whole: OnceLock::new() })
@@ -67,7 +79,7 @@ tests:
         entry := out.done()
         place := places_of(&entry, 0, entry.len()).unwrap().pop().unwrap()
         assert(place.packed)
-        (plain, packed(Arc::new(entry), place).unwrap())
+        (plain, packed(.Made(Arc::new(entry)), place).unwrap())
 
     it("gives each part, and unpacks the blocks that it is in alone"):
         for len in [200usize, 4096, 40_000, 200_001]:

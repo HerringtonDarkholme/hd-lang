@@ -10,14 +10,15 @@
 ## What is put waits in memory, and goes to the disk together with what was put
 ## before it: when much waits, when it is asked, or at the end.
 ##
-## Cost: a lookup of each key, and one read for the entries that lie close
-## together in a pack, which the thread that asked does ([`Reading`]).
+## Cost: a lookup of each key. An entry is read by the thread that asked for it, where
+## the system keeps the pack ([`Mapped`]); where it maps none, one read here has those
+## that lie close together.
 use std.cmp.max
 use std.collections.Set
 use std.mem.take
 use std.fs.{File, FsRead, FsWrite}
 use std.random.Random
-use pkg.unified.sync.{Arc, number_of}
+use pkg.unified.sync.{Arc, Mapped, mapped}
 use std.task.{Receiver, Sender, channel, map_join}
 use std.time.{Clock, Duration, Instant, Timestamp, ms, sleep}
 use pkg.cache.files.{CacheError, Disk, Shared, read_range}
@@ -27,9 +28,10 @@ use pkg.cache.locks.Locks
 use pkg.cache.pack.Content
 use pkg.cache.parts.part_entry
 use pkg.cache.run.{Owner, Run}
+use pkg.hash.xxh3.Hash128
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
-use pkg.unified.desk.{Answer, Ask, Desk, Keep, Miss, Reading}
+use pkg.unified.desk.{Ask, Desk, Keep, Miss}
 use pkg.unified.package_sources.read
 use pkg.unified.trace.{PHASE, READ, Trace, WORK_ENTRY_LOOKUPS, begin, micros}
 
@@ -39,6 +41,8 @@ let MUCH: usize = 16_777_216
 # read of several has: another read costs as much as 16 KiB more of this one.
 let GAP: u64 = 16_384
 let MOST: u64 = 1_048_576
+# As many packs stay mapped as the window of the store has open.
+let MOST_MAPS: usize = 64
 
 struct Clerk:
     desk: Arc[Desk]
@@ -54,8 +58,8 @@ struct Clerk:
     waiting: List[(Key, u64)] = []
     bytes: usize = 0
     lost: Set[Key] = Set::new()
-    # The packs that threads read from, by the ticket of their request: open until then.
-    lent: Map[u32, List[*mut Shared]] = {}
+    # The packs that are mapped, by their names.
+    maps: Map[Hash128, Arc[Mapped]] = {}
 
 ## Does what is asked until the desk closes. `threads` may ask at once. It tells
 ## `trace` the time, and looks for what is asked each millisecond to do so.
@@ -132,31 +136,22 @@ impl Clerk:
     fn serve!(*mut self, ask: Ask) -> void $ Disk:
         match ask:
             .Find(ticket, keys, miss, owner) =>
-                answer := self.find!(ticket, &keys, miss, owner)
+                found := self.find!(&keys, miss, owner)
                 for trace in self.trace.as_ref():
-                    trace.get().count(WORK_ENTRY_LOOKUPS, u64(keys.len()))
-                    let mut sizes = [for s in &answer.found => s.as_ref()
-                        .map(fn(s): s.len)
-                        .unwrap_or(0)]
-                    for read in &answer.reads:
-                        for (at, _, len) in &read.entries:
-                            sizes[at] = len
-                    for size in sizes:
+                    trace.get().count(WORK_ENTRY_LOOKUPS, u64(found.len()))
+                    for slice in &found:
+                        size := slice.as_ref().map(fn(s): s.len).unwrap_or(0)
                         begin(trace, "entry $size").end(trace, READ, 0)
-                self.desk.get().answer(ticket, answer)
+                self.desk.get().answer(ticket, found)
             .Read(ticket, wanted) =>
                 read!(wanted)
-                self.desk.get().answer(ticket, Answer { found: [] })
+                self.desk.get().answer(ticket, [])
             .Keep(keep) => self.keep!(keep)
             .Abandon(key) => self.run.abandon!(key)
             .Lost(parts) => self.lost.extend(parts)
             .Publish => self.publish!()
-            .Done(ticket) =>
-                for packs in self.lent.remove(&ticket):
-                    for pack in packs:
-                        self.run.store.window.done!(pack)
 
-    fn find!(*mut self, ticket: u32, keys: &List[Key], miss: Miss, owner: Owner) -> Answer $ Disk:
+    fn find!(*mut self, keys: &List[Key], miss: Miss, owner: Owner) -> List[BlobSlice?] $ Disk:
         let mut found: List[BlobSlice?] = List::with_capacity(keys.len())
         let mut reads: List[Read] = []
         for (i, key) in keys.iter().enumerate():
@@ -165,22 +160,31 @@ impl Clerk:
                 .Some(.Kept(content)) => slice = held_by(content)
                 .Some(.Placed(at)) =>
                     place := at.place
-                    reads.push(Read { at: i, pack: at.pack, start: place.offset, len: place.len })
+                    read := Read { at: i, pack: at.pack, start: place.offset, len: place.len }
+                    slice = self.in_map(place.pack, &read)
+                    if slice.is_none(): reads.push(read) else: self.run.store.window.done!(at.pack)
                 .None if miss == .Waits => self.run.abandon!(*key)
                 .None => pass
             found.push(slice)
-        plan := self.plan!(ticket, reads, &mut found)
-        Answer { found, reads: plan }
+        self.read!(reads, &mut found)
+        found
 
-    # What the thread of `ticket` is to read for `reads`. What is in no file of the
-    # system's is read here, into the places of `found` that they name.
-    fn plan!(
-        *mut self,
-        ticket: u32,
-        reads: List[Read],
-        found: &mut List[BlobSlice?],
-    ) -> List[Reading]:
-        let mut plan: List[Reading] = []
+    # `read` in the pack `id`, mapped; `.None` where the system maps none.
+    fn in_map(*mut self, id: Hash128, read: &Read) -> BlobSlice?:
+        end := read.start + read.len
+        for all in self.maps.get(&id):
+            if u64(all.get().bytes().len()) >= end:
+                return .Some(BlobSlice::in_file(all.clone(), usize(read.start), usize(read.len)))
+        # The pack has it, and a run may have added to the pack since.
+        all := Arc::new(mapped(&*read.pack.file, usize(read.pack.len))?)
+        # Who reads one that goes here has it still.
+        if self.maps.len() >= MOST_MAPS:
+            self.maps.clear()
+        _ := self.maps.insert(id, all.clone())
+        .Some(BlobSlice::in_file(all, usize(read.start), usize(read.len)))
+
+    # Reads `reads` into the places of `found` that they name.
+    fn read!(*mut self, reads: List[Read], found: &mut List[BlobSlice?]) -> void:
         let mut packs: List[(*mut Shared, List[Read])] = []
         for read in reads:
             # Cost: a look at each pack of the request for each read. The window
@@ -188,9 +192,7 @@ impl Clerk:
             match packs.iter().position(fn(p): p._0 is read.pack):
                 .Some(n) => packs[n]._1.push(read)
                 .None => packs.push((read.pack, [read]))
-        let mut lent: List[*mut Shared] = []
         for (pack, reads) in packs:
-            number := number_of(&*pack.file)
             let mut reads = reads
             reads.sort_by_key(fn(r): r.start)
             let n: usize = 0
@@ -205,30 +207,17 @@ impl Clerk:
                         break
                     end = to
                     next += 1
-                len := usize(end - start)
-                entries := [for k in n..next => (
-                    reads[k].at,
-                    usize(reads[k].start - start),
-                    usize(reads[k].len),
-                )]
+                # Only the file is lent for the read: another task may use `pack`.
+                file := pack.file
+                for bytes in read_range!(&*file, start, usize(end - start)).ok():
+                    bytes := Arc::new(bytes)
+                    for k in n..next:
+                        from := usize(reads[k].start - start)
+                        slice := BlobSlice::part(bytes.clone(), from, usize(reads[k].len))
+                        found[reads[k].at] = .Some(slice)
                 n = next
-                match number:
-                    .Some(file) => plan.push(Reading { file, start, len, entries })
-                    .None =>
-                        # Only the file is lent for the read: another task may use `pack`.
-                        file := pack.file
-                        for bytes in read_range!(&*file, start, len).ok():
-                            bytes := Arc::new(bytes)
-                            for (at, from, len) in &entries:
-                                found[at] = .Some(BlobSlice::part(bytes.clone(), from, len))
             for _ in 0..reads.len():
-                if number.is_some():
-                    lent.push(pack)
-                else:
-                    self.run.store.window.done!(pack)
-        if !lent.is_empty():
-            _ := self.lent.insert(ticket, lent)
-        plan
+                self.run.store.window.done!(pack)
 
     fn keep!(*mut self, keep: Keep) -> void $ Disk:
         self.waiting.push((keep.key, keep.put))

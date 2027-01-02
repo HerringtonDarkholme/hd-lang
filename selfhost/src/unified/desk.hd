@@ -4,14 +4,13 @@
 ## the calls ([`pkg.unified.clerk`]), and the threads' requests wait here for it.
 ##
 ## The bytes cross uncopied: a [`BlobSlice`] of what was read or is to be
-## written. An entry on the disk is not read by the clerk: it says where the entry is
-## in a file that it keeps open, and the thread that asked reads it there, so that the
-## threads read at once.
+## written. Those of an entry on the disk the thread that asked reads itself, as it
+## looks at them where the system keeps the file.
 ##
 ## Cost: a request that wants an answer wakes the clerk and is woken by it, about
 ## 20 µs; one that wants none takes the lock once. So a batch of keys is one
 ## request.
-use pkg.unified.sync.{Arc, Condvar, Mutex, read_from}
+use pkg.unified.sync.{Condvar, Mutex}
 use pkg.cache.key.Key
 use pkg.cache.run.Owner
 use pkg.hash.xxh3.Hash128
@@ -53,24 +52,6 @@ pub enum Ask:
     Lost(List[Key])
     ## Writes what was put before this.
     Publish
-    ## What the answer of the ticket said to read was read.
-    Done(ticket: u32)
-
-## Bytes of an open file that an answer needs: `len` from `start` on of the file with
-## this number, and where the entries of the request are among them, each by its
-## place there, its first byte and its length.
-@derive(Clone)
-pub struct Reading:
-    pub file: i32
-    pub start: u64
-    pub len: usize
-    pub entries: List[(usize, usize, usize)]
-
-## What the clerk found, and what the thread that asked is to read of the rest.
-@derive(Clone)
-pub struct Answer:
-    pub found: List[BlobSlice?]
-    pub reads: List[Reading] = []
 
 ## What the clerk does next.
 pub enum Next:
@@ -83,7 +64,7 @@ struct State:
     # The first of `asks` that nobody took.
     next: usize = 0
     tickets: u32 = 0
-    answers: Map[u32, Answer] = {}
+    answers: Map[u32, List[BlobSlice?]] = {}
     closed: bool = false
 
 # An answer wakes those that wait at one of so many bells, by the ticket, and not all.
@@ -123,43 +104,30 @@ impl Desk:
 
     ## The whole entries of `keys` as they are stored, in their order.
     pub fn find(&self, keys: List[Key], miss: Miss, owner: Owner) -> List[BlobSlice?]:
-        let (ticket, answer) = self.asked_for(
-            fn(ticket): Ask.Find(ticket, keys.clone(), miss, owner)
-        )
-        let mut found = answer.found
-        if answer.reads.is_empty():
-            return found
-        for read in &answer.reads:
-            for bytes in read_from(read.file, read.start, read.len):
-                bytes := Arc::new(bytes)
-                for (at, from, len) in &read.entries:
-                    found[at] = .Some(BlobSlice::part(bytes.clone(), from, len))
-        # It has time: the clerk sees this when it looks for the next request.
-        self.state.lock(fn(state): state.asks.push(.Done(ticket)))
-        found
+        self.asked_for(fn(ticket): Ask.Find(ticket, keys.clone(), miss, owner))
 
     ## Comes back once each of the texts was read, or found wrong.
     pub fn read(&self, wanted: List[Wanted]) -> void:
         _ := self.asked_for(fn(ticket): Ask.Read(ticket, wanted.clone()))
 
     # Has the ask of a ticket done, and waits for its answer.
-    fn asked_for(&self, ask: fn(u32) -> Ask) -> (u32, Answer):
+    fn asked_for(&self, ask: fn(u32) -> Ask) -> List[BlobSlice?]:
         ticket := self.state.lock(fn(state):
             state.tickets += 1
             state.asks.push(ask(state.tickets))
             state.tickets
         )
         self.asked.notify_one()
-        answer := self.answered[usize(ticket % BELLS)].wait_while(
+        found := self.answered[usize(ticket % BELLS)].wait_while(
             &self.state,
             fn(state): !state.answers.contains_key(&ticket),
             fn(state): state.answers.remove(&ticket)
         )
         # ruled out: the wait ends once it is there.
-        (ticket, answer.unwrap())
+        found.unwrap()
 
-    pub fn answer(&self, ticket: u32, answer: Answer) -> void:
-        self.state.lock(fn(state): _ := state.answers.insert(ticket, answer.clone()))
+    pub fn answer(&self, ticket: u32, found: List[BlobSlice?]) -> void:
+        self.state.lock(fn(state): _ := state.answers.insert(ticket, found.clone()))
         self.answered[usize(ticket % BELLS)].notify_all()
 
     ## What to do next, or [`Next.Nothing`].
@@ -228,14 +196,10 @@ tests:
                 .Do(.Find(ticket, keys, _, _)) =>
                     desk.answer(
                         ticket,
-                        Answer {
-                            found: [for k in keys => if k.hash.lo == 0:
-                                .None
-                            else:
-                                .Some(
-                                    BlobSlice::from_list(List::filled(usize(k.hash.lo) + 1, 0u8)),
-                                )]
-                        }
+                        [for k in keys => if k.hash.lo == 0:
+                            .None
+                        else:
+                            .Some(BlobSlice::from_list(List::filled(usize(k.hash.lo) + 1, 0u8)))]
                     )
                 .Do(_) => pass
                 .Nothing => pass

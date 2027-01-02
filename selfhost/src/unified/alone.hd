@@ -100,8 +100,12 @@ pub fn scope['s, R](mut code: impl FnMut(&mut Scope['s]) -> R) -> R:
 pub fn background![T](_code: fn() -> T) -> T:
     panic("a compiler with one thread starts no other")
 
-pub fn number_of(_file: &dyn File) -> i32?:
-    .None
+pub struct Mapped:
+    bytes: List[u8]
 
-pub fn read_from(_number: i32, _start: u64, _len: usize) -> List[u8]?:
-    panic("a compiler with one thread reads no file for another")
+impl Mapped:
+    pub fn bytes(&self) -> &List[u8]:
+        &self.bytes
+
+pub fn mapped(_file: &dyn File, _len: usize) -> Mapped?:
+    .None
