@@ -397,9 +397,11 @@ pub fn free_sized(address: usize, size: usize) -> void:
     store_usize(address, load_usize(at))
     store_usize(at, address)
 
-## Small size class (`1..=8`) for a block of `size` bytes (`1..=128`), or 0.
+## The size class of a block of `size` bytes, from 1 up to 128, or 0.
 @inline(.Always)
 pub fn small_class_of(size: usize) -> usize:
+    if is_os_memory():
+        return os_alloc.small_class_of(size)
     if size == 0 || size > 128: 0 else: (size + 15) >> 4
 
 ## Whether `candidates` are enough for a collection to be due: `SWEEP` of them, or one once the heap was crowded.
