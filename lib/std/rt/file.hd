@@ -31,13 +31,15 @@ use std.rt.memory.{
     store_u8,
     string_bytes,
 }
-use std.rt.sys.{LINUX, clear_error, is_arm, last_error, platform}
+use std.rt.reactor.Source
+use std.rt.sys.{LINUX, clear_error, is_arm, last_error, platform, signed}
 
 # --- Errors ---
 
 ## `errno` values, which Linux and macOS number alike.
 pub let EPERM: i64 = 1
 pub let ENOENT: i64 = 2
+pub let ESRCH: i64 = 3
 pub let EINTR: i64 = 4
 pub let EACCES: i64 = 13
 pub let EEXIST: i64 = 17
@@ -83,8 +85,8 @@ pub fn error_text(error: i64) -> List[u8]:
     keep_alive(&room)
     text
 
-# The bytes at `address` before the first zero.
-fn c_text(address: usize) -> List[u8]:
+## The bytes at `address` before the first zero.
+pub fn c_text(address: usize) -> List[u8]:
     let length: usize = 0
     while load_u8(address + length) != 0:
         length += 1
@@ -135,7 +137,8 @@ impl !Clone for Directory
 
 impl Drop for Directory:
     fn drop(&mut self) -> void:
-        close_file(self.number)
+        if !marking():
+            close_file(self.number)
 
 ## The file that a call acts on.
 pub struct Place:
@@ -204,6 +207,8 @@ pub struct Held:
     pub number: i32
     # Its id ([`route`]), or 0.
     id: u64 = 0
+    ## What tasks wait on for it, if they do.
+    pub source: (*mut Source)? = .None
 
 impl Held:
     ## The open file `number`.
@@ -213,6 +218,9 @@ impl Held:
 
     pub fn close(&mut self) -> void:
         if self.number >= 0:
+            # Who waits for it hears that it is closed.
+            for source in self.source:
+                _ := source.take()
             close_file(self.number)
             self.number = -1
             if self.id != 0:
@@ -241,6 +249,11 @@ pub fn route(held: *mut Held) -> u64:
         if held.number >= 0:
             all.files[held.id] = held
     held.id
+
+impl Held:
+    ## Whether it has an id, by which a value may ask for it still.
+    pub fn has_id(&self) -> bool:
+        self.id != 0
 
 ## Whether `id` is one of [`route`].
 pub fn is_routed(id: u64) -> bool:
@@ -517,10 +530,6 @@ fn here() -> i32:
 # `AT_SYMLINK_NOFOLLOW`.
 fn at_link() -> i32:
     if on_linux(): 0x100 else: 0x20
-
-# The bits of `v` as a signed number.
-fn signed(v: u64) -> i64:
-    if v <= 0x7FFF_FFFF_FFFF_FFFF: i64(v) else: -1 - i64(~v)
 
 # C's `struct timespec`, and the time of `struct statx`, which is as long.
 fn moment(at: usize, narrow: bool) -> Moment:
@@ -867,6 +876,8 @@ impl !Clone for Listing
 
 impl Drop for Listing:
     fn drop(&mut self) -> void:
+        if marking():
+            return
         if self.stream != 0:
             # This closes the file too.
             _ := closedir(self.stream)

@@ -1,0 +1,188 @@
+## What a program sees of the children that it started and still has: their pipes, their
+## ends, and the files and pipes that it gives to them.
+use std.fs.{FsRead, FsWrite, OpenOptions, open, read_text, write_text}
+use std.io.IoError
+use std.path.Path
+use std.process.{Child, ChildOutput, Command, Process, ProcessError, Stdio, status, which}
+use std.task.{join, race}
+use std.time.{Clock, Duration, ms, sleep}
+
+fn shell(script: string) -> *mut Command:
+    Command::new("sh").arg("-c").arg(script)
+
+fn started!(command: *mut Command) -> Child $ Process:
+    command.spawn!().expect("a child")
+
+fn text(read: Result[List[u8], IoError]) -> string:
+    match read:
+        .Ok(bytes) => debug(string::from_utf8_lossy(bytes))
+        .Err(error) => "$error"
+
+fn ended!(child: Child) -> string $ Process:
+    match child.wait!():
+        .Ok(out) => "${out.status} ${debug(out.signal)} ${debug(out.stdout)} ${debug(out.stderr)}"
+        .Err(error) => "$error"
+
+fn why!(command: *mut Command) -> string $ Process:
+    match command.spawn!():
+        .Ok(child) => "started, ${ended!(child)}"
+        .Err(error) => "$error"
+
+# Ends the call that it races with after `limit`.
+fn over![T](limit: Duration) -> T? $ Clock:
+    sleep!(limit)
+    .None
+
+fn read!(output: *mut dyn ChildOutput) -> string?:
+    .Some(text(output.read!(100)))
+
+fn pipes!() -> void $ Clock + Console + Process:
+    let mut child = started!(shell("cat; echo end >&2").input(.Piped).stdout(.Piped).stderr(.Piped))
+    let .Some(input) = child.take_stdin() else:
+        panic("no input")
+    let .Some(output) = child.take_stdout() else:
+        panic("no output")
+    println("taken once ${child.take_stdin().is_none()} ${child.take_stdout().is_none()}")
+    println("an id ${child.id() > 1} ${debug(child.try_wait!())}")
+    for part in ["one", "two"]:
+        input.write!(part.to_utf8()).expect("a write")
+        input.flush!().expect("a flush")
+        println("echoed ${text(output.read!(100))}")
+    println("nothing ${text(output.read!(0))}")
+    # A read that its caller gave up on takes nothing of what comes later.
+    for _ in 0..20:
+        for got in race!(read(output), over(ms(1))):
+            println("a silent child wrote $got")
+    input.write!("abcdef".to_utf8()).expect("a write")
+    println("in parts ${text(output.read!(2))} ${text(output.read!(100))}")
+    # More than the pipes hold, both ways at once.
+    sent := List::filled(1000000, 120u8)
+    let (wrote, got) = join!(input.write(sent), reads(output, 1000000))
+    println("a lot ${wrote.is_ok()} $got")
+    input.close()
+    println("closed ${debug(input.write!([1]))} ${debug(input.flush!())}")
+    println("its end ${text(output.read!(100))}")
+    println("ended ${ended!(child)}")
+
+fn reads!(output: *mut dyn ChildOutput, most: usize) -> usize:
+    let got: usize = 0
+    while got < most:
+        got += output.read!(most).expect("a read").len()
+    got
+
+fn waited!(child: Child) -> string? $ Process:
+    .Some(ended!(child))
+
+fn sleeper!() -> Child? $ Process:
+    # It says that it runs, whoever has it.
+    .Some(started!(shell("echo \$\$ >> work/late; sleep 30")))
+
+fn ends!() -> void $ Clock + Console + Process:
+    let mut waits = started!(shell("read x; exit 5").input(.Piped))
+    println("runs ${debug(waits.try_wait!())}")
+    let .Some(input) = waits.take_stdin() else:
+        panic("no input")
+    input.close()
+    while waits.try_wait!().unwrap().is_none():
+        sleep!(ms(5))
+    println("ended ${debug(waits.try_wait!())} ${ended!(waits)}")
+    let mut killed = started!(shell("sleep 30"))
+    killed.kill()
+    println("killed ${ended!(killed)}")
+    let mut asked = started!(
+        shell("trap 'exit 9' TERM; echo ready; while :; do sleep 0.01; done").stdout(.Piped),
+    )
+    let .Some(ready) = asked.take_stdout() else:
+        panic("no output")
+    println("${text(ready.read!(100))}")
+    asked.terminate()
+    println("asked to end ${ended!(asked)}")
+    # A wait that its caller gave up on kills the child, and so does a drop.
+    given_up := started!(shell("sleep 30"))
+    number := given_up.id()
+    got := race!(waited(given_up), over(ms(20)))
+    println("given up ${got.is_none()}, gone ${gone!(number)}")
+    dropped := lets_go!()
+    println("dropped, gone ${gone!(dropped)}")
+    for _ in 0..50:
+        # Whether it started or not, nothing of it is left.
+        _ := race!(sleeper(), over(ms(0)))
+    sleep!(ms(50))
+    late := shell(
+        "for p in \$(cat work/late 2>/dev/null); do kill -0 \$p 2>/dev/null && echo \$p; done; true",
+    )
+    println("late ones ${debug(late.run!().unwrap().stdout)}")
+
+fn lets_go!() -> u32 $ Process:
+    child := started!(shell("sleep 30"))
+    child.id()
+
+fn gone!(number: u32) -> bool $ Clock + Process:
+    for _ in 0..500:
+        if shell("kill -0 $number 2>/dev/null").status!().unwrap() != 0:
+            return true
+        sleep!(ms(10))
+    false
+
+fn files!() -> void $ Console + FsRead + FsWrite + Process:
+    write_text!(Path("work/in"), "prefixpayload").unwrap()
+    using! input = open!(Path("work/in")).unwrap()
+    _ := input.read!(6).unwrap()
+    from := Stdio::from(&*input).unwrap()
+    # `run!` and `status!` take no input from a source, and leave it as it is.
+    println("ignored ${debug(shell("exit 3").input(from).status!())}")
+    println("no program ${why!(Command::new("hd-no\0such").input(from))}")
+    println("no directory ${why!(shell("cat").input(from).current_dir(Path("nowhere")))}")
+    println("from a file ${why!(shell("cat").input(from).stdout(.Piped))}")
+    println("moved ${text(input.read!(1))}; ${why!(shell("cat").input(from))}")
+    using! both = OpenOptions::new().write(true).create(true).open!(Path("work/out")).unwrap()
+    to := Stdio::from(&*both).unwrap()
+    println("to a file ${debug(shell("echo out; echo err >&2").stdout(to).stderr(to).status!())}")
+    println("which has ${debug(read_text!(Path("work/out")).unwrap())}")
+    println("again ${debug(status!(Command { program: "true", stdout: .Some(to) }))}")
+    using! kept = open!(Path("work/in")).unwrap()
+    kept_from := Stdio::from(&*kept).unwrap()
+    println("one stale ${why!(shell("cat").input(kept_from).stdout(to))}, ${text(kept.read!(6))}")
+    println(
+        "an appended input ${why!(shell("cat").input(.Append(Path("work/in"))).stdout(kept_from))}",
+    )
+    println("still there ${text(kept.read!(100))}")
+
+fn routes!() -> void $ Console + FsRead + Process:
+    let mut maker = started!(
+        shell("printf first; head -c 300000 /dev/zero | tr '\\0' x").stdout(.Piped),
+    )
+    let .Some(made) = maker.take_stdout() else:
+        panic("no output")
+    println("before ${text(made.read!(5))}")
+    from := Stdio::from_output(&*made).unwrap()
+    let mut taker = started!(shell("wc -c | tr -d ' '").input(from).stdout(.Piped))
+    println("moved ${text(made.read!(1))}")
+    println("the rest ${ended!(taker)}, ${ended!(maker)}")
+    using! file = open!(Path("work/in")).unwrap()
+    input := Stdio::from(&*file).unwrap()
+    println("a stale pipe ${why!(shell("cat").input(input).stdout(from))}")
+    println("leaves the file ${text(file.read!(6))}")
+    let mut sink = started!(shell("cat").input(.Piped).stdout(.Piped))
+    let .Some(end) = sink.take_stdin() else:
+        panic("no input")
+    to := Stdio::from_stdin(&*end).unwrap()
+    println(
+        "into a child ${debug(shell("echo a; echo b >&2").stdout(to).stderr(to).run!().unwrap().stdout)}",
+    )
+    println("closed ${debug(end.write!([1]))}, which had ${ended!(sink)}")
+
+fn finds!() -> void $ Console + Process:
+    found := which!("sh").unwrap()
+    println("sh ${found.is_some_and(fn(path): path.to_string().ends_with("/sh"))}")
+    println("${debug(which!("hd-no-such-program"))} ${debug(which!(""))} ${debug(which!("a\0b"))}")
+    bytes := shell("printf '\\377\\000'").output_bytes!().unwrap()
+    println("bytes ${debug(bytes.stdout)}")
+    println("shares its streams ${debug(shell("echo shown; echo told >&2").status!())}")
+
+pub fn main!() -> void $ Clock + Console + FsRead + FsWrite + Process:
+    pipes!()
+    ends!()
+    files!()
+    routes!()
+    finds!()

@@ -1,0 +1,537 @@
+## The entries of the compile cache for all the threads of the process's runs:
+## `OP_CACHE_*` of [`pkg.driver.protocol`]. They are in memory, and with a
+## [`Desk`] on the disk: then memory has those that are not published yet, and
+## for a process of many runs those that its last two used.
+##
+## An entry holds the key of the compiler that made it, and one that another
+## compiler made is no hit, so that a change of one stage leaves what the stages
+## before it made.
+##
+## Cost: a request takes the lock once, and what memory lacks is one request of
+## the disk. The thread that asks checks the sum of what it reads and unpacks it,
+## and packs what it writes. An entry's bytes are those of the blobs that it came
+## from, or of the file that it was read from, uncopied.
+use std.collections.Set
+use std.mem.take
+use pkg.unified.sync.{Arc, Mutex}
+use pkg.cache.entry.{HEADER_LEN, entry_out, is_whole, layout_at, places_of, toolchain_at, unpacked}
+use pkg.cache.key.{Key, Kind, kind_of}
+use pkg.cache.keys.LAYOUT_VERSION
+use pkg.cache.parts.{cut, in_parts, is_list, listed, new_whole, part_key, parts_of}
+use pkg.cache.run.Owner
+use pkg.driver.protocol.{
+    CACHE_COUNT,
+    CACHE_INLINE,
+    CACHE_INLINE_MASK,
+    CACHE_OWE,
+    CACHE_RAW,
+    MIXED_BLOB,
+    MIXED_INLINE,
+    MIXED_SLICE,
+    PUT_BATCH,
+    PUT_FREE_BLOBS,
+    PUT_FROM_BLOBS,
+    PUT_KEEP_BLOBS,
+    PUT_MIXED,
+}
+use pkg.driver.run.Toolchains
+use pkg.hash.xxh3.{Hash128, xxh3_128_range}
+use pkg.types.wire.{Reader, writer}
+use pkg.unified.blobs.{BlobArena, BlobSlice, write_sections}
+use pkg.unified.desk.{Desk, Keep, Miss}
+
+## How many kinds of entry there are (`pkg.cache.key.Kind`).
+pub let KINDS: u8 = 16
+
+@derive(Clone)
+struct Held:
+    toolchain: Hash128
+    sections: Arc[List[BlobSlice]]
+    # Which put it is of, or 0 for one that was read.
+    put: u64
+
+struct Entries:
+    now: Map[Key, Held] = {}
+    # Those that the run before used and this one did not yet.
+    before: Map[Key, Held] = {}
+    puts: u64 = 0
+    # Each toolchain that an entry was asked or put under.
+    toolchains: Set[Hash128] = Set::new()
+
+## Which compiler's key covers entries of `kind`.
+pub fn toolchain_for_kind(tc: &Toolchains, kind: u8) -> Result[Hash128, string]:
+    match kind:
+        # Iface, Check, Graph, Depfiles, Parse, Lint, Uses, and the raw ones.
+        _ if [0u8, 1, 2, 3, 6, 7, 10, CACHE_RAW].contains(&kind) => .Ok(tc.front)
+        # Owned, Decls, Effects, Deep, Collected.
+        _ if [8u8, 11, 12, 14, 15].contains(&kind) => .Ok(tc.bodies)
+        # Clpack, Link, Unit, Linked.
+        _ if kind < KINDS => .Ok(tc.program)
+        _ => .Err("an unknown cache entry kind $kind")
+
+pub struct Cache:
+    entries: Mutex[Entries]
+    counts: Mutex[List[(usize, usize)]]
+    desk: Arc[Desk]? = .None
+    # Names the parts of this command's programs ([`part_key`]).
+    owner: Hash128 = Hash128 { lo: 0, hi: 0 }
+    # Whether what the disk has stays in memory too.
+    keeps: bool = true
+
+## The sections of an entry, as it was put.
+pub type Sections = Arc[List[BlobSlice]]
+
+# A section of an entry that a request puts.
+enum Put:
+    Own(BlobSlice)
+    Blob(u32)
+    Cut(u32, usize, usize)
+
+fn in_mask(mask: u16, at: usize) -> bool:
+    at < 16 && ((mask >> u16(at)) & 1) != 0
+
+# An entry outlives its run, so it holds no buffer that is mostly not its own.
+fn kept(slice: BlobSlice) -> BlobSlice:
+    if slice.is_empty() || slice.is_whole(): slice else: BlobSlice::from_list(slice.to_list())
+
+# The kind that a request names, and whether it asks for a command's own value,
+# which is an entry of one section beside those of the files.
+fn kind_in(tag: u8) -> Result[(Kind, bool), string]:
+    if tag == CACHE_RAW:
+        return .Ok((.Depfiles, true))
+    match kind_of(u16(tag)):
+        .Some(kind) => .Ok((kind, false))
+        .None => .Err("an unknown cache entry kind $tag")
+
+fn empty(desk: Arc[Desk]?, owner: Hash128, keeps: bool) -> Cache:
+    counts := Mutex::new(List::filled(usize(KINDS), (0usize, 0usize)))
+    Cache { entries: Mutex::new(Entries {}), counts, desk, owner, keeps }
+
+impl Cache:
+    ## One of this process alone.
+    pub fn in_memory() -> Cache:
+        empty(.None, Hash128 { lo: 0, hi: 0 }, true)
+
+    ## One whose entries are on the disk. With `keeps` those of the last two runs
+    ## stay in memory ([`Cache.turn`]). `owner` names the command.
+    pub fn on_disk(desk: Arc[Desk], owner: Hash128, keeps: bool) -> Cache:
+        empty(.Some(desk), owner, keeps)
+
+    ## One in memory with the entries that this one has there, whose changes the
+    ## other never sees. Cost: a copy of each entry's key and a count of its
+    ## sections, not of their bytes.
+    pub fn copy(&self) -> Cache:
+        out := Cache::in_memory()
+        let (held, puts, toolchains) = self.entries.lock(fn(entries):
+            let mut all = entries.before.clone()
+            for (key, held) in &entries.now:
+                _ := all.insert(*key, held.clone())
+            (all, entries.puts, entries.toolchains.clone())
+        )
+        out.entries.lock(fn(entries) -> void:
+            entries.now = held.clone()
+            entries.puts = puts
+            entries.toolchains = toolchains.clone()
+        )
+        out
+
+    ## The entries in memory that were put after the put `after`, in their order:
+    ## the key of each, its toolchain and the number of its put.
+    ##
+    ## Cost: a look at each entry, and a sort of those that it gives.
+    pub fn made_since(&self, after: u64) -> List[(Key, Hash128, u64)]:
+        let mut made = self.entries.lock(fn(entries):
+            let mut made: List[(Key, Hash128, u64)] = []
+            for of in [&entries.before, &entries.now]:
+                for (key, held) in of:
+                    if held.put > after:
+                        made.push((*key, held.toolchain, held.put))
+            made
+        )
+        made.sort_by_key(fn(m): m._2)
+        made
+
+    ## How many entries memory has.
+    pub fn len(&self) -> usize:
+        self.entries.lock(fn(entries): entries.now.len() + entries.before.len())
+
+    ## The bytes of the entries that were put or used since the last [`Cache.turn`].
+    ## Cost: a step for each section of them.
+    pub fn fresh_bytes(&self) -> usize:
+        self.entries.lock(fn(entries):
+            let total: usize = 0
+            for held in entries.now.values():
+                for section in held.sections.get():
+                    total += section.len
+            total
+        )
+
+    ## The toolchains that entries were asked or put under.
+    pub fn toolchains(&self) -> List[Hash128]:
+        self.entries.lock(fn(entries): entries.toolchains.iter().copied().collect())
+
+    ## Ends a run: memory forgets what it did not use of the run before. An entry
+    ## is named by what it was made of, so one that stays is never old.
+    pub fn turn(&self) -> void:
+        # They drop after the lock ends.
+        _ := self.entries.lock(fn(entries):
+            gone := take(&mut entries.before)
+            entries.before = take(&mut entries.now)
+            gone
+        )
+
+    ## Lets go of the entries that the disk has now, each with the number of its
+    ## put: one that was put again meanwhile stays.
+    pub fn published(&self, puts: &List[(Key, u64)]) -> void:
+        if self.keeps:
+            return
+        puts := puts.clone()
+        _ := self.entries.lock(fn(entries) -> List[Held]:
+            let mut gone: List[Held] = []
+            for (key, put) in &puts:
+                if entries.now.get_ref(&key).is_some_and(fn(held): held.put == put):
+                    gone.extend(entries.now.remove(&key))
+            gone
+        )
+
+    ## The sections of the entries of `keys` that `toolchain` made. With `owes`
+    ## the caller puts or abandons each missing one before long.
+    pub fn get(
+        &self,
+        toolchain: Hash128,
+        keys: &List[Key],
+        owes: bool,
+        owner: Owner,
+    ) -> List[Sections?]:
+        found := self.remembered(toolchain, keys)
+        let .Some(desk) = self.desk.as_ref() else:
+            return found
+        missing := [for (k, f) in keys.iter().zip(&found) if f.is_none() => *k]
+        if missing.is_empty():
+            return found
+        read := self.read(desk.get(), toolchain, missing, owes, owner)
+        let n: usize = 0
+        let mut all: List[Sections?] = List::with_capacity(keys.len())
+        for f in found:
+            if f.is_some():
+                all.push(f)
+            else:
+                all.push(read[n].clone())
+                n += 1
+        all
+
+    fn remembered(&self, toolchain: Hash128, keys: &List[Key]) -> List[Sections?]:
+        keys := keys.clone()
+        self.entries.lock(fn(entries):
+            _ := entries.toolchains.insert(toolchain)
+            [for key in &keys => held_in(entries, *key)
+                .filter(fn(e): e.toolchain == toolchain)
+                .map(fn(e): e.sections.clone())]
+        )
+
+    # What the disk has of `keys`.
+    fn read(
+        &self,
+        desk: &Desk,
+        toolchain: Hash128,
+        keys: List[Key],
+        owes: bool,
+        owner: Owner,
+    ) -> List[Sections?]:
+        miss := if owes: Miss.Owes else if keys[0].kind.claimed(): Miss.Waits else: .Nothing
+        let mut found = desk.find(keys.clone(), miss, owner)
+        # Those in parts, and the keys of all their parts.
+        let mut lists: List[(usize, usize)] = []
+        let mut parts: List[Key] = []
+        for (i, key) in keys.iter().enumerate():
+            if !found[i].as_ref().is_some_and(fn(e): is_entry(e, toolchain, *key)):
+                found[i] = .None
+            for slice in found[i].clone():
+                if is_list(slice.bytes.get(), slice.start, slice.start + slice.len):
+                    of := parts_of(slice.bytes.get(), slice.start, slice.start + slice.len)
+                    lists.push((i, of.as_ref().map(fn(of): of.len()).unwrap_or(0)))
+                    parts.extend(of.unwrap_or([]))
+        if !parts.is_empty():
+            stored := desk.find(parts.clone(), .Nothing, owner)
+            let at: usize = 0
+            for (i, count) in lists:
+                found[i] = found[i].as_ref()
+                    .and_then(fn(list): whole_of(list, &parts, &stored, at, count, toolchain))
+                if found[i].is_none():
+                    desk.post(.Lost([for n in at..at + count => parts[n]]))
+                at += count
+        out := [for slice in &found => slice.as_ref().and_then(sections_in)]
+        if self.keeps:
+            read := out.clone()
+            self.entries.lock(fn(entries):
+                for (key, sections) in keys.iter().zip(&read):
+                    for sections in sections.clone():
+                        _ := entries.now.insert(*key, Held { toolchain, sections, put: 0 })
+            )
+        out
+
+    ## Keeps `sections` as the entry `key` of `toolchain`. Cost: nothing but the
+    ## lock in memory; for the disk also its bytes.
+    pub fn put(&self, toolchain: Hash128, key: Key, sections: List[BlobSlice]) -> void:
+        held := Arc::new(sections)
+        number := self.entries.lock(fn(entries):
+            entries.puts += 1
+            put := entries.puts
+            _ := entries.toolchains.insert(toolchain)
+            _ := entries.now.insert(key, Held { toolchain, sections: held.clone(), put })
+            put
+        )
+        for desk in self.desk.as_ref():
+            let size: usize = [for s in held.get() => s.len].sum()
+            let mut out = entry_out(key, LAYOUT_VERSION, toolchain, 0, held.get().len(), size)
+            for (at, s) in held.get().iter().enumerate():
+                out.section(s.bytes.get(), s.start, s.start + s.len, part=u16(at))
+            desk.get().post(.Keep(self.kept(key, toolchain, out.done(), number)))
+
+    # `slice` as an entry has it: what memory keeps beyond the run holds no buffer
+    # that is mostly not its own.
+    fn own(&self, slice: BlobSlice) -> BlobSlice:
+        if self.keeps: kept(slice) else: slice
+
+    # The entry `bytes` as the disk is to have it.
+    fn kept(&self, key: Key, toolchain: Hash128, bytes: List[u8], put: u64) -> Keep:
+        if !in_parts(key.kind, bytes.len()):
+            return Keep { key, toolchain, stored: BlobSlice::from_list(bytes), put }
+        entry := BlobSlice::from_list(bytes)
+        let mut parts: List[(Key, BlobSlice)] = []
+        let from = HEADER_LEN
+        for end in cut(entry.bytes.get()):
+            sum := xxh3_128_range(entry.bytes.get(), from, end)
+            # ruled out: a part ends in its entry.
+            part := entry.sub(from, end - from).unwrap()
+            parts.push((part_key(self.owner, toolchain, sum), part))
+            from = end
+        list := listed(entry.bytes.get(), &[for p in &parts => p._0])
+        Keep { key, toolchain, stored: BlobSlice::from_list(list), parts, put }
+
+    ## Says that nobody computes the entry `key` any more, which the caller
+    ## missed.
+    pub fn abandon(&self, key: Key) -> void:
+        if key.kind.claimed():
+            for desk in self.desk.as_ref():
+                desk.get().post(.Abandon(key))
+
+    ## The hits and the misses of each kind, so far.
+    pub fn counts(&self) -> List[(usize, usize)]:
+        self.counts.lock(fn(counts): counts.clone())
+
+    pub fn record_counts(&self, kind: u8, hits: usize, misses: usize) -> void:
+        self.counts.lock(fn(counts):
+            let (h, m) = counts[usize(kind)]
+            counts[usize(kind)] = (h + hits, m + misses)
+        )
+
+    ## Serves `OP_CACHE_GET` for `owner`. The keys that the stage now owes an
+    ## entry, which it puts or abandons before long, join `owed`.
+    pub fn op_get(
+        &self,
+        tc: &Toolchains,
+        blobs: &BlobArena,
+        owner: Owner,
+        owed: &mut Set[Key],
+        r: &mut Reader,
+    ) -> Result[List[u8], string]:
+        tag := r.u8()
+        flags := r.u8()
+        mask := u16(r.u8()) | (u16(r.u8()) << 8)
+        keys := [for _ in 0..r.count() => r.hash()]
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_CACHE_GET request")
+        let (kind, raw) = kind_in(tag)?
+        names := [for hash in keys => Key { kind, hash }]
+        owes := flags & CACHE_OWE != 0 && kind.claimed() && self.desk.is_some()
+        found := self.get(toolchain_for_kind(tc, tag)?, &names, owes, owner)
+        if owes:
+            for (key, f) in names.iter().zip(&found):
+                if f.is_none():
+                    _ := owed.insert(*key)
+        if flags & CACHE_COUNT != 0 && !raw:
+            hits := found.iter().filter(fn(e): e.is_some()).count()
+            self.record_counts(tag, hits, found.len() - hits)
+        inline := flags & CACHE_INLINE != 0
+        masked := flags & CACHE_INLINE_MASK != 0
+        # The sections that the answer names by a number.
+        let mut named: List[BlobSlice] = []
+        let size = found.len() + 4
+        for entry in &found:
+            for sections in entry.as_ref():
+                size += 4
+                for (i, s) in sections.get().iter().enumerate():
+                    size += 8 + (if inline || masked && in_mask(mask, i): s.len else: 0)
+                    if masked && in_mask(mask, i) == inline:
+                        named.push(s.clone())
+        ids := blobs.push_all(named)
+        let n: usize = 0
+        let mut w = writer()
+        w.bytes.reserve(size)
+        for entry in &found:
+            let .Some(sections) = entry else:
+                w.u8(0)
+                continue
+            w.u8(1)
+            if !inline && !masked:
+                write_sections(&mut w, blobs, sections.get(), mask)
+                continue
+            w.len(sections.get().len())
+            for (i, s) in sections.get().iter().enumerate():
+                if !inline && !in_mask(mask, i):
+                    w.u32(ids[n])
+                    n += 1
+                w.u32(u32(s.len))
+                if inline || in_mask(mask, i):
+                    s.write_into(&mut w)
+        if inline && masked:
+            for id in &ids:
+                w.u32(*id)
+            w.len(ids.len())
+        .Ok(w.bytes)
+
+    ## Serves `OP_CACHE_PUT`. A run that has to `stop` leaves no entry, and
+    ## still owes it.
+    pub fn op_put(
+        &self,
+        tc: &Toolchains,
+        blobs: &BlobArena,
+        owed: &mut Set[Key],
+        stop: bool,
+        r: &mut Reader,
+    ) -> Result[List[u8], string]:
+        tag := r.u8()
+        flags := r.u8()
+        toolchain := toolchain_for_kind(tc, tag)?
+        let (kind, raw) = kind_in(tag)?
+        batch := flags & PUT_BATCH != 0
+        mixed := batch && flags & PUT_MIXED != 0
+        named := flags & PUT_FROM_BLOBS != 0
+        let mut entries: List[(Hash128, List[Put])] = []
+        for _ in 0..(if batch: r.count() else: 1):
+            key := r.hash()
+            let mut sections: List[Put] = []
+            for _ in 0..r.count():
+                form := if mixed: r.u8() else: (if named: MIXED_BLOB else: MIXED_INLINE)
+                if form == MIXED_INLINE:
+                    sections.push(.Own(BlobSlice::from_list(r.blob())))
+                else if form == MIXED_BLOB:
+                    sections.push(.Blob(r.u32()))
+                else if form == MIXED_SLICE:
+                    sections.push(.Cut(r.u32(), usize(r.u32()), usize(r.u32())))
+                else:
+                    return .Err("an unknown OP_CACHE_PUT section tag $form")
+            if raw:
+                sections.truncate(1)
+                if sections.is_empty():
+                    sections.push(.Own(BlobSlice::empty()))
+            entries.push((key, sections))
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_CACHE_PUT request")
+        let mut ids: List[u32] = []
+        for (_, sections) in &entries:
+            for s in sections:
+                match s:
+                    .Own(_) => pass
+                    .Blob(id) => ids.push(id)
+                    .Cut(id, _, _) => ids.push(id)
+        held := blobs.get_all(&ids)?
+        let n: usize = 0
+        let mut made: List[(Hash128, List[BlobSlice])] = List::with_capacity(entries.len())
+        for (key, sections) in &entries:
+            let mut out: List[BlobSlice] = List::with_capacity(sections.len())
+            for s in sections:
+                match s:
+                    .Own(slice) => out.push(slice.clone())
+                    .Blob(_) =>
+                        out.push(self.own(held[n].clone()))
+                        n += 1
+                    .Cut(id, off, len) =>
+                        let .Some(slice) = held[n].sub(off, len) else:
+                            return .Err(
+                                "out-of-range slice $off..+$len for blob $id in OP_CACHE_PUT",
+                            )
+                        out.push(self.own(slice))
+                        n += 1
+            made.push((key, out))
+        for (hash, sections) in &made:
+            key := Key { kind, hash }
+            if !stop:
+                _ := owed.remove(&key)
+                self.put(toolchain, key, sections.clone())
+        if flags & PUT_FREE_BLOBS != 0:
+            ids.sort()
+            ids.dedup()
+            blobs.free(&ids)?
+        if batch || named || raw || flags & PUT_KEEP_BLOBS == 0:
+            return .Ok([])
+        out := blobs.push_all(made[0]._1.clone())
+        let mut w = writer()
+        w.len(out.len())
+        for id in &out:
+            w.u32(*id)
+        .Ok(w.bytes)
+
+    ## Serves `OP_CACHE_ABANDON`.
+    pub fn op_abandon(&self, owed: &mut Set[Key], r: &mut Reader) -> Result[List[u8], string]:
+        let (kind, _) = kind_in(r.u8())?
+        hash := r.hash()
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_CACHE_ABANDON request")
+        key := Key { kind, hash }
+        _ := owed.remove(&key)
+        self.abandon(key)
+        .Ok([])
+
+fn held_in(entries: &mut Entries, key: Key) -> Held?:
+    for held in entries.now.get_ref(&key):
+        return .Some(held.clone())
+    held := entries.before.remove(&key)?
+    _ := entries.now.insert(key, held.clone())
+    .Some(held)
+
+# Whether `stored` is the whole entry `key` of `toolchain`, or the list of its
+# parts. Cost: one hash of its bytes.
+fn is_entry(stored: &BlobSlice, toolchain: Hash128, key: Key) -> bool:
+    bytes := stored.bytes.get()
+    end := stored.start + stored.len
+    if toolchain_at(bytes, stored.start, end, key) != .Some(toolchain):
+        return false
+    layout_at(bytes, stored.start) == LAYOUT_VERSION && is_whole(bytes, stored.start, end)
+
+# The entry that `list` lists, whose `count` parts from `at` on are `stored`.
+fn whole_of(
+    list: &BlobSlice,
+    keys: &List[Key],
+    stored: &List[BlobSlice?],
+    at: usize,
+    count: usize,
+    toolchain: Hash128,
+) -> BlobSlice?:
+    let mut whole = new_whole(list.bytes.get(), list.start, count)?
+    for i in at..at + count:
+        let .Some(part) = &stored[i] else:
+            return .None
+        # The sum of the whole entry covers the bytes.
+        end := part.start + part.len
+        if toolchain_at(part.bytes.get(), part.start, end, keys[i]) != .Some(toolchain):
+            return .None
+        if !whole.add(part.bytes.get(), part.start, end):
+            return .None
+    whole.done().map(fn(bytes): BlobSlice::from_list(bytes))
+
+# The plain sections of the entry `stored`, if each has the number of its place,
+# as all but the parts of a large value of an older `hd` have.
+fn sections_in(stored: &BlobSlice) -> Sections?:
+    bytes := stored.bytes.get()
+    let mut out: List[BlobSlice] = []
+    for place in places_of(bytes, stored.start, stored.start + stored.len)?:
+        if usize(place.part) != out.len():
+            return .None
+        if place.packed:
+            out.push(BlobSlice::from_list(unpacked(bytes, place)?))
+        else:
+            # ruled out: a section lies in its entry.
+            out.push(stored.sub(place.start - stored.start, place.end - place.start).unwrap())
+    .Some(Arc::new(out))

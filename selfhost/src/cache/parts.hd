@@ -1,0 +1,249 @@
+## The module of a program on the disk. An edit changes little of it, and
+## several entries hold it: what a build wrote, what the next one patches
+## (`docs/compiler/wasm.md` §23.45), and the artifact that a command gives. So
+## a large entry of these is cut into parts by what its bytes are ([`cut`]), and
+## each part is kept once, as a `link` entry under a key made from its bytes. Of
+## the entry itself its header and the keys of its parts are kept. Five edits of
+## one number then add those parts that the number is in, where each added the
+## whole program twice.
+##
+## The header's length and sum are those of the list, so [`is_whole`] tells a
+## damaged one, and a merge copies it as any other entry. The length and the sum
+## of the whole come first after it.
+##
+## Cost: one pass over the bytes each way, and a lookup for each part.
+use pkg.cache.entry.{HEADER_LEN, entry_out, is_whole, layout_at, places_of}
+use pkg.cache.format.hash_at
+use pkg.cache.key.{Key, Kind}
+use pkg.hash.le.u64_at
+use pkg.hash.stable.stable
+use pkg.hash.xxh3.{Hash128, xxh3_128_range}
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+
+# The fewest bytes of a part, and the most. They are 12 KiB at the mean: an edit
+# adds about five parts, and half of these would be as many more to look up.
+let LEAST: usize = 4096
+let LONGEST: usize = 32768
+# The mark that a part ends at, in the highest bits of a product: one place in
+# 8 Ki has it.
+let ENDS: u64 = 13
+# The golden ratio in 64 bits, whose product spreads a word over them (Knuth,
+# TAOCP 3, 6.4).
+let SPREAD: u64 = 0x9e37_79b9_7f4a_7c15
+
+# Where the header has the length and the sum of what follows it, and the flags,
+# whose highest bit tells a list of parts.
+let SUMS: usize = 40
+let FORM: usize = 63
+let LISTED: u8 = 0x80
+# The header, and the length and the sum of the whole.
+let START: usize = HEADER_LEN + 16
+
+# An entry of any kind that is longer than this is in parts too, since a store
+# leaves out one of more than [`pkg.cache.format.MAX_ENTRY`] bytes.
+let LARGE: usize = 33_554_432
+
+## Whether an entry of `kind` that is `len` bytes long is kept in parts. A
+## shorter one is hardly longer than the list of them.
+pub fn in_parts(kind: Kind, len: usize) -> bool:
+    len >= (if kind == .Link || kind == .Linked: LEAST else: LARGE)
+
+## Where each part of `bytes[start..]` ends. Each ends where the 8 bytes before
+## say so: bytes that are in two values are in the same parts of both but at
+## their ends, wherever they lie. restic and Borg keep the versions of a file so,
+## and read 64 bytes by a rolling hash, each step of which waits for the last.
+##
+## Cost: a multiplication and a test for each byte.
+pub fn cut(bytes: &List[u8], start: usize = HEADER_LEN) -> List[usize]:
+    let mut ends: List[usize] = List::with_capacity((bytes.len() - start) / (LEAST * 2) + 1)
+    let from = start
+    while from < bytes.len():
+        most := if bytes.len() - from < LONGEST: bytes.len() else: from + LONGEST
+        let end = from + LEAST
+        # One value over and over, as zeros, ends none.
+        while end < most:
+            word := u64_at(bytes, end - 8).wrapping_add(1).wrapping_mul(SPREAD)
+            if word >> (64 - ENDS) == 0:
+                break
+            end += 1
+        from = if end < most: end else: most
+        ends.push(from)
+    ends
+
+## The key of a part: by its bytes, by the compiler, which lets go of its entries
+## together, and by the command that `owner` names. A command lets go of the
+## parts that its last links had and this one has not, which another command's
+## program may need: so each command has its own.
+pub fn part_key(owner: Hash128, toolchain: Hash128, part: Hash128) -> Key:
+    let mut k = stable("part-of")
+    k.hash(owner)
+    k.hash(toolchain)
+    k.hash(part)
+    Key { kind: .Link, hash: k.finish() }
+
+## The entry `key` of the part `bytes[start..end]`, which is a `link` entry: a
+## command lets go of the parts of a program that it replaced as it does of the
+## program.
+pub fn part_entry(
+    key: Key,
+    layout: u16,
+    toolchain: Hash128,
+    bytes: &List[u8],
+    start: usize,
+    end: usize,
+) -> List[u8]:
+    let mut out = entry_out(key, layout, toolchain, 0, 1, end - start)
+    out.section(bytes, start, end)
+    out.done()
+
+## `entry` as the keys of its parts.
+pub fn listed(entry: &List[u8], parts: &List[Key]) -> List[u8]:
+    let mut out = bytes_out(START + parts.len() * 16)
+    out.bytes(entry, 0, HEADER_LEN)
+    out.bytes(entry, SUMS, SUMS + 16)
+    for part in parts:
+        out.pair(part.hash.lo, part.hash.hi)
+    let mut list = out.done()
+    list[FORM] |= LISTED
+    len := u64(list.len() - HEADER_LEN)
+    put_u64(&mut list, SUMS, len)
+    sum := xxh3_128_range(&list, HEADER_LEN, list.len()).lo
+    put_u64(&mut list, SUMS + 8, sum)
+    list
+
+fn put_u64(bytes: &mut List[u8], at: usize, v: u64) -> void:
+    for k in 0..8usize:
+        bytes[at + k] = u8((v >> u64(8 * k)) & 0xFF)
+
+## Whether the whole entry `bytes[start..end]` lists the parts of one.
+pub fn is_list(bytes: &List[u8], start: usize, end: usize) -> bool:
+    end - start > FORM && bytes[start + FORM] & LISTED != 0
+
+## The keys of the parts that it lists; `.None` for a damaged list.
+pub fn parts_of(bytes: &List[u8], start: usize, end: usize) -> List[Key]?:
+    if end - start < START || (end - start - START) % 16 != 0:
+        return .None
+    count := (end - start - START) / 16
+    .Some([for i in 0..count => Key { kind: .Link, hash: hash_at(bytes, start + START + i * 16) }])
+
+## An entry that is put together of its parts, in their order.
+pub struct Whole:
+    out: BytesOut
+    len: usize
+
+## The one that `bytes[start..end]` lists, with none of its `count` parts yet;
+## `.None` when they cannot be as long as it says.
+pub fn new_whole(bytes: &List[u8], start: usize, count: usize) -> Whole?:
+    len := u64_at(bytes, start + HEADER_LEN)
+    if len / u64(LONGEST) > u64(count):
+        return .None
+    let mut out = bytes_out(HEADER_LEN + usize(len))
+    out.bytes(bytes, start, start + SUMS)
+    out.bytes(bytes, start + HEADER_LEN, start + START)
+    out.bytes(bytes, start + SUMS + 16, start + FORM)
+    out.u8(bytes[start + FORM] & (255 - LISTED))
+    .Some(Whole { out, len: HEADER_LEN + usize(len) })
+
+impl Whole:
+    ## Adds the part whose whole entry is `bytes[start..end]`, and tells whether
+    ## it is one.
+    pub fn add(&mut self, bytes: &List[u8], start: usize, end: usize) -> bool:
+        let .Some(places) = places_of(bytes, start, end) else:
+            return false
+        if places.len() != 1 || places[0].packed:
+            return false
+        let (from, to) = (places[0].start, places[0].end)
+        if to - from > self.len - self.out.written():
+            return false
+        self.out.bytes(bytes, from, to)
+        true
+
+    ## The entry, if it is what was cut. Cost: one hash of its bytes.
+    pub fn done(self) -> List[u8]?:
+        entry := self.out.done()
+        if is_whole(&entry, 0, entry.len()): .Some(entry) else: .None
+
+tests:
+    use pkg.hash.xxh3.xxh3_128
+    use pkg.types.bytes_out.byte_slice
+    use pkg.types.wire.writer
+
+    fn toolchain() -> Hash128:
+        Hash128 { lo: 3, hi: 0 }
+
+    # `len` bytes in which nothing repeats.
+    fn noise(len: usize) -> List[u8]:
+        let mut w = writer()
+        for n in 0..len / 16 + 1:
+            let mut seed = writer()
+            seed.u64(u64(n))
+            w.hash(xxh3_128(&seed.bytes))
+        byte_slice(&w.bytes, 0, len)
+
+    fn entry_of(body: &List[u8]) -> List[u8]:
+        key := Key { kind: .Linked, hash: Hash128 { lo: 9, hi: 0 } }
+        let mut out = entry_out(key, 1, toolchain(), 7, 1, body.len())
+        out.section(body, 0, body.len(), part=1, rows=2)
+        out.done()
+
+    # Each part of `bytes` past `start`.
+    fn pieces(bytes: &List[u8], start: usize) -> List[List[u8]]:
+        let from = start
+        let mut out: List[List[u8]] = []
+        for end in cut(bytes, start):
+            out.push(byte_slice(bytes, from, end))
+            from = end
+        out
+
+    it("a list of parts reads back, and a lost part is a miss"):
+        entry := entry_of(&noise(300_000))
+        parts := pieces(&entry, HEADER_LEN)
+        keys := [for p in &parts => part_key(Hash128 { lo: 8, hi: 0 }, toolchain(), xxh3_128(p))]
+        list := listed(&entry, &keys)
+        len := list.len()
+        assert(is_whole(&list, 0, len) && len < 2_000)
+        assert(is_list(&list, 0, len) && !is_list(&entry, 0, entry.len()))
+        assert_equal(parts_of(&list, 0, len), .Some(keys.clone()))
+        small := [for (k, p) in keys.iter().zip(&parts) => part_entry(
+            *k,
+            1,
+            toolchain(),
+            p,
+            0,
+            p.len(),
+        )]
+        read := fn(of: List[usize]) -> List[u8]?:
+            let mut whole = new_whole(&list, 0, keys.len())?
+            for at in &of:
+                if !whole.add(&small[*at], 0, small[*at].len()):
+                    return .None
+            whole.done()
+        all := [for k in 0..keys.len() => k]
+        assert(read(all.clone()) == .Some(entry.clone()))
+        # One is lost, two are in the wrong order, one is there twice.
+        assert(read(all.slice(1, all.len())).is_none())
+        assert(read([1, 0, all.slice(2, all.len())...]).is_none())
+        assert(read([all..., 0]).is_none())
+        # A list that is cut off, and one of fewer parts than its length needs.
+        assert(parts_of(&list, 0, len - 1).is_none())
+        assert(new_whole(&list, 0, 1).is_none())
+
+    it("an edit changes the parts that it is in, however long the value is"):
+        for len in [200_000usize, 2_000_000]:
+            bytes := noise(len)
+            parts := pieces(&bytes, 0)
+            sizes := [for p in &parts => p.len()]
+            assert_equal(sizes.sum(), len)
+            assert(sizes.iter().all(fn(n): *n <= LONGEST))
+            assert(sizes.slice(0, sizes.len() - 1).iter().all(fn(n): *n >= LEAST))
+            assert(len / parts.len() >= 8_192 && len / parts.len() < 32_768)
+            before := [for p in &parts => xxh3_128(p).hex()]
+            for edited in [
+                [bytes.slice(0, 100_000)..., 1, 2, 3, bytes.slice(100_000, len)...],
+                [bytes.slice(0, 100_000)..., bytes.slice(100_100, len)...],
+            ]:
+                let fresh = 0
+                for p in &pieces(&edited, 0):
+                    if !before.contains(&xxh3_128(p).hex()):
+                        fresh += 1
+                assert(fresh <= 3, "$len: $fresh")

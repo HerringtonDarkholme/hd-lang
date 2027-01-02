@@ -252,7 +252,7 @@ pub struct Test:
     pub run: (u32, u32)? = .None
 
 ## What a program did on the default host.
-@derive(Deserialize)
+@derive(Eq, Debug, Serialize, Deserialize)
 pub enum Ran:
     ## It ended with the status `exit`.
     Ended(exit: u8, stdout: List[u8], stderr: List[u8])

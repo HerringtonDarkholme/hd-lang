@@ -1,0 +1,226 @@
+## The runs of the suites, a test each: what `cargo test` showed of them, with the
+## same variables.
+use pkg.cases.run.Ran as Shown
+use pkg.conformance.judge.Ran
+use pkg.conformance.probes.Probe
+use pkg.conformance.run.{Part, Plan, Report}
+use pkg.conformance.settings.Given
+use pkg.suites.asks.{json, read}
+use pkg.suites.cases.Job as Case
+use pkg.suites.conformance.Job
+use pkg.suites.crew.Crew
+use pkg.suites.jobs.Suite
+use std.console.{Console, println}
+use std.encoding.Deserialize
+use std.host.{Env, env, vars}
+use std.process.Process
+use std.time.{Clock, elapsed, monotonic}
+
+## A test: its name, and what it runs.
+pub struct Test:
+    pub name: string
+    pub of: Of
+
+@derive(Clone)
+pub enum Of:
+    ## A part of the conformance suite ([`pkg.conformance`]).
+    Conformance(Part)
+    ## The stage cases of a folder of the checkout ([`pkg.cases`]).
+    Cases(folder: string)
+    ## The checks of whole runs of the driver ([`pkg.checks`]).
+    Checks
+    ## Whether a job whose compiler panics fails alone.
+    Panics
+
+# The folders that `HD_STAGE_ONLY` may name a case of: the stages and programs,
+# the syntax (a text's tokens, its tree and what recovery makes of an error), and
+# the code of the linear-memory backend.
+let FOLDERS: List[string] = ["tests", "tests/syntax", "tests/wasm"]
+
+## The tests of a command: none for one that there is not.
+pub fn tests_of(command: string) -> List[Test]:
+    match command:
+        "conformance" => conformance()
+        "cases" =>
+            [
+                Test { name: "stage_fixtures_match", of: .Cases(FOLDERS[0]) },
+                Test { name: "syntax_fixtures_match", of: .Cases(FOLDERS[1]) },
+                Test { name: "wasm_fixtures_match", of: .Cases(FOLDERS[2]) },
+            ]
+        "checks" =>
+            [
+                Test { name: "checks_of_whole_runs_hold", of: .Checks },
+                Test { name: "a_job_that_panics_fails_alone", of: .Panics },
+            ]
+        _ => []
+
+fn conformance() -> List[Test]:
+    [
+        Test {
+            name: "specification_conformance_passes_except_known_failures",
+            of: .Conformance(.Cases),
+        },
+        Test {
+            name: "std_runtime_modules_pass_their_hd_tests_on_the_linear_backend",
+            of: .Conformance(.StdTests),
+        },
+        Test { name: "std_documentation_examples_pass_as_doc_tests", of: .Conformance(.StdDocs) },
+        Test {
+            name: "examples::spec_and_doc_examples_check_as_printed",
+            of: .Conformance(.Examples),
+        },
+        Test {
+            name: "runtime_requires_an_entry_or_registered_tests",
+            of: .Conformance(.Probe(.Entries)),
+        },
+        Test {
+            name: "checked_rooms_reject_leaks_and_double_frees",
+            of: .Conformance(.Probe(.Audit)),
+        },
+        Test {
+            name: "room_body_cache_keeps_checked_and_unchecked_profiles_separate",
+            of: .Conformance(.Probe(.Profiles)),
+        },
+        Test {
+            name: "pending_first_poll_runs_the_entry_again_with_pending_ticks",
+            of: .Conformance(.Probe(.PendingPoll)),
+        },
+        Test {
+            name: "scenarios_that_replace_execution_drive_or_stay_unsupported",
+            of: .Conformance(.Probe(.Scenarios)),
+        },
+        Test {
+            name: "a_lifted_instance_unit_stored_by_one_program_is_emitted_again_alike",
+            of: .Conformance(.Probe(.LiftedUnits)),
+        },
+        Test {
+            name: "a_closure_type_argument_keys_its_unit_by_its_captures_layout",
+            of: .Conformance(.Probe(.ClosureLayouts)),
+        },
+    ]
+
+# The variables that the runner reads.
+fn given(threads: usize) -> Given $ Env:
+    let mut asked: Map[string, string] = {}
+    for (name, value) in vars():
+        if (
+            name.starts_with("HD_CONFORMANCE_")
+            || ["HD_TEST_TIMINGS", "HD_VERIFY", "CI"].contains(&name)
+        ):
+            asked[name] = value
+    Given { env: asked, native: true, jobs: threads }
+
+## Runs the test `of`, whose report it prints, and says what is wrong: nothing when
+## it passes.
+pub fn run!(crew: *mut Crew, of: Of) -> List[string] $ Clock + Console + Env + Process:
+    match of:
+        .Conformance(part) => conform!(crew, part)
+        .Cases(folder) => cases!(crew, folder)
+        .Checks => checks!(crew)
+        .Panics => panics!(crew)
+
+# Runs every case of `folder`, whose baselines `HD_BLESS=1` writes. With
+# `HD_STAGE_ONLY` it runs the cases whose paths start with one of its prefixes: a
+# folder that has none of those passes, when another one has.
+fn cases!(crew: *mut Crew, folder: string) -> List[string] $ Env + Process:
+    bless := env("HD_BLESS") == .Some("1")
+    only := env("HD_STAGE_ONLY")
+    paths := match planned!(crew, folder, only):
+        .Ok(paths) => paths
+        .Err(why) => return [why]
+    if paths.is_empty():
+        others := FOLDERS.filter(fn(other): *other != folder)
+        for other in others:
+            if planned!(crew, other, only).is_ok_and(fn(paths): !paths.is_empty()):
+                return []
+        return ["HD_STAGE_ONLY=${only.unwrap_or("")} selects no case"]
+    jobs := [for path in &paths => (Suite.Cases(folder), json(Case.Run(*path, bless)))]
+    done := crew.run!(jobs, [for at in 0..paths.len() => at])
+    # A compiler that stops says nothing of the baselines of its case.
+    ran := [for (path, answer) in paths.iter().zip(done) => match answer:
+        .Ok(bytes) => read::[Shown](bytes)
+        .Err(why) => Shown { baselines: .None, failures: ["$path: $why"] }]
+    finish := Case.Finish(ran, only.is_none(), bless)
+    match ask!::[Result[string, string]](crew, .Cases(folder), json(finish)):
+        .Ok(.Ok("")) => []
+        .Ok(.Ok(report)) => ["in $folder:\n$report"]
+        .Ok(.Err(why)) => [why]
+        .Err(why) => [why]
+
+fn planned!(
+    crew: *mut Crew,
+    folder: string,
+    only: string?,
+) -> Result[List[string], string] $ Process:
+    ask!::[Result[List[string], string]](crew, .Cases(folder), json(Case.Plan(only)))?
+
+# Does the checks, or with `HD_CHECK_ONLY` those whose names have its text.
+fn checks!(crew: *mut Crew) -> List[string] $ Env + Process:
+    suite := Suite.Cases(FOLDERS[0])
+    names := match ask!::[List[string]](crew, suite.clone(), json(Case.Checks)):
+        .Ok(names) => names
+        .Err(why) => return [why]
+    only := env("HD_CHECK_ONLY").unwrap_or("")
+    chosen := names.filter(fn(name): name.contains(only))
+    if chosen.is_empty():
+        return ["no check to do"]
+    jobs := [for name in &chosen => (suite.clone(), json(Case.Check(*name)))]
+    done := crew.run!(jobs, [for at in 0..chosen.len() => at])
+    [for (name, answer) in chosen.iter().zip(done) if answer.is_err(
+    ) => "$name: ${answer.err().unwrap_or("")}"]
+
+# A panic ends the process of the jobs beside it too, which go on in others.
+fn panics!(crew: *mut Crew) -> List[string] $ Process:
+    suite := Suite.Cases(FOLDERS[0])
+    bad := (suite.clone(), json(Case.Check("of this name")))
+    good := (suite, json(Case.Checks))
+    done := crew.run!([good.clone(), bad, good.clone(), good], [0, 1, 2, 3])
+    let mut wrong: List[string] = []
+    for (at, answer) in done.iter().enumerate():
+        match answer:
+            .Ok(_) if at == 1 => wrong.push("a panic gives an answer")
+            .Err(why) if at == 1 && why.contains("no check `of this name`") => pass
+            .Err(why) => wrong.push("job $at: $why")
+            _ => pass
+    wrong
+
+fn conform!(crew: *mut Crew, part: Part) -> List[string] $ Clock + Console + Env + Process:
+    given := given(crew.threads)
+    plan := match ask!::[Result[Plan, string]](
+        crew,
+        .Conformance,
+        json(Job.Plan(part, given.clone())),
+    ):
+        .Ok(.Ok(plan)) => plan
+        .Ok(.Err(why)) => return ["conformance harness error: $why"]
+        .Err(why) => return ["the conformance runner failed: $why"]
+    started := monotonic()
+    jobs := [for item in &plan.items => (
+        Suite.Conformance,
+        json(Job.Run(item.clone(), given.clone())),
+    )]
+    done := crew.run!(jobs, plan.order.clone())
+    ran := [for answer in done => match answer:
+        .Ok(bytes) => read::[Ran](bytes)
+        .Err(why) => Ran { bucket: .Some("crash:$why") }]
+    seconds := elapsed(started).as_secs_f64()
+    report := match ask!::[Result[Report, string]](
+        crew,
+        .Conformance,
+        json(Job.Finish(part, given.clone(), plan, ran, seconds)),
+    ):
+        .Ok(.Ok(report)) => report
+        .Ok(.Err(why)) => return ["conformance harness error: $why"]
+        .Err(why) => return ["the conformance runner failed: $why"]
+    for note in &report.notes:
+        println(note)
+    println(report.text)
+    report.failures
+
+fn ask![T < Deserialize](
+    crew: *mut Crew,
+    suite: Suite,
+    job: List[u8],
+) -> Result[T, string] $ Process:
+    let mut answers = crew.run!([(suite, job)], [0])
+    answers.remove(0).map(fn(bytes): read(bytes))

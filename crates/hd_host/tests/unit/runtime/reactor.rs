@@ -134,8 +134,15 @@ mod tests {
         }
     }
 
+    /// An operation that `work` ends, on another thread.
+    fn blocks(r: &mut Reactor, work: impl FnOnce() -> u32 + Send + 'static) -> i32 {
+        r.block(None, move || Done::Test(work()), || Done::Test(u32::MAX))
+            .expect("a thread")
+    }
+
     /// An offloaded operation that never completes, and the flag its task
     /// sets when it is dropped, as an abort drops it.
+    #[cfg(windows)]
     fn pending_task() -> (impl Future<Output = Done> + Send + 'static, Arc<AtomicBool>) {
         struct Dropped(Arc<AtomicBool>);
         impl Drop for Dropped {
@@ -154,6 +161,7 @@ mod tests {
 
     /// Whether `flag` is set within a generous bound: an abort reaches the
     /// task on the `hd-io` thread.
+    #[cfg(windows)]
     fn eventually(flag: &AtomicBool) -> bool {
         let end = Instant::now() + Duration::from_secs(10);
         while Instant::now() < end {
@@ -168,14 +176,12 @@ mod tests {
     #[test]
     fn offloaded_ops_complete_out_of_order_with_their_own_results() {
         let mut r = Reactor::new(None);
-        let (release, gate) = tokio::sync::oneshot::channel::<()>();
-        let slow = r
-            .offload(async move {
-                let _ = gate.await;
-                Done::Test(1)
-            })
-            .expect("offloads");
-        let fast = r.offload(async { Done::Test(2) }).expect("offloads");
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let slow = blocks(&mut r, move || {
+            let _ = gate.recv();
+            1
+        });
+        let fast = blocks(&mut r, || 2);
         assert_eq!(next_due(&mut r), [fast], "the later op completes first");
         assert!(r.waiting(), "the earlier op is still pending");
         release.send(()).expect("the slow op waits");
@@ -188,7 +194,7 @@ mod tests {
     #[test]
     fn an_aborted_ops_late_result_is_dropped() {
         let mut r = Reactor::new(None);
-        let h = r.offload(async { Done::Test(1) }).expect("offloads");
+        let h = blocks(&mut r, || 1);
         // The task delivers, and the op is aborted before `due` takes it.
         while r.inbox.queue.lock().expect("inbox").done.is_empty() {
             assert!(r.wait());
@@ -207,16 +213,75 @@ mod tests {
             r.inbox.queue.lock().expect("inbox").done.is_empty(),
             "the late result is dropped"
         );
-        let next = r.offload(async { Done::Test(2) }).expect("offloads");
+        let next = blocks(&mut r, || 2);
         assert_eq!(next_due(&mut r), [next]);
         assert_eq!(finish(&mut r, next), 2, "a later op gets its own result");
+    }
+
+    /// Who has the answer learns that an operation has ended, and its answer, or its
+    /// loss, ends no other.
+    #[test]
+    fn an_answer_is_wanted_until_its_operation_ends() {
+        let mut host = Host::placeholder();
+        let r = &mut host.reactor;
+        let mut asks = || r.answered(None, |n| Done::Test(n.unwrap_or(7)));
+        let [
+            (given, give),
+            (dropped, unanswered),
+            (aborted, late),
+            (_, left),
+        ] = std::array::from_fn(|_| asks());
+        give.give(5);
+        drop(unanswered);
+        let mut ended = Vec::new();
+        while ended.len() < 2 {
+            ended.extend(next_due(r));
+        }
+        assert_eq!(ended, [given, dropped]);
+        assert_eq!((finish(r, given), finish(r, dropped)), (5, 7));
+        assert!(late.is_wanted() && left.is_wanted());
+        host.abort(aborted);
+        assert!(!late.is_wanted() && left.is_wanted());
+        late.give(6);
+        let r = &mut host.reactor;
+        assert!(r.due().is_empty(), "nobody waits for it");
+        assert!(r.drop_all().is_empty(), "nothing was delivered");
+        assert!(!left.is_wanted() && !r.waiting());
+        let (_, left) = r.answered(None, |n| Done::Test(n.unwrap_or(7)));
+        drop(host);
+        assert!(!left.is_wanted());
+    }
+
+    /// Calls that wait for each other all run, and one that panics ends alone.
+    #[test]
+    fn calls_that_block_do_not_keep_others_from_running() {
+        const CALLS: usize = 40;
+        let mut r = Reactor::new(None);
+        let all = Arc::new(std::sync::Barrier::new(CALLS));
+        for _round in 0..2 {
+            let mut waits: Vec<i32> = (0..CALLS)
+                .map(|_| {
+                    let all = Arc::clone(&all);
+                    blocks(&mut r, move || u32::from(all.wait().is_leader()))
+                })
+                .collect();
+            while !waits.is_empty() {
+                let ended = next_due(&mut r);
+                waits.retain(|h| !ended.contains(h));
+                for h in ended {
+                    assert!(finish(&mut r, h) <= 1);
+                }
+            }
+        }
+        let fails = blocks(&mut r, || panic!("a call that fails"));
+        assert_eq!(next_due(&mut r), [fails]);
+        assert_eq!(finish(&mut r, fails), u32::MAX);
     }
 
     #[test]
     fn a_stop_wakes_the_wait_while_an_op_is_pending() {
         let mut r = Reactor::new(None);
-        let (work, _) = pending_task();
-        let h = r.offload(work).expect("offloads");
+        let (h, _answer) = r.answered(None, |n| Done::Test(n.unwrap_or(0)));
         let flag = Arc::new(AtomicBool::new(false));
         let stopper = {
             let (flag, waker) = (Arc::clone(&flag), r.waker());
@@ -241,6 +306,51 @@ mod tests {
         r.remove(h);
     }
 
+    /// A program that waits for its own files hears of a delivery by one
+    /// write, which says how much there was, and of nothing that ended.
+    #[cfg(unix)]
+    #[test]
+    fn a_delivery_ends_the_programs_own_wait_once() {
+        use std::io::Read;
+        use std::os::fd::AsRawFd;
+        let (mut heard, watch) = std::io::pipe().expect("a pipe");
+        let watch = watch.as_raw_fd();
+        let mut r = Reactor::new(None);
+        assert_eq!(r.idle(watch, None, None), -1, "no deadline");
+        let sleep = r.sleep(60_000_000_000);
+        let left = r.idle(watch, None, None);
+        assert!((1..=60_000_000_000).contains(&left), "{left}");
+        let soon = Instant::now() + Duration::from_secs(1);
+        assert!((1..=1_000_000_000).contains(&r.idle(watch, Some(soon), None)));
+        assert_eq!(r.idle(watch, Some(Instant::now()), None), 0);
+        let stopped = AtomicBool::new(true);
+        assert_eq!(r.idle(watch, None, Some(&stopped)), 0);
+
+        // Two deliveries after one call write once.
+        assert!(r.idle(watch, None, None) > 0);
+        let ends: Vec<_> = (0..2).map(|n| blocks(&mut r, move || n)).collect();
+        let mut bytes = [0; 16];
+        assert_eq!(heard.read(&mut bytes).expect("a write"), 8);
+        while r.inbox.queue.lock().expect("inbox").done.len() < 2 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(r.idle(watch, None, None), 0, "both are there");
+
+        // What nobody waits for any more is nothing.
+        for h in ends {
+            r.remove(h);
+        }
+        assert!(r.idle(watch, None, None) > 0);
+        let late = blocks(&mut r, || 3);
+        assert_eq!(heard.read(&mut bytes).expect("a write"), 8);
+        r.remove(late);
+        assert!(r.idle(watch, None, None) > 0);
+
+        r.remove(sleep);
+        assert_eq!(r.idle(watch, None, None), -1);
+    }
+
+    #[cfg(windows)]
     #[test]
     fn control_abort_aborts_a_pending_task() {
         let mut host = Host::placeholder();
@@ -251,6 +361,7 @@ mod tests {
         assert!(!host.waiting(), "nothing pending");
     }
 
+    #[cfg(windows)]
     #[test]
     fn drop_all_aborts_every_pending_task() {
         let mut r = Reactor::new(None);
@@ -264,6 +375,7 @@ mod tests {
         assert!(eventually(&first_dropped) && eventually(&second_dropped));
     }
 
+    #[cfg(windows)]
     #[test]
     fn an_instances_end_aborts_its_tasks() {
         let mut r = Reactor::new(None);

@@ -98,6 +98,16 @@ unsafe extern "C" {
     ) -> c_int;
     fn qbe_error() -> *const c_char;
     fn qbe_done();
+    fn qbe_code(il: *const u32, count: usize, out: *mut [u64; 2]) -> c_int;
+}
+
+/// The address of QBE's function `name`, for hd's own program.
+pub(crate) fn function(name: &str) -> Option<usize> {
+    match name {
+        "qbe_code" => Some(qbe_code as *const () as usize),
+        "qbe_done" => Some(qbe_done as *const () as usize),
+        _ => None,
+    }
 }
 
 /// A symbol's number, and its place. One that is not global is a constant, or
@@ -233,13 +243,13 @@ unsafe fn slice<'a, T>(first: *const T, length: usize) -> &'a [T] {
 mod tests {
     use super::*;
 
-    /// Compiles the full `qbe.files` compiler stage through QBE for every
+    /// Compiles the full `image.files` compiler stage through QBE for every
     /// supported engine target (`amd64_sysv`, `amd64_win`, `arm64`,
     /// `arm64_apple`), exercising real Wasm-translated IL on all backends even
     /// when cross-target hosts are not present.
     #[test]
     fn all_qbe_targets_compile_stage_il() -> Result<()> {
-        let (_, _, parts) = super::super::translate::own_words()?;
+        let (_, _, parts) = super::super::own_words()?;
         let mut func_ils: Vec<Vec<u32>> = Vec::new();
         for words in &parts {
             let mut cursor = words.as_slice();
@@ -252,7 +262,7 @@ mod tests {
                 cursor = &after[4 + syms + sites * Site::WORDS..];
             }
         }
-        assert!(!func_ils.is_empty(), "qbe.files had no functions");
+        assert!(!func_ils.is_empty(), "image.files had no functions");
         for target in [c"amd64_sysv", c"amd64_win", c"arm64", c"arm64_apple"] {
             let mut total_text = 0usize;
             for il in &func_ils {

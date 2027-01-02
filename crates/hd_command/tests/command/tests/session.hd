@@ -2,7 +2,7 @@
 ## ends with an input that is cancelled or panics. A rule that a transcript
 ## of standard output judges has a session case under
 ## `spec/conformance/cli/repl-*`.
-use pkg.{Place, exits, manifest, native, place, program, start, unix}
+use pkg.{Place, exits, manifest, place, program, start, unix}
 use pkg.ps.{ALL, ends}
 use pkg.session.{engines, outside, session}
 use pkg.terminal.terminal
@@ -367,7 +367,6 @@ it("ends the wait that loses a race, and joins two at a time"):
 # waits for a child, for a connection, for an answer or for a pipe.
 it("cancels a wait on Ctrl-C, whatever it waits for"):
     unix("`script` makes a Unix terminal")
-    native()
     at := outside!("waits")
     # The child ignores the Ctrl-C of its terminal, so only `hd` can end it.
     at.write!([("child.sh", "trap '' INT\necho \$\$ > pid.new\nmv pid.new pid\nexec sleep 60\n")])
@@ -416,7 +415,6 @@ fn cancelled!(at: Place, port: u16, seen: *Seen) -> void:
 # `defer`, also after a checkpoint, and the inputs before it keep theirs.
 it("takes back what a cancelled input changed after a checkpoint"):
     unix("`script` makes a Unix terminal")
-    native()
     let mut hd = terminal!(&outside!("rollback"))
     for line in [
         "use std.time.{s, sleep}",
@@ -449,7 +447,6 @@ it("takes back what a cancelled input changed after a checkpoint"):
 # a later one, which would be shorter then.
 it("leaves no timer of an input that ended"):
     unix("`script` makes a Unix terminal")
-    native()
     let mut hd = terminal!(&outside!("timer"))
     for line in [
         "use std.task.join",
@@ -471,7 +468,6 @@ it("leaves no timer of an input that ended"):
 # a waiting input is still compiling is not lost; one key cancels it.
 it("cancels a waiting input when Ctrl-C arrives while it compiles"):
     unix("`script` makes a Unix terminal")
-    native()
     let mut hd = terminal!(&outside!("compile-cancel"))
     _ := hd.enter!("use std.time.{s, sleep}")
     _ := hd.enter!("_ := sleep!(s(60))")

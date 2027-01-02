@@ -1,4 +1,4 @@
-## Early cutoff in the check keys (#2986, `crates/hd_cache/DESIGN.md` §5.3): a
+## Early cutoff in the check keys (#2986, `docs/compiler/cache.md` §5.3): a
 ## public signature edit in `a` checks `a` again and the modules that use it,
 ## not a module two uses away whose unit between keeps its interface. What such
 ## a module can still observe of `a`, a type the unit between names, a trait's

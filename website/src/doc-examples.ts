@@ -13,29 +13,26 @@ import {
   runnable,
   type Example,
 } from "../../crates/hd_command/doc-ui/src/examples.ts";
-import { instantiateCompiler } from "../playground/src/compiler-host.ts";
+import { loadCompiler } from "../playground/src/compiler-host.ts";
 import {
-  compileRequest,
   encodeReplStart,
   encodeReplInput,
   STATUS,
-  type CompilerExports,
+  type Compiler,
 } from "../playground/src/compiler-wire.ts";
 
 type LinkResult = boolean | { diagnostic: string };
 
-function links(compiler: CompilerExports, input: string): LinkResult {
-  if (compileRequest(compiler, encodeReplStart({})).status !== STATUS.ok) {
+function links(compiler: Compiler, input: string): LinkResult {
+  if (compiler.compile(encodeReplStart({})).status !== STATUS.ok) {
     return false;
   }
-  const built = compileRequest(compiler, encodeReplInput(input));
+  const built = compiler.compile(encodeReplInput(input));
   if (built.status !== STATUS.ok || !built.wasm.length) {
     const code = built.json.diagnostics?.find((item) => item.severity === "error")?.code;
     return code ? { diagnostic: code } : false;
   }
-  const imports = WebAssembly.Module.imports(
-    new WebAssembly.Module(built.wasm as Uint8Array<ArrayBuffer>),
-  );
+  const imports = WebAssembly.Module.imports(new WebAssembly.Module(built.wasm));
   return granted(
     imports
       .map((item) => item.module)
@@ -46,7 +43,7 @@ function links(compiler: CompilerExports, input: string): LinkResult {
 
 // The dev server rebuilds on every edit. Keep only the last build's
 // results, keyed by the complete input and the actual compiler assets.
-let previous: { wasm: Buffer; std: string; results: Map<string, LinkResult> } | undefined;
+let previous: { compiler: string; std: string; results: Map<string, LinkResult> } | undefined;
 
 interface Assets {
   readonly wasm: Uint8Array<ArrayBuffer>;
@@ -87,10 +84,9 @@ async function linkAll(assets: Assets, inputs: readonly string[]): Promise<LinkR
 if (!isMainThread && parentPort) {
   const port = parentPort;
   const { wasm, std } = workerData as Assets;
-  const compiler = instantiateCompiler(wasm, std);
+  const compiler = loadCompiler(wasm, std);
   port.on("message", async (input: string) => {
-    const { instance } = await compiler;
-    port.postMessage(links(instance.exports as unknown as CompilerExports, input));
+    port.postMessage(links(await compiler, input));
   });
 }
 
@@ -108,13 +104,15 @@ export async function checkExamples(
   // cost: scan only the playground assets once per build.
   const files = await readdir(assets);
   const std = files.find((name) => /^hd-std-[0-9a-f]{64}\.bundle$/.test(name));
-  if (!std || !files.includes("hd_web.wasm.zst")) {
+  const compiler = files.find((name) => /^hd-compiler-[0-9a-f]{64}\.wasm\.zst$/.test(name));
+  if (!std || !compiler) {
     return undefined;
   }
-  const wasm = await readFile(join(assets, "hd_web.wasm.zst"));
-  const prior = previous?.std === std && previous.wasm.equals(wasm) ? previous.results : undefined;
+  // The names have the files' hashes.
+  const prior =
+    previous?.std === std && previous.compiler === compiler ? previous.results : undefined;
   const results = new Map<string, LinkResult>();
-  previous = { wasm, std, results };
+  previous = { compiler, std, results };
   const inputs = new Set(examples.filter((example) => runnable(example)).map(exampleInput));
   const fresh: string[] = [];
   for (const input of inputs) {
@@ -128,7 +126,7 @@ export async function checkExamples(
   if (fresh.length > 0) {
     const linked = await linkAll(
       {
-        wasm: decompress(wasm) as Uint8Array<ArrayBuffer>,
+        wasm: decompress(await readFile(join(assets, compiler))) as Uint8Array<ArrayBuffer>,
         std: await readFile(join(assets, std)),
       },
       fresh,

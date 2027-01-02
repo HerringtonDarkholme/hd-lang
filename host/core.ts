@@ -1420,7 +1420,7 @@ function buildCoreImports(options: Dynamic): Dynamic {
   // threads; a platform without them refuses each (module.rt.thread.spawn).
   let heap: WebAssembly.Memory | null = env.heap ?? null;
   Object.defineProperty(imports["hd:rt"], "heap", {
-    // The module's own import type (`shared_heap` in hd_driver::wasm's module.rs).
+    // The module's own import type (`selfhost/src/link`).
     get: () =>
       (heap ??= memory64(env.module)
         ? new WebAssembly.Memory({

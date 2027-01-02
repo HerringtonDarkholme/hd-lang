@@ -116,6 +116,10 @@ pub fn intrinsic(
         .None => pass
     if key == "mem_is_os":
         return .Ok(.Some([l.f.number(.I32, if l.os_memory: 1 else: 0)]))
+    if key == "mem_keep":
+        # The ownership passes saw the use, which is all that it is for.
+        _ := l.values(args[0])?
+        return .Ok(.Some([]))
     if key == "mem_atomic_fence":
         _ := l.f.add(.Fence, .None, &[])
         return .Ok(.Some([]))
@@ -152,6 +156,9 @@ pub fn intrinsic(
             r := l.two(op, n.ty, x, y)
             return .Ok(.Some([l.cut(r, &n)]))
         .None => pass
+    # The engine's own waits, by C's functions.
+    if !l.os_memory && ["host_idle", "host_child", "host_names", "host_served", "host_stop"].contains(key):
+        return .Ok(.Some(elsewhere(l, l.b.ty[usize(i)], NO_C)?))
     match host.run(l, i, key, args)?:
         .Some(vs) => return .Ok(.Some(vs))
         .None => pass

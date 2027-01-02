@@ -1,5 +1,4 @@
-//! A compiler stage ported to hd, called in process (#3389,
-//! `hd_driver::selfhost`): a release image linked once per process, then
+//! A program of the compiler's package, called in process (#3389): a release image linked once per process, then
 //! an instance per [`Stage::start`]. It is one run of the stage's `main`,
 //! which may serve many jobs, on a stack of its own in the thread that has
 //! the job: what the stage asks is a call, and between jobs it waits inside
@@ -39,7 +38,7 @@ use std::task::{Context, Poll, Waker};
 
 use hd_run::{Grants, RunEnd, artifact::Native};
 
-use hd_engine::{AsContextMut, InstancePre, Linker, Store};
+use hd_engine::{InstancePre, Linker, Store};
 
 use crate::host::boundary::Parks;
 use crate::host::{Host, HostIo, define};
@@ -234,9 +233,6 @@ impl Stage {
         });
         let mut store = crate::new_store(&self.engine.engine, host, self.engine.config.epochs)
             .map_err(start_error)?;
-        if self.engine.config.metered {
-            store.set_fuel(u64::MAX).map_err(|e| format!("{e:#}"))?;
-        }
         let (name, engine) = (self.name.clone(), Arc::clone(&self.engine.engine));
         let run: Run = match &self.linked {
             Linked::Shared(pre) => {
@@ -300,23 +296,13 @@ async fn run(
         Ok(()) => poll.call_async(&mut store, 0).await,
         Err(error) => Err(error),
     };
-    count_fuel(&mut store);
+    crate::engine::count_fuel(&mut store);
     let mut instance = NativeInstance::stopped(store, engine);
     match ended {
         // Its host has nothing to wake it for: a stage waits inside calls.
         Ok(-1) => Err(format!("the `{name}` stage suspended")),
         Ok(status) => Ok(instance.end(status)),
         Err(error) => Ok(instance.trapped(&error)),
-    }
-}
-
-/// Counts the instructions a metered stage ran since the last count.
-pub(crate) fn count_fuel(mut store: impl AsContextMut<Data = Host>) {
-    let mut store = store.as_context_mut();
-    // An engine that does not meter has none to give.
-    if let Ok(left) = store.get_fuel() {
-        let before = std::mem::replace(&mut store.data_mut().fuel, left);
-        hd_base::work::add(hd_base::work::Counter::StageFuel, before - left);
     }
 }
 

@@ -11,6 +11,7 @@ use std.fs.{
     FsWrite,
     read_text,
     read_bytes,
+    write_bytes,
     write_text,
     copy,
     list_dir,
@@ -48,13 +49,12 @@ fn publishable(crate: &Crate) -> bool:
 # The most bytes that crates.io takes for one package.
 let LARGEST: u64 = 10_485_760
 
-# What an installed hd holds of selfhost/STAGES, by the crate whose package
-# has it: together they are above `LARGEST`. The other stages are the page's
-# and those that only tests run.
-let STAGED: List[(string, List[string])] = [
-    ("hd_stages", ["front", "hd", "driver", "durable", "frames", "host_abi", "cache"]),
-    ("hd_stages_code", ["opt", "code"]),
-]
+# How many crates hold `hd_native.wasm`, which is above `LARGEST` in one package: about
+# 24 MB compressed, of which the largest quarter has 7 MB.
+let PARTS: usize = 4
+
+fn part_name(n: usize) -> string:
+    "hd_program_$n"
 
 # What `crates/hd_engine/build.rs` compiles of `vendor/qbe`, and the licenses
 # that its copies need.
@@ -65,30 +65,56 @@ fn is_built_of_qbe(file: string) -> bool:
     source := name.ends_with(".c") || name.ends_with(".h")
     name.starts_with("LICENSE") || source && ["", "amd64", "arm64", "rv64"].contains(&part)
 
-# The lines of `listed`, the text of selfhost/STAGES, whose stages `STAGED`
-# names, each with that crate and the file made for it.
-#
-# cost: one pass over the lines, each looked up once.
-fn staged(listed: string) -> Result[List[(string, string, string)], ToolError]:
-    let mut holds: Map[string, string] = {}
-    for (crate, names) in &STAGED:
-        for name in names:
-            holds[*name] = crate
-    let mut out: List[(string, string, string)] = []
-    for line in listed.split("\n"):
-        name := line.split(":").next().unwrap_or("")
-        let .Some(crate) = holds.remove(&name) else:
-            continue
-        # A line with `of` names no module (selfhost/STAGES).
-        made := if line.contains(" of "): "$name.files" else: "$name.wasm"
-        out.push((line, crate, made))
-    if !holds.is_empty():
-        return .Err(
-            .Host(
-                "selfhost/STAGES has no ${holds.keys().copied().collect::[List[string]]().join(", ")}",
-            ),
-        )
-    .Ok(out)
+# The bytes of part `n` (from 1) of the `len` bytes that `PARTS` crates hold.
+fn part_range(len: usize, n: usize) -> (usize, usize):
+    (len * (n - 1) / PARTS, len * n / PARTS)
+
+# The manifest of the crate of part `n`, whose build script says where the part is.
+fn part_manifest(n: usize) -> string:
+    name := part_name(n)
+    """[package]
+name = "$name"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+include = ["/src/**", "/build.rs", "/part"]
+description = "Part $n of $PARTS of the program `hd` (hd internals, no stable API; install `hd-lang`)"
+links = "$name"
+"""
+
+PART_BUILD := """//! Tells `hd_program`, which joins the parts, where this one is.
+fn main() {
+    println!("cargo::rerun-if-changed=part");
+    println!("cargo::metadata=part={}/part", env!("CARGO_MANIFEST_DIR"));
+}
+"""
+
+# `text` with `new` for `old`, which it must have once.
+fn replaced(text: string, old: string, new: string) -> Result[string, ToolError]:
+    if text.split(old).count() != 2:
+        return .Err(.Host("a manifest to publish does not have `$old` once"))
+    .Ok(text.replace(old, new))
+
+# The workspace's manifest `root` and that of hd_program, `own`, with the crates of the parts.
+fn with_parts(root: string, own: string) -> Result[(string, string), ToolError]:
+    names := [for n in 1..=PARTS => part_name(n)]
+    members := names.map(fn(name): "\"crates/$name\", ").join("")
+    list := "\nmembers = ["
+    dependencies := names.map(fn(name): "$name = { workspace = true }\n").join("")
+    version := Patterns::new()?.manifest_version(root)?
+    versions := names.map(
+        fn(name): "$name = { path = \"crates/$name\", version = \"=$version\" }\n"
+    )
+        .join("")
+    table := "\n[workspace.dependencies]\n"
+    .Ok(
+        (
+            replaced(replaced(root, list, list + members)?, table, table + versions)?,
+            replaced(own, "\n[dependencies]\n", "\n[dependencies]\n$dependencies")?,
+        ),
+    )
 
 # Why crates.io would refuse a package of `size` bytes of the crate `name`.
 fn too_large(name: string, size: u64) -> string?:
@@ -468,29 +494,41 @@ pub fn run!(
     std_files := files!(root, ["lib/std"])?
     if !std_files.any(fn(file): file.ends_with(".hd")):
         return .Err(.Host("lib/std holds no .hd files"))
-    copy_files!(root, std_files, stage.join("crates/hd_driver/std"), "lib/std/")?
-    # Copy the built stage modules into hd_stages/hd_stages_code and std.files
-    # directly into hd_driver (so hd_stages never embeds or watches them).
+    copy_files!(root, std_files, stage.join("crates/hd_program/std"), "lib/std/")?
     _ := command!(root, ["bash", "scripts/build-stages.sh"], seconds=1800)?
-    copy!(root.join("target/stages/std.files"), stage.join("crates/hd_driver/std.files"))
+    copy!(root.join("target/stages/std.files"), stage.join("crates/hd_program/std.files"))
         .map_err(fn(error): ToolError.Host("$error"))?
     # The engine's package holds QBE and the stage that makes QBE's input.
     engine := stage.join("crates/hd_engine")
     qbe := [for file in files!(root, ["vendor/qbe"])? if is_built_of_qbe(file) => file]
     copy_files!(root, qbe, engine.join("qbe"), "vendor/qbe/")?
-    copy!(root.join("target/stages/qbe.files"), engine.join("qbe.files"))
+    copy!(root.join("target/stages/image.files"), engine.join("image.files"))
         .map_err(fn(error): ToolError.Host("$error"))?
-    listed := read_text!(root.join("selfhost/STAGES")).map_err(fn(error): ToolError.Host("$error"))?
-    held := staged(listed)?
-    for (crate, _) in &STAGED:
-        create_dir_all!(stage.join("crates/$crate/stages"))
+    programs := stage.join("crates/hd_program/programs")
+    create_dir_all!(programs).map_err(fn(error): ToolError.Host("$error"))?
+    copy!(root.join("target/stages/frames.wasm"), programs.join("frames.wasm"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    hd_program := read_bytes!(root.join("target/stages/hd_native.wasm"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    for n in 1..=PARTS:
+        crate := stage.join("crates/${part_name(n)}")
+        create_dir_all!(crate.join("src")).map_err(fn(error): ToolError.Host("$error"))?
+        let (from, to) = part_range(hd_program.len(), n)
+        write_bytes!(crate.join("part"), hd_program.slice(from, to))
             .map_err(fn(error): ToolError.Host("$error"))?
-    let mut staged_files: List[string] = []
-    for (_, crate, made) in &held:
-        copy!(root.join("target/stages/$made"), stage.join("crates/$crate/stages/$made"))
-            .map_err(fn(error): ToolError.Host("$error"))?
-        staged_files.push(made.clone())
-    staged_files.sort()
+        for (file, text) in [
+            ("Cargo.toml", part_manifest(n)),
+            ("build.rs", PART_BUILD),
+            ("src/lib.rs", "//! Part $n of $PARTS of the program `hd`; `hd_program` joins them.\n"),
+        ]:
+            write_text!(crate.join(file), text).map_err(fn(error): ToolError.Host("$error"))?
+    own_program := stage.join("crates/hd_program/Cargo.toml")
+    let (with_members, with_dependencies) = with_parts(
+        read_text!(manifest).map_err(fn(error): ToolError.Host("$error"))?,
+        read_text!(own_program).map_err(fn(error): ToolError.Host("$error"))?
+    )?
+    write_text!(manifest, with_members).map_err(fn(error): ToolError.Host("$error"))?
+    write_text!(own_program, with_dependencies).map_err(fn(error): ToolError.Host("$error"))?
     version := Patterns::new()?
         .manifest_version(
             read_text!(root.join("Cargo.toml")).map_err(fn(error): ToolError.Host("$error"))?
@@ -505,12 +543,13 @@ pub fn run!(
             "--",
             "--version",
             version,
-            string(stage.join("crates/hd_stages/stages/hd-stages.manifest")),
+            string(programs.join("hd-stages.manifest")),
             string(root.join("target/stages")),
-            staged_files...,
+            "frames.wasm",
+            "hd_native.wasm",
         ],
     )?
-    host := stage.join("crates/hd_stages/host")
+    host := stage.join("crates/hd_command/host")
     listing := command!(
         root,
         [
@@ -532,16 +571,6 @@ pub fn run!(
     added := read_text!(lang.join("published.toml")).map_err(fn(error): ToolError.Host("$error"))?
     own := read_text!(own_manifest).map_err(fn(error): ToolError.Host("$error"))?
     write_text!(own_manifest, own + added).map_err(fn(error): ToolError.Host("$error"))?
-    # How often each branch of the stages ran, for crates/hd_native/codegen.
-    profile := root.join("target/profile/stages.profdata")
-    if stat!(profile).map_err(fn(error): ToolError.Host("$error"))?.is_some():
-        into := stage.join("crates/hd_native/profile")
-        create_dir_all!(into).map_err(fn(error): ToolError.Host("$error"))?
-        copy!(profile, into.join("stages.profdata")).map_err(fn(error): ToolError.Host("$error"))?
-    else if publish:
-        return .Err(.Host("no $profile; write it with: bash scripts/hd-profile.sh"))
-    else:
-        println("no $profile, so the installed hd is built without it (scripts/hd-profile.sh)")
     metadata := decode::[Metadata](
         command!(
             root,
@@ -723,13 +752,24 @@ tests:
         assert_equal(index_path("ABC"), "3/a/abc")
         assert_equal(index_path("HD-LANG"), "hd/-l/hd-lang")
 
-    it("each stage that hd holds goes to one crate, and one that is not listed is an error"):
-        lines := [for (_, names) in &STAGED for name in names => "$name: src"].join("\n")
-        got := staged("# front: no\npage: src\n$lines of lib\n").expect("staged")
-        assert_equal(got.len(), lines.lines().count())
-        assert_equal(got[0], ("front: src", "hd_stages", "front.wasm"))
-        assert_equal(got.last(), .Some(("code: src of lib", "hd_stages_code", "code.files")))
-        assert(staged("front: src\n").is_err())
+    it("the parts of the program hd cover it, and each crate of one is in both manifests"):
+        let at: usize = 0
+        for n in 1..=PARTS:
+            let (from, to) = part_range(103, n)
+            assert_equal(from, at)
+            at = to
+        assert_equal(at, 103)
+        root := "[workspace]\nmembers = [\"crates/hd_program\", \"crates/a\"]\n\n[workspace.package]\nversion = \"1.2.3\"\n\n[workspace.dependencies]\n"
+        let (workspace, own) = with_parts(root, "x\n[dependencies]\n").expect("parts")
+        for n in 1..=PARTS:
+            name := part_name(n)
+            assert(workspace.contains("\"crates/$name\", "), workspace)
+            assert(
+                workspace.contains("$name = { path = \"crates/$name\", version = \"=1.2.3\" }\n"),
+                workspace,
+            )
+            assert(own.contains("$name = { workspace = true }\n"), own)
+        assert(with_parts("no members", "").is_err())
 
     it("the engine's package has what its build reads of QBE, and QBE's licenses"):
         for file in ["LICENSE-pion", "all.h", "words.c", "amd64/isel.c", "rv64/all.h"]:

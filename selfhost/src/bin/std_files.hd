@@ -1,13 +1,13 @@
 # Writes what a compiler finds std by: the manifest of the files that ship as
 # they are, and the bundle that the playground takes instead of them. A build
-# script runs no stage, so `crates/hd_driver/build.rs` only reads this.
+# script runs no stage, so `crates/hd_program/build.rs` only reads this.
 #
 #     std-files OUT FILE...
 #
 # `scripts/build-stages.sh` runs it from the checkout. The files are those
 # below `lib/std`, in the order of their paths, and the compiler's entry
 # (`rt_entry.hd`). OUT holds the manifest, whose version is empty since the
-# compiler's build names itself, the bundle, and the entry's skim, each after
+# compiler's build names itself, and the bundle, which has the entry too, each after
 # its length in bytes, a little-endian `u32`.
 #
 # Cost: one read, one lex and two skims of each source, and each text hashed
@@ -25,7 +25,9 @@ use pkg.syntax.lexer.{Lexed, lex}
 use pkg.syntax.std_manifest.{BUNDLE, File, MANIFEST, archive}
 
 let ROOT: string = "lib/std/"
-let ENTRY: string = "crates/hd_driver/src/rt_entry.hd"
+let ENTRY: string = "lib/rt_entry.hd"
+# Where the compiler has its entry among std's files.
+let ENTRY_PATH: string = "rt/entry/mod.hd"
 # The checked runtime, whose re-exports std marks as native.
 let NATIVE: List[string] = ["rt/checked/mod.hd", "rt/checked_report/mod.hd"]
 
@@ -57,7 +59,6 @@ pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
 fn files_of(texts: List[(string, string)]) -> Result[List[u8], string]:
     let mut files: List[File] = []
     let mut browser: List[File] = []
-    let mut entry: List[u8] = []
     # Each file that documentation includes, with the line that does.
     let mut wanted: Map[string, string] = {}
     for (path, text) in &texts:
@@ -66,15 +67,16 @@ fn files_of(texts: List[(string, string)]) -> Result[List[u8], string]:
         lexed := lex(text.to_utf8())
         if !lexed.diagnostics.is_empty():
             return .Err("$path: ${lexed.diagnostics[0].message}")
-        skim := file_skim(&lexed, text)
         if path == ENTRY:
-            entry = skim
+            browser.push(File { path: ENTRY_PATH, text: browser_text(&lexed, text), skim: [] })
             continue
         below := path.strip_prefix(ROOT).ok_or("$path is no file of std")?
+        skim := file_skim(&lexed, text)
         include_lines(&lexed, path, text, &mut wanted)?
         if !NATIVE.contains(&below):
             browser.push(File { path: below, text: browser_text(&lexed, text), skim: [] })
         files.push(File { path: below, text: text, skim })
+    browser.sort_by_key(fn(file): file.path)
     # The documents take their places among the sources.
     let mut all: List[File] = []
     let mut sources = files.into_iter()
@@ -89,13 +91,12 @@ fn files_of(texts: List[(string, string)]) -> Result[List[u8], string]:
             all.push(File { path: below, text: text, skim: [] })
     for (path, line) in &wanted:
         return .Err("$line: std has no file `$path`")
-    if entry.is_empty():
+    if !texts.any(fn(file): file._0 == ENTRY):
         return .Err("$ENTRY is missing")
     let mut out: List[u8] = []
     for part in [
         archive(MANIFEST, "native-std-manifest", &all),
         archive(BUNDLE, "std-sources", &browser),
-        entry,
     ]:
         word(&mut out, u32(part.len()))
         out.extend(part)
@@ -135,19 +136,19 @@ tests:
             at += 4 + size
         found
 
-    it("writes the manifest, the bundle and the entry's skim"):
+    it("writes the manifest and the bundle"):
         found := parts(
             made([("lib/std/guide.md", "Guide."), ("lib/std/other.md", "")]).expect("std"),
         )
-        assert_equal(found.len(), 3)
+        assert_equal(found.len(), 2)
         text := [for part in &found => string::from_utf8_lossy(part.clone())]
         assert(text[0].starts_with(MANIFEST) && text[1].starts_with(BUNDLE))
         # The included document alone is in the manifest, and no text is.
         assert_equal(found[0].slice(24, 32), [0, 0, 0, 0, 2, 0, 0, 0])
         assert(text[0].contains("a.hd") && text[0].contains("guide.md"))
         assert(!text[0].contains("other.md") && !text[0].contains("pub fn"))
-        assert_equal(found[1].slice(24, 28), [1, 0, 0, 0])
-        assert(text[1].ends_with("\npub fn a() -> i32: 1\n"))
+        assert_equal(found[1].slice(24, 28), [2, 0, 0, 0])
+        assert(text[1].ends_with("\npub fn a() -> i32: 1\nfn f() -> i32: 1\n"))
 
     it("changes a manifest's identity with a document"):
         identity := fn(guide: string) -> List[u8]:

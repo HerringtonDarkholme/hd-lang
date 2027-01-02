@@ -3,6 +3,10 @@
 ## a check, a load and a shift for each.
 use std.simd.Simd
 
+## The two bytes at `at`.
+pub fn u16_at(bytes: &List[u8], at: usize) -> u16:
+    u16(bytes[at]) | (u16(bytes[at + 1]) << 8)
+
 ## The four bytes at `at`.
 pub fn u32_at(bytes: &List[u8], at: usize) -> u32:
     Simd::[u8, 4]::load(bytes, at).bitcast::[u32, 1]().lane(0)
@@ -22,6 +26,7 @@ tests:
                 wide |= u64(bytes[at + k]) << u64(8 * k)
             assert_equal(u64_at(&bytes, at), wide)
             assert_equal(u32_at(&bytes, at), u32(wide & 0xFFFFFFFF))
+            assert_equal(u16_at(&bytes, at), u16(wide & 0xFFFF))
 
     it("reads no word past the end", expect_panic="index-out-of-bounds"):
         _ := u32_at(&[1, 2, 3], 0)

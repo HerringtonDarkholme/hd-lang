@@ -1,0 +1,62 @@
+# std.rt.names: what the host tells a native program on Linux or macOS through a pipe: the
+# addresses of a name, and that it is to stop. A runtime module, so only std may use it
+# (spec/lang/10-modules.md#r-module.rt.std-only).
+#
+# Signals are the host's, which has a shell's Ctrl-C and its own children to think of.
+#
+# Only the system's own `getaddrinfo` reads all that an administrator sets: the hosts file,
+# `nsswitch.conf` with its modules, macOS's resolvers of each network. It waits with its
+# thread, so the host calls it on another ([`host_names`]) and writes what it gave to a
+# pipe, which the task reads as any other.
+#
+# Prior art: libuv, and Go's `net` where it uses cgo.
+#
+# Cost: a pipe, and a thread of the host's for each lookup at once, which it uses again.
+use std.collections.List
+use std.rt.file.close_file
+use std.rt.memory.{AsSpan, keep_alive, load_u32, load_u64}
+use std.rt.reactor.{Source, add_source, unwaiting}
+use std.rt.socket.Address
+use std.rt.stream.new_pipe
+use std.rt.sys.{host_names, host_stop}
+
+# What the host writes for one address.
+RECORD := 24usize
+
+## Asks for the addresses of `name`, and gives the pipe that they come from, or the error.
+## Its end is the end of the answer, which has none for a name that has none.
+pub fn ask_names(name: string) -> Result[*mut Source, i64]:
+    asked(fn(to: i32) -> void: host_names(name, to))
+
+## A pipe that ends once the program is to stop, or the error.
+pub fn ask_stop() -> Result[*mut Source, i64]:
+    asked(fn(to: i32) -> void: host_stop(to))
+
+# The end to read of a pipe whose other end the host gets, and closes.
+fn asked(ask: fn(i32) -> void) -> Result[*mut Source, i64]:
+    let (reads, writes) = new_pipe()?
+    unwaiting(reads)
+    source := add_source(reads)
+    if source.is_err():
+        close_file(reads)
+        close_file(writes)
+        return source
+    ask(writes)
+    source
+
+## The addresses in an answer, in the order that the system gave them.
+pub fn read_names(answer: &List[u8]) -> List[Address]:
+    at := answer.span_base().address
+    let mut found: List[Address] = List::with_capacity(answer.len() / RECORD)
+    for k in 0..answer.len() / RECORD:
+        record := at + k * RECORD
+        found.push(
+            Address {
+                v6: load_u32(record + 20) != 0,
+                high: load_u64(record),
+                low: load_u64(record + 8),
+                scope: load_u32(record + 16),
+            },
+        )
+    keep_alive(answer)
+    found

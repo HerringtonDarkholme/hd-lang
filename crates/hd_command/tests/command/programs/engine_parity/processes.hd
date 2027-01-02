@@ -1,0 +1,134 @@
+# Runs commands, starts children, and shares them between tasks. With an argument it
+# leaves a child that has this program's output: whoever reads that waits for both.
+use std.fs.{FsRead, FsWrite, OpenOptions, read_text, temp_dir}
+use std.cli.{Args, args}
+use std.io.{Read, Write}
+use std.path.Path
+use std.process.{Child, Command, Process, ProcessError, Stdio, which}
+use std.task.{join, map_join, race}
+use std.time.{Clock, elapsed, monotonic, ms, s, sleep}
+
+fn sh(script: string) -> *mut Command:
+    Command::new("sh").args(["-c", script])
+
+fn ran!(script: string) -> string $ Process:
+    debug(sh(script).run!())
+
+fn nap!() -> string $ Clock:
+    sleep!(60ms)
+    "nap"
+
+fn held!() -> string $ Process:
+    let mut child = sh("trap '' TERM; echo ready; sleep 300").stdout(.Piped).spawn!().unwrap()
+    debug(child.wait!())
+
+fn commands!() -> void $ Process + Console + Clock:
+    println("run ${debug(sh("echo hi; echo er >&2; exit 3").run!())}")
+    println("stdin ${debug(sh("wc -c").stdin("x".repeat(300000)).run!())}")
+    println("unread ${debug(sh("exit 0").stdin("x".repeat(3000000)).run!())}")
+    println("merge ${debug(sh("echo a; echo b >&2; echo c").stderr(.Stdout).run!())}")
+    println("null ${debug(sh("echo a; echo b >&2").stdout(.Null).run!())}")
+    println("signal ${debug(sh("kill -TERM \$\$").run!())}")
+    println("missing ${debug(Command::new("no-such-program").run!())}")
+    println("empty ${debug(Command::new("").run!())}")
+    println("dir ${debug(Command::new("/tmp").run!())}")
+    println("file ${debug(Command::new("/etc/passwd").run!())}")
+    println("cwd ${debug(sh("pwd").current_dir(Path("/usr/lib")).run!())}")
+    println("nocwd ${debug(sh("pwd").current_dir(Path("/usr/none")).run!())}")
+    println("nul ${debug(sh("a\0b").run!())}")
+    println("env ${debug(sh("echo \$ONE-\$HOME").env("ONE", "1").run!())}")
+    println("clear ${debug(Command::new("/usr/bin/env").env_clear().env("B", "2").run!())}")
+    println("remove ${debug(sh("echo x\$HOME").env_remove("HOME").run!())}")
+    println("path ${debug(Command::new("ls").env("PATH", "/none").run!())}")
+    println("status ${debug(sh("echo shared; exit 4").status!())}")
+    println("which ${debug(which!("sh"))} ${debug(which!("nope"))} ${debug(which!("/etc/passwd"))}")
+    println("bytes ${debug(sh("printf '\\377\\001'").output_bytes!())}")
+    println(
+        "big ${sh("head -c 5000000 /dev/zero; head -c 300000 /dev/zero >&2").output_bytes!().unwrap().stdout.len()}",
+    )
+    let (a, b) = join!(ran("sleep 0.2; echo a"), ran("sleep 0.2; echo b"))
+    println("both ${debug(a)} ${debug(b)}")
+    late := race!(ran("sleep 300; echo late"), nap())
+    println("race ${debug(late)}")
+
+fn piped!() -> Result[void, ProcessError] $ Process + Console + Clock:
+    let mut cat = Command::new("cat").input(.Piped).stdout(.Piped).spawn!()?
+    let mut to = cat.take_stdin().unwrap()
+    let mut from = cat.take_stdout().unwrap()
+    println(
+        "again ${cat.take_stdin().is_none()} ${cat.take_stdout().is_none()} ${cat.take_stderr().is_none()}",
+    )
+    println(debug(to.write!("one\n".to_utf8())))
+    println(debug(string::from_utf8_lossy(from.read!(100).unwrap())))
+    println(debug(from.read!(0)))
+    println(debug(cat.try_wait!()))
+    to.close()
+    println(debug(to.write!("two\n".to_utf8())))
+    println(debug(from.read!(100)))
+    println(debug(cat.wait!()))
+
+    let mut out = sh("echo out; echo err >&2; exit 5").stdout(.Piped).stderr(.Piped).spawn!()?
+    println(debug(out.wait!()))
+    let mut gone = sh("sleep 30").spawn!()?
+    gone.kill()
+    println(debug(gone.wait!()))
+    let mut soft = sh("trap 'exit 7' TERM; echo on; while :; do sleep 0.01; done")
+        .stdout(.Piped)
+        .stderr(.Null)
+        .spawn!()?
+    let mut on = soft.take_stdout().unwrap()
+    println(debug(string::from_utf8_lossy(on.read!(100).unwrap())))
+    soft.terminate()
+    println(debug(soft.wait!()))
+    # A pipe from child to child.
+    let mut first = sh("seq 1 5").stdout(.Piped).spawn!()?
+    from_first := first.take_stdout().unwrap()
+    source := Stdio::from_output(&*from_first).unwrap()
+    let mut second = sh("grep -v 3").input(source).stdout(.Piped).spawn!()?
+    println(debug(second.wait!()))
+    println(debug(first.wait!()))
+    println("raced ${race!(held(), nap())}")
+    .Ok(())
+
+# A file of the program's own, which a child writes as well.
+fn files!() -> void $ Process + Console + FsRead + FsWrite:
+    using! at = temp_dir!("processes").unwrap()
+    into := Path("${string(at.path)}/out")
+    println(debug(sh("echo one; echo two >&2").stdout(.Append(into)).stderr(.Stdout).status!()))
+    shared := OpenOptions::new().append(true).open!(into).unwrap()
+    to := Stdio::from(&*shared).unwrap()
+    println(debug(sh("echo three").stdout(to).run!().map(fn(o): o.status)))
+    println(debug(sh("echo four").stdout(to).run!().map(fn(o): o.status)))
+    println(debug(read_text!(into)))
+    nowhere := Path("${string(at.path)}/no/out")
+    println(debug(sh("true").stdout(.Append(nowhere)).run!().is_err()))
+
+# Children that end at once, some before this program watches them: each is waited for.
+fn brief!() -> void $ Process + Console:
+    let many: List[i64] = map_join!([for n in 0..4000i64 => n], 8, fn!(n: i64) -> i64 $ Process:
+        true_ := Command::new("true")
+        if n % 2 == 0: i64(true_.status!().unwrap()) else: i64(true_.run!().unwrap().status)
+    )
+    println("${many.len()} ${many.iter().all(fn(status): *status == 0)}")
+
+pub fn main!() -> void $ Process + Console + Clock + FsRead + FsWrite + Args:
+    for how in args().first():
+        if how == "brief":
+            brief!()
+            return
+        kept := sh("trap '' TERM; echo started; sleep 300").spawn!().unwrap()
+        sleep!(200ms)
+        if how == "panic":
+            panic("left")
+        println("${kept.id() > 0}")
+        return
+    commands!()
+    println(debug(piped!()))
+    files!()
+    start := monotonic()
+    many := map_join!(
+        [for n in 0..60i64 => n],
+        20,
+        fn!(n: i64) -> i64 $ Process: i64(sh("sleep 0.05; exit ${n % 7}").run!().unwrap().status)
+    )
+    println("${many.iter().fold(0i64, fn(a, b): a + b)} ${elapsed(start) < 10s}")

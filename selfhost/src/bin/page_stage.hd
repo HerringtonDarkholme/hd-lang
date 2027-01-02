@@ -1,89 +1,50 @@
-# The stages of the playground's compiler (`crates/hd_web`): the front stage
-# that `hd` runs (`front_stage.hd`), with the chain limit of a browser's
-# stack, the optimizer (`opt_stage.hd`), and the emitter with the linker
-# (`code_stage.hd`), for dev builds alone, and the playground's session
-# coordinator (`pkg.lsp.web_session`), which drives its runs.
-# One module holds them, since the page downloads them all, and they share the
-# parser, the types, the TIR and std. The first job of an instance names the
-# one it does for the rest of its life.
+# The playground's compiler (`website/playground/DESIGN.md`): the compiler in one
+# process ([`pkg.unified`]) on one thread, whose cache is in memory, with the stages
+# of a page ([`pkg.lsp.web_stages`]) and its driver ([`pkg.lsp.web_session`]).
 #
-# A page's Wasm cannot wait inside a call for a job that its caller has yet
-# to make, so the stage suspends for it: the compiler finishes the call and
-# polls the instance, which does the job and suspends for the next. What a
-# job asks is answered in its call, as in `hd`.
-use pkg.front.stage.new_front
+# A page's Wasm cannot wait inside a call for what its caller has yet to do, so the
+# program suspends for each job: `website/playground/src/compiler-host.ts` polls it.
+# The first job is the bundle of std. Each after it is a request of
+# [`pkg.lsp.web_wire`] and then `KIND_WIRE`, `KIND_ENGINE` alone, or a module and then
+# `KIND_WAT`. An answer is columns: its status, its text, which is JSON but for a
+# module's ([`pkg.wat`]), each program, and the modules that it checked, a line each.
+# An empty job ends the program.
 use pkg.host.{Compiler, Page}
-use pkg.link.host.link_chunk
-use pkg.lsp.web_session.answer_web
-use pkg.program.asker.Host
-use pkg.program.job.new_stage
-use pkg.program.protocol.{CODE_LINK, CODE_TRACE}
-use pkg.syntax.parser.PAGE_CHAIN_LINKS
+use pkg.lsp.web_page.{Response, new_page}
+use pkg.lsp.web_session.{KIND_ENGINE, KIND_WAT, KIND_WIRE, STATUS_MALFORMED, STATUS_OK}
+use pkg.wat.wat
 
-## The first byte of an instance's first job (`crates/hd_web/src/stage.rs`).
-let FRONT: u8 = 1
-let CODE: u8 = 2
-## The optimizer's settings follow.
-let OPT: u8 = 3
-## The session coordinator.
-let TEXTS: u8 = 4
-
-## The last byte of a `TEXTS` job (`crates/hd_web/src/lib.rs`).
-let WEB: u8 = 0x77
+let STATUS: u32 = 0
+let TEXT: u32 = 1
+let MODULE: u32 = 2
+let CHECKED: u32 = 3
 
 pub fn main!() -> void $ Compiler + Page:
-    let compiler: *mut dyn Compiler = $.use(Compiler)
-    first := $.use(Page).next!()
-    match first.get(0):
-        .Some(kind) if kind == FRONT => front_jobs!(compiler)
-        .Some(kind) if kind == CODE => code_jobs!(compiler)
-        .Some(kind) if kind == OPT => opt_jobs!(compiler, first.slice(1, first.len()))
-        .Some(kind) if kind == TEXTS => text_jobs!(compiler)
-        .Some(kind) => panic("the page asks for stage $kind")
-        .None => pass
-
-fn front_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
-    let mut front = new_front(compiler)
-    front.driver.chain_limit = PAGE_CHAIN_LINKS
-    while true:
-        job := $.use(Page).next!()
-        if job.is_empty():
-            return
-        front.run(job)
-
-fn pop_u32_tail(job: &mut List[u8]) -> u32:
-    b3 := job.pop().unwrap_or(0)
-    b2 := job.pop().unwrap_or(0)
-    b1 := job.pop().unwrap_or(0)
-    b0 := job.pop().unwrap_or(0)
-    u32(b0) | (u32(b1) << 8) | (u32(b2) << 16) | (u32(b3) << 24)
-
-# Each link is done here whole: a page has one thread, so the compiler asks for
-# no other instance.
-fn code_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
+    let out: *mut dyn Compiler = $.use(Compiler)
+    bundle := $.use(Page).next!()
+    let mut page = match new_page(&bundle):
+        .Ok(page) => page
+        .Err(why) => panic(why)
     while true:
         let mut job = $.use(Page).next!()
-        let .Some(raw_tag) = job.pop() else:
-            return
-        asked := raw_tag & ~CODE_TRACE
-        if asked != CODE_LINK:
-            panic("the page asks for job $asked of a link")
-        chunk_id := pop_u32_tail(&mut job)
-        compiler.bytes(1, &link_chunk(compiler, chunk_id, job))
-
-fn opt_jobs!(compiler: *mut dyn Compiler, settings: List[u8]) -> void $ Page:
-    stage := new_stage(box(Host { compiler }), settings)
-    while true:
-        job := $.use(Page).next!()
-        if job.is_empty():
-            return
-        compiler.bytes(1, &stage.run(job))
-
-fn text_jobs!(compiler: *mut dyn Compiler) -> void $ Page:
-    while true:
-        let mut job = $.use(Page).next!()
-        answer := match job.pop():
+        match job.pop():
+            .Some(kind) if kind == KIND_WIRE => give(out, &page.respond(job))
+            .Some(kind) if kind == KIND_ENGINE => give(out, &page.engine())
+            .Some(kind) if kind == KIND_WAT =>
+                let (status, text) = match wat(&job, .Folded):
+                    .Ok(text) => (STATUS_OK, text)
+                    .Err(why) => (STATUS_MALFORMED, why.to_utf8())
+                out.bytes(STATUS, &[status])
+                out.bytes(TEXT, &text)
+            .Some(kind) => panic("the page asks for $kind")
             .None => return
-            .Some(what) if what == WEB => answer_web(compiler, job)
-            what => panic("the page asks for ${debug(what)} of a text")
-        compiler.bytes(1, &answer)
+
+fn give(mut out: *mut dyn Compiler, response: &Response) -> void:
+    out.bytes(STATUS, &[response.status])
+    out.bytes(TEXT, &response.json.to_utf8())
+    out.bytes(CHECKED, &response.checked.join("\n").to_utf8())
+    for module in &response.modules:
+        if module.is_whole():
+            out.bytes(MODULE, module.bytes.get())
+        else:
+            out.bytes(MODULE, &module.to_list())

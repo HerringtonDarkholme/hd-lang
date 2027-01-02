@@ -9,9 +9,7 @@ message: "`panic!` in the compiler; report a diagnostic"
 files:
   - crates/hd_base/src/syntax.rs
   - crates/hd_base/src/syntax/**/*.rs
-  - crates/hd_driver/src/**/*.rs
 ignores:
-  - crates/hd_driver/src/paths.rs
   - crates/*/src/**/tests.rs
   - crates/*/src/**/*_tests.rs
   - crates/*/src/**/test_*.rs

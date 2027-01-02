@@ -62,7 +62,7 @@ fn declared(parsed: &Parse) -> List[(u8, u32, u32)]:
 
 it("agrees with the parser on every declaration"):
     let mut paths = files!(Path("../lib/std"))
-    paths.extend(files!(Path("../crates/hd_driver/tests/syntax/corpus")))
+    paths.extend(files!(Path("../tests/syntax/corpus")))
     paths.push(Path("../examples/contracts.hd"))
     let checked: usize = 0
     for path in paths:
@@ -209,16 +209,15 @@ it("the uses are the `use` lines, by the tests blocks"):
 
 # A use makes its edge to the module that it names (`module.cycle.edge`), and
 # `std.rt` exports what the rest of std has of the runtime, so the loops of the
-# runtime's modules stay inside it (#2355). `std.rt.file` is a module of some 60
-# names that its users read as `file.open_file`, and no module of the runtime
-# uses it, so an edge to it closes no loop.
-it("std outside the runtime names only `std.rt` of it, and the files"):
+# runtime's modules stay inside it (#2355).
+it("std outside the runtime names only `std.rt` of it"):
     root := Path("../lib/std")
     runtime := list_dir!(root.join("rt")).expect("the runtime")
     modules := runtime.map(fn(entry): entry.name.strip_suffix(".hd").unwrap_or(entry.name))
     assert(modules.contains(&"memory"), debug(&modules))
     for path in files!(root):
-        inside := "$path".starts_with("${root.join("rt")}/")
+        if "$path".starts_with("${root.join("rt")}/"):
+            continue
         source := read_bytes!(path).expect("a source")
         text := string::from_utf8(source).expect("$path")
         found := skim(text)
@@ -227,6 +226,4 @@ it("std outside the runtime names only `std.rt` of it, and the files"):
             let .Some(rest) = line.strip_prefix("use std.rt.") else:
                 continue
             named := rest.split(".").next().expect(line).split(" ").next().expect(line)
-            # Of the files, a module inside names nothing. Of the others, one outside.
-            allowed := (named == "file") != inside
-            assert(allowed || !modules.contains(&named), "$path: $line")
+            assert(!modules.contains(&named), "$path: $line")

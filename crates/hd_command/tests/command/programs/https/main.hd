@@ -1,0 +1,58 @@
+## Requests over TLS, to servers whose certificates are and are not to be trusted.
+use std.console.{Console, println}
+use std.fs.{FsRead, read_text}
+use std.http.{Certificate, Http, HttpError, Identity, Method, Request}
+use std.io.BufReader
+use std.path.Path
+use std.process.{Command, Process}
+use std.task.map_join
+use std.url.Url
+
+fn pem!(name: string) -> string $ FsRead:
+    read_text!(Path("pem").join("$name.pem")).expect(name)
+
+# What `url` gives for `body`: the size of the answer.
+fn asks!(url: string, body: List[u8] = []) -> Result[usize, HttpError] $ Http:
+    got := Request::new(.Post, Url::parse(url).unwrap()).set_bytes(body).send!(0)?
+    .Ok(got.bytes()?.len())
+
+fn shown(got: Result[usize, HttpError]) -> string:
+    match got:
+        .Ok(size) => "$size bytes"
+        # Its words are those of each engine's own TLS library.
+        .Err(.Tls(_)) => "no TLS"
+        .Err(error) => debug(error)
+
+pub fn main!() -> void $ Console + FsRead + Http + Process:
+    command := Command::new("node").args(["server.js", "pem"]).stdout(.Piped)
+    let mut child = command.spawn!().unwrap()
+    let mut out = BufReader::new(child.take_stdout().unwrap())
+    let ports: List[string] = out.read_line!().unwrap().unwrap().trim_end().split(" ").collect()
+    println("no root: ${shown(asks!("https://localhost:${ports[0]}/"))}")
+    root := Certificate::from_pem(pem!("root")).unwrap()
+    who := Identity::from_pem(pem!("client-chain"), pem!("client-key")).unwrap()
+    $.with(Http=$.use(Http).tls(roots=[root.clone()])):
+        for (what, url) in [
+            ("a chain", "https://localhost:${ports[0]}/"),
+            ("an address", "https://127.0.0.1:${ports[0]}/"),
+            ("an RSA key", "https://localhost:${ports[1]}/"),
+            ("another name", "https://127.0.0.1:${ports[1]}/"),
+            ("an old one", "https://localhost:${ports[2]}/"),
+            ("no identity", "https://localhost:${ports[3]}/"),
+            ("TLS 1.2", "https://localhost:${ports[4]}/"),
+        ]:
+            println("$what: ${shown(asks!(url))}")
+        let mut large: List[u8] = List::filled(3_000_001, 7)
+        println("a large body: ${shown(asks!("https://localhost:${ports[0]}/echo", large))}")
+        url := "https://localhost:${ports[0]}/echo"
+        got := map_join!(
+            [for k in 0..60usize => k],
+            20,
+            fn(k: usize): asks(url, List::filled(k, 1))
+        )
+        sizes := [for one in got => one.unwrap_or(0)]
+        println("many at once: ${sizes == [for k in 0..60usize => k]}")
+    $.with(Http=$.use(Http).tls(roots=[root], identity=.Some(who))):
+        println("an identity: ${shown(asks!("https://localhost:${ports[3]}/"))}")
+    child.kill()
+    _ := child.wait!()

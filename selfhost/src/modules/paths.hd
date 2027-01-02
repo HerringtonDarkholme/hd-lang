@@ -1,6 +1,5 @@
 ## Module paths and roles, which a file's path alone decides
-## (`module.path.*`). `crates/hd_project/src/lib.rs` keeps the rules
-## of the roles, for the commands that name one file without a table of modules.
+## (`module.path.*`).
 
 ## The root a file's module path and its relative uses start from.
 @derive(Eq, Debug)
@@ -30,7 +29,7 @@ pub enum Role:
     Task
 
 impl Role:
-    ## As `hd_project::Role` numbers them.
+    ## The number that requests and entries have for it.
     pub fn number(self) -> u8:
         match self:
             .Lib => 0

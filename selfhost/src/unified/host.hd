@@ -1,0 +1,668 @@
+## The host of the compiler's stages, in the process that they run in: what
+## [`pkg.driver.protocol`] asks, each thread of a run answers for the stages that
+## it runs.
+##
+## The threads of a run share a [`Shared`], which holds bytes and numbers alone.
+## Each has its own [`Thread`]: its stages, which no other thread ever sees, and
+## a frame for each job that it is in, since a job may start others.
+##
+## The thread that [`run_job`] is called on is the coordinator's, and others work
+## for it. With one thread, every job is a call.
+use std.collections.Set
+use std.mem.replace
+use pkg.unified.sync.{Arc, Atomic, Mutex}
+use pkg.unified.sync.{Scope, scope}
+use pkg.cache.key.Key
+use pkg.cache.run.Owner
+use pkg.driver.protocol.{
+    OP_BLOB_FREE,
+    OP_BLOB_GATHER,
+    OP_BLOB_HASH,
+    OP_BLOB_PUT,
+    OP_BLOB_READ,
+    OP_BLOB_SCAN,
+    OP_BLOB_SPLIT,
+    OP_CACHE_ABANDON,
+    OP_CACHE_GET,
+    OP_CACHE_PUT,
+    OP_CLAIM,
+    OP_CLAIM_EVICT,
+    OP_CLAIM_FINISH,
+    OP_HKV_GET,
+    OP_HKV_PUT,
+    OP_KV_APPEND,
+    OP_KV_GET,
+    OP_KV_PUT,
+    OP_KV_SLOT,
+    OP_KV_TAIL,
+    OP_PAR_MAP,
+    OP_POOL_END,
+    OP_POOL_SEND,
+    OP_POOL_START,
+    OP_POOL_WAIT,
+    OP_RUNTIME,
+    OP_RUN_BEGIN,
+    OP_RUN_END,
+    OP_SRC_BIND,
+    OP_SRC_LIST,
+    OP_SRC_READ,
+    OP_SRC_STATUS,
+    OP_STAGE_CALL,
+    OP_STAGE_CONFIG,
+    OP_STAGE_END,
+    PAR_COORD,
+    RESULT_BLOBS,
+    RT_ABORT,
+    RT_CACHE_COUNT,
+    RT_SPAN_BEGIN,
+    RT_SPAN_END,
+    RT_TASK_BEGIN,
+    RT_TASK_END,
+    RT_TRACE_EVENT,
+    RT_WORK_ADD,
+    STAGE_LEAF,
+    STAGE_POOL,
+}
+use pkg.driver.run.Toolchains
+use pkg.driver.slots.{SLOT_CODE, SLOT_DRIVER, SLOT_OPT}
+use pkg.types.wire.{Reader, reader, writer}
+use pkg.unified.blobs.BlobSlice
+use pkg.unified.board.{Batch, Board, Job, JobSpec, Next, Pool, Run, batch, new_run, read_job_spec}
+use pkg.unified.cache.{Cache, KINDS}
+use pkg.unified.kv.Claim
+use pkg.unified.sources.Sources
+use pkg.unified.stages.{LocalStages, SLOTS, new_local_stages}
+use pkg.unified.trace.{
+    Begun,
+    PHASE,
+    TASK,
+    Trace,
+    WORK_KINDS,
+    WORK_STAGE_CALLS,
+    WORK_STAGE_COPIED_BYTES,
+    WORK_STAGE_COPIES,
+    WORK_STAGE_OPT_JOBS,
+    begin,
+}
+
+let MAX_STAGE_DEPTH: u8 = 3
+let MAX_RUN_DEPTH: usize = 8
+
+## Why a run stopped: the stage that says so, and what happened.
+@derive(Clone)
+pub struct Stopped:
+    stage: List[u8]
+    what: List[u8]
+
+impl Stopped:
+    pub fn stage(&self) -> string:
+        string::from_utf8_lossy(self.stage.clone())
+
+    pub fn what(&self) -> string:
+        string::from_utf8_lossy(self.what.clone())
+
+## What the threads of a run share.
+pub struct Shared:
+    toolchains: Toolchains
+    cache: Arc[Cache]
+    threads: usize
+    board: Board
+    stop: Atomic[bool]
+    why: Mutex[Stopped?]
+    work: List[Atomic[u64]]
+    trace: Arc[Trace]?
+    ## The run that its caller reads the answer's blobs from.
+    pub root: Arc[Run]
+
+pub fn new_shared(
+    toolchains: Toolchains,
+    cache: Arc[Cache],
+    sources: Sources,
+    threads: usize,
+    trace: Arc[Trace]? = .None,
+) -> Arc[Shared]:
+    threads := if threads < 2: 1 else: threads
+    Arc::new(
+        Shared {
+            toolchains,
+            cache,
+            threads,
+            board: Board::new(if threads == 1: 0 else: threads, SLOTS),
+            stop: Atomic::new(false),
+            why: Mutex::new(.None),
+            work: [for _ in 0..WORK_KINDS => Atomic::new(0u64)],
+            trace,
+            root: new_run(sources),
+        }
+    )
+
+impl Shared:
+    fn stops(&self) -> bool:
+        self.stop.load(.Acquire)
+
+    # The first reason is the one that counts.
+    fn record_stop(&self, stage: string, what: string) -> void:
+        found := Stopped { stage: stage.to_utf8(), what: what.to_utf8() }
+        self.why.lock(fn(why) -> void:
+            if why.is_none():
+                *why = .Some(found.clone())
+        )
+        self.stop.store(true, .Release)
+
+    pub fn stopped(&self) -> Stopped?:
+        self.why.lock(fn(why): why.clone())
+
+    ## How much work of each kind `RT_WORK_ADD` told of.
+    pub fn work(&self) -> List[u64]:
+        [for n in &self.work => n.load(.Relaxed)]
+
+## Runs `job` as the run's coordinator does, and gives its answer.
+pub fn run_job(shared: &Arc[Shared], job: List[u8]) -> List[u8]:
+    if shared.get().threads == 1:
+        return coordinate(shared.clone(), job)
+    scope(fn(s: &mut Scope) -> List[u8]:
+        for w in 0..shared.get().threads:
+            mine := shared.clone()
+            _ := s.spawn(fn() -> void: work(mine.clone(), w))
+        answer := coordinate(shared.clone(), job.clone())
+        shared.get().board.close()
+        answer
+    )
+
+## [`run_job`] on the calling thread alone. A program that starts no thread calls
+## it, so that it links none.
+pub fn coordinate(shared: Arc[Shared], job: List[u8]) -> List[u8]:
+    let mut thread = new_thread(shared.clone())
+    root := shared.get().root.clone()
+    spec := JobSpec.Raw(BlobSlice::from_list(job))
+    coordinator := begun(&shared, "coordinator")
+    answer := thread.run(Job { run: root, slot: SLOT_DRIVER, coord: true, depth: 0, spec })
+    thread.note(PHASE, coordinator)
+    thread.end()
+    answer.unwrap_or([])
+
+# What a thread that works for the coordinator does until the run ends.
+fn work(shared: Arc[Shared], w: usize) -> void:
+    let mut thread = new_thread(shared.clone())
+    board := &shared.get().board
+    while true:
+        match board.next(w, thread.turn()):
+            .Sent(pool, key, job) => pool.get().end(key, thread.run(job))
+            .Item(batch, at, job) => batch.get().end(at, thread.run(job))
+            .Changed => thread.follow()
+            .Closed => break
+    thread.end()
+
+# The span `name`, from now on, if there is a trace.
+fn begun(shared: &Arc[Shared], name: string) -> Begun?:
+    shared.get().trace.as_ref().map(fn(trace): begin(trace, name))
+
+# A job that a thread is in.
+struct Frame:
+    run: Arc[Run]
+    # The runs that `run` is inside of, since the job began them.
+    outer: List[Arc[Run]] = []
+    coord: bool
+    depth: u8
+    claims: List[Claim] = []
+    # How many claims were held when the coordinator began the task that it is in.
+    task: usize? = .None
+    # The cache entries that the job said it makes, and those that it said
+    # before that task.
+    owed: Set[Key] = Set::new()
+    before: Set[Key] = Set::new()
+    pool: Arc[Pool]? = .None
+    # What a trace notes of it: its task, and the phases that it is in.
+    traced: Begun? = .None
+    phases: List[Begun] = []
+
+struct Thread:
+    shared: Arc[Shared]
+    # Its number in a trace.
+    number: u32
+    stages: (*mut LocalStages)? = .None
+    frames: List[Frame] = []
+
+fn new_thread(shared: Arc[Shared]) -> *mut Thread:
+    number := shared.get().trace.as_ref().map(fn(t): t.get().thread()).unwrap_or(0)
+    let mut thread = box(Thread { shared, number })
+    thread.stages = .Some(new_local_stages(fn(request): thread.answer(request)))
+    thread
+
+impl Thread:
+    # Its stages hold it, as it holds them.
+    fn end(&mut self) -> void:
+        self.stages = .None
+
+    fn turn(&self) -> u32:
+        self.stages.map(fn(s): s.turn).unwrap_or(0)
+
+    fn follow(&mut self) -> void:
+        now := self.shared.get().board.configs()
+        for stages in self.stages:
+            stages.follow(now.clone())
+
+    # The answer of `job`, or none where the run stops.
+    fn run(*mut self, job: Job) -> List[u8]?:
+        shared := self.shared.clone()
+        if shared.get().stops():
+            return .None
+        payload := match job.spec.bytes(&job.run.get().blobs):
+            .Ok(bytes) => bytes
+            .Err(why) =>
+                shared.get().record_stop("", why)
+                return .None
+        let traced: Begun? = if job.name.is_empty():
+            .None
+        else:
+            begun(&shared, string::from_utf8_lossy(job.name))
+        self.frames.push(Frame { run: job.run.clone(), coord: job.coord, depth: job.depth, traced })
+        let .Some(stages) = self.stages else:
+            return .None
+        for trace in shared.get().trace.as_ref():
+            if job.slot == SLOT_OPT || job.slot == SLOT_CODE:
+                trace.get().count(WORK_STAGE_CALLS, 1)
+            if job.slot == SLOT_OPT:
+                trace.get().count(WORK_STAGE_OPT_JOBS, 1)
+        answer := stages.call(job.slot, payload)
+        let .Some(frame) = self.frames.pop() else:
+            return .None
+        for phase in frame.phases:
+            self.note(PHASE, .Some(phase))
+        self.note(TASK, frame.traced)
+        for pool in frame.pool.as_ref():
+            shared.get().board.end_pool(pool)
+        for claim in frame.claims:
+            claim.release()
+        for owed in [&frame.owed, &frame.before]:
+            for key in owed:
+                shared.get().cache.get().abandon(*key)
+        match answer:
+            .Ok(bytes) if !shared.get().stops() => .Some(bytes)
+            .Ok(_) => .None
+            .Err(why) =>
+                shared.get().record_stop("", why)
+                .None
+
+    # Ends a span, if one has begun.
+    fn note(&self, cat: u8, begun: Begun?) -> void:
+        for span in begun:
+            for trace in self.shared.get().trace.as_ref():
+                span.end(trace, cat, self.number)
+
+    fn answer(*mut self, request: &List[u8]) -> List[u8]:
+        match self.serve(request):
+            .Ok(bytes) =>
+                for trace in self.shared.get().trace.as_ref():
+                    trace.get().count(WORK_STAGE_COPIES, 1)
+                    trace.get().count(WORK_STAGE_COPIED_BYTES, u64(request.len() + bytes.len()))
+                bytes
+            .Err(why) =>
+                self.shared.get().record_stop("", "a stage sent $why")
+                []
+
+    fn frame(&mut self) -> &mut Frame:
+        at := self.frames.len() - 1
+        &mut self.frames[at]
+
+    # Answers one request. No reference to the thread's own state is held while
+    # a job runs, which may come back here.
+    fn serve(*mut self, request: &List[u8]) -> Result[List[u8], string]:
+        if request.is_empty():
+            return .Err("an empty host request")
+        let mut r = reader(request.clone())
+        opcode := r.u8()
+        held := self.shared.clone()
+        shared := held.get()
+        inside := self.frame().run.clone()
+        run := inside.get()
+        if opcode == OP_BLOB_PUT:
+            return run.blobs.op_put(&mut r)
+        if opcode == OP_BLOB_READ:
+            return run.blobs.op_read(&mut r)
+        if opcode == OP_BLOB_GATHER:
+            return run.blobs.op_gather(&mut r)
+        if opcode == OP_BLOB_SPLIT:
+            return run.blobs.op_split(&mut r)
+        if opcode == OP_BLOB_FREE:
+            return run.blobs.op_free(&mut r)
+        if opcode == OP_BLOB_HASH:
+            return run.blobs.op_hash(&mut r)
+        if opcode == OP_BLOB_SCAN:
+            return run.blobs.op_scan(&mut r)
+        if opcode == OP_CACHE_GET:
+            owner := Owner { thread: u64(self.number), depth: u32(self.frames.len()) }
+            owed := &mut self.frame().owed
+            return shared.cache.get().op_get(&shared.toolchains, &run.blobs, owner, owed, &mut r)
+        if opcode == OP_CACHE_PUT:
+            owed := &mut self.frame().owed
+            return shared.cache.get()
+                .op_put(&shared.toolchains, &run.blobs, owed, shared.stops(), &mut r)
+        if opcode == OP_CACHE_ABANDON:
+            return shared.cache.get().op_abandon(&mut self.frame().owed, &mut r)
+        if opcode == OP_KV_GET:
+            return run.kv.op_get(&mut r)
+        if opcode == OP_KV_PUT:
+            return run.kv.op_put(&mut r)
+        if opcode == OP_KV_APPEND:
+            return run.kv.op_append(&mut r)
+        if opcode == OP_KV_TAIL:
+            return run.kv.op_tail(&mut r)
+        if opcode == OP_HKV_GET:
+            return run.kv.op_hget(&mut r)
+        if opcode == OP_HKV_PUT:
+            return run.kv.op_hput(&mut r)
+        if opcode == OP_KV_SLOT:
+            return run.kv.op_slot(&mut r)
+        if opcode == OP_CLAIM:
+            return run.kv.op_claim(&mut self.frame().claims, &mut r)
+        if opcode == OP_CLAIM_FINISH:
+            return run.kv.op_claim_finish(&run.blobs, &mut self.frame().claims, &mut r)
+        if opcode == OP_CLAIM_EVICT:
+            return run.kv.op_claim_evict(&mut r)
+        if opcode == OP_SRC_LIST:
+            return run.sources.op_list(&mut r)
+        if opcode == OP_SRC_READ:
+            return run.sources.op_read(&run.blobs, &mut r)
+        if opcode == OP_SRC_STATUS:
+            if !r.at_end():
+                return .Err("a malformed OP_SRC_STATUS request")
+            return .Ok(if shared.stops(): [1u8] else: [])
+        if opcode == OP_RUNTIME:
+            return self.op_runtime(&mut r)
+        if opcode == OP_STAGE_CALL:
+            return self.op_stage_call(&mut r)
+        if !self.frame().coord:
+            return .Err("coordinator-only request opcode $opcode outside coordinator")
+        if opcode == OP_SRC_BIND:
+            return run.sources.op_bind(&mut r)
+        if opcode == OP_STAGE_CONFIG:
+            slot := r.u8()
+            init := BlobSlice::from_list(r.blob())
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed OP_STAGE_CONFIG request")
+            if slot != SLOT_OPT && slot != SLOT_CODE:
+                return .Err("stage slot $slot is not available")
+            shared.board.configure(slot, .Some(init))
+            self.follow()
+            return .Ok([])
+        if opcode == OP_STAGE_END:
+            slot := r.u8()
+            if !r.ok() || !r.at_end() || usize(slot) >= SLOTS:
+                return .Err("a malformed OP_STAGE_END request")
+            shared.board.configure(slot, .None)
+            self.follow()
+            return .Ok([])
+        if opcode == OP_RUN_BEGIN:
+            return self.op_run_begin(&mut r)
+        if opcode == OP_RUN_END:
+            return self.op_run_end(&mut r)
+        if opcode == OP_PAR_MAP:
+            return self.op_par_map(&mut r)
+        if opcode == OP_POOL_START:
+            return self.op_pool_start(&mut r)
+        if opcode == OP_POOL_SEND:
+            at := usize(r.u32())
+            key := r.u32()
+            kind := r.str()
+            name := r.str()
+            spec := read_job_spec(&mut r)?
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed OP_POOL_SEND request")
+            if kind.is_empty():
+                return .Err("an empty task kind in OP_POOL_SEND")
+            let .Some(pool) = self.frame().pool.clone() else:
+                return .Err("an out-of-range worker index $at in OP_POOL_SEND")
+            traced := if shared.trace.is_some(): name.to_utf8() else: []
+            shared.board.send(&pool, at, key, spec, traced)?
+            return .Ok([])
+        if opcode == OP_POOL_WAIT:
+            if !r.at_end():
+                return .Err("a malformed OP_POOL_WAIT request")
+            match self.frame().pool.clone():
+                .Some(pool) => return .Ok(pool.get().wait())
+                .None => return .Ok([])
+        if opcode == OP_POOL_END:
+            if !r.at_end():
+                return .Err("a malformed OP_POOL_END request")
+            pool := self.frame().pool.take()
+            for pool in pool.as_ref():
+                shared.board.end_pool(pool)
+            return .Ok([])
+        .Err("an unknown host request opcode $opcode")
+
+    fn op_pool_start(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        slot := r.u8()
+        want := usize(r.u32())
+        if !r.ok() || !r.at_end() || usize(slot) >= SLOTS:
+            return .Err("a malformed OP_POOL_START request")
+        shared := self.shared.clone()
+        let mut frame = self.frame()
+        if frame.pool.is_some():
+            return .Err("OP_POOL_START called while a pool is already active")
+        spec := JobSpec.Blob(0)
+        job := Job { run: frame.run.clone(), slot, coord: false, depth: frame.depth, spec }
+        frame.pool = shared.get().board.pool(want, job)
+        let mut w = writer()
+        w.len(frame.pool.as_ref().map(fn(p): Board::workers(p)).unwrap_or(0))
+        .Ok(w.bytes)
+
+    fn op_run_begin(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        let mut frame = self.frame()
+        if frame.pool.is_some():
+            return .Err("OP_RUN_BEGIN called while a worker pool is active")
+        parent := frame.run.clone()
+        sources := parent.get().sources.child(r)?
+        asked := [for _ in 0..r.count() => r.u32()]
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_RUN_BEGIN request")
+        if frame.outer.len() + 1 >= MAX_RUN_DEPTH:
+            return .Err("OP_RUN_BEGIN nesting depth limit ($MAX_RUN_DEPTH) exceeded")
+        given := parent.get().blobs.get_all(&asked)?
+        child := new_run(sources)
+        ids := child.get().blobs.push_all(given)
+        frame.outer.push(parent)
+        frame.run = child
+        .Ok(numbers(&ids))
+
+    fn op_run_end(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        ids := [for _ in 0..r.count() => r.u32()]
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_RUN_END request")
+        let mut frame = self.frame()
+        if frame.pool.is_some():
+            return .Err("OP_RUN_END called while a worker pool is active")
+        kept := frame.run.get().blobs.get_all(&ids)?
+        let .Some(parent) = frame.outer.pop() else:
+            return .Err("OP_RUN_END without matching OP_RUN_BEGIN")
+        frame.run = parent
+        .Ok(numbers(&frame.run.get().blobs.push_all(kept)))
+
+    fn op_stage_call(*mut self, r: &mut Reader) -> Result[List[u8], string]:
+        slot := r.u8()
+        mode := r.u8()
+        if mode & ~(RESULT_BLOBS | STAGE_LEAF | STAGE_POOL) != 0:
+            return .Err("an unknown OP_STAGE_CALL result mode $mode")
+        coord := mode & STAGE_LEAF == 0
+        depth := self.frame().depth
+        run := self.frame().run.clone()
+        if coord && !self.frame().coord:
+            return .Err("coordinator-only request opcode $OP_STAGE_CALL outside coordinator")
+        spec := read_job_spec(r)?
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_STAGE_CALL request")
+        if depth >= MAX_STAGE_DEPTH:
+            return .Err("OP_STAGE_CALL nesting depth limit ($MAX_STAGE_DEPTH) exceeded")
+        let .Some(reply) = self.run(
+            Job { run: run.clone(), slot, coord, depth: depth + 1, spec },
+        ) else:
+            return .Ok([0u8])
+        let mut w = writer()
+        w.u8(1)
+        if mode & RESULT_BLOBS != 0:
+            len := u32(reply.len())
+            w.u32(run.get().blobs.push_owned(reply))
+            w.u32(len)
+        else:
+            w.append(reply)
+        .Ok(w.bytes)
+
+    fn op_par_map(*mut self, r: &mut Reader) -> Result[List[u8], string]:
+        slot := r.u8()
+        mode := r.u8()
+        if mode & ~(RESULT_BLOBS | PAR_COORD) != 0:
+            return .Err("an unknown OP_PAR_MAP result mode $mode")
+        coord := mode & PAR_COORD != 0
+        depth := self.frame().depth
+        run := self.frame().run.clone()
+        if coord && depth >= MAX_STAGE_DEPTH:
+            return .Err("OP_STAGE_CALL nesting depth limit ($MAX_STAGE_DEPTH) exceeded")
+        count := r.count()
+        let mut specs: List[JobSpec] = List::with_capacity(count)
+        for _ in 0..count:
+            specs.push(read_job_spec(r)?)
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_PAR_MAP request")
+        like := Job { run: run.clone(), slot, coord, depth: depth + 1, spec: .Blob(0) }
+        jobs := batch(like, specs)
+        self.shared.get().board.share(&jobs, count)
+        while true:
+            let .Some((at, job)) = jobs.get().take() else:
+                break
+            jobs.get().end(at, self.run(job))
+        let .Some(answers) = jobs.get().answers() else:
+            return .Ok([0u8])
+        let mut w = writer()
+        w.u8(1)
+        w.len(answers.len())
+        if mode & RESULT_BLOBS != 0:
+            ids := run.get().blobs.push_all(answers.clone())
+            for (id, s) in ids.iter().zip(&answers):
+                w.u32(*id)
+                w.u32(u32(s.len))
+            return .Ok(w.bytes)
+        let size: usize = 0
+        for s in &answers:
+            size += 4 + s.len
+        w.bytes.reserve(size)
+        for s in &answers:
+            w.u32(u32(s.len))
+            s.write_into(&mut w)
+        .Ok(w.bytes)
+
+    fn op_runtime(&mut self, r: &mut Reader) -> Result[List[u8], string]:
+        sub := r.u8()
+        shared := self.shared.clone()
+        let mut frame = self.frame()
+        if sub == RT_WORK_ADD:
+            kind := usize(r.u8())
+            n := r.u64()
+            if !r.ok() || !r.at_end() || kind >= WORK_KINDS:
+                return .Err("a malformed RT_WORK_ADD request")
+            _ := shared.get().work[kind].fetch_add(n, .Relaxed)
+            for trace in shared.get().trace.as_ref():
+                trace.get().count(u8(kind), n)
+            return .Ok([])
+        if sub == RT_TASK_BEGIN:
+            if !frame.coord:
+                return .Err("coordinator-only RT_TASK_BEGIN outside coordinator")
+            kind := r.str()
+            name := r.str()
+            if !r.ok() || !r.at_end() || kind.is_empty():
+                return .Err("a malformed RT_TASK_BEGIN request")
+            frame.traced = begun(&shared, name)
+            frame.task = .Some(frame.claims.len())
+            for key in replace(&mut frame.owed, Set::new()):
+                _ := frame.before.insert(key)
+            return .Ok([])
+        if sub == RT_TASK_END:
+            if !frame.coord:
+                return .Err("coordinator-only RT_TASK_END outside coordinator")
+            if !r.at_end():
+                return .Err("a malformed RT_TASK_END request")
+            traced := frame.traced.take()
+            let .Some(claims) = frame.task.take() else:
+                return .Ok([])
+            while frame.claims.len() > claims:
+                for claim in frame.claims.pop():
+                    claim.release()
+            for key in replace(&mut frame.owed, Set::new()):
+                shared.get().cache.get().abandon(key)
+            self.note(TASK, traced)
+            return .Ok(if shared.get().stops(): [] else: [1u8])
+        if sub == RT_ABORT:
+            stage := r.str()
+            what := r.str()
+            if !r.ok() || !r.at_end() || stage.is_empty():
+                return .Err("a malformed RT_ABORT request")
+            shared.get().record_stop(stage, what)
+            return .Ok([])
+        if sub == RT_CACHE_COUNT:
+            kind := r.u8()
+            hits := usize(r.u32())
+            misses := usize(r.u32())
+            if !r.ok() || !r.at_end() || kind >= KINDS:
+                return .Err("a malformed RT_CACHE_COUNT request")
+            shared.get().cache.get().record_counts(kind, hits, misses)
+            return .Ok([])
+        if sub == RT_SPAN_BEGIN:
+            name := r.str()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed RT_SPAN_BEGIN request")
+            for phase in begun(&shared, name):
+                frame.phases.push(phase)
+            return .Ok([])
+        if sub == RT_SPAN_END:
+            phase := frame.phases.pop()
+            self.note(PHASE, phase)
+            return .Ok([])
+        if sub == RT_TRACE_EVENT:
+            cat := r.u8()
+            name := r.str()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed RT_TRACE_EVENT request")
+            self.note(cat, begun(&shared, name))
+            return .Ok([])
+        .Err("an unknown OP_RUNTIME sub-opcode $sub")
+
+fn numbers(ids: &List[u32]) -> List[u8]:
+    let mut w = writer()
+    w.len(ids.len())
+    w.words(ids)
+    w.bytes
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.driver.slots.SLOT_TIR_VIEW
+    use pkg.unified.sources.{source_file, source_set}
+
+    fn shared_of(threads: usize) -> Arc[Shared]:
+        let mut r = reader(List::filled(16, 1u8))
+        key := r.hash()
+        toolchains := Toolchains { front: key, bodies: key, program: key }
+        sources := Sources::new([Arc::new(source_set([source_file("b.hd", "bb")]))])
+        new_shared(toolchains, Arc::new(Cache::in_memory()), sources, threads)
+
+    it("gives a job its run, and lets go of it after"):
+        shared := shared_of(1)
+        root := shared.get().root.clone()
+        let mut thread = new_thread(shared.clone())
+        for _ in 0..3:
+            n := Arc::strong_count(&root)
+            spec := JobSpec.Raw(BlobSlice::from_list([1, 2, 3]))
+            job := Job { run: root.clone(), slot: SLOT_TIR_VIEW, coord: true, depth: 0, spec }
+            answer := thread.run(job)
+            assert_equal(answer.map(fn(b): b.len() > 10), .Some(true))
+            assert_equal(Arc::strong_count(&root), n)
+        thread.frames.push(Frame { run: root.clone(), coord: true, depth: 0 })
+        for _ in 0..3:
+            n := Arc::strong_count(&root)
+            let mut w = writer()
+            w.u8(OP_STAGE_CALL)
+            w.u8(SLOT_TIR_VIEW)
+            w.u8(STAGE_LEAF)
+            w.u8(0)
+            w.blob(&[1, 2, 3])
+            assert(thread.serve(&w.bytes).unwrap().len() > 10)
+            assert_equal(Arc::strong_count(&root), n)
+        thread.end()

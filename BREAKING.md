@@ -35,6 +35,27 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   writes only `write` got half of each. A stored digest of a `usize` changes on
   those targets; on `wasm32` none does. Hash a `u32` or a `u64` where a digest is
   kept or must be the same on every target.
+- `serve!` on the `native` engine is hd's own code now on Linux and macOS, not the
+  host's (#3384). It
+  answers 400, as Node's already did, to a request with no `Host`, with both
+  `Content-Length` and `Transfer-Encoding`, with `chunked` twice, or whose lines end
+  with a line feed alone, and 501 to a transfer coding it does not know; the client has
+  to send what [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112.html) asks. A body
+  with a broken chunk gets 400, not 500. A header byte above 127 is the character of
+  its number, as on Node. An answer to `HEAD` says the `Content-Length`.
+- `std.http` requests of a program on the `native` engine are hd's own code now on
+  Linux and macOS, not the host's (#3384). An answer whose head ends its lines with a line feed alone is
+  `HttpError.Connect`, as it already was on Node; the server has to send CR LF
+  ([RFC 9112 §2.2](https://www.rfc-editor.org/rfc/rfc9112.html#section-2.2) lets a
+  client refuse it). The texts in `HttpError.Connect` and `HttpError.Tls` of a broken
+  answer or a certificate differ: match the variant, not its text. An answer may have
+  more than 128 headers, and a request with an empty body no longer says
+  `transfer-encoding: chunked`.
+- An `https` request on Linux uses the system's OpenSSL (`libssl.so`, 3, 4 or 1.1) and the
+  roots that the system trusts, and no longer a TLS library and Mozilla's roots within
+  `hd` (#3384). A root that only Mozilla's list had, or a system without OpenSSL, gives
+  `HttpError.Tls`: install the system's `openssl` and `ca-certificates`, or pass the root
+  to `.tls(roots=...)`. macOS and Windows keep the library and the roots within `hd`.
 - Native builds on the `native` engine now default to the `native` target
   (direct 64-bit OS virtual memory and 64-bit `usize`) instead of `wasm32`
   (`types.usize.width`, `types.usize.targets`, `cli.target.select`, #3384).

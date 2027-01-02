@@ -1,0 +1,36 @@
+# expect-stdout: work defer, stop finished, both defer
+# expect-stdout: cancelled
+# test: a join! whose job another child cancels ends at once, though the job waits for a time that an hd clock gives
+# Spec lang/11 Cancellation: req.cancel.await; std/task Block On: std-task.block-on.cancelled.
+use std.ops.defer
+use std.task.{block_on, join}
+use std.time.{Clock, ManualClock, Timestamp, s, sleep}
+
+fn work!(log: *mut List[string]) -> string $ Clock:
+    defer(fn() -> void: log.push("work defer"))
+    sleep!(s(60))
+    "late"
+
+fn stop!(job: Suspend[string], log: *mut List[string]) -> string:
+    match job.cancel!():
+        .Finished => log.push("stop finished")
+        .Abandoned => log.push("stop abandoned")
+    "stopped"
+
+# No host operation is there to wake `join!`: only the cancel can.
+fn both!(job: Suspend[string], log: *mut List[string]) -> string:
+    defer(fn() -> void: log.push("both defer"))
+    let (worked, stopped) = join!(job, stop(job, log))
+    "${worked} ${stopped}"
+
+pub fn main() -> void $ Console:
+    log := box::[List[string]]([])
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    $.with(Clock=clock):
+        let job: Suspend[string] = work(log)
+        ended := match block_on(both(job, log)):
+            .Completed(value) => value
+            .Cancelled => "cancelled"
+            .Abandoned => "abandoned"
+        println(log.join(", "))
+        println(ended)

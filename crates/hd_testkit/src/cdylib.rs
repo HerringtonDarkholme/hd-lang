@@ -21,6 +21,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use crate::suites::Job;
+
 /// How long one build, or one `rustup` query, may take.
 const LIMIT: Duration = Duration::from_mins(5);
 
@@ -108,6 +110,13 @@ fn output(mut command: Command, what: &str) -> Result<String, String> {
     }
 }
 
+/// The folders of the toolchains in `rustup toolchain list -v`'s `list`, the best
+/// first for a test that the toolchain `build` built.
+fn toolchains(list: &str, build: Option<&str>) -> Result<Vec<PathBuf>, String> {
+    let (folders, _) = crate::suites::ask(&Job::Toolchains { list, build }, &[])?;
+    Ok(folders)
+}
+
 /// The installed toolchain's `rustc`: the build's own when rustup has it,
 /// else rustup's default, else the sysroot of the `rustc` on `PATH`.
 fn resolve() -> Result<PathBuf, String> {
@@ -121,7 +130,7 @@ fn resolve() -> Result<PathBuf, String> {
         },
         "rustup",
     ) {
-        let folders = crate::jobs::toolchains(&list, option_env!("RUSTUP_TOOLCHAIN"))?;
+        let folders = toolchains(&list, option_env!("RUSTUP_TOOLCHAIN"))?;
         return (folders.into_iter().map(|folder| folder.join(&rustc)))
             .find(|path| path.is_file())
             .ok_or_else(|| format!("rustup lists no installed toolchain with a rustc:\n{list}"));

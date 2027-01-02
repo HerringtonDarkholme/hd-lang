@@ -44,7 +44,7 @@ use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{Pool, VOID}
 use pkg.types.wire.{Reader, Tables, learn_rows, read_tables, reader, table_writer}
 
-## The version of the request this reads (`hd_driver::link`).
+## The version of the request this reads.
 pub let VERSION: u32 = 25
 
 ## The bits of a link's options word.
@@ -112,7 +112,7 @@ pub struct Callee:
 pub struct Aggregate:
     pub binding: Hash128
     pub ty: u32
-    ## Its value's words (`hd_driver::tir::const_value`).
+    ## Its value's words.
     pub words: List[u32]
     ## Whether some code writes the binding or a place in it, and whether
     ## its init runs again.

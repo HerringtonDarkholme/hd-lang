@@ -1,0 +1,169 @@
+# Compiles programs of this package for the system's memory: `hd`, and the one that makes
+# the first image of it (`image_stage.hd`). stage0 makes no code that
+# this commit's engine runs, and not all of the program is what its checker
+# takes, so stage0 builds this, the compiler of this commit on one thread
+# (`pkg.unified.alone`), and this builds them: Go's toolchain1 builds
+# toolchain2 so.
+#
+#     bootstrap PACKAGE STD ENTRY THREADS (MODULE OUT)...
+#
+# `scripts/build-stages.sh` runs it. PACKAGE is the folder of this package, with
+# the sources of the programs alone, STD the folder of std's sources, and ENTRY the file of
+# `std.rt.entry`. MODULE is a program's entry. OUT is the same for any machine: the engine
+# makes its code of it.
+#
+# Cost: a cold build, on one thread about 180 seconds and 6.1 GB.
+use pkg.command.hosts.host_wire
+use pkg.command.report.Reporter
+use pkg.diag.record.read_reports
+use pkg.driver.request.{
+    CMD_BUILD_MODULE,
+    CmdReq,
+    F_APPEND_STD,
+    F_BOOTSTRAP,
+    F_EMBED_POSITIONS,
+    F_HAS_HOSTS,
+    F_OPTIMIZED,
+    F_RELEASE_PROFILE,
+    F_WANTS_POSITIONS,
+    PkgWire,
+    REQ_GOAL_PROGRAM,
+    encode_cmd_req,
+    target_byte,
+    target_flags,
+}
+use pkg.project.manifest.{Manifest, parse_manifest}
+use pkg.types.wire.reader
+use pkg.unified.{Asked, Std, run, std_of}
+use pkg.unified.artifact.kept_form
+use pkg.unified.cache.Cache
+use pkg.unified.sources.{SourceSet, load_dir_sources, load_std_sources, source_file, source_set}
+use pkg.unified.sync.Arc
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite, read_text, write_bytes}
+use std.path.Path
+use std.process.ExitCode
+use std.text.Parse
+
+let TARGET: string = "native"
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
+    values := args()
+    if values.len() < 6 || values.len() % 2 == 1:
+        eprintln("usage: bootstrap PACKAGE STD ENTRY THREADS (MODULE OUT)...")
+        return ExitCode(2)
+    threads := usize::parse(values[3]).unwrap_or(1)
+    status := match sources!(Path(values[0]), Path(values[1]), Path(values[2]), threads):
+        .Ok(sources) =>
+            let mut wrong = false
+            for k in 2..values.len() / 2:
+                match sources.write!(values[2 * k], values[2 * k + 1]):
+                    .Ok(_) => pass
+                    .Err(why) =>
+                        eprintln("bootstrap: $why")
+                        wrong = true
+            if wrong: 1 else: 0
+        .Err(why) =>
+            eprintln("bootstrap: $why")
+            1
+    ExitCode(status)
+
+fn text!(path: Path) -> Result[string, string] $ FsRead:
+    read_text!(path).map_err(fn(error): "$path: $error")
+
+# What the programs are made of.
+struct Sources:
+    manifest: Manifest
+    set: Arc[SourceSet]
+    std: Arc[Std]
+    threads: usize
+    # What one program's compile leaves for the next, which shares most of its modules.
+    cache: Arc[Cache]
+
+fn sources!(
+    package: Path,
+    std: Path,
+    entry: Path,
+    threads: usize,
+) -> Result[Sources, string] $ FsRead:
+    manifest := parse_manifest(text!(package.join("hd.toml"))?)
+        .map_err(fn(error): "hd.toml:${error.line}: ${error.message}")?
+    source := manifest.source_directory()
+    found := load_dir_sources!(package.join(source))?
+    set := Arc::new(
+        source_set(
+            [for f in &found.files => source_file(
+                "$source/${f.name()}",
+                string::from_utf8_lossy(f.held().unwrap().get().clone()),
+            )],
+        ),
+    )
+    stds := load_std_sources!(std, text!(entry)?)?
+    let .Some(hash) = stds.identity else:
+        return .Err("std has no identity")
+    std := Arc::new(std_of(stds, hash))
+    .Ok(Sources { manifest, set, std, threads, cache: Arc::new(Cache::in_memory()) })
+
+impl Sources:
+    fn write!(&self, module: string, out: string) -> Result[void, string] $ Console + FsWrite:
+        made := self.built!(module)?
+        write_bytes!(Path(out), made).map_err(fn(error): "$out: $error")
+
+    fn built!(&self, module: string) -> Result[List[u8], string] $ Console:
+        manifest := &self.manifest
+        source := manifest.source_directory()
+        req := CmdReq {
+            mode: CMD_BUILD_MODULE,
+            package: manifest.name,
+            goal_kind: REQ_GOAL_PROGRAM,
+            entry: module,
+            flags: (
+                target_flags(TARGET)
+                | F_APPEND_STD
+                # It names C functions and `std.rt` (`module.rt.own-compiler`).
+                | F_BOOTSTRAP
+                | F_HAS_HOSTS
+                | F_OPTIMIZED
+                | F_RELEASE_PROFILE
+                | F_WANTS_POSITIONS
+                | F_EMBED_POSITIONS
+            ),
+            # As many as there are threads.
+            max_workers: 0,
+            source_dir: source,
+            packages: [
+                PkgWire {
+                    name: manifest.name,
+                    identity: manifest.name,
+                    entries: [module],
+                    files: [for f in &self.set.get().files => (f.name(), f.stamp)],
+                    host: .Some(host_wire(manifest.name, .None, "hd.toml", manifest.host.as_ref())),
+                },
+            ],
+        }
+        sets := [self.set.clone(), self.std.get().set.clone()]
+        asked := Asked {
+            std: self.std.clone(),
+            sets,
+            target: target_byte(target_flags(TARGET)),
+            threads: self.threads,
+            job: encode_cmd_req(&req),
+        }
+        let (reply, shared) = run(&asked, "bootstrap", self.cache.clone())
+        for stopped in shared.get().stopped():
+            return .Err("${stopped.stage()}: ${stopped.what()}")
+        let mut r = reader(reply)
+        is_made := r.u8() == 1
+        let (made, positions) = if is_made: (r.u32(), r.u32()) else: (0u32, 0u32)
+        if is_made:
+            # Names for a text form of the module, and its C tables: not asked for.
+            r.skip(5)
+        _ := Reporter::new(false).reports(&read_reports(&mut r))
+        if !r.ok():
+            return .Err("the answer does not read")
+        if !is_made:
+            return .Err("$module does not compile")
+        blobs := &shared.get().root.get().blobs
+        # A native image shows a panic's lines by the positions, and no names.
+        .Ok(kept_form(&blobs.get(made)?, &blobs.get(positions)?, false)?.to_list())

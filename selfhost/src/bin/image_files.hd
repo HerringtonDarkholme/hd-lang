@@ -1,0 +1,83 @@
+# Writes what makes the first machine code of `image_stage.hd`, which makes that of all
+# other modules: its program without the code, then what `pkg.qbe.jobs` answers about the
+# program, each after its length in bytes, a little-endian `u32`. An answer is words, most
+# of which are small, so each has seven bits a byte. The engine (`crates/hd_engine`) has QBE
+# make code of these, and so needs no other engine to start.
+#
+#     image-files OUT MODULE
+#
+# MODULE is what `bootstrap.hd` made of `image_stage.hd`. `scripts/build-stages.sh` runs it.
+#
+# Cost: one translation of the module.
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite, read_bytes, write_bytes}
+use std.path.Path
+use std.process.ExitCode
+use pkg.low.program.without_code
+use pkg.low.stored.small
+use pkg.native.module.section
+use pkg.qbe.jobs.{bytes_of, open}
+use pkg.types.bytes_out.byte_slice
+
+# About how many bytes of functions one answer covers, as in the engine.
+let PART: usize = 24_576
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
+    values := args()
+    if values.len() != 2:
+        eprintln("usage: image-files OUT MODULE")
+        return ExitCode(2)
+    module := match read_bytes!(Path(values[1])):
+        .Ok(module) => module
+        .Err(error) =>
+            eprintln("image-files: ${values[1]}: $error")
+            return ExitCode(1)
+    out := match files_of(&module):
+        .Ok(out) => out
+        .Err(error) =>
+            eprintln("image-files: ${values[1]}: $error")
+            return ExitCode(1)
+    match write_bytes!(Path(values[0]), out):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("image-files: ${values[0]}: $error")
+            ExitCode(1)
+
+fn files_of(module: &List[u8]) -> Result[List[u8], string]:
+    let (from, to) = section(module, "hd.program").ok_or("hd's link did not write it")?
+    made := byte_slice(module, from, to)
+    # Code that never stops and counts nothing, and the part of the heap at its end.
+    let mut job = List::filled(10, u8(0))
+    job[0] = 0x6D
+    job.extend(made.clone())
+    let mut translation = open(job)
+    let mut out: List[u8] = []
+    add(&mut out, &without_code(&made))
+    add(&mut out, &packed(translation.places()))
+    add(&mut out, &packed(translation.answer([0x67])?))
+    let first = translation.imported()
+    let (size, index) = (0usize, first)
+    sizes := translation.sizes()
+    for k in 0..sizes.len():
+        size += sizes[k]
+        index += 1
+        if size >= PART || k + 1 == sizes.len():
+            let mut job: List[u8] = [0x66]
+            job.extend(u32(first).to_le_bytes())
+            job.extend(u32(index - first).to_le_bytes())
+            add(&mut out, &packed(translation.answer(job)?))
+            (first, size) = (index, 0)
+    .Ok(out)
+
+# The words of `answer`, seven bits a byte.
+fn packed(answer: List[u8]) -> List[u8]:
+    let mut r = bytes_of(answer)
+    let mut out: List[u8] = []
+    while r.at < r.bytes.len():
+        small(&mut out, r.fixed(4))
+    out
+
+fn add(out: &mut List[u8], part: &List[u8]) -> void:
+    out.extend(u32(part.len()).to_le_bytes())
+    out.extend(part.clone())

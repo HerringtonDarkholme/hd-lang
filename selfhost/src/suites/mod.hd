@@ -1,0 +1,28 @@
+## The programs that run the suites of the compiler: each case compiles in this
+## process ([`pkg.unified`]), on a thread of its own.
+##
+## - `desk`: what a case's thread asks of the first thread, which alone holds the
+##   capabilities.
+## - `library`: the std, the store and the runs of the compiler that the cases
+##   share.
+## - `engines`: the processes that run a case's program.
+## - `jobs`: the cases beside each other, and what a desk is asked.
+## - `shown`: checks of the views of a case.
+## - `kit`: what the tests of the hosts ask for.
+## - `counts`: what the count gates ask of the benchmarks.
+## - `crew`: a case that ends its process, which fails alone.
+pub use self.{
+    asks,
+    cases,
+    conformance,
+    counts,
+    crew,
+    desk,
+    engines,
+    frames,
+    jobs,
+    kit,
+    library,
+    run,
+    shown,
+}

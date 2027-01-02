@@ -1,0 +1,84 @@
+## What the thread of a job asks of the first thread: files, and runs of built
+## programs. A thread holds no capability, and a file call suspends, so a task of
+## the first thread does the calls.
+##
+## A job has a desk of its own and asks one thing at a time, so a desk has room for
+## one request.
+##
+## Cost: a request starts a thread that sleeps until there is one, about 100 µs,
+## which a case does some ten times. The bytes of a module cross uncopied.
+use std.sync.{Arc, Condvar, Mutex}
+use std.task.join
+use std.thread.background
+
+## A request: its JSON, and the bytes that go with it.
+@derive(Clone)
+pub struct Asked:
+    pub line: List[u8]
+    pub rest: Arc[List[u8]]
+
+## What a request is answered with.
+@derive(Clone)
+pub enum Answer:
+    Given(Arc[List[u8]])
+    ## Nothing has that name.
+    Nothing
+    ## Why it failed, in UTF-8.
+    Failed(List[u8])
+
+## The answer `bytes`.
+pub fn given(bytes: List[u8]) -> Answer:
+    .Given(Arc::new(bytes))
+
+pub fn failed(why: string) -> Answer:
+    .Failed(why.to_utf8())
+
+struct State:
+    asked: Asked? = .None
+    answer: Answer? = .None
+    closed: bool = false
+
+pub struct Desk:
+    state: Mutex[State]
+    changed: Condvar
+
+impl Desk:
+    pub fn new() -> Desk:
+        Desk { state: Mutex::new(State {}), changed: Condvar::new() }
+
+    ## The answer to `asked`, for which the calling thread waits.
+    pub fn ask(&self, asked: Asked) -> Answer:
+        self.state.lock(fn(state) -> void: state.asked = .Some(asked.clone()))
+        self.changed.notify_all()
+        answer := self.changed.wait_while(
+            &self.state,
+            fn(state): state.answer.is_none(),
+            fn(state): state.answer.take()
+        )
+        # ruled out: the wait ends once it is there.
+        answer.unwrap()
+
+    # The next request, or none once the job ended.
+    fn next(&self) -> Asked?:
+        self.changed.wait_while(
+            &self.state,
+            fn(state): state.asked.is_none() && !state.closed,
+            fn(state): state.asked.take()
+        )
+
+    fn answer(&self, answer: Answer) -> void:
+        self.state.lock(fn(state) -> void: state.answer = .Some(answer.clone()))
+        self.changed.notify_all()
+
+    ## Says that the job asks nothing more.
+    pub fn close(&self) -> void:
+        self.state.lock(fn(state) -> void: state.closed = true)
+        self.changed.notify_all()
+
+## Answers what `desk` is asked with `answer` until the job closes it.
+pub fn serve![$ R](desk: Arc[Desk], answer: fn!(Asked) -> Answer $ R) -> void $ R:
+    while true:
+        mine := desk.clone()
+        let .Some(asked) = background!(fn() -> Asked?: mine.get().next()) else:
+            return
+        desk.get().answer(answer!(asked))

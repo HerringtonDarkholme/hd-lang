@@ -1,0 +1,116 @@
+## The compiler in one process: what a request of [`pkg.driver.request`] asks is
+## answered by calls of the compiler's stages, on as many threads as it is given.
+pub use self.{
+    artifact,
+    blobs,
+    board,
+    cache,
+    clerk,
+    desk,
+    host,
+    images,
+    inside,
+    kv,
+    later,
+    library,
+    package_sources,
+    repl_desk,
+    sources,
+    stages,
+    sync,
+    test_modules,
+    tir_view,
+    trace,
+    works,
+}
+
+use pkg.unified.sync.Arc
+use pkg.cache.keys.toolchain_key
+use pkg.driver.run.Toolchains
+use pkg.hash.xxh3.Hash128
+use pkg.types.wire.writer
+use pkg.unified.blobs.BlobSlice
+use pkg.unified.cache.Cache
+use pkg.unified.desk.Desk
+use pkg.unified.host.{Shared, new_shared, run_job}
+use pkg.unified.sources.{SourceSet, Sources}
+use pkg.unified.trace.Trace
+
+## How each target is called in the keys of what is made for it, by its
+## [`target_byte`](pkg.driver.request.target_byte).
+pub let TARGETS: List[string] = ["wasm32", "wasm64", "native"]
+
+## Std, as a run has it: its files, the hash that its entries' keys hold, and
+## its package as `encode_pkgs_and_hosts` of [`pkg.driver.request`] writes one.
+pub struct Std:
+    pub set: Arc[SourceSet]
+    pub hash: Hash128
+    pub wire: List[u8]
+
+pub fn std_of(set: SourceSet, hash: Hash128) -> Std:
+    let mut w = writer()
+    w.str("std")
+    w.str("std")
+    w.u8(0)
+    # What it requires, its entries and what its tests require.
+    for _ in 0..3:
+        w.u32(0)
+    w.len(set.files.len())
+    for f in &set.files:
+        w.str(f.name())
+    for f in &set.files:
+        w.hash(f.stamp)
+    w.u8(if set.identity.is_some(): 1 else: 0)
+    w.u8(0)
+    Std { set: Arc::new(set), hash, wire: w.bytes }
+
+## A request, and what it runs over.
+pub struct Asked:
+    pub std: Arc[Std]
+    ## The sources of each package of the request, std's too.
+    pub sets: List[Arc[SourceSet]]
+    ## The [`target_byte`](pkg.driver.request.target_byte) of its modules.
+    pub target: u8
+    pub threads: usize
+    ## What the inputs of a session before this one left.
+    pub deltas: List[BlobSlice] = []
+    ## Whether the lines of its modules are wanted too, whatever `job` says.
+    pub positions: bool = false
+    ## Notes what the run does, if there is one.
+    pub trace: Arc[Trace]? = .None
+    ## A `CmdReq` of [`pkg.driver.request`].
+    pub job: List[u8]
+
+## Runs a request with `compiler`, the hash of this compiler, in its entries'
+## keys. What it gives holds the blobs that the answer names. Texts of its sets
+## that nobody has read are asked for at `desk`.
+pub fn run(
+    asked: &Asked,
+    compiler: string,
+    cache: Arc[Cache],
+    desk: Arc[Desk]? = .None,
+) -> (List[u8], Arc[Shared]):
+    std := asked.std.get()
+    options := "a1=bounded;std=${std.hash.hex()}"
+    # The checks read one thing of a target, how wide `usize` is, and the few entries
+    # that this decides hold it in their own keys (`pkg.graph.keys`). So a build for one
+    # target takes the checks that `hd check` made for another.
+    front := toolchain_key(compiler, "", options)
+    key := toolchain_key(compiler, TARGETS[usize(asked.target)], options)
+    toolchains := Toolchains { front, bodies: key, program: key }
+    sources := Sources::new(asked.sets.clone(), desk=desk, trace=asked.trace.clone())
+    shared := new_shared(toolchains, cache, sources, asked.threads, asked.trace.clone())
+    let mut w = writer()
+    w.u32(shared.get().root.get().blobs.push_owned(std.wire.clone()))
+    w.u8(if std.set.get().identity.is_some(): 1 else: 0)
+    for id in std.set.get().identity:
+        w.hash(id)
+    w.len(asked.deltas.len())
+    w.words(&shared.get().root.get().blobs.push_all(asked.deltas.clone()))
+    w.u8(if asked.positions: 1 else: 0)
+    w.len(asked.threads)
+    for of in [front, key, key]:
+        w.hash(of)
+    w.hash(std.hash)
+    w.raw(&asked.job)
+    (run_job(&shared, w.bytes), shared)

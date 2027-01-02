@@ -12,6 +12,7 @@ use pkg.resolve.hints.{Home, ImportHint, ImportIndex}
 use pkg.resolve.inherent.by_head
 use pkg.resolve.item.{Export, Generic, Item, LazyItems, ModuleMark, lazy_items_in, short}
 use pkg.resolve.names.{Names, new_names}
+use pkg.resolve.prelude.RUNTIME_MODULE
 use pkg.resolve.scope.{AMBIGUOUS, Binding, ITEM, MODULE, ModuleScope, NO_ROW, PRELUDE, poison}
 use pkg.resolve.src.Src
 use pkg.resolve.std_names.std_index
@@ -205,6 +206,9 @@ pub struct Answers:
     pub fuel: u64 = BODY_FUEL
     ## The width of `usize` in bits (`types.usize.behavior`).
     pub usize_bits: u32 = 32
+    ## Whether the unit is of hd's own compiler, which may name C functions
+    ## (`module.rt.own-compiler`).
+    pub own_compiler: bool = false
     ## The modules of which that width decides something: what they give or
     ## report would be another with the other width. Each other module gives the
     ## same for every target, so the targets share it (`pkg.graph.keys`).
@@ -264,6 +268,10 @@ impl Answers:
 
     pub fn published(&mut self, module: string) -> bool?:
         self.read(module)
+        # std names it nowhere, and lets its own modules alone use it
+        # (`module.rt.std-only`).
+        if self.own_compiler && module == RUNTIME_MODULE:
+            return .Some(true)
         match self.published.get(&module).copied():
             .Some(p) => return published_of(p)
             .None => pass

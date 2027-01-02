@@ -33,6 +33,10 @@ shift
 root=$PWD
 export HD_STD="${HD_STD:-$root/target/tools/lib/std}"
 export HD_STAGES="${HD_STAGES:-$root/target/stages}"
+# What compiles the programs that they run (crates/hd_testkit/src/suites.rs).
+for suites in "$root"/target/tools/suites{,.exe}; do
+  if [ -x "$suites" ]; then export HD_SUITES="${HD_SUITES:-$suites}"; fi
+done
 # cargo makes the directory test binaries know as CARGO_TARGET_TMPDIR
 # before it runs them; tests write their scratch files there.
 mkdir -p target/tmp

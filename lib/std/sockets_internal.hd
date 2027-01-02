@@ -1,0 +1,148 @@
+# The sockets of a native program's own `Net` and `Http`: names, and streams to the
+# addresses of one, over `std.rt.reactor`. Each error is the system's, below 0, or
+# [`LATE`]. Nothing here checks a grant: its callers do, before they ask.
+use std.cmp.max
+use std.ops.defer
+use std.ready_internal.{NEVER, changes_until}
+use std.rt
+use std.rt.{
+    Address,
+    Source,
+    add_source,
+    ask_names,
+    c_path,
+    close_file,
+    monotonic,
+    read_more,
+    read_names,
+    would_block,
+}
+
+## In place of an error of the system: the time was over.
+pub let LATE: i64 = 1
+
+# How long a connect may take while there is another address to try, as Node has it.
+ATTEMPT := 250_000_000i64
+
+## The addresses of the name `host`, in the system's order: none if it gives none. Once
+## `deadline` has come, it is [`LATE`].
+pub fn look_up!(host: string, deadline: i64) -> Result[List[Address], i64]:
+    let .Ok(source) = ask_names(host) else:
+        return .Ok([])
+    defer(fn() -> void: source.close())
+    let mut answer: List[u8] = []
+    while true:
+        got := read_more(source.file, &mut answer)
+        if got == 0:
+            return .Ok(read_names(&answer))
+        if got == -would_block():
+            if changes_until!(source, false, deadline):
+                return .Err(LATE)
+        else if got < 0:
+            return .Ok([])
+    .Ok([])
+
+# Whether `address` is one that says nothing without its network: fe80::/10.
+fn is_link_local(address: &Address) -> bool:
+    address.v6 && address.high >> 54 == 0x3FA
+
+## The number of the network `zone` of a literal address, as `getaddrinfo` reads it: a
+## name only where the address needs one, else a number.
+pub fn zone_number(address: &Address, zone: string) -> u32?:
+    # fe80::/10, and ff02::/16 with any flags.
+    if is_link_local(address) || address.high >> 48 & 0xFF0F == 0xFF02:
+        number := rt.socket_network(&c_path(zone))
+        if number != 0:
+            return .Some(number)
+    zone.parse::[u32]().ok()
+
+# `addresses` in the order to try them: the first one's family, then the other, in
+# turns (RFC 8305), and each once.
+fn attempts(addresses: &List[Address]) -> List[Address]:
+    let mut first: List[Address] = []
+    let mut other: List[Address] = []
+    let mut seen: Map[(bool, u64, u64), void] = {}
+    for address in addresses:
+        key := (address.v6, address.high, address.low)
+        if seen.contains_key(&key):
+            continue
+        seen[key] = ()
+        if address.v6 == addresses[0].v6:
+            first.push(*address)
+        else:
+            other.push(*address)
+    let mut all: List[Address] = List::with_capacity(first.len() + other.len())
+    for k in 0..max(first.len(), other.len()):
+        all.extend(first.get(k))
+        all.extend(other.get(k))
+    all
+
+## A socket that the thread hears of, or the error, which `opened` may be already.
+pub fn heard(opened: i64) -> Result[*mut Source, i64]:
+    if opened < 0:
+        return .Err(opened)
+    added := add_source(i32(opened))
+    if added.is_err():
+        close_file(i32(opened))
+    added
+
+# A stream to `address`, or the error. It leaves no socket open if it fails or is
+# cancelled.
+fn connect_one!(address: Address, deadline: i64) -> Result[*mut Source, i64]:
+    opened := rt.open_socket(address.v6, false)
+    if opened < 0:
+        return .Err(opened)
+    got := rt.socket_connect_to(i32(opened), &address)
+    # Linux calls a socket that connects to nothing ended, so it is heard of from now.
+    source := heard(opened)?
+    let done = false
+    defer(fn() -> void:
+        if !done:
+            source.close()
+    )
+    if got != 0:
+        if !rt.socket_connecting(got):
+            return .Err(got)
+        while true:
+            match rt.socket_outcome(source.file):
+                .Some(0) => break
+                .Some(error) => return .Err(error)
+                .None => pass
+            if changes_until!(source, true, deadline):
+                return .Err(LATE)
+    done = true
+    .Ok(source)
+
+## Why no address of a host took a connection.
+pub struct Refusal:
+    ## The first that failed, and how: whatever the others said, it says why.
+    pub address: Address
+    pub error: i64
+    ## How many were tried.
+    pub tried: usize
+    ## Whether the time was over.
+    pub late: bool
+
+## A stream to the first of `addresses` that takes one, at least one, each tried once. All
+## but the last have [`ATTEMPT`].
+pub fn connect_any!(
+    addresses: &List[Address],
+    deadline: i64 = NEVER,
+) -> Result[*mut Source, Refusal]:
+    # Who asks may end this wait, and the list is its own.
+    tries := attempts(addresses)
+    let failed: (Address, i64)? = .None
+    for k in 0..tries.len():
+        now := monotonic()
+        if now >= deadline:
+            return .Err(Refusal { address: tries[k], error: LATE, tried: k, late: true })
+        let until = deadline
+        if k + 1 < tries.len() && deadline - now > ATTEMPT:
+            until = now + ATTEMPT
+        match connect_one!(tries[k], until):
+            .Ok(source) => return .Ok(source)
+            .Err(error) =>
+                if failed.is_none():
+                    failed = .Some((tries[k], error))
+    let (address, error) = failed.unwrap_or((addresses[0], LATE))
+    .Err(Refusal { address, error, tried: tries.len(), late: monotonic() >= deadline })

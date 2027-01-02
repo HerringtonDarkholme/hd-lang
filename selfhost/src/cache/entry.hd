@@ -3,20 +3,260 @@
 ## compiler, and the checksum of the rest, so that an entry that a crash or a
 ## disk damaged is a miss (`docs/compiler/data-structures.md` §3.20). All
 ## numbers are little-endian.
-use pkg.cache.format.{hash_at, u16_at}
-use pkg.hash.le.{u32_at, u64_at}
-use pkg.cache.key.Key
-use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.types.bytes_out.byte_slice
-use pkg.types.wire.writer
+##
+## A section may be packed: its plain length, where each of its blocks ends after
+## that, if it has more than one, and the blocks. A block is LZ4's
+## ([`pkg.cache.lz4`]); one as long as its plain bytes is these. A reader of a
+## part of a section unpacks the blocks that the part is in, and most ask the
+## start, where a section has its table, so the first ones are shorter. RocksDB
+## and Turbopack keep their blocks so. zstd would make them a third shorter
+## still, and takes three times as long to write and eight to read.
+use pkg.cache.format.hash_at
+use pkg.cache.key.{Key, Kind}
+use pkg.cache.lz4.{Packer, room, unpack}
+use pkg.hash.le.{u16_at, u32_at, u64_at}
+use pkg.hash.xxh3.{Hash128, xxh3_128_range}
+use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
+use std.cmp.min
 
 pub let HEADER_LEN: usize = 64
 
-# A row of the section table: the kind, 0, the count of rows, and where the
-# section starts.
+# A row of the section table: the kind, the flags, the count of rows, and where
+# the section starts.
 let SECTION_ROW: usize = 16
 
 let MAGIC: u32 = 0x45434448 # HDCE
+
+# The flag of a section that is packed.
+let PACKED: u32 = 1
+
+# How many plain bytes a block has, and the first two. Each of those after them
+# has as many as all before it, up to [`BLOCK`].
+let BLOCK: usize = 32768
+let FIRST: usize = 4096
+# The first block of [`BLOCK`] bytes.
+let FULL: usize = 4
+
+# A section shorter than this stays plain.
+let SHORT: usize = 128
+
+# LZ4 gives at most so many bytes for one.
+let MOST: usize = 255
+
+## The compiler that wrote the entry `key`, from the first [`HEADER_LEN`]
+## bytes of the entry; `.None` when they are no header of that entry.
+pub fn toolchain_of(header: &List[u8], key: Key) -> Hash128?:
+    toolchain_at(header, 0, header.len(), key)
+
+## As [`toolchain_of`], for the entry in `bytes[start..end]`.
+pub fn toolchain_at(bytes: &List[u8], start: usize, end: usize, key: Key) -> Hash128?:
+    if end - start < HEADER_LEN || u32_at(bytes, start) != MAGIC:
+        return .None
+    if u16_at(bytes, start + 4) != key.kind.number() || hash_at(bytes, start + 8) != key.hash:
+        return .None
+    .Some(hash_at(bytes, start + 24))
+
+## The layout of the compiler that wrote the entry that starts at `start`.
+pub fn layout_at(bytes: &List[u8], start: usize) -> u16:
+    u16_at(bytes, start + 6)
+
+## Whether `bytes[start..end]` are one entry as it was made: its length and its
+## sum. Who reads an entry from outside of the process asks this once. Cost: one
+## hash of the bytes.
+pub fn is_whole(bytes: &List[u8], start: usize, end: usize) -> bool:
+    if end - start < HEADER_LEN || u32_at(bytes, start) != MAGIC:
+        return false
+    if u64_at(bytes, start + 40) != u64(end - start - HEADER_LEN):
+        return false
+    u64_at(bytes, start + 48) == xxh3_128_range(bytes, start + HEADER_LEN, end).lo
+
+# Whether section `n` of an entry of `kind` may be packed: the functions of a
+# module as the check leaves them, which are the most of the cache and of
+# which an edit reads few. What it reads of the whole program stays plain, as
+# the items of each module (section 2 of `check`) and what the back end was
+# told of each function (`owned`): packed too, those take an edit 5 ms more
+# of 100. The units of a link are short and many, so that packing them takes
+# a clean build 1% longer for 2% of the cache.
+fn packs(kind: Kind, n: usize) -> bool:
+    kind == .Check && n != 2
+
+# Where block `n` starts.
+fn block_start(n: usize) -> usize:
+    if n == 0: 0 else if n < FULL: FIRST << (n - 1) else: (n - FULL + 1) * BLOCK
+
+fn block_count(len: usize) -> usize:
+    let n = if len < BLOCK: 0 else: FULL + (len - BLOCK) / BLOCK
+    while block_start(n) < len:
+        n += 1
+    n
+
+## An entry as it is written, section by section, in place.
+pub struct EntryOut:
+    out: BytesOut
+    kind: Kind
+    count: usize
+    at: usize = 0
+    packer: Packer? = .None
+
+## Starts the entry `key` of `count` sections, which have about `size` bytes.
+pub fn entry_out(
+    key: Key,
+    layout: u16,
+    toolchain: Hash128,
+    flags: u32,
+    count: usize,
+    size: usize,
+) -> EntryOut:
+    let mut out = bytes_out(HEADER_LEN + count * (SECTION_ROW + 4) + size)
+    out.u32(MAGIC)
+    out.u32(u32(key.kind.number()) | (u32(layout) << 16))
+    out.pair(key.hash.lo, key.hash.hi)
+    out.pair(toolchain.lo, toolchain.hi)
+    # The length and the sum.
+    out.pair(0, 0)
+    out.u32(u32(count))
+    out.u32(flags)
+    for _ in 0..count:
+        out.pair(0, 0)
+    EntryOut { out, kind: key.kind, count }
+
+impl EntryOut:
+    ## Adds the section `from[start..end]`. Cost: the bytes, and what packing
+    ## them takes.
+    pub fn section(
+        &mut self,
+        from: &List[u8],
+        start: usize,
+        end: usize,
+        part: u16 = 0,
+        rows: u32 = 0,
+    ) -> void:
+        offset := self.out.written()
+        self.out.u32(0)
+        let flags: u32 = 0
+        if end - start >= SHORT && packs(self.kind, self.at) && self.packed(from, start, end):
+            flags = PACKED
+        else:
+            self.out.bytes(from, start, end)
+        self.out.set_u32(offset, u32(self.out.written() - offset - 4))
+        row := HEADER_LEN + self.at * SECTION_ROW
+        self.out.set_u32(row, u32(part) | (flags << 16))
+        self.out.set_u32(row + 4, rows)
+        self.out.set_u32(row + 8, u32(offset))
+        self.at += 1
+
+    # Adds the section packed, or nothing where that is no shorter.
+    fn packed(&mut self, from: &List[u8], start: usize, end: usize) -> bool:
+        len := end - start
+        first := self.out.written()
+        self.out.u32(u32(len))
+        count := block_count(len)
+        ends := self.out.written()
+        if count > 1:
+            for _ in 0..count:
+                self.out.u32(0)
+        blocks := self.out.written()
+        let mut packer = self.packer.take().unwrap_or_else(fn(): Packer::new())
+        for n in 0..count:
+            at := start + block_start(n)
+            to := min(end, start + block_start(n + 1))
+            begun := self.out.written()
+            packer.pack(from, at, to, &mut self.out)
+            # One that hardly gets shorter is not worth what a reader pays.
+            if (self.out.written() - begun) * 3 >= (to - at) * 2:
+                self.out.back_to(begun)
+                self.out.bytes(from, at, to)
+            if count > 1:
+                self.out.set_u32(ends + n * 4, u32(self.out.written() - blocks))
+        self.packer = .Some(packer)
+        if self.out.written() - first < len:
+            return true
+        self.out.back_to(first)
+        false
+
+    ## The entry. Cost: one hash of its bytes.
+    pub fn done(self) -> List[u8]:
+        let mut out = self.out
+        # ruled out: who starts an entry adds as many sections as it said.
+        if self.at != self.count:
+            panic("an entry of ${self.at} sections, not ${self.count}")
+        out.set_u32(40, u32(out.written() - HEADER_LEN))
+        sum := xxh3_128_range(out.raw_bytes(), HEADER_LEN, out.written()).lo
+        out.set_u32(48, u32(sum & 0xFFFFFFFF))
+        out.set_u32(52, u32(sum >> 32))
+        out.done()
+
+## A section of an entry: the place of its payload in the list that has the
+## entry.
+@derive(Eq, Debug)
+pub struct Place:
+    ## What the part is, a number of the entry's kind.
+    pub part: u16
+    pub rows: u32
+    pub packed: bool
+    pub start: usize
+    pub end: usize
+
+## The sections of the entry `bytes[start..end]`, which is whole; `.None` when
+## its table is not true. Cost: a step for each.
+pub fn places_of(bytes: &List[u8], start: usize, end: usize) -> List[Place]?:
+    size := end - start
+    if size < HEADER_LEN:
+        return .None
+    count := usize(u32_at(bytes, start + 56))
+    if count > (size - HEADER_LEN) / SECTION_ROW:
+        return .None
+    let mut places: List[Place] = List::with_capacity(count)
+    for i in 0..count:
+        row := start + HEADER_LEN + i * SECTION_ROW
+        offset := u64_at(bytes, row + 8)
+        if offset > u64(size) - 4:
+            return .None
+        from := start + usize(offset) + 4
+        len := usize(u32_at(bytes, from - 4))
+        if len > end - from:
+            return .None
+        places.push(
+            Place {
+                part: u16_at(bytes, row),
+                rows: u32_at(bytes, row + 4),
+                packed: u16_at(bytes, row + 2) & u16(PACKED) != 0,
+                start: from,
+                end: from + len,
+            },
+        )
+    .Some(places)
+
+## The plain bytes of the packed section at `place`; `.None` for a damaged one.
+## A length that its bytes cannot fill is refused before any room is made. Cost:
+## the bytes.
+pub fn unpacked(bytes: &List[u8], place: Place) -> List[u8]?:
+    let Place { start, end } = place
+    if end - start < 4:
+        return .None
+    len := usize(u32_at(bytes, start))
+    if len / MOST >= end - start:
+        return .None
+    count := block_count(len)
+    blocks := start + 4 + (if count > 1: count * 4 else: 0)
+    if blocks > end:
+        return .None
+    let mut out = room(len)
+    let from = blocks
+    for n in 0..count:
+        to := if count > 1: blocks + usize(u32_at(bytes, start + 4 + n * 4)) else: end
+        if to < from || to > end:
+            return .None
+        at := block_start(n)
+        plain_end := min(len, block_start(n + 1))
+        if to - from == plain_end - at:
+            for k in 0..to - from:
+                out[at + k] = bytes[from + k]
+        else if !unpack(bytes, from, to, &mut out, at, plain_end):
+            return .None
+        from = to
+    _ := out.split_off(len)
+    .Some(out)
 
 ## A part of an entry.
 @derive(Eq, Debug)
@@ -35,71 +275,36 @@ pub struct Entry:
     pub flags: u32
     pub sections: List[Section]
 
-## The compiler that wrote the entry `key`, from the first [`HEADER_LEN`]
-## bytes of the entry; `.None` when they are no header of that entry.
-pub fn toolchain_of(header: &List[u8], key: Key) -> Hash128?:
-    if header.len() < HEADER_LEN || u32_at(header, 0) != MAGIC:
-        return .None
-    if u16_at(header, 4) != key.kind.number() || hash_at(header, 8) != key.hash:
-        return .None
-    .Some(hash_at(header, 24))
-
-## The bytes of `entry`. Cost: its bytes, copied twice.
+## The bytes of `entry`. Cost: its bytes, and what packing them takes.
 pub fn entry_encode(entry: &Entry) -> List[u8]:
-    let mut body = writer()
-    let offset = HEADER_LEN + entry.sections.len() * SECTION_ROW
+    let size: usize = 0
     for section in &entry.sections:
-        body.u16(section.part)
-        body.u16(0)
-        body.u32(section.rows)
-        body.u64(u64(offset))
-        offset += 4 + section.bytes.len()
-    for section in &entry.sections:
-        body.u32(u32(section.bytes.len()))
-        body.raw(&section.bytes)
-    let mut out = writer()
-    out.u32(MAGIC)
-    out.u16(entry.key.kind.number())
-    out.u16(entry.layout)
-    out.hash(entry.key.hash)
-    out.hash(entry.toolchain)
-    out.u64(u64(body.bytes.len()))
-    out.u64(xxh3_128(&body.bytes).lo)
-    out.u32(u32(entry.sections.len()))
-    out.u32(entry.flags)
-    out.append(body.bytes)
-    out.bytes
+        size += section.bytes.len()
+    let Entry { key, layout, toolchain, flags } = entry
+    let mut out = entry_out(key, layout, toolchain, flags, entry.sections.len(), size)
+    for Section { part, rows, bytes } in &entry.sections:
+        out.section(bytes, 0, bytes.len(), part=part, rows=rows)
+    out.done()
 
 ## The entry `key` that `bytes` hold; `.None` when they are damaged or
 ## another entry. Cost: the bytes.
 pub fn entry_decode(bytes: &List[u8], key: Key) -> Entry?:
     toolchain := toolchain_of(bytes, key)?
-    body := byte_slice(bytes, HEADER_LEN, bytes.len())
-    if u64_at(bytes, 40) != u64(body.len()) || u64_at(bytes, 48) != xxh3_128(&body).lo:
-        return .None
-    count := usize(u32_at(bytes, 56))
-    if count > body.len() / SECTION_ROW:
+    if !is_whole(bytes, 0, bytes.len()):
         return .None
     let mut sections: List[Section] = []
-    for i in 0..count:
-        row := HEADER_LEN + i * SECTION_ROW
-        start := u64_at(bytes, row + 8)
-        if start > u64(bytes.len()) - 4:
-            return .None
-        from := usize(start) + 4
-        len := usize(u32_at(bytes, from - 4))
-        if len > bytes.len() - from:
-            return .None
-        sections.push(
-            Section {
-                part: u16_at(bytes, row),
-                rows: u32_at(bytes, row + 4),
-                bytes: byte_slice(bytes, from, from + len),
-            },
-        )
-    .Some(Entry { key, layout: u16_at(bytes, 6), toolchain, flags: u32_at(bytes, 60), sections })
+    for place in places_of(bytes, 0, bytes.len())?:
+        plain := if place.packed:
+            unpacked(bytes, place)?
+        else:
+            byte_slice(bytes, place.start, place.end)
+        sections.push(Section { part: place.part, rows: place.rows, bytes: plain })
+    .Some(Entry { key, layout: layout_at(bytes, 0), toolchain, flags: u32_at(bytes, 60), sections })
 
 tests:
+    use pkg.hash.xxh3.xxh3_128
+    use pkg.types.wire.writer
+
     fn sample() -> Entry:
         Entry {
             key: Key { kind: .Check, hash: Hash128 { lo: 9, hi: 1 } },
@@ -113,7 +318,7 @@ tests:
         }
 
     it("writes an entry as the files have it"):
-        # `encode_entry` of `crates/hd_cache/src/store.rs`, v0.0.14.
+        # What hd 0.0.14 wrote, which was in Rust.
         assert_equal(xxh3_128(&entry_encode(&sample())).hex(), "40e7fe974f9a21d382d3f19a15e43254")
 
     it("reads the entry back, and no damaged one"):
@@ -128,3 +333,60 @@ tests:
             # The layout, the toolchain and the flags lie outside the checksum.
             outside := at / 2 == 3 || at >= 24 && at < 40 || at >= 60 && at < HEADER_LEN
             assert_equal((at, entry_decode(&bad, entry.key).is_some()), (at, outside))
+
+    fn places_in(bytes: &List[u8]) -> List[Place]?:
+        places_of(bytes, 0, bytes.len())
+
+    it("reads an entry that lies among others"):
+        entry := sample()
+        alone := entry_encode(&entry)
+        let mut all: List[u8] = [1, 2, 3]
+        all.extend(alone.clone())
+        all.extend([4, 5])
+        end := 3 + alone.len()
+        assert(is_whole(&all, 3, end) && !is_whole(&all, 3, end + 1) && !is_whole(&all, 2, end))
+        assert_equal(toolchain_at(&all, 3, end, entry.key), .Some(entry.toolchain))
+        places := places_of(&all, 3, end).unwrap()
+        assert_equal(all.slice(places[0].start, places[0].end), [97, 98])
+
+    fn noise(len: usize) -> List[u8]:
+        let mut w = writer()
+        for n in 0..len / 16 + 1:
+            let mut seed = writer()
+            seed.u64(u64(n))
+            w.hash(xxh3_128(&seed.bytes))
+        byte_slice(&w.bytes, 0, len)
+
+    it("packs a section where that is shorter"):
+        noisy := noise(96_000)
+        let mut long = noisy.slice(0, 50_000)
+        long.extend(List::filled(50_000, 5u8))
+        bodies := [[], List::filled(100, 5u8), noisy, List::filled(10_000, 5u8), long]
+        entry := Entry {
+            ...sample(),
+            sections: [for body in bodies => Section { part: 1, rows: 2, bytes: body }],
+        }
+        bytes := entry_encode(&entry)
+        assert(bytes.len() < 96_000 + 51_000)
+        places := places_in(&bytes).unwrap()
+        assert_equal([for p in &places => p.packed], [false, false, false, true, true])
+        assert(entry_decode(&bytes, entry.key) == .Some(entry))
+        # A length that the bytes cannot fill, or that they do not.
+        for place in [places[3], places[4]]:
+            for len in [9_000u32, 20_000, 99_999, 0xFFFF_FFFF]:
+                let mut bad = bytes.clone()
+                for k in 0..4usize:
+                    bad[place.start + k] = u8((len >> u32(8 * k)) & 255)
+                assert(unpacked(&bad, place).is_none())
+            assert(unpacked(&bytes, Place { ...place, end: place.start + 3 }).is_none())
+            assert(unpacked(&bytes, Place { ...place, end: place.end - 1 }).is_none())
+
+    it("keeps plain what every edit reads of the whole program"):
+        plain := Section { part: 1, rows: 2, bytes: List::filled(10_000, 5u8) }
+        let mut entry = sample()
+        entry.sections = [for _ in 0..4 => plain.clone()]
+        places := places_in(&entry_encode(&entry)).unwrap()
+        assert_equal([for p in &places => p.packed], [true, true, false, true])
+        entry.key = Key { ...entry.key, kind: .Owned }
+        of_owned := places_in(&entry_encode(&entry)).unwrap()
+        assert(of_owned.iter().all(fn(p): !p.packed))

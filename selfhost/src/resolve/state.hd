@@ -29,6 +29,7 @@ use pkg.resolve.item.{
 use pkg.resolve.locals.Locals
 use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.overlap.HeadIndex
+use pkg.resolve.prelude.runtime_module
 use pkg.resolve.resolver.{Res, Resolver, Written}
 use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
 use pkg.resolve.src.{Span, Src}
@@ -1260,6 +1261,11 @@ impl Lower:
     ## Whether the module is std's.
     pub fn in_std(&self) -> bool:
         self.module == "std" || self.module.starts_with("std.")
+
+    ## Whether the module may name C functions (`module.rt.extern.std-only`,
+    ## `module.rt.own-compiler`).
+    pub fn may_call_c(&self) -> bool:
+        runtime_module(self.module) || self.u.r.world.own_compiler
 
     ## Whether a name was bound by a failed `use`.
     pub fn is_poisoned(&self, name: u32) -> bool:

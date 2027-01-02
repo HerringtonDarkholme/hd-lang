@@ -1,5 +1,5 @@
 //! The two halves every waiting provider shares: a `.start` whose work
-//! runs on the `hd-io` runtime replies with its pending handle, and its
+//! something else does replies with its pending handle, and its
 //! `.finish` takes the result the work delivered into the reactor.
 
 use hd_engine::{Caller, Val};
@@ -10,7 +10,7 @@ use crate::codec::Enc;
 use crate::runtime::reactor::{Done, Work};
 
 /// The reply of a `.start` that offloaded its work (`started`): pending on
-/// its handle, or, when the runtime cannot start, `not_run`'s result at
+/// its handle, or, when nothing can do it, `not_run`'s result at
 /// once.
 pub(crate) fn pending(
     started: Result<i32, String>,

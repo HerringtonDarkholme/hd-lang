@@ -4,7 +4,7 @@
 use pkg.cached.own_images
 use pkg.session.engines
 use pkg.world.needing
-use pkg.{Place, checkout, exits, native, place, prints, program, released, version}
+use pkg.{Place, checkout, exits, place, prints, program, released, version}
 use std.fs.{FsRead, FsWrite, create_dir_all, read_text, set_permissions, stat}
 use std.host.{Env, Sys}
 use std.path.Path
@@ -162,7 +162,6 @@ it("runs the one executable from below the package"):
 # the `std-text` stage cases of `hd_driver` (`a-slice-*`,
 # `a-reversed-slice-*`).
 it("tells a slice inside a character from one out of bounds"):
-    native()
     at := place!("slices", [])
     # cost: four programs.
     for (start, end, message) in [
@@ -254,7 +253,7 @@ it("cleans only a cache of hd"):
         path := at.root.join(cache).to_string()
         at.command!(["clean", "--cache"]).env("HD_CACHE", path)
     # The first takes the image that it runs from.
-    own_images!(&Place { root: at.root, cache: at.root.join("cache") }, ["hd"])
+    own_images!(&Place { root: at.root, cache: at.root.join("cache") })
     cleaned := clean!("cache").run!().unwrap()
     exits(&cleaned, 0)
     said := "removed github.com/acme/json@2.1.0\nremoved 1 version from "

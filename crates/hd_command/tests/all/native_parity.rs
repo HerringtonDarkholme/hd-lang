@@ -207,9 +207,7 @@ fn consent(root: &Path) -> Consent {
 
 fn native(built: &Built, providers: Vec<Provider>) -> Run {
     let engine = NativeEngine::new(EngineConfig::default()).expect("engine");
-    let module = engine
-        .load(&built.wasm, &hd_cache::MemoryStore::default())
-        .expect("the module loads");
+    let module = engine.load(&built.wasm).expect("the module loads");
     let (stdout, stderr) = (Captured::default(), Captured::default());
     let io = HostIo {
         out: Box::new(stdout.clone()),

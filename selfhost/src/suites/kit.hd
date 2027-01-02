@@ -1,0 +1,69 @@
+## What the tests of the hosts ask of the compiler (`crates/hd_testkit/src/suites.rs`):
+## the modules that they run, and what the test kit decides ([`pkg.testkit`]).
+##
+## A job is a line of JSON, a [`Job`], with the bytes that it gives the lengths of
+## after it, and so is its answer.
+##
+## Cost: a job is at most one run of the driver.
+use pkg.cases.builds.Driver
+use pkg.cases.wanted.{Wanted, built}
+use pkg.suites.asks.{Asks, json, read}
+use pkg.testkit.std_files.std_archive
+use pkg.testkit.toolchains.toolchains
+use std.encoding.{Deserialize, Serialize}
+
+@derive(Deserialize)
+pub enum Job:
+    ## Builds `of`, an input of a session that earlier ones left `deltas` to, each the
+    ## length of its bytes: a `Result`, of a [`Made`].
+    Make(of: Wanted, deltas: List[usize])
+    ## The manifest of a std, or its bundle: bytes.
+    StdArchive(files: List[(string, string)], bundle: bool)
+    ## The folders of the Rust toolchains that `rustup` lists, the best first.
+    Toolchains(list: string, build: string?)
+
+## What a build gives, with the lengths of its module and of what an input leaves,
+## whose bytes follow in this order.
+@derive(Serialize)
+struct Made:
+    reports: List[string]
+    wasm: usize?
+    delta: usize?
+
+# An answer of one line and `rest`.
+fn answered(line: List[u8], rest: List[u8]) -> List[u8]:
+    let mut out = line
+    out.push(0x0A)
+    out.extend(rest)
+    out
+
+pub fn answer(asks: &Asks, job: List[u8]) -> List[u8]:
+    # JSON writes a newline in a text as an escape.
+    end := job.position(fn(byte): byte == 0x0A).expect("a job ends its line")
+    match read::[Job](job.slice(0, end)):
+        .Make(of, deltas) =>
+            let mut at = end + 1
+            let mut left: List[(u32, u32)] = []
+            for length in deltas:
+                left.push(asks.runs.given(job.slice(at, at + length)))
+                at += length
+            let mut rest: List[u8] = []
+            made := make(asks, of, left, &mut rest)
+            answered(json(made), rest)
+        .StdArchive(files, bundle) => answered(json(()), std_archive(&files, bundle))
+        .Toolchains(list, build) => answered(json(toolchains(list, build)), [])
+
+# What `of` gives, whose bytes go to `rest`.
+fn make(
+    asks: &Asks,
+    of: Wanted,
+    deltas: List[(u32, u32)],
+    rest: &mut List[u8],
+) -> Result[Made, string]:
+    let (run, reports, wasm, delta) = built(asks, of, deltas)?
+    let mut lengths: List[usize?] = []
+    for blob in [wasm, delta]:
+        bytes := asks.runs.blob(run, blob)?
+        lengths.push(if blob == 0: .None else: .Some(bytes.len()))
+        rest.extend(bytes)
+    .Ok(Made { reports, wasm: lengths[0], delta: lengths[1] })

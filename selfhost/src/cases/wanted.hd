@@ -1,11 +1,10 @@
-## The builds that the tests in Rust ask for, which look at a module or at what the
-## host counts.
+## The builds that the tests of the hosts ask for, which run a module or look at one
+## ([`pkg.suites.kit`]).
 ##
 ## Cost: one run of the driver.
 use pkg.cases.build.Goal
 use pkg.cases.builds.{Drive, Driver, Made, request, run}
 use pkg.cases.case.{Build, Program, repl_file}
-use pkg.driver.counts.counts
 use pkg.driver.request.{
     F_EMBED_POSITIONS,
     F_HAS_SESSION,
@@ -19,7 +18,7 @@ use pkg.project.manifest.{HostDeclarations, HostProvider}
 use std.encoding.{Deserialize, Serialize}
 
 ## What a build is for.
-@derive(Deserialize)
+@derive(Serialize, Deserialize)
 pub enum For:
     Program
     Check
@@ -30,36 +29,36 @@ pub enum For:
     ## The property engine ([`pkg.command.property`]).
     Engine
 
-@derive(Deserialize)
+@derive(Serialize, Deserialize)
 pub struct Wanted:
     ## Each file of the package by its path: the program is `main.hd`, or else the
     ## first.
-    pub files: List[(string, string)]
+    pub files: List[(string, string)] = []
     ## In the words of `@build`.
     pub build: string
-    pub goal: For
+    pub goal: For = .Program
     ## The host traits that the package's manifest declares, and those of a runtime
     ## profile.
-    pub hosts: List[string]
-    pub profile: List[string]
+    pub hosts: List[string] = []
+    pub profile: List[string] = []
     ## Whether a checked build reports its counts, and what the report names
     ## `main.hd`.
-    pub report: bool
-    pub label: string
+    pub report: bool = false
+    pub label: string = ""
     ## Whether the module has the lines of its panics, as one that a host runs does.
-    pub positions: bool
-    pub wasm_target: string
-
-## What a build did, by name.
-@derive(Serialize)
-pub struct Did:
-    pub modules_checked: List[string]
-    pub bodies_owned: List[string]
-    pub units_emitted: List[string]
+    pub positions: bool = false
+    pub wasm_target: string = "wasm32"
+    ## Modules of std that it has in place of std's own or beside them.
+    pub std: List[(string, string)] = []
 
 ## The run that makes `of`, what it reports, the blobs of its module and of what an
-## input leaves, 0 for none, and what it did.
-pub fn built(driver: &dyn Driver, of: Wanted) -> Result[(u32, List[string], u32, u32, Did), string]:
+## input leaves, 0 for none. Each of `deltas` is the run and the blob
+## of what an input before it left.
+pub fn built(
+    driver: &dyn Driver,
+    of: Wanted,
+    deltas: List[(u32, u32)] = [],
+) -> Result[(u32, List[string], u32, u32), string]:
     build := Build::parse(of.build).ok_or("unknown build `${of.build}`")?
     let mut files = of.files
     at := files.position(fn(file): file._0 == "main.hd").unwrap_or(0)
@@ -75,8 +74,10 @@ pub fn built(driver: &dyn Driver, of: Wanted) -> Result[(u32, List[string], u32,
     goal := match of.goal:
         .Check => Goal.Check
         _ => Goal.Program
-    let mut on = Drive { wasm_target: of.wasm_target }
+    let mut on = Drive { threads: 0, wasm_target: of.wasm_target, deltas }
     let mut req = request(driver, &goal, &build, &program, &mut on)?
+    if !of.std.is_empty():
+        on.std = of.std
     # What it takes from the store is as it was.
     req.flags -= req.flags & F_VERIFY_HITS
     if of.report:
@@ -99,15 +100,7 @@ pub fn built(driver: &dyn Driver, of: Wanted) -> Result[(u32, List[string], u32,
         .Engine => req.goal_kind = REQ_GOAL_ENGINE
         _ => pass
     made := run(driver, on, &req)?
-    .Ok((made.run, reports(&made), made.wasm().unwrap_or(0), made.done.delta_blob, did(&made)))
+    .Ok((made.run, reports(&made), made.wasm().unwrap_or(0), made.done.delta_blob))
 
 fn reports(made: &Made) -> List[string]:
     [for report in &made.built.reports => "${report.code.unwrap_or("")}: ${report.message}"]
-
-fn did(made: &Made) -> Did:
-    counted := counts(&made.done)
-    Did {
-        modules_checked: made.front.modules_checked.clone(),
-        bodies_owned: counted.bodies_owned,
-        units_emitted: counted.units_emitted,
-    }

@@ -101,8 +101,7 @@ fn always(under: &List[Guards]) -> bool:
             holds[around] = true
     holds[0]
 
-## Writes the layout of `t`, whose answers `cx` holds, as
-## `hd_driver::TypeLayout` reads it: its name, size, alignment, references
+## Writes the layout of `t`, whose answers `cx` holds: its name, size, alignment, references
 ## and niche, then of each field, and of each field inside one, its path, its
 ## type, and where it lies. The type is one that has a layout.
 pub fn write_layout(

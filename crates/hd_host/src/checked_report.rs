@@ -2,7 +2,6 @@
 use std::borrow::Cow;
 use std::cell::UnsafeCell;
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::host::Host;
 use hd_engine::{Instance, Store, Val};
@@ -49,12 +48,9 @@ fn counters(instance: Instance, store: &mut Store<Host>) -> Option<Cow<'_, [u8]>
 /// A copy of `bytes` of a heap that other threads may be writing.
 #[allow(unsafe_code)]
 fn shared(bytes: &[UnsafeCell<u8>]) -> Vec<u8> {
-    let read = |byte: &UnsafeCell<u8>| {
-        // SAFETY: the pointer is valid for as long as `byte` is borrowed, a
-        // `u8` has no alignment to keep, and this side only loads.
-        unsafe { AtomicU8::from_ptr(byte.get()) }.load(Ordering::Relaxed)
-    };
-    bytes.iter().map(read).collect()
+    // SAFETY: the cells are mapped for as long as `bytes` is borrowed, and this side only
+    // loads.
+    unsafe { crate::host::shared_copy::load(UnsafeCell::raw_get(bytes.as_ptr()), bytes.len()) }
 }
 
 impl Report {

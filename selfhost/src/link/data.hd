@@ -619,6 +619,36 @@ impl Layout:
             whole.push((0, self.bytes.len()))
         if encoded(&kept) < encoded(&whole): kept else: whole
 
+## The parts of `ranges` of `bytes` without their zeros, for memory that starts
+## as zeros: a symbol's own, a slot's, and the padding before the writable data. A
+## run of zeros that takes no more than `row` bytes, the cost of one more part,
+## stays. Binaryen's memory packing cuts a segment so, and an ELF segment whose
+## `p_filesz` is less than its `p_memsz` leaves out the zeros at its end.
+##
+## Cost: a step for each byte.
+pub fn without_zeros(
+    bytes: &List[u8],
+    ranges: &List[(usize, usize)],
+    row: usize,
+) -> List[(usize, usize)]:
+    let mut out: List[(usize, usize)] = []
+    for (from, to) in ranges:
+        # Where the part that is open starts, and the end of its last byte that
+        # is not a zero.
+        let start = from
+        let end = from
+        for k in from..to:
+            if bytes[k] == 0:
+                continue
+            if k - end > row || end == start:
+                if end > start:
+                    out.push((start, end))
+                start = k
+            end = k + 1
+        if end > start:
+            out.push((start, end))
+    out
+
 # The bytes of a data section of active segments `ranges`.
 fn encoded(ranges: &List[(usize, usize)]) -> usize:
     let mut out: List[u8] = []
@@ -727,6 +757,14 @@ tests:
         )
         cut := d.read(&DataAddr { data: three, offset: 3 }, 2).unwrap()
         assert_equal(cut.pointers, [(-3, zero(a)), (1, DataAddr { data: a, offset: 4 })])
+
+    it("leaves out the zeros that take more than a row"):
+        bytes := [0u8, 0, 1, 0, 0, 2, 0, 0, 0, 3, 0]
+        whole := [(0usize, bytes.len())]
+        assert_equal(without_zeros(&bytes, &whole, 2), [(2, 6), (9, 10)])
+        assert_equal(without_zeros(&bytes, &whole, 3), [(2, 10)])
+        assert_equal(without_zeros(&bytes, &[(0, 4), (4, 9)], 2), [(2, 3), (5, 6)])
+        assert_equal(without_zeros(&bytes, &[(0, 2), (3, 3)], 2), [])
 
     it("leaves a hole only where it saves bytes"):
         let mut d = Data {}

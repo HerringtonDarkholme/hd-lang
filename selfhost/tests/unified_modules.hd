@@ -1,0 +1,311 @@
+## The modules of `hd build` and `hd test`, kept in hd: real builds by the
+## compiler in one process, whose replies go through the sinks of
+## `pkg.unified.artifact` and `pkg.unified.test_modules`.
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.sync.Arc
+use std.testing.{assert, assert_equal}
+use pkg.command.basis.{Place, put_place}
+use pkg.command.compile.read_module
+use pkg.diag.line_table.line_table
+use pkg.diag.record.read_reports
+use pkg.driver.request.{
+    CMD_BUILD_MODULE,
+    CMD_TEST_PROGRAM,
+    CmdReq,
+    F_APPEND_STD,
+    F_COMPUTE_CLASSES,
+    F_EMBED_POSITIONS,
+    F_MAP_INSTRUCTIONS,
+    F_OPTIMIZED,
+    F_WANTS_POSITIONS,
+    PkgWire,
+    REQ_GOAL_PROGRAM,
+    REQ_GOAL_TESTS,
+    RegSet,
+    SetRef,
+    encode_cmd_req,
+    put_set_refs,
+    target_byte,
+    target_flags,
+}
+use pkg.hash.xxh3.Hash128
+use pkg.host_abi.sections.{IMPORTS, read_section, sections_of}
+use pkg.types.wire.{Writer, reader, writer}
+use pkg.unified.{Asked, Std, run, std_of}
+use pkg.unified.artifact.{ArtifactSink, Kept, Settings, read_sink}
+use pkg.unified.blobs.BlobSlice
+use pkg.unified.cache.Cache
+use pkg.unified.host.Shared
+use pkg.unified.sources.{SourceSet, load_std_sources, source_file, source_set}
+use pkg.unified.test_modules.{AskedRun, TestModules}
+
+fn std!() -> Arc[Std] $ FsRead:
+    entry := read_text!(Path("../lib/rt_entry.hd")).unwrap()
+    set := load_std_sources!(Path("../lib/std"), entry).unwrap()
+    hash := set.identity.unwrap()
+    Arc::new(std_of(set, hash))
+
+fn files(of: List[(string, string)]) -> Arc[SourceSet]:
+    Arc::new(source_set([for (path, text) in of => source_file(path, text)]))
+
+# A run of `req` over the package of `set`, which has the files of `req` from it.
+fn asked(
+    std: &Arc[Std],
+    set: &Arc[SourceSet],
+    target: string,
+    req: CmdReq,
+    cache: &Arc[Cache],
+    positions: bool = false,
+) -> (List[u8], Arc[Shared]):
+    package := PkgWire {
+        name: "app",
+        identity: "app",
+        entries: if req.entry == "": [] else: [req.entry],
+        files: [for f in &set.get().files => (f.name(), f.stamp)],
+    }
+    flags := req.flags | target_flags(target) | F_APPEND_STD | F_WANTS_POSITIONS
+    job := encode_cmd_req(&CmdReq { ...req, package: "app", flags, packages: [package] })
+    sets := [set.clone(), std.get().set.clone()]
+    let (reply, shared) = run(
+        &Asked { std: std.clone(), sets, target: target_byte(flags), threads: 2, job, positions },
+        "test",
+        cache.clone(),
+    )
+    assert_equal(shared.get().stopped().map(fn(s): s.what()), .None)
+    (reply, shared)
+
+fn place(key: u64, program: bool) -> Place:
+    Place { toolchain: Hash128 { lo: 1, hi: 2 }, key: Hash128 { lo: key, hi: 0 }, program }
+
+# What `module!` of `pkg.command.compile` says of a Wasm module.
+fn sink() -> ArtifactSink:
+    let mut w = writer()
+    w.u8(0)
+    w.u8(1)
+    put_place(&mut w, &place(7, true))
+    # No native image, and none there.
+    w.u8(0)
+    w.u8(0)
+    w.u8(0)
+    w.len(2)
+    w.u64(4)
+    w.u64(5)
+    read_sink(w.bytes).unwrap()
+
+fn shop() -> Arc[SourceSet]:
+    files(
+        [
+            (
+                "src/main.hd",
+                """use pkg.price.total
+
+pub fn main() -> void $ Console:
+    println("\${total([3, 4])}")
+""",
+            ),
+            (
+                "src/price.hd",
+                """pub fn total(prices: List[u32]) -> u32:
+    if prices.len() > 9:
+        panic("too many")
+    prices.iter().fold(0u32, fn(a, b): a + *b)
+
+tests:
+    it("adds the prices"):
+        assert_equal(total([3, 4]), 7)
+
+    it("takes none"):
+        assert_equal(total([]), 0)
+""",
+            ),
+        ],
+    )
+
+fn has(module: &BlobSlice, name: string) -> bool:
+    !sections_of(&module.to_list(), &[], &[name]).unwrap().is_empty()
+
+it("a built module goes to the table, the cache and the answer"):
+    std := std!()
+    set := shop()
+    cache := Arc::new(Cache::in_memory())
+    for (texts, optimized) in [(false, false), (true, true)]:
+        flags := (
+            F_EMBED_POSITIONS
+            | (if texts: F_MAP_INSTRUCTIONS else: 0)
+            | (if optimized: F_OPTIMIZED else: 0)
+        )
+        req := CmdReq {
+            mode: CMD_BUILD_MODULE,
+            goal_kind: REQ_GOAL_PROGRAM,
+            entry: "main",
+            flags,
+            max_workers: 0,
+        }
+        let (reply, shared) = asked(&std, &set, "wasm32", req, &cache)
+        blobs := &shared.get().root.get().blobs
+        linked := blobs.get(reader(reply.slice(1, 5)).u32()).unwrap()
+        sink := sink()
+        settings := Settings { texts }
+        let mut kept = Kept::new()
+        assert_equal(
+            sink.try_cached(&settings, fn(_place) -> BlobSlice?: .None, &mut kept).unwrap(),
+            .None,
+        )
+
+        # A source set that changed, and then none.
+        let mut written: List[(Place, BlobSlice)] = []
+        for changed in [Option.Some(5u64), .None]:
+            answer := sink.finish(
+                reply.clone(),
+                blobs,
+                &settings,
+                fn(id): changed == .Some(id),
+                fn(place, wasm): written.push((place.clone(), wasm.clone())),
+                &mut kept,
+            )
+                .unwrap()
+            let mut r = reader(answer)
+            assert_equal(r.u8(), 1)
+            assert_equal(read_reports(&mut r).len(), 0)
+            said := read_module(&mut r).unwrap()
+            assert(r.ok() && r.at_end())
+            assert_equal(said.needs, ["Console"])
+            assert_equal(said.text.is_some(), texts)
+            for text in said.text:
+                assert(text.starts_with("(module\n  (@custom \"hd.build\""))
+                assert(text.ends_with("\n)\n"))
+                # Each function has a name, and each call that of its callee.
+                assert(text.contains("\n  (func \$"))
+                assert(text.contains("    call \$") && !text.contains("    call 1"))
+            module := kept.get(said.number).unwrap()
+            assert(module.linked && module.native.is_none())
+            assert(has(&module.wasm, "hd.positions"))
+            assert(!has(&module.wasm, "hd.names") && !has(&module.wasm, "hd.inlined"))
+            # All else of the linked module is there, in its order.
+            parts := [1u8, 2, 3, 4, 5, 6, 7, 9, 10, 11]
+            assert(
+                sections_of(&module.wasm.to_list(), &parts, &["hd.lines"])
+                == sections_of(&linked.to_list(), &parts, &["hd.lines"]),
+            )
+        assert_equal(written.map(fn(w): w._0), [place(7, true)])
+
+        # The next command finds it.
+        let mut kept = Kept::new()
+        let (at, wasm) = written[0].clone()
+        answer := sink.try_cached(&settings, fn(place):
+            (if *place == at: .Some(wasm.clone()) else: .None)
+        , &mut kept)
+            .unwrap()
+            .unwrap()
+        let mut r = reader(answer)
+        assert_equal((r.u8(), r.u32()), (1, 0))
+        said := read_module(&mut r).unwrap()
+        assert_equal((said.number, said.needs.clone(), said.text), (0, ["Console"], .None))
+        assert(kept.take(0).unwrap().wasm.eq_slice(&wasm))
+        assert_equal(kept.take(0).map(fn(_module): 0), .Err("there is no module 0"))
+
+fn test_run(set: u64, target: string, job: List[u8]) -> AskedRun:
+    let mut w = writer()
+    put_set_refs(&mut w, &[SetRef.Registered(RegSet { id: set }), .Std])
+    AskedRun {
+        target: target_byte(target_flags(target)),
+        sets: Arc::new(w.bytes),
+        job: Arc::new(job),
+    }
+
+fn begun(root: string, sets: List[u64]) -> Writer:
+    let mut w = writer()
+    w.str(root)
+    w.len(sets.len())
+    for set in sets:
+        w.u64(set)
+    w
+
+it("test modules are kept, read back and have the lines of a panic"):
+    std := std!()
+    set := shop()
+    for target in ["wasm32", "native"]:
+        cache := Arc::new(Cache::in_memory())
+        req := CmdReq {
+            mode: CMD_TEST_PROGRAM,
+            goal_kind: REQ_GOAL_TESTS,
+            flags: F_COMPUTE_CLASSES,
+            max_workers: 0,
+        }
+        let (reply, shared) = asked(&std, &set, target, req.clone(), &cache)
+        blobs := &shared.get().root.get().blobs
+        let mut meta = writer()
+        meta.u8(1)
+        meta.u8(1)
+        meta.str("tests/shop.hd")
+
+        let mut first = TestModules::new()
+        assert_equal(first.begin(&mut reader(begun("/shop", [3, 8]).bytes)), .Ok([]))
+        answer := first.push(meta.bytes, &test_run(8, target, [9u8]), reply.clone(), blobs).unwrap()
+        assert_equal(answer[0], 1)
+        package := first.package().unwrap()
+        assert_equal((package.root, package.built.len()), ("/shop", 1))
+        one := &package.built[0]
+        assert_equal((one.file, one.here), ("tests/shop.hd", true))
+        wasm := one.wasm.clone().unwrap()
+
+        # It is kept unless a source changed, and another command reads it.
+        let mut at = writer()
+        put_place(&mut at, &place(9, false))
+        gone := first.keep(&mut reader(at.bytes.clone()), fn(id): id == 8).unwrap()
+        assert(gone.is_none())
+        keeping := first.keep(&mut reader(at.bytes.clone()), fn(_id): false).unwrap().unwrap()
+        assert_equal(keeping.place, place(9, false))
+        bytes := keeping.bytes()
+        let mut later = TestModules::new()
+        let mut asks = begun("/shop", [21, 20])
+        put_place(&mut asks, &place(9, false))
+        assert_equal(
+            later.kept(&mut reader(asks.bytes.clone()), fn(_place) -> BlobSlice?: .None),
+            .Ok([0u8]),
+        )
+        assert(later.package().is_err())
+        # A value of another form, and one that is cut short.
+        for broken in [[1u8, 0, 0, 0], bytes.slice(0, bytes.len() - 1)]:
+            found := later.kept(
+                &mut reader(asks.bytes.clone()),
+                fn(_place): .Some(BlobSlice::from_list(broken.clone()))
+            )
+            assert_equal(found, .Ok([0u8]))
+        found := later.kept(
+            &mut reader(asks.bytes),
+            fn(_place): .Some(BlobSlice::from_list(bytes.clone()))
+        )
+        assert_equal(found, .Ok([1u8]))
+        assert(later.package().unwrap().built[0].wasm.as_ref().unwrap().eq_slice(&wasm))
+        classes := first.classes(&reader([]))
+        assert_equal(later.classes(&reader([])), classes)
+
+        # The lines come of the same run once more, for the first panic alone.
+        let runs: usize = 0
+        for _ in 0..2:
+            let again: Result[(List[u8], Arc[Shared]), string]? = .None
+            for run in later.lacks(0).unwrap():
+                runs += 1
+                # The set has its number in this command.
+                assert(run.sets.get() == test_run(20, target, []).sets.get())
+                assert(run.job.get() == &[9u8])
+                again = .Some(.Ok(asked(&std, &set, target, req.clone(), &cache, positions=true)))
+            told := later.frames(0, again).unwrap()
+            let mut r = reader(told)
+            assert_equal(r.u8(), 0)
+            sections := [for _ in 0..r.count() => read_section(&mut r)]
+            assert(r.ok() && r.at_end())
+            assert_equal(sections[0]._0, IMPORTS)
+            let mut table = line_table(&sections).unwrap()
+            # The last place of each function.
+            let mut lines: List[string] = []
+            for f in 0..5000u32:
+                for frame in table.trace(&[(f, 0x7FFF_FFFF)]).frames:
+                    lines.push("${frame.file}:${frame.line}")
+            assert(lines.contains(&"src/price.hd:4"), reason=debug(&lines))
+        assert_equal(runs, 1)
+        # A program that is not there has no lines.
+        assert(later.lacks(5).unwrap().is_none())
+        assert_equal(later.frames(5, .None), .Ok([0u8, 0, 0, 0, 0]))

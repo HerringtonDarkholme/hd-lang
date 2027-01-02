@@ -25,6 +25,7 @@ them), and there is no document outline and there are no code actions.
 | `selfhost/src/command/repl.hd` | `hd` on a terminal and `hd --repl`: where lines come from, and the session (`session.hd`, `prompt.hd`) |
 | `crates/hd_command/src/asked.rs` | the run of the driver that answers a question, and the files that it read |
 | `crates/hd_command/src/repl.rs`, `prompt.rs` | the runtime's session, and the terminal's line editor |
+| `selfhost/src/unified/repl_desk.hd` | the session's sources and builds where `hd` has the compiler in itself (`src/bin/hd_native.hd`): the runtime then runs only what it is handed |
 | `selfhost/src/command/node_session.hd` | the runtime's session on Node, a process of its own |
 | `selfhost/src/lsp/web_session.hd` | the same jobs for the playground, whose page speaks no JSON-RPC |
 
@@ -47,7 +48,7 @@ program `hd` unread (`selfhost/src/ide/wire.hd`).
   encoding, and nothing else. A burst of keystrokes before a request costs
   one analysis.
 - **The overlay.** An open document's text replaces its file, or adds a file
-  (`hd_project::Overlay`), as gopls overlays do. Every other file is a stamp
+  (`selfhost/src/unified/package_sources.hd`), as gopls overlays do. Every other file is a stamp
   hit. The open files are the check's roots.
 - **The names of a module.** Its check gives a map of the names that it
   writes and what each refers to (`pkg.ide.names`). The driver keeps the map
@@ -92,8 +93,7 @@ shows its last name's hover. Neither takes an input number.
 
 ## 4. The Playground
 
-The page's one compiler module answers the editor's jobs too
-(`src/bin/page_stage.hd`, `TEXTS` jobs ending in `0x77` routed to
-`selfhost/src/lsp/web_session.hd`). Each hover, completion, or resolve runs in
-one coordinator hop over `DriverHost`. The wire's goals 8 to 10 carry them
-([hd_web](../../crates/hd_web/DESIGN.md)).
+The page's compiler answers the editor's jobs too
+(`selfhost/src/lsp/web_session.hd`). Each hover, completion, or resolve is one
+run over the same entries as a check. The wire's goals 8 to 10 carry them
+([design](../../website/playground/DESIGN.md)).

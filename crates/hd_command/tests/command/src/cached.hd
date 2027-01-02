@@ -1,4 +1,4 @@
-## What a test sees of a cache on disk (`crates/hd_cache/DESIGN.md`): the
+## What a test sees of a cache on disk (`docs/compiler/cache.md`): the
 ## packs that hold its entries, the index beside them, and the names and sizes
 ## of its files.
 use pkg.{Place, printed, start, tested}
@@ -35,18 +35,19 @@ pub fn alone!(at: &Place, args: List[string]) -> *mut Command $ Env + FsRead:
     start(tested!(), args).current_dir(at.root).env("HD_CACHE", at.cache.to_string())
 
 ## Gives the cache of `at` a folder of images of its own, for a test of what
-## commands leave or take there, with those of `programs` in it: commands make
-## every image but these.
-pub fn own_images!(at: &Place, programs: List[string]) -> void $ Env + FsRead + FsWrite:
+## commands leave or take there, with the program `hd`'s and those of `programs`
+## in it: commands make every image but these.
+pub fn own_images!(at: &Place, programs: List[string] = []) -> void $ Env + FsRead + FsWrite:
     # A command's cache has a link to the images that the tests share.
     sharing := Place { root: at.root, cache: Path("${at.cache}.shared") }
     _ := sharing.command!([])
     own := at.cache.join("native/stages")
     create_dir_all!(own).expect("the images")
+    named := ["hd_native", programs...]
     # cost: one step per image that the tests share.
     for image in list_dir!(sharing.cache.join("native/stages")).expect("the shared images"):
         # A name is the program's, `-` and the image's key.
-        given := programs.any(fn(program): image.name.starts_with("$program-"))
+        given := named.any(fn(program): image.name.starts_with("$program-"))
         if given && !image.name.ends_with(".lock"):
             copy!(image.path, own.join(image.name)).expect(image.name)
 
@@ -79,7 +80,7 @@ fn seen_packs!(cache: Path) -> Map[string, u64] $ FsRead:
             found[pack] = len
     found
 
-## The kinds of an entry, as `EntryKind` of `crates/hd_cache/src/store.rs`
+## The kinds of an entry, as `selfhost/src/cache/entry.hd`
 ## numbers them: the bodies of a module, the records of a run, a linked program,
 ## a module's findings, an emitted unit, a module's index of references, the row of a
 ## deep type, and a program's last collection.
@@ -297,7 +298,7 @@ pub fn sections(entry: &List[u8]) -> List[List[u8]]:
     found
 
 # `entry` of the kind [`LINK`] as it was before the store cut it into parts
-# (`crates/hd_cache/src/parts.rs`), each of which is in `all` by its key; an entry that
+# (`selfhost/src/cache/parts.hd`), each of which is in `all` by its key; an entry that
 # is whole as it is. None for a program of which a part is gone: a command of another
 # test let go of it.
 fn joined(entry: &List[u8], all: &Kept) -> List[u8]?:

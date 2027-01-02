@@ -1,0 +1,268 @@
+## LZ4's block format, which keeps the larger sections of a cache entry short.
+## It is the fastest of the common ones to read: a token, literal bytes and a
+## copy of earlier ones, with no table of codes.
+##
+## A block is at most 64 KiB here, so each offset that it can hold reaches all
+## of it. The search is LZ4's own fast one: the last place of each hash of four
+## bytes, and longer steps where nothing repeats.
+use pkg.hash.le.{u16_at, u32_at, u64_at}
+use pkg.types.bytes_out.BytesOut
+use std.cmp.min
+use std.simd.Simd
+
+# The shortest copy.
+let LEAST: usize = 4
+# The last bytes are literals, and no copy starts this near the end, as the
+# format has it.
+let LITERALS: usize = 5
+let NO_START: usize = 12
+let HASH_BITS: u32 = 12
+# After 2 to the power of this many misses the step is one longer.
+let PATIENCE: usize = 6
+# How far from both ends a sequence is whose literals are one store.
+let SHORT: usize = 32
+# For each distance under sixteen, which of the bytes that far back each of the next sixteen is.
+let REPEATS: List[u8] = [for by in 0..16usize for k in 0..16usize => if by == 0:
+    0u8
+else:
+    u8(k % by)]
+# The most that a store writes past its value.
+let SLACK: usize = 16
+
+## Packs blocks one after the other.
+pub struct Packer:
+    # Where each hash was seen last in this block, and 1 more.
+    seen: List[u32]
+
+# The length after a token's four bits, which are full.
+fn put_length(out: &mut BytesOut, mut rest: usize) -> void:
+    while rest >= 255:
+        out.u8(255)
+        rest -= 255
+    out.u8(u8(rest))
+
+fn put_literals(out: &mut BytesOut, from: &List[u8], start: usize, end: usize, copy: usize) -> void:
+    count := end - start
+    out.u8((u8(min(count, 15)) << 4) | u8(min(copy, 15)))
+    if count >= 15:
+        put_length(out, count - 15)
+    out.bytes(from, start, end)
+
+impl Packer:
+    pub fn new() -> Packer:
+        Packer { seen: List::filled(1usize << usize(HASH_BITS), 0u32) }
+
+    ## Adds the packed bytes `start..end` of `from` to `out`. Cost: those bytes,
+    ## and one pass over a table of 16 KiB.
+    pub fn pack(&mut self, from: &List[u8], start: usize, end: usize, out: &mut BytesOut) -> void:
+        # What is not written yet starts here.
+        let held = start
+        if end - start > NO_START:
+            self.seen.fill(0)
+            last := end - NO_START
+            let at = start
+            let misses: usize = 0
+            while at <= last:
+                word := u32_at(from, at)
+                hash := usize(word.wrapping_mul(2654435761) >> (32 - HASH_BITS))
+                seen := usize(self.seen[hash])
+                self.seen[hash] = u32(at - start) + 1
+                before := start + seen - (if seen == 0: 0 else: 1)
+                if seen == 0 || u32_at(from, before) != word:
+                    misses += 1
+                    at += 1 + (misses >> PATIENCE)
+                    continue
+                misses = 0
+                len := LEAST + same(from, before + LEAST, at + LEAST, end - LITERALS)
+                put_literals(out, from, held, at, len - LEAST)
+                offset := at - before
+                out.u8(u8(offset & 255))
+                out.u8(u8(offset >> 8))
+                if len - LEAST >= 15:
+                    put_length(out, len - LEAST - 15)
+                at += len
+                held = at
+        put_literals(out, from, held, end, 0)
+
+# How many bytes at `a` and at `b`, after it and up to `end`, are the same.
+fn same(from: &List[u8], a: usize, b: usize, end: usize) -> usize:
+    let n: usize = 0
+    while b + n + 8 <= end:
+        differ := u64_at(from, a + n) ^ u64_at(from, b + n)
+        if differ != 0:
+            return n + usize(differ.trailing_zeros() / 8)
+        n += 8
+    while b + n < end && from[a + n] == from[b + n]:
+        n += 1
+    n
+
+## Room for `len` bytes that [`unpack`] writes, and for what its stores write
+## past them.
+pub fn room(len: usize) -> List[u8]:
+    List::filled(len + SLACK, 0)
+
+## Writes what the block `start..end` of `from` holds to `out` from `at` to `to`,
+## and tells whether it was that long. `out` is of [`room`]. Cost: the bytes,
+## mostly sixteen at a time.
+pub fn unpack(
+    from: &List[u8],
+    start: usize,
+    end: usize,
+    out: &mut List[u8],
+    at: usize,
+    to: usize,
+) -> bool:
+    let read = start
+    let w = at
+    while read < end:
+        token := usize(from[read])
+        read += 1
+        let count = token >> 4
+        let len = (token & 15) + LEAST
+        # Most sequences have both lengths in the token: then two stores and one do, with no
+        # loop, where the ends are far enough.
+        if count < 15 && end - read >= SHORT && to - w >= SHORT:
+            Simd::[u8, 16]::load(from, read).store(out, w)
+            read += count
+            w += count
+        else:
+            if count == 15:
+                let .Some((more, next)) = length(from, read, end) else:
+                    return false
+                count += more
+                read = next
+            if count > end - read || count > to - w:
+                return false
+            let k: usize = 0
+            while k < count:
+                if read + k + 16 <= from.len():
+                    Simd::[u8, 16]::load(from, read + k).store(out, w + k)
+                    k += 16
+                else:
+                    out[w + k] = from[read + k]
+                    k += 1
+            read += count
+            w += count
+            if read == end:
+                return w == to
+            if end - read < 2:
+                return false
+        offset := usize(u16_at(from, read))
+        read += 2
+        if len == 15 + LEAST:
+            let .Some((more, next)) = length(from, read, end) else:
+                return false
+            len += more
+            read = next
+        if offset == 0 || offset > w - at || len > to - w:
+            return false
+        before := w - offset
+        if offset >= 16:
+            Simd::[u8, 16]::load(out, before).store(out, w)
+            let k: usize = 16
+            while k < len:
+                Simd::[u8, 16]::load(out, before + k).store(out, w + k)
+                k += 16
+        else:
+            # The bytes repeat: as often as they fit into sixteen, and then that again.
+            again := Simd::[u8, 16]::load(out, before)
+                .swizzle_dyn(Simd::load(&REPEATS, offset * 16))
+            step := 16 - 16 % offset
+            let k: usize = 0
+            while k < len:
+                again.store(out, w + k)
+                k += step
+        w += len
+    false
+
+# What the bytes at `at` add to a length, and where they end.
+fn length(from: &List[u8], at: usize, end: usize) -> (usize, usize)?:
+    let more: usize = 0
+    let at = at
+    while at < end:
+        byte := usize(from[at])
+        at += 1
+        more += byte
+        if byte != 255:
+            return .Some((more, at))
+    .None
+
+tests:
+    use pkg.hash.xxh3.xxh3_128
+    use pkg.types.bytes_out.{byte_slice, bytes_out}
+    use pkg.types.wire.writer
+
+    fn packed(bytes: &List[u8], start: usize) -> List[u8]:
+        let mut out = bytes_out(0)
+        let mut packer = Packer::new()
+        packer.pack(bytes, start, bytes.len(), &mut out)
+        out.done()
+
+    fn unpacked(bytes: &List[u8], len: usize) -> List[u8]?:
+        # As one of several blocks.
+        let mut out = room(len + 9)
+        if !unpack(bytes, 0, bytes.len(), &mut out, 9, 9 + len):
+            return .None
+        .Some(byte_slice(&out, 9, 9 + len))
+
+    fn noise(len: usize) -> List[u8]:
+        let mut w = writer()
+        for n in 0..len / 16 + 1:
+            let mut seed = writer()
+            seed.u64(u64(n))
+            w.hash(xxh3_128(&seed.bytes))
+        byte_slice(&w.bytes, 0, len)
+
+    it("gives back what it packed, of every length and pattern"):
+        noisy := noise(65536)
+        let mut mixed = noisy.slice(0, 5000)
+        mixed.extend(List::filled(3000, 7u8))
+        mixed.extend(noisy.slice(1000, 9000))
+        words := "fn a(b: u32) -> u32: b + 1\nfn ab(c: u32) -> u32: c * 2\n".to_utf8()
+        text := [for k in 0..40000usize => words[(k * (1 + k / 9000)) % words.len()]]
+        for bytes in [noisy, mixed, text.clone(), List::filled(65536, 0u8)]:
+            for len in [0usize, 1, 4, 5, 12, 13, 14, 20, 271, 272, 4096, 16000, 65536]:
+                part := byte_slice(&bytes, 0, min(len, bytes.len()))
+                small := packed(&part, 0)
+                assert(small.len() <= part.len() + part.len() / 255 + 16)
+                assert(unpacked(&small, part.len()) == .Some(part.clone()))
+                assert(unpacked(&small, part.len() + 1).is_none())
+                if !part.is_empty():
+                    assert(unpacked(&small, part.len() - 1).is_none())
+        assert(packed(&List::filled(4096, 9u8), 0).len() < 40)
+        assert(packed(&text, 0).len() < 2000)
+
+    it("packs a part of a list as it packs that part alone"):
+        bytes := [for k in 0..9000usize => u8(k * k / 700 % 251)]
+        assert_equal(packed(&bytes, 4096), packed(&byte_slice(&bytes, 4096, 9000), 0))
+
+    it("copies what repeats from any distance, for any length and at any place"):
+        for by in 1..=40usize:
+            for len in [4usize, 15, 16, 18, 19, 33, 70]:
+                # The same bytes again after `by`, and before and after them what does not repeat.
+                lead := noise(by + 3)
+                let mut plain = lead.clone()
+                plain.extend([for k in 0..len => lead[3 + k % by]])
+                assert_equal(unpacked(&packed(&plain, 0), plain.len()), .Some(plain.clone()))
+                plain.extend(noise(64))
+                assert_equal(unpacked(&packed(&plain, 0), plain.len()), .Some(plain.clone()))
+
+    it("reads what LZ4 itself wrote"):
+        digits := "0123456789"
+        plain := "${"a".repeat(40)}${digits}aaa${digits}xyz$digits".to_utf8()
+        # `LZ4_compress_default` of version 1.10.
+        small := [
+            [31, 97, 1, 0, 20, 169]...,
+            digits.to_utf8()...,
+            [13, 0, 208, 120, 121, 122]...,
+            digits.to_utf8()...,
+        ]
+        assert(unpacked(&small, plain.len()) == .Some(plain))
+
+    it("refuses a damaged block"):
+        small := packed(&[for k in 0..2000usize => u8(k / 7 % 13)], 0)
+        for at in 0..small.len():
+            assert(unpacked(&byte_slice(&small, 0, at), 2000).is_none())
+            let mut bad = small.clone()
+            bad[at] ^= 0x41
+            _ := unpacked(&bad, 2000)

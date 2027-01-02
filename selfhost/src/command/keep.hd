@@ -7,6 +7,8 @@ use pkg.cache.keys.toolchain_key
 use pkg.command.basis.{Place, put_place}
 use pkg.command.compile.{asked, job}
 use pkg.diag.record.{Report, read_reports, write_reports}
+use pkg.driver.request.COMP_BOOTSTRAP
+use pkg.hash.stable.stable
 use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.types.wire.{reader, writer}
@@ -27,13 +29,22 @@ pub struct Compiler:
 ## Which compiler this is.
 pub fn compiler!() -> Result[Compiler, string] $ Launcher:
     asked!(job("compiler"), fn(r):
-        name := r.str()
+        let name = r.str()
         std := r.hash()
-        hd := r.hash()
+        let hd = r.hash()
         keeps := r.u8() == 1
         flags := r.u8()
+        # It takes what the compiler of every other build refuses.
+        if flags & COMP_BOOTSTRAP != 0:
+            name += ";bootstrap"
+            hd = bootstrap(hd)
         Compiler { name, std, hd, keeps, flags }
     )
+
+fn bootstrap(hd: Hash128) -> Hash128:
+    let mut h = stable("bootstrap")
+    h.hash(hd)
+    h.finish()
 
 impl Compiler:
     ## What a build for the Wasm target `target` depends on besides its program.

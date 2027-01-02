@@ -5,7 +5,7 @@
 
 import type { RunResult } from "./runner.ts";
 import { serveWorker } from "../../../host/web.ts";
-import { runCompiled, type CompiledRun } from "./rust-runner.ts";
+import { runCompiled, type CompiledRun } from "./project-runner.ts";
 
 export interface RunRequest {
   readonly kind: "run";

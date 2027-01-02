@@ -7,12 +7,11 @@ use hd_engine::Memory;
 use hd_run::Grants;
 
 use super::Stop;
-use crate::net;
 use crate::runtime::reactor::{Done, Reactor, Stream, Work};
 
 /// The same logical directory is used by filesystem calls and Sys reads.
-/// Only the first ordinary-instance call asks the OS; test children have
-/// their own directory and never change the process-global cwd.
+/// Only the first ordinary-instance call asks the OS; a test case has the
+/// directory of its package and never changes the process-global cwd.
 #[cfg(feature = "compiler")]
 pub(crate) fn working_directory<'a>(
     environment: Option<&'a crate::test_engine::TestEnvironment>,
@@ -141,8 +140,20 @@ pub struct Host {
     pub(crate) noticed: HashSet<String>,
     /// The providers of `Http`, `HttpServer` and `Net`, if the run has them.
     pub(crate) network: crate::Network,
-    pub(crate) net: net::Client,
+    #[cfg(windows)]
+    pub(crate) net: crate::net::Client,
+    /// The program that serves this instance's calls, once it made one.
+    #[cfg(unix)]
+    pub(crate) served: crate::served::Client,
+    /// The calls of another instance that this one serves, if it is that
+    /// program.
+    #[cfg(unix)]
+    pub(crate) serving: Option<std::sync::Arc<crate::served::Shared>>,
+    #[cfg(windows)]
     pub(crate) server: crate::server::provider::State,
+    /// What tells a native program that it is to stop ([`Host::tell_stop`]).
+    #[cfg(unix)]
+    stop: Option<hd_run::signals::Subscription>,
     deadline: Option<Instant>,
     pub(crate) fixture: crate::profiles::State,
     /// The embedder's native package providers, by contract interface
@@ -170,6 +181,9 @@ pub struct Host {
     /// The returned native handles this instance issued
     /// (`module.host.package.native-handles`).
     pub(crate) handles: crate::native::Handles,
+    /// The children that a native program started itself.
+    #[cfg(unix)]
+    children: crate::process::own::Children,
     #[cfg(feature = "compiler")]
     pub(crate) testing: Option<crate::testing::State>,
     /// The property engine's step under way, in the engine's own instance
@@ -185,10 +199,6 @@ pub struct Host {
     /// closes the directory, so reading it per call cost a third of a
     /// regular file read; nothing changes the directory while a guest runs.
     pub(crate) process_cwd: Option<std::path::PathBuf>,
-    /// Pairs a test child's command added to the process's environment,
-    /// in order: `Env` reads a later pair for a name before the process's
-    /// own value.
-    pub(crate) env_overlay: crate::process::environment::Environment,
     base_deadline: Option<Instant>,
     /// `--time-limit`: a durable resume arms it again where its replay
     /// ends, so the replay does not spend it.
@@ -196,6 +206,9 @@ pub struct Host {
     /// A session's stop flag: set from another thread, read at every
     /// deadline check and epoch tick.
     pub(crate) interrupt: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// The deadline of a cleanup that the host bounds (`cancel.rs`), for a
+    /// program that waits itself ([`Host::idle`]).
+    pub(crate) cleanup: Option<Instant>,
     timeout_millis: Option<i64>,
     /// A REPL session's journal (`docs/compiler/live-execution.md` §4), which every host
     /// call and driver event is recorded in; `None` for every other run.
@@ -256,7 +269,6 @@ pub(crate) struct StepHost {
     environment: Option<crate::test_engine::TestEnvironment>,
     #[cfg(not(feature = "compiler"))]
     environment: Option<()>,
-    env_overlay: crate::process::environment::Environment,
     /// In a durable run, the engine of the step attempt that the instance
     /// runs, whose rows go in the run's journal (`cli.durable.step.calls`).
     pub(crate) step: Option<super::Wrapped>,
@@ -285,7 +297,6 @@ impl StepHost {
         host.c_libraries = self.c_libraries;
         host.process_cwd = self.process_cwd;
         host.environment = self.environment;
-        host.env_overlay = self.env_overlay;
         host.in_step = true;
         host.durable = self.step;
         host
@@ -317,6 +328,8 @@ impl Host {
         wall_ms: Option<u64>,
         network: crate::Network,
     ) -> Host {
+        // Before the program's first instance, which looks its functions up.
+        network.offer();
         let time_limit = wall_ms.map(Duration::from_millis);
         let deadline = time_limit.and_then(|limit| Instant::now().checked_add(limit));
         Host {
@@ -336,8 +349,16 @@ impl Host {
             sandbox: crate::fs::Sandbox::default(),
             noticed: HashSet::default(),
             network,
-            net: net::Client::default(),
+            #[cfg(windows)]
+            net: crate::net::Client::default(),
+            #[cfg(unix)]
+            served: crate::served::Client::default(),
+            #[cfg(unix)]
+            serving: None,
+            #[cfg(windows)]
             server: crate::server::provider::State::default(),
+            #[cfg(unix)]
+            stop: None,
             deadline,
             fixture: crate::profiles::State::default(),
             natives: Vec::new(),
@@ -348,16 +369,18 @@ impl Host {
             parked: false,
             fuel: u64::MAX,
             handles: crate::native::Handles::default(),
+            #[cfg(unix)]
+            children: crate::process::own::Children::default(),
             #[cfg(feature = "compiler")]
             testing: None,
             #[cfg(feature = "compiler")]
             engine: None,
             environment: None,
             process_cwd: None,
-            env_overlay: crate::process::environment::Environment::default(),
             base_deadline: deadline,
             time_limit,
             interrupt: None,
+            cleanup: None,
             timeout_millis: None,
             journal: None,
             replay: None,
@@ -409,8 +432,13 @@ impl Host {
     /// everything, and `=` the entries after it, a NUL byte before each, which are
     /// absolute and resolved. Nothing says that every call is this host's: it has a
     /// journal or a replay to keep, or a test's directory, or the system's calls are
-    /// not in hd yet.
+    /// not in hd yet. `HD_SERVER_PORT` is part of what `HttpServer` may: `=` and its
+    /// text, if it is set.
     pub(crate) fn scope(&self, key: &str) -> String {
+        if key == "HD_SERVER_PORT" {
+            let port = crate::sys::env::variable(key);
+            return port.map_or_else(String::new, |port| format!("={port}"));
+        }
         let own = cfg!(any(target_os = "linux", target_os = "macos"))
             && self.durable.is_none()
             && !self.in_step
@@ -569,7 +597,6 @@ impl Host {
             environment: self.environment.clone(),
             #[cfg(not(feature = "compiler"))]
             environment: self.environment,
-            env_overlay: self.env_overlay.clone(),
             step: None,
         }
     }
@@ -611,10 +638,8 @@ impl Host {
     }
 
     pub fn abort(&mut self, handle: i32) {
-        if let Some(Work::Offloaded(Some(Done::Net(done)))) =
-            self.reactor.remove(handle).map(|op| op.work)
-        {
-            self.net.unread(done);
+        if let Some(Work::Offloaded(Some(done))) = self.reactor.remove(handle).map(|op| op.work) {
+            self.unread(done);
         }
     }
 
@@ -634,16 +659,30 @@ impl Host {
     /// which outlive a session's input (`std-net.cancel.read`).
     pub(crate) fn drop_pending(&mut self) {
         for done in self.reactor.drop_all() {
-            if let Done::Net(done) = done {
-                self.net.unread(done);
-            }
+            self.unread(done);
+        }
+    }
+
+    /// Keeps what an ended operation had read for the next call on its socket.
+    fn unread(&mut self, done: Done) {
+        match done {
+            #[cfg(windows)]
+            Done::Net(done) => self.net.unread(done),
+            #[cfg(unix)]
+            Done::Served(reply) => self.served.unread(reply),
+            _ => {}
         }
     }
 
     /// Releases sockets even for a retained instance.
     fn close(&mut self) {
-        self.net.stop();
-        self.server.close();
+        #[cfg(unix)]
+        self.served.stop();
+        #[cfg(windows)]
+        {
+            self.net.stop();
+            self.server.close();
+        }
     }
 
     /// A durable resume's lost handles (`hd_run::durable::Repairs::lost`),
@@ -655,6 +694,7 @@ impl Host {
     /// # Errors
     /// A number is not one this host issues, or the table is in use.
     pub(crate) fn lose(&mut self, lost: &[(String, u64)]) -> Result<(), String> {
+        #[cfg(windows)]
         use crate::process::spawned::{CHILD, OUTPUT, STDIN, lost_child};
         let mut held: Vec<crate::native::handles::Reserved> = Vec::new();
         for (kind, number) in lost {
@@ -663,9 +703,16 @@ impl Host {
             match kind.as_str() {
                 "File" => held.push((n()?, crate::fs::file::FILE, None)),
                 "FileWriter" => held.push((n()?, crate::fs::file::FILE_WRITER, None)),
+                #[cfg(unix)]
+                "ChildStdin" | "ChildOutput" | "ChildProcess" | "TcpStream" | "TcpListener"
+                | "UdpSocket" => self.served.lose(number),
+                #[cfg(windows)]
                 "ChildStdin" => held.push((n()?, STDIN, None)),
+                #[cfg(windows)]
                 "ChildOutput" => held.push((n()?, OUTPUT, None)),
+                #[cfg(windows)]
                 "ChildProcess" => held.push((n()?, CHILD, Some(lost_child()))),
+                #[cfg(windows)]
                 "TcpStream" | "TcpListener" | "UdpSocket" => self.net.lose(number),
                 "StdinHandle" | "Write" | "Console" | "Clock" | "Http" => {}
                 other => return Err(format!("a durable resume cannot lose a `{other}`")),
@@ -752,7 +799,62 @@ impl Host {
     /// still wake the program.
     #[must_use]
     pub fn waiting(&self) -> bool {
-        self.reactor.waiting()
+        self.reactor.waiting() || self.check_deadline().is_err()
+    }
+
+    /// `hd:rt` `stop`: has SIGTERM close the open file `to`, which is the host's from
+    /// now on, instead of ending the program.
+    #[cfg_attr(unix, allow(unsafe_code))]
+    pub(crate) fn tell_stop(&mut self, to: i32) -> hd_engine::Result<()> {
+        #[cfg(unix)]
+        if to >= 0 {
+            use std::os::fd::{FromRawFd as _, OwnedFd};
+            // SAFETY: only `std.rt.names` calls this, with an end of a pipe that it has
+            // made for this call, and it uses that end no more.
+            let to = unsafe { OwnedFd::from_raw_fd(to) };
+            let signal = hd_run::signals::wait(hd_run::signals::Kind::Terminate, move || drop(to))
+                .map_err(Stop::Internal)?;
+            self.stop = Some(signal);
+        }
+        // No program asks on Windows (`Host::scope`).
+        #[cfg(not(unix))]
+        let _ = to;
+        Ok(())
+    }
+
+    /// `hd:rt` `child`: the native program has started the child `process`, which
+    /// `runs`, or has reaped it.
+    pub(crate) fn own_child(&mut self, process: i32, runs: bool) -> hd_engine::Result<()> {
+        #[cfg(unix)]
+        if runs {
+            self.children.started(process).map_err(Stop::Internal)?;
+        } else {
+            self.children.ended(process);
+        }
+        // No program starts one itself on Windows (`Host::scope`).
+        #[cfg(not(unix))]
+        let _ = (process, runs);
+        Ok(())
+    }
+
+    /// `hd:rt` `idle` ([`Reactor::idle`]), with the run's own deadlines. Held
+    /// output reaches its stream first, as before any wait.
+    pub(crate) fn idle(&mut self, watch: i32) -> i64 {
+        #[cfg(unix)]
+        {
+            self.flush();
+            let limit = match (self.deadline, self.cleanup) {
+                (Some(run), Some(cleanup)) => Some(run.min(cleanup)),
+                (run, cleanup) => run.or(cleanup),
+            };
+            self.reactor.idle(watch, limit, self.interrupt.as_deref())
+        }
+        // No program waits itself on Windows (`Host::ambient`).
+        #[cfg(not(unix))]
+        {
+            let _ = watch;
+            0
+        }
     }
 
     /// Waits for the next completion; `false` when nothing is pending.

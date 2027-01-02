@@ -6,7 +6,7 @@ use pkg.conformance.settings.Settings
 use pkg.conformance.suite.{SPEC, Suite, text}
 use std.encoding.{Deserialize, Serialize}
 
-let PROGRAMS: string = "crates/hd_driver/tests/programs/conformance"
+let PROGRAMS: string = "tests/programs/conformance"
 
 @derive(Eq, Debug, Serialize, Deserialize)
 pub enum Probe:

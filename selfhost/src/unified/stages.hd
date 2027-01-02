@@ -1,0 +1,172 @@
+## The compiler's stages as one thread of `pkg.unified` runs them: each job of
+## [`pkg.driver.slots`] is a call.
+##
+## Cost: a job's request and its answer are one list each, which nobody copies.
+use std.mem.take
+use pkg.driver.host.DriverHost
+use pkg.driver.cmd.run_cmd
+use pkg.driver.slots.{SLOT_CODE, SLOT_DRIVER, SLOT_FRONT, SLOT_OPT, SLOT_TIR_VIEW}
+use pkg.unified.tir_view.view
+use pkg.emit.emitter
+use pkg.front.stage.{Front, new_front}
+use pkg.host.Compiler
+use pkg.unified.board.Config
+use pkg.link.host.link_chunk
+use pkg.lint.run.analyze as lint_analyze
+use pkg.program.asker.Host as ProgramHost
+use pkg.program.job.{Stage as OptStage, new_stage as new_opt_stage}
+use pkg.program.protocol.{CODE_LINK, CODE_PART, CODE_TRACE, CODE_UNITS}
+use pkg.wasm_opt.parts.{Worker as WasmOptWorker, new_worker as new_wasm_opt_worker}
+
+## How many slots there are.
+pub let SLOTS: usize = 5
+
+## How a stage asks the thread that it runs on: each answer is kept until the
+## stage reads it.
+pub struct FrameBridge:
+    serve: fn(&List[u8]) -> List[u8]
+    last: List[u8] = []
+    # The columns that a front job gives.
+    given: List[u8] = []
+
+pub fn new_bridge(serve: fn(&List[u8]) -> List[u8]) -> *mut FrameBridge:
+    box(FrameBridge { serve })
+
+impl Compiler for FrameBridge:
+    fn ask(&mut self, request: &List[u8]) -> usize:
+        self.last = (self.serve)(request)
+        self.last.len()
+
+    fn answer(&mut self, into: &mut List[u8]) -> void:
+        # `into` has room for as many bytes as `ask` said.
+        *into = take(&mut self.last)
+
+    fn bytes(&mut self, tag: u32, column: &List[u8]) -> void:
+        if tag == 1:
+            self.given = column.clone()
+
+struct FrontSlot:
+    bridge: *mut FrameBridge
+    front: *mut Front
+
+struct OptSlot:
+    bridge: *mut FrameBridge
+    stage: *mut OptStage
+
+struct CodeSlot:
+    bridge: *mut FrameBridge
+    worker: *mut WasmOptWorker
+    units_asker: *mut ProgramHost
+
+## The stages that one thread has ready: a job takes one that no other job of the
+## thread is in, and gives it back.
+pub struct LocalStages:
+    serve: fn(&List[u8]) -> List[u8]
+    # Of which change of the board's configurations these are.
+    pub turn: u32 = 0
+    configs: List[Config]
+    front_pool: List[FrontSlot] = []
+    opt_pool: List[OptSlot] = []
+    code_pool: List[CodeSlot] = []
+
+pub fn new_local_stages(serve: fn(&List[u8]) -> List[u8]) -> *mut LocalStages:
+    box(LocalStages { serve, configs: List::filled(SLOTS, Config {}) })
+
+fn pop_u32_tail(job: &mut List[u8]) -> u32:
+    b3 := job.pop().unwrap_or(0)
+    b2 := job.pop().unwrap_or(0)
+    b1 := job.pop().unwrap_or(0)
+    b0 := job.pop().unwrap_or(0)
+    u32(b0) | (u32(b1) << 8) | (u32(b2) << 16) | (u32(b3) << 24)
+
+impl LocalStages:
+    ## Drops the stages whose slot was configured anew, or ended, since `turn`.
+    pub fn follow(&mut self, now: (u32, List[Config])) -> void:
+        let (turn, configs) = now
+        for slot in 0..SLOTS:
+            if configs[slot].turn == self.configs[slot].turn:
+                continue
+            if slot == usize(SLOT_FRONT):
+                self.front_pool = []
+            else if slot == usize(SLOT_OPT):
+                self.opt_pool = []
+            else if slot == usize(SLOT_CODE):
+                self.code_pool = []
+        self.turn = turn
+        self.configs = configs
+
+    ## Runs one job on a stage of `slot`.
+    pub fn call(*mut self, slot: u8, payload: List[u8]) -> Result[List[u8], string]:
+        if slot == SLOT_DRIVER:
+            return .Ok(run_cmd(new_bridge(self.serve), payload))
+        if slot == SLOT_FRONT:
+            inst := self.front_pool.pop()
+                .unwrap_or_else(fn():
+                    bridge := new_bridge(self.serve)
+                    FrontSlot {
+                        bridge,
+                        front: box(new_front(bridge, .Some(fn(m): lint_analyze(m))))
+                    }
+                )
+            inst.front.run(payload)
+            ans := take(&mut inst.bridge.given)
+            self.front_pool.push(inst)
+            return .Ok(ans)
+        if slot == SLOT_OPT:
+            let .Some(init) = self.configs[usize(SLOT_OPT)].init.clone() else:
+                return .Err("stage slot $slot is not configured")
+            inst := self.opt_pool.pop()
+                .unwrap_or_else(fn():
+                    bridge := new_bridge(self.serve)
+                    host := box(ProgramHost { compiler: bridge })
+                    OptSlot { bridge, stage: box(new_opt_stage(host, init.to_list())) }
+                )
+            ans := inst.stage.run(payload)
+            self.opt_pool.push(inst)
+            return .Ok(ans)
+        if slot == SLOT_CODE:
+            inst := self.code_pool.pop()
+                .unwrap_or_else(fn():
+                    bridge := new_bridge(self.serve)
+                    CodeSlot {
+                        bridge,
+                        worker: box(new_wasm_opt_worker()),
+                        units_asker: box(ProgramHost { compiler: bridge }),
+                    }
+                )
+            ans := run_code_job(&inst, payload)
+            self.code_pool.push(inst)
+            return .Ok(ans)
+        if slot == SLOT_TIR_VIEW:
+            host := DriverHost { compiler: new_bridge(self.serve) }
+            return .Ok(view(&host, payload).to_utf8())
+        .Err("stage slot $slot is not configured")
+
+fn run_code_job(inst: &CodeSlot, mut job: List[u8]) -> List[u8]:
+    let .Some(raw_tag) = job.pop() else:
+        return []
+    asked := raw_tag & ~CODE_TRACE
+    traced := raw_tag & CODE_TRACE != 0
+    host := DriverHost { compiler: inst.bridge }
+    if asked == CODE_LINK:
+        chunk_id := pop_u32_tail(&mut job)
+        return link_chunk(inst.bridge, chunk_id, job)
+    if asked == CODE_UNITS:
+        chunk_id := pop_u32_tail(&mut job)
+        let mut asker = inst.units_asker
+        asker.set_link_chunk(chunk_id)
+        if traced:
+            host.span_begin("link: emit units of ${emitter.bodies_asked(&job)} bodies")
+        answer := emitter.answer(job, asker)
+        if traced:
+            host.span_end()
+        return answer
+    if asked == CODE_PART:
+        let mut worker = inst.worker
+        if traced:
+            host.span_begin("link: a part, ${job.len()} bytes")
+        answer := worker.run(job)
+        if traced:
+            host.span_end()
+        return answer
+    []

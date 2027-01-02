@@ -1,13 +1,13 @@
 ## The keys of the compile cache: the hash of all that the entry is computed
 ## from, after a tag for its kind of input. So an entry is never stale, and
-## nothing removes one but a collection (`crates/hd_cache/DESIGN.md` §5).
+## nothing removes one but a collection (`docs/compiler/cache.md` §5).
 use pkg.hash.xxh3.Hash128
 use pkg.hash.stable.{Stable, stable}
 
 ## The version of the entries' layout (`docs/compiler/data-structures.md`
 ## §3.20). It is a part of every toolchain key, so a change of the layout
-## misses and never misreads. `crates/hd_cache` reads the number from this line.
-pub let LAYOUT_VERSION: u16 = 92
+## misses and never misreads.
+pub let LAYOUT_VERSION: u16 = 94
 
 # All but the top byte of a hash, in its high half.
 let REST: u64 = 0x00FF_FFFF_FFFF_FFFF

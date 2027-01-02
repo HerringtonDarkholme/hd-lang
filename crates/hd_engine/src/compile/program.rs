@@ -28,10 +28,7 @@ pub const TEXT: usize = 10;
 pub const BYTES: usize = 11;
 /// What the section of names of the module's file has.
 pub const NAMES: usize = 12;
-/// The parts after it are for the translation alone.
-pub const CODES: usize = 16;
-pub const REFERS: usize = 17;
-pub const CODE: usize = 18;
+/// The last three parts are for the translation alone, and empty here.
 const PARTS: usize = 19;
 
 /// Where the sizes of the parts are, after which the parts come.
@@ -93,8 +90,25 @@ impl<'a> Program<'a> {
         self,
         part: usize,
     ) -> Result<impl ExactSizeIterator<Item = [u32; N]> + 'a> {
+        self.rows_at(part, 0, None)
+    }
+
+    /// The `count` rows of a table from the row `first` on, or all those.
+    ///
+    /// cost: none for the rows before.
+    pub fn rows_at<const N: usize>(
+        self,
+        part: usize,
+        first: u32,
+        count: Option<u32>,
+    ) -> Result<impl ExactSizeIterator<Item = [u32; N]> + 'a> {
         let (words, _) = self.part(part)?.as_chunks::<4>();
         let (rows, _) = words.as_chunks::<N>();
+        let rows = rows.get(first as usize..).ok_or_else(cut)?;
+        let rows = match count {
+            Some(count) => rows.get(..count as usize).ok_or_else(cut)?,
+            None => rows,
+        };
         Ok(rows.iter().map(|row| row.map(u32::from_le_bytes)))
     }
 
@@ -111,19 +125,6 @@ impl<'a> Program<'a> {
 
     pub fn names(self) -> Result<&'a [u8]> {
         self.part(NAMES)
-    }
-
-    /// The program without what only the translation reads, which its last
-    /// parts are, and with `names`.
-    pub fn without_code(self, names: &[u8]) -> Result<Vec<u8>> {
-        let kept = self.place(NAMES)?.start;
-        let mut out = self.0.get(..kept).ok_or_else(cut)?.to_vec();
-        let sizes = out.get_mut(SIZES + 4 * NAMES..HEAD).ok_or_else(cut)?;
-        sizes.fill(0);
-        sizes[..4].copy_from_slice(&u32::try_from(names.len())?.to_le_bytes());
-        out.extend(names);
-        out.resize(out.len().next_multiple_of(4), 0);
-        Ok(out)
     }
 }
 
@@ -144,22 +145,17 @@ mod tests {
     #[test]
     fn a_program_that_is_cut_is_an_error() {
         let mut sizes = [0; PARTS];
-        (sizes[TEXT], sizes[BYTES], sizes[CODES]) = (3, 5, 12);
+        (sizes[TEXT], sizes[BYTES], sizes[NAMES]) = (3, 5, 12);
         let whole = program(sizes);
         let of = Program::of(&whole).unwrap();
-        assert_eq!(of.place(CODES).unwrap(), HEAD + 12..HEAD + 24);
-        let kept = of.without_code(b"names").unwrap();
-        assert_eq!(kept.len(), HEAD + 12 + 8);
-        let kept = Program::of(&kept).unwrap();
-        assert_eq!(kept.names().unwrap(), b"names");
-        assert_eq!(kept.rows::<3>(CODES).unwrap().len(), 0);
-        for length in MAGIC.len()..HEAD + 12 {
+        assert_eq!(of.place(NAMES).unwrap(), HEAD + 12..HEAD + 24);
+        for length in MAGIC.len()..whole.len() {
             let cut = Program::of(&whole[..length]).unwrap();
-            assert!(cut.without_code(b"").is_err(), "{length} bytes");
+            assert!(cut.names().is_err(), "{length} bytes");
         }
         // A size that is past the end of all.
         let mut wrong = whole;
         wrong[SIZES..SIZES + 4].fill(0xFF);
-        assert!(Program::of(&wrong).unwrap().without_code(b"").is_err());
+        assert!(Program::of(&wrong).unwrap().names().is_err());
     }
 }

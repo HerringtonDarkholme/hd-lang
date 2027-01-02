@@ -25,7 +25,7 @@ fi
 # Catch stage modules older than their inputs without rebuilding Rust.
 if [ -d target/stages ] ||
   git diff --cached --name-only --diff-filter=ACMR |
-    grep -qE '^(selfhost/|lib/std/|crates/hd_driver/src/rt_entry\.hd|crates/hd_host_abi/)'; then
+    grep -qE '^(selfhost/|lib/std/|lib/rt_entry\.hd|crates/hd_host_abi/)'; then
   if ! (merged=$(git rev-parse -q --verify MERGE_HEAD) &&
     git merge-base --is-ancestor "$merged" origin/main 2>/dev/null &&
     git diff --cached --quiet "$merged"); then

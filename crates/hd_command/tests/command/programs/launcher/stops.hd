@@ -1,0 +1,13 @@
+# A thread stops at a fault, and the program waits for what it was to do.
+use pkg.host.Launcher
+use std.sync.{Arc, Condvar, Mutex}
+use std.thread.{Scope, scope}
+
+pub fn main() -> void $ Launcher:
+    _ := $.use(Launcher).version()
+    done := Arc::new((Mutex::new(false), Condvar::new()))
+    scope(fn(s: &mut Scope) -> void:
+        _ := s.spawn(fn() -> void: panic("the thread has a fault"))
+        let (is_done, moved) = done.get()
+        moved.wait_while(is_done, fn(is_done): !*is_done, fn(_is_done): pass)
+    )

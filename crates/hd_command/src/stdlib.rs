@@ -1,17 +1,6 @@
-//! Native installation layout. Program loading resolves std once, before a
-//! driver Host can be constructed; help/version never load a Program.
+//! Where an installed `hd` has std and its programs.
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
-
-use hd_driver::command::StdPackage;
-
-struct Installed {
-    library: hd_driver::StandardLibrary,
-    source: hd_project::deps::stdlib::StdSources,
-    package: StdPackage,
-}
-
-static STD: OnceLock<Result<Installed, String>> = OnceLock::new();
+use std::sync::OnceLock;
 
 /// The tree `cargo install hd-lang` wrote (`crates/hd-lang/build.rs`).
 static CARGO_INSTALLED: OnceLock<PathBuf> = OnceLock::new();
@@ -71,12 +60,12 @@ pub(crate) fn place() -> Result<Place, String> {
     )?;
     let (root, manifest, remedy) = match found {
         Some((root, remedy, _)) => {
-            let manifest = root.join(hd_project::deps::stdlib::MANIFEST);
+            let manifest = root.join(hd_program::STD_MANIFEST);
             (root, manifest, remedy)
         }
         None => (
-            PathBuf::from(hd_driver::DEV_STD_ROOT),
-            PathBuf::from(hd_driver::DEV_STD_MANIFEST),
+            PathBuf::from(hd_program::DEV_STD_ROOT),
+            PathBuf::from(hd_program::DEV_STD_MANIFEST),
             "install a complete hd release or set HD_STD",
         ),
     };
@@ -85,55 +74,4 @@ pub(crate) fn place() -> Result<Place, String> {
         manifest,
         remedy,
     })
-}
-
-fn installed() -> Result<&'static Installed, String> {
-    STD.get_or_init(|| {
-        let Place {
-            root,
-            manifest,
-            remedy,
-        } = place()?;
-        let source = hd_project::deps::stdlib::StdSources::open(
-            &root,
-            &manifest,
-            hd_driver::NATIVE_STD_HASH,
-            env!("CARGO_PKG_VERSION"),
-            remedy,
-        )?;
-        let library =
-            hd_driver::StandardLibrary::new(Arc::new(source.clone()), hd_driver::NATIVE_STD_HASH);
-        let package = StdPackage::new(&library, library.hash);
-        Ok(Installed {
-            library,
-            source,
-            package,
-        })
-    })
-    .as_ref()
-    .map_err(Clone::clone)
-}
-
-pub fn library() -> Result<&'static hd_driver::StandardLibrary, String> {
-    installed().map(|std| &std.library)
-}
-
-pub(crate) fn package() -> Result<&'static StdPackage, String> {
-    installed().map(|std| &std.package)
-}
-
-pub fn errors() -> Vec<String> {
-    STD.get()
-        .and_then(|value| value.as_ref().ok())
-        .map_or_else(Vec::new, |std| std.source.unreported_errors())
-}
-
-/// Cache only facts whose declared std identity still describes their inputs.
-/// Ordinary language diagnostics remain cacheable; failed input reads do not.
-pub fn inputs_valid() -> bool {
-    match STD.get() {
-        None => true,
-        Some(Ok(installed)) => !installed.source.has_read_errors(),
-        Some(Err(_)) => false,
-    }
 }

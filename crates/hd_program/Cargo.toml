@@ -1,0 +1,27 @@
+[package]
+name = "hd_program"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+# `tools/src/publish_crates.hd` stages `std/`, `std.files` and `programs/` into the package
+# (`build.rs`).
+include = ["/src/**", "/build.rs", "/std/**", "/std.files", "/programs/**"]
+description = "Where the program `hd` and std are, and the images of the program (hd internals, no stable API; install `hd-lang`)"
+# Passes a published build's std tree and programs to `hd-lang`'s build script.
+links = "hd_program"
+
+[dependencies]
+hd_base = { workspace = true }
+hd_host = { workspace = true }
+hd_run = { workspace = true }
+
+[build-dependencies]
+hd_base = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+hd_testkit = { path = "../hd_testkit" }

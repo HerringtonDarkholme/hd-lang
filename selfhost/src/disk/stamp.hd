@@ -1,5 +1,5 @@
 ## Whether a file on disk is as it was in the last run, without reading it
-## (`crates/hd_cache/DESIGN.md` §5.5).
+## (`docs/compiler/cache.md` §5.5).
 use pkg.hash.xxh3.Hash128
 use pkg.hash.stable.stable
 use std.fs.Entry

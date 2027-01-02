@@ -3,10 +3,9 @@
 ## `selfhost/src/program/coordinator.hd`), and a debug build patches the module of the
 ## last link where the program names what it did (`selfhost/src/link/patch.hd`) (#3384).
 ## Each module is a clean build's, whether it does or not.
-use pkg.{has_native, native, program}
+use pkg.program
 use pkg.remade.edited
 use pkg.report.verifies
-use std.host.Env
 use std.testing.{assert, assert_equal, skip}
 use std.time.minutes
 
@@ -113,10 +112,9 @@ fn spaced(text: string, n: usize) -> string:
         )
     all.join("")
 
-# What gives `hd build` a module, and a program for the native engine where this hd has
-# one.
-fn formats() -> List[List[string]] $ Env:
-    if has_native(): [[], ["--format", "native"]] else: [[]]
+# What gives `hd build` a module, and a program for the native engine.
+fn formats() -> List[List[string]]:
+    [[], ["--format", "native"]]
 
 it("patches the module of the last link", timeout=20minutes):
     text := spaced(program!("remade/links/patched.hd"), 1100)
@@ -162,7 +160,6 @@ it("patches the module of the last link", timeout=20minutes):
             assert(wrote > 1024, "`$to`: $wrote of $all functions")
 
 it("patches the program of the last link for the native engine", timeout=10minutes):
-    native()
     text := spaced(program!("remade/links/patched.hd"), 1100)
     given := edited!().given
     given.at.write!([("src/main.hd", text)])

@@ -9,9 +9,6 @@ opt-level = 1
 [profile.release.package.hd_host]
 opt-level = 1
 
-[profile.release.package.hd_cache]
-opt-level = 1
-
 [profile.release.package.hd_testkit]
 opt-level = 1
 

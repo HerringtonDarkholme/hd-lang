@@ -167,23 +167,11 @@ pub fn run!(
     create_dir_all!(output).map_err(fn(error): ToolError.Host("$error"))?
     catalogue := load_catalogue!(root)?
     let (selected, inputs) = programs(root, &catalogue, options.values.get(&"--only").copied())?
-    os := $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))?
-    suffix := if os == "windows": ".exe" else: ""
-    compiler := resolved(
-        directory,
-        options.values.get(&"--compiler")
-            .copied()
-            .unwrap_or(string(root.join("target/debug/examples/count_ops$suffix"))),
-    )
-    if stat!(compiler).map_err(fn(error): ToolError.Host("$error"))?.is_none():
-        return .Err(.Host("build the tool first: cargo build -p hd_driver --example count_ops"))
-    manifest := invoke!(
-        Command::new(string(compiler))
-            .args([string(output.join("modules")), selected...])
-            .current_dir(root)
-            .env("HD_CACHE", string(output.join("cache"))),
-        600,
-    )?
+    asked := ["count-modules", string(output.join("modules")), selected...]
+    compiler := match options.values.get(&"--compiler").copied():
+        .Some(program) => Command::new(string(resolved(directory, program))).args(asked)
+        .None => Command::new("bash").args(["scripts/hd-suites.sh", asked...])
+    manifest := invoke!(compiler.current_dir(root), 600)?
     version := trim(invoke!(Command::new("node").arg("--version").current_dir(directory), 20)?)
     runner := runner_digest!(root, version, env("NODE_OPTIONS").unwrap_or(""))?
     results := root.join("target/count-ops/results")

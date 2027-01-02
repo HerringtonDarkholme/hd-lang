@@ -23,7 +23,7 @@ use pkg.types.pool.Pool
 use pkg.types.wire.{Reader, reader, read_tables, table_writer, with_parts, writer}
 
 ## Why there is no module: the compiler's own error, or a limit of the
-## language (`hd_driver::link`).
+## language.
 @derive(Clone, Eq, Debug)
 pub enum Why:
     ## The emitter's fault, and the linker's.

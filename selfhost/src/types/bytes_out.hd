@@ -53,6 +53,10 @@ impl BytesOut:
     pub fn reset(&mut self) -> void:
         self.at = 0
 
+    ## Forgets what is written from `at` on.
+    pub fn back_to(&mut self, at: usize) -> void:
+        self.at = min(self.at, at)
+
     ## The backing buffer (valid up to `self.written()`), for hashing without
     ## consuming the builder.
     pub fn raw_bytes(&self) -> &List[u8]:

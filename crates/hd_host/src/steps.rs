@@ -2,8 +2,8 @@
 //! starts an OS thread with a new instance of the program's module, whose
 //! host is the run's (`Host::step_host`). The instance runs `hd.init`,
 //! then `hd.step` (`std.remote.step_serve`), whose `WorkerPort.next`
-//! gives the one frame. The caller's wait is offloaded to the `hd-io`
-//! runtime, so the rest of the program goes on meanwhile; `.finish` gives
+//! gives the one frame. The thread answers the caller's
+//! operation, so the rest of the program goes on meanwhile; `.finish` gives
 //! the value the step's `Reply.Ran` holds, raises the step's panic, or
 //! stops the run with a host failure.
 //!
@@ -11,20 +11,19 @@
 //! activities and Cloudflare's steps run apart from their workflow: the
 //! instance starts from the program's initial globals, and the workers it
 //! starts end with it. A cancelled wait leaves the step's thread to run to
-//! its end; its answer finds no receiver. Cost: one thread and one
+//! its end; its answer comes too late. Cost: one thread and one
 //! instance per step; one copy of the frame in, one of the result out.
 
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 
 use hd_engine::{Caller, Val};
-use tokio::sync::oneshot;
 
 use crate::abi::CrossError;
 use crate::codec::{Dec, Wire};
 use crate::host::boundary::with_engine;
 use crate::host::offload::{finished, not_completed};
 use crate::host::{Host, Ret, Stop, bytes};
-use crate::runtime::reactor::Done;
+use crate::runtime::reactor::{Answer, Done};
 
 /// How a step instance ended: the encoded value of its `Reply.Ran`, or
 /// why it has none.
@@ -78,7 +77,6 @@ pub(crate) fn call(
     let frame = framed;
     let mut step_host = host.step_host();
     step_host.step = step.map(|(_, engine)| engine);
-    let (done, ended) = oneshot::channel();
     // A test case's steps under `hd test --durable` start from the case's
     // program (`cli.test.durable`); a durable run's from its module.
     #[cfg(feature = "compiler")]
@@ -101,16 +99,11 @@ pub(crate) fn call(
         }
     };
     let stack = source.stack();
+    let (h, done) = host.reactor.answered(None, |ended: Option<Stepped>| {
+        Done::Step(ended.unwrap_or_else(|| Err(Ended::Failed("ended without an answer".into()))))
+    });
     start(source, stack, step_host, frame, done)
         .map_err(|e| Stop::Internal(format!("a step instance's thread cannot start: {e}")))?;
-    let wait = async move {
-        Done::Step(
-            ended
-                .await
-                .unwrap_or_else(|_| Err(Ended::Failed("ended without an answer".into()))),
-        )
-    };
-    let h = host.reactor.offload(wait).map_err(Stop::Internal)?;
     Ok(Ret::pair(1, h))
 }
 
@@ -150,11 +143,16 @@ fn start(
     stack: usize,
     host: crate::host::StepHost,
     frame: Vec<u8>,
-    done: oneshot::Sender<Stepped>,
+    done: Answer<Stepped>,
 ) -> std::io::Result<()> {
     // The one frame `next` gives; after it, `next` gives `.None`.
     let (frames, port) = mpsc::channel();
-    let (reply, replied) = oneshot::channel();
+    let (out, replied) = mpsc::channel();
+    let wanted = Arc::new(());
+    let reply = Answer::new(&wanted, move |reply: Option<Vec<u8>>| {
+        // ruled out: the instance has ended, so nobody reads what it replied.
+        let _ = reply.map(|reply| out.send(reply));
+    });
     // ruled out: `port` is alive until the thread takes it.
     let _ = frames.send((frame, reply));
     std::thread::Builder::new()
@@ -165,20 +163,17 @@ fn start(
             let mut host = host.host();
             host.workers.port = Some((port, None));
             let stepped = match source.instantiate(host) {
-                Ok(mut inst) => run(&mut inst, replied),
+                Ok(mut inst) => run(&mut inst, &replied),
                 Err(e) => Err(Ended::Failed(format!("cannot start: {e}"))),
             };
-            // ruled out: a caller that stopped waiting drops the answer.
-            let _ = done.send(stepped);
+            drop(wanted);
+            done.give(stepped);
         })
         .map(drop)
 }
 
 /// Runs the step instance `inst` to its end, and what it gave.
-fn run(
-    inst: &mut crate::instance::NativeInstance,
-    mut replied: oneshot::Receiver<Vec<u8>>,
-) -> Stepped {
+fn run(inst: &mut crate::instance::NativeInstance, replied: &mpsc::Receiver<Vec<u8>>) -> Stepped {
     use hd_run::{Instance as _, RunEnd};
     let outcome = match inst.init() {
         RunEnd::Exit(0) => hd_run::drive(inst, usize::MAX),

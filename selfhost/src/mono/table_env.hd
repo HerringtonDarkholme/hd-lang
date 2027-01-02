@@ -281,7 +281,7 @@ impl ProgramEnv for TableEnv:
     fn has_private_field(&self, def: u32) -> bool:
         self.tables.private.contains_key(&def)
 
-    fn host_bridge(&self, key: u32) -> HostBridge?:
+    fn host_bridge(&self, key: u32, handle: bool) -> HostBridge?:
         .None
 
     fn host_boundary(&self, def: u32, handle: bool) -> HostBoundary:

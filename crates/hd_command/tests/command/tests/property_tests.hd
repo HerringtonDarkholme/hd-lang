@@ -5,7 +5,7 @@
 ## cases, discards what `assume` rejects, shrinks a failing input and prints it
 ## with `Debug`, saves the shrunk choice stream and replays it on the next run;
 ## `it_prop_with` takes its generator and `cases`.
-use pkg.{Place, checkout, exits, manifest, native, place, program, std_lines}
+use pkg.{Place, checkout, exits, manifest, place, program, std_lines}
 use pkg.session.engines
 use std.fs.{FsRead, FsWrite, read_text}
 use std.host.Env
@@ -188,7 +188,6 @@ it("reports the failing input when a property hits the time limit"):
 # `std-testing.prop.reproduce`: a property's own `timeout` fails one case, so
 # the failure is replayed and saved as any other.
 it("saves the input of a case that overruns the property's timeout"):
-    native()
     shop := shop!(program!("property_tests/own_timeout.hd"))
     ran := shop.hd!(["test", "--engine", "native"])
     exits(&ran, 1)

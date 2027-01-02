@@ -62,9 +62,11 @@ use std.encoding.{Serialize, Deserialize, Serializer, Deserializer, UnixSeconds,
 use std.meta.Facts
 use std.collections.Heap
 use std.ops.defer
+use std.ready_internal.rings
+use std.rt
+use std.rt.{Alarm, before_idle, host_scope, is_os_memory, since_1970}
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
 use std.rt.{panic_with}
-use std.rt.{Kept, host_scope, kept, running_time, wall_time}
 
 ## A length of time, counted in whole nanoseconds and never negative.
 ##
@@ -2820,14 +2822,16 @@ impl Ord for Due:
 let mut idle_clocks: *mut Timeline? = .None
 
 # The idle hook (std.rt.wait): advances every listed timeline once, and
-# unlinks the timelines that no longer have a live sleep.
-fn advance_clocks() -> void:
+# unlinks the timelines that no longer have a live sleep. Whether it woke any.
+fn clocks_woke() -> bool:
     let mut previous: *mut Timeline? = .None
     let mut at = idle_clocks
+    let woke = false
     while true:
         match at:
-            .None => return
+            .None => return woke
             .Some(timeline) =>
+                woke = woke || timeline.earliest().is_some()
                 next := timeline.next_idle
                 if timeline.advance():
                     previous = .Some(timeline)
@@ -2838,6 +2842,10 @@ fn advance_clocks() -> void:
                         .None => idle_clocks = next
                         .Some(kept) => kept.next_idle = next
                 at = next
+    woke
+
+fn advance_clocks() -> void:
+    _ := clocks_woke()
 
 impl Timeline:
     # The earliest live pending sleep, after dropping the dead entries above it.
@@ -2879,7 +2887,11 @@ impl Timeline:
             timeline.listed = true
             timeline.next_idle = idle_clocks
             idle_clocks = .Some(timeline)
-        idle_hook(advance_clocks)
+        # A native program has more to wait for than its host's calls.
+        if is_os_memory():
+            before_idle(clocks_woke)
+        else:
+            idle_hook(advance_clocks)
         defer(fn() -> void: sleep.live = false)
         while timeline.current < deadline:
             let woken: Suspend[void] = wait_frame(cell)
@@ -2935,6 +2947,29 @@ impl Clock for ManualClock:
             return
         deadline := self.timeline.current + duration
         Timeline::wait!(self.timeline, deadline)
+
+# --- The system's own clock ---
+
+# The compiler puts this provider before the host's in a native program
+# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
+fn os_clock[W < Clock & 'static](wire: W) -> *mut dyn Clock:
+    # The provider outlives this call, which the program's entry makes once.
+    if host_scope("Clock") == "*": box(OsClock {}) else: box(wire)
+
+struct OsClock: pass
+
+impl Clock for OsClock:
+    fn now(&self) -> Timestamp:
+        let (seconds, nanos) = since_1970()
+        Timestamp { seconds, nanos: u32(nanos) }
+
+    fn monotonic(&self) -> Instant:
+        now := rt.monotonic()
+        Instant { seconds: now / 1000000000, nanos: u32(now % 1000000000) }
+
+    fn sleep!(&mut self, duration: Duration) -> void:
+        alarm := Alarm::at(rt.monotonic().saturating_add(duration.nanos))
+        rings!(&alarm)
 
 # Duration writes exact ISO time text; Instant retains whole milliseconds,
 # and Timestamp retains its RFC 3339 text (r-std-time.serde.impls,
@@ -3268,47 +3303,3 @@ tests:
             reason="last nanosecond",
         )
     )
-
-# --- The system's own clocks ---
-
-# How far the host's monotonic clock is ahead of the system's, whose start is another: an
-# `Instant` of one is then one of the other, as a server's handlers read the host's.
-let os_ahead: i64 = 0
-let os_more: u32 = 0
-
-# The compiler puts this provider before the host's in a native program
-# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
-fn os_clock[W < Clock & 'static](wire: W) -> *mut dyn Clock:
-    # The provider outlives this call, which the program's entry makes once.
-    if host_scope("Clock") != "*":
-        return box(wire)
-    let (seconds, nanos) = running_time()
-    there := wire.monotonic()
-    os_ahead = there.seconds - seconds
-    more := i64(there.nanos) - i64(nanos)
-    if more < 0:
-        os_ahead -= 1
-    os_more = u32(if more < 0: more + 1_000_000_000 else: more)
-    box(OsClock { wire: kept(wire) })
-
-# Reads the clocks itself. It sleeps by one of the host's timers, which other tasks run
-# beside.
-struct OsClock[W]:
-    wire: Kept[W]
-
-impl[W < Clock] Clock for OsClock[W]:
-    # Cost: one call of C's, which makes no system call.
-    fn now(&self) -> Timestamp:
-        let (seconds, nanos) = wall_time()
-        Timestamp { seconds, nanos }
-
-    fn monotonic(&self) -> Instant:
-        let (seconds, nanos) = running_time()
-        sum := nanos + os_more
-        if sum < 1_000_000_000:
-            Instant { seconds: seconds + os_ahead, nanos: sum }
-        else:
-            Instant { seconds: seconds + os_ahead + 1, nanos: sum - 1_000_000_000 }
-
-    fn sleep!(&mut self, duration: Duration) -> void:
-        self.wire.as_mut().sleep!(duration)

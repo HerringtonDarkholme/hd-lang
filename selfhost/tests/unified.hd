@@ -1,0 +1,125 @@
+## Whole requests through the compiler in one process (`pkg.unified`), on one
+## thread and on several.
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.sync.Arc
+use std.testing.{assert, assert_equal}
+use pkg.driver.request.{
+    CMD_BUILD_MODULE,
+    CMD_CHECK_PKG,
+    CmdReq,
+    F_APPEND_STD,
+    F_OPTIMIZED,
+    F_RELEASE_PROFILE,
+    PkgWire,
+    REQ_GOAL_ANALYZE,
+    REQ_GOAL_PROGRAM,
+    encode_cmd_req,
+    target_flags,
+}
+use pkg.types.wire.reader
+use pkg.unified.{Asked, Std, run, std_of}
+use pkg.unified.cache.Cache
+use pkg.unified.host.Shared
+use pkg.unified.sources.{SourceSet, load_std_sources, source_file, source_set}
+
+fn std!() -> Arc[Std] $ FsRead:
+    entry := read_text!(Path("../lib/rt_entry.hd")).unwrap()
+    set := load_std_sources!(Path("../lib/std"), entry).unwrap()
+    hash := set.identity.unwrap()
+    Arc::new(std_of(set, hash))
+
+fn files(of: List[(string, string)]) -> Arc[SourceSet]:
+    Arc::new(source_set([for (path, text) in of => source_file(path, text)]))
+
+fn asked(
+    std: &Arc[Std],
+    set: &Arc[SourceSet],
+    builds: bool,
+    threads: usize,
+    cache: &Arc[Cache],
+) -> (List[u8], Arc[Shared]):
+    target := if builds: "native" else: "wasm32"
+    req := CmdReq {
+        mode: if builds: CMD_BUILD_MODULE else: CMD_CHECK_PKG,
+        package: "app",
+        goal_kind: if builds: REQ_GOAL_PROGRAM else: REQ_GOAL_ANALYZE,
+        entry: if builds: "main" else: "",
+        flags: (
+            target_flags(target)
+            | F_APPEND_STD
+            | (if builds: F_OPTIMIZED | F_RELEASE_PROFILE else: 0)
+        ),
+        # As many as the host has.
+        max_workers: 0,
+        packages: [
+            PkgWire {
+                name: "app",
+                identity: "app",
+                entries: if builds: ["main"] else: [],
+                files: [for f in &set.get().files => (f.name(), f.stamp)],
+            }
+        ]
+    }
+    sets := [set.clone(), std.get().set.clone()]
+    run(
+        &Asked {
+            std: std.clone(),
+            sets,
+            target: if builds: 2 else: 0,
+            threads,
+            job: encode_cmd_req(&req),
+        },
+        "test",
+        cache.clone(),
+    )
+
+# Twelve modules, and a main that calls each.
+fn many() -> Arc[SourceSet]:
+    places := [for n in 0..12 => n]
+    uses := places.map(fn(n): "use pkg.m$n.f$n\n").join("")
+    sum := places.map(fn(n): "f$n(3)").join(" + ")
+    body := "pub fn main!() -> void \$ Console:\n    println($sum)\n"
+    let mut of = [("src/main.hd", "$uses\n$body")]
+    for n in places:
+        list := "let xs: List[i32] = [for k in 0..x => k * +$n]"
+        of.push(
+            (
+                "src/m$n.hd",
+                "pub fn f$n(x: i32) -> i32:\n    $list\n    xs.iter().fold(+0, fn(a, b): a + *b)\n",
+            ),
+        )
+    files(of)
+
+it("builds the same module on one thread and on several"):
+    std := std!()
+    set := many()
+    let mut made: List[List[u8]] = []
+    for threads in [1usize, 2, 4, 4, 4]:
+        cache := Arc::new(Cache::in_memory())
+        for warm in [false, true]:
+            let (reply, shared) = asked(&std, &set, true, threads, &cache)
+            assert_equal(shared.get().stopped().map(fn(s): s.what()), .None)
+            let mut r = reader(reply)
+            assert_equal(r.u8(), 1, reason="$threads threads")
+            module := shared.get().root.get().blobs.read(r.u32()).unwrap()
+            assert(module.starts_with(&[0, 0x61, 0x73, 0x6D]))
+            made.push(module)
+            # Modules checked: none the second time.
+            checked := shared.get().work()[10]
+            assert_equal(checked == 0, warm)
+    for module in &made:
+        assert(module == &made[0])
+
+it("reports what is wrong in the same order on any number of threads"):
+    std := std!()
+    set := files([for n in 0..8 => ("src/m$n.hd", "pub fn f$n() -> i32:\n    missing$n\n")])
+    let mut said: List[string] = []
+    for threads in [1usize, 4, 4]:
+        let (reply, shared) = asked(&std, &set, false, threads, &Arc::new(Cache::in_memory()))
+        assert_equal(shared.get().stopped().map(fn(s): s.what()), .None)
+        assert_equal(reply[0], 0)
+        said.push(string::from_utf8_lossy(reply))
+    for n in 0..8:
+        assert(said[0].contains("missing$n"))
+    assert_equal(said[1] == said[0] && said[2] == said[0], true)

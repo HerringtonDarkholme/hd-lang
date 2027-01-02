@@ -47,7 +47,7 @@ use pkg.tables.program.{Asks, Tabled, tabled}
 use pkg.types.wire.{Reader, reader, writer}
 use pkg.wasm_opt.parts.Crew
 
-## The version of the job's form (`hd_driver::link`).
+## The version of the job's form.
 pub let VERSION: u32 = 4
 
 # The bits of its flags word: code outside the module may call any function

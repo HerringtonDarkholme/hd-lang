@@ -481,20 +481,17 @@ Each shape runs at k = 0, n and 4n through `hd check`, `hd fmt --check`
 and, where it builds, `hd build`. Each run is serial (`HD_JOBS=1`) from a
 copy of one warm std cache, with `HD_WORK=FILE`: `hd` then writes the
 totals of its work counters (`crates/hd_base/src/work.rs`) to FILE as
-JSON: the allocator's allocations and bytes, the in-run tables' hashes,
-and what the compiler's stages and its link count (`crates/hd_base/src/work.rs`). A counter's work
+JSON: the instructions that `hd` ran, and what its compiler, its cache and its
+link count. A counter's work
 over k = 0 that grows more than 5x per 4x of the program's bytes is
-superlinear (an indentation nest's bytes grow faster than 4x), with one
-doubling more for allocated bytes, whose buffers round up. For `hd fmt`,
+superlinear (an indentation nest's bytes grow faster than 4x). For `hd fmt`,
 `stage_copied_bytes` alone is judged against the source and the formatted
 files together, since the formatter copies both. Counters
-under 1,000 units at 4n (1 MB for allocated bytes) are not judged. A
+under 1,000 units at 4n are not judged. A
 failing line names the counter and its two counts. The `known` rows in
 `tools/src/metrics_scale.hd` list the counters already filed as issues; such a line
 passes until it turns linear, then fails until its row is removed, and any
-other counter of it still fails. The
-counters do not see work that neither allocates nor hashes, such as a
-linear scan per lookup.
+other counter of it still fails.
 
 Beside the shapes, the check runs programs that hd code writes: a row of
 [`metrics_scale_checks.hd`](../../tools/src/metrics_scale_checks.hd) (run
@@ -512,8 +509,6 @@ the judgement above:
 - `prints`: what the built program prints at the large size.
 - `module_bytes`: the bytes of the module that a build writes, judged as
   one more counter.
-- `hashes` first loses 28,672, which a run pays once when the tables that
-  std filled grow.
 
 A row whose two sizes are equal is a program at a limit of the language or
 of an engine: it runs once, and only what it says and prints is checked.
@@ -526,8 +521,8 @@ that does not parse) is exempt.
 
 `HD_SCALE_SHAPES=A,B` measures only those shapes and programs. To print one package:
 `bash scripts/hd-tools.sh metrics-source scale SHAPE K`. The
-self-test builds `hd` with `--features plant-quadratic`, which hashes
-every pair of source lines while `HD_WORK` is set; a repeated shape then
+self-test builds `hd` with `--features plant-quadratic`, which counts
+an instruction for every pair of source bytes while `HD_WORK` is set; a repeated shape then
 fails.
 
 ## Layout

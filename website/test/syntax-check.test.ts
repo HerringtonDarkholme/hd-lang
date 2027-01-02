@@ -10,7 +10,9 @@ test("missing documentation compiler reports its prerequisite without building i
   const spawn = context.mock.method(childProcess, "execFileSync", () => {
     throw new Error("unexpected implicit compiler build");
   });
-  context.mock.method(fs, "existsSync", () => false);
+  context.mock.method(fs, "readFileSync", () => {
+    throw new Error("ENOENT: no such file");
+  });
   syncBuiltinESMExports();
   context.after(() => {
     context.mock.restoreAll();

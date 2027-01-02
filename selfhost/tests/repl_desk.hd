@@ -1,0 +1,325 @@
+## A REPL's session over the compiler in one process: the jobs that the command
+## gives, from `pkg.command.session`, and what the host is asked.
+use std.console.{Console, ConsoleInput, MemoryConsole, ScriptedInput}
+use std.fs.{FsRead, FsWrite, MemoryFs, read_text}
+use std.host.{Env, ScriptedEnv, ScriptedSys, Sys}
+use std.path.Path
+use std.process.{Process, ScriptedProcess}
+use std.random.{Random, SeededRandom}
+use std.sync.Arc
+use std.testing.{assert, assert_equal}
+use std.time.{Clock, ManualClock, Timestamp}
+use pkg.cache.host.host_locks
+use pkg.cache.locks.Locks
+use pkg.command.compile.ask_wire
+use pkg.command.machine.FakeLauncher
+use pkg.command.session.{Shell, open_session}
+use pkg.deps.machine.Machine
+use pkg.deps.testing.FakeMachine
+use pkg.driver.request.{
+    CMD_IDE_ANALYZE,
+    CmdReq,
+    F_APPEND_STD,
+    F_HAS_QUERY,
+    F_HAS_SESSION,
+    F_SESSION_LINKED,
+    PkgWire,
+    REQ_GOAL_REPL_INPUT,
+    encode_cmd_req,
+}
+use pkg.hash.xxh3.Hash128
+use pkg.host.Launcher
+use pkg.ide.wire.read_reference
+use pkg.lsp.repl.{End, Ran, Session}
+use pkg.lsp.server.Ask
+use pkg.types.wire.{Writer, reader, writer}
+use pkg.unified.{Asked, Std, run, std_of}
+use pkg.unified.blobs.BlobSlice
+use pkg.unified.cache.Cache
+use pkg.unified.host.Shared
+use pkg.unified.images.Image
+use pkg.unified.repl_desk.{ReplDesk, open}
+use pkg.unified.sources.{SourceSet, load_std_sources, source_file, source_set}
+
+fn std!() -> Arc[Std] $ FsRead:
+    entry := read_text!(Path("../lib/rt_entry.hd")).unwrap()
+    set := load_std_sources!(Path("../lib/std"), entry).unwrap()
+    hash := set.identity.unwrap()
+    Arc::new(std_of(set, hash))
+
+fn files(of: List[(string, string)]) -> Arc[SourceSet]:
+    Arc::new(source_set([for (path, text) in of => source_file(path, text)]))
+
+fn bytes(put: fn(&mut Writer) -> void) -> List[u8]:
+    let mut w = writer()
+    put(&mut w)
+    w.bytes
+
+# What the command's compiler is, and the desk behind its launcher.
+struct Bench:
+    std: Arc[Std]
+    cache: Arc[Cache]
+    sets: List[Arc[SourceSet]] = []
+    desk: (*mut ReplDesk)? = .None
+    # What the host was asked: each job, and what it ran.
+    guests: *mut List[List[u8]] = box([])
+
+impl Bench:
+    fn of(std: Arc[Std], sets: List[Arc[SourceSet]]) -> *mut Bench:
+        box(Bench { std, cache: Arc::new(Cache::in_memory()), sets })
+
+    # The host, which runs each input with success.
+    fn host(*mut self) -> *mut FakeLauncher:
+        box(
+            FakeLauncher {
+                compiled: fn(job):
+                    self.guests.push(job.clone())
+                    let mut r = reader(job)
+                    answer := match (r.str(), r.str()):
+                        ("guest", "run") =>
+                            bytes(fn(w):
+                                w.u8(1)
+                                for _ in 0..3:
+                                    w.u32(0)
+                                w.str("")
+                                w.u8(1)
+                                w.str("")
+                                w.raw(&[1u8, 0])
+                            )
+                        ("guest", "clear") => [1u8, 0]
+                        _ => []
+                    .Ok(answer)
+            }
+        )
+
+    fn answer!(*mut self, job: List[u8]) -> Result[List[u8], string]:
+        files := MemoryFs::new()
+        locks := $.with(Launcher=self.host(), FsWrite=files):
+            host_locks()
+        cache := self.cache.clone()
+        compile := fn!(asked: Asked) -> Result[(List[u8], Arc[Shared]), string]:
+            let (reply, shared) = run(&asked, "test", cache.clone())
+            assert_equal(shared.get().stopped().map(fn(s): s.what()), .None)
+            .Ok((reply, shared))
+        let mut r = reader(job)
+        $.with(
+            FsRead=files,
+            FsWrite=files,
+            Locks=locks,
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(4)),
+            Random=SeededRandom::new(1),
+        ):
+            match r.str():
+                "compiler" =>
+                    .Ok(
+                        bytes(fn(w):
+                            w.str("test")
+                            for _ in 0..2:
+                                w.hash(Hash128 { lo: 1, hi: 1 })
+                            w.u8(1)
+                            w.u8(0)
+                        )
+                    )
+                "session" =>
+                    self.desk = .Some(
+                        box(open!(self.host(), self.std.clone(), &self.sets.clone(), 2, &mut r)?),
+                    )
+                    .Ok([])
+                "repl" => self.desk.unwrap().answer!(&mut r, &self.sets.clone(), compile)
+                "serving" =>
+                    assert_equal(r.str(), "repl")
+                    # The program itself stands for its image.
+                    image := fn!(wasm: BlobSlice) -> Result[Image, string]:
+                        .Ok(Image { bytes: wasm.to_list() })
+                    work := self.desk.unwrap().guest!(&mut r, image)?
+                    .Ok([0u8, self.host().compile!(work)?...])
+                kind => .Err("no job $kind")
+
+    # A session outside any package.
+    fn shell!(*mut self) -> *mut Shell:
+        let answer: *mut Result[List[u8], string] = box(.Ok([]))
+        files := MemoryFs::new()
+        launcher := box(
+            FakeLauncher {
+                done: fn!(job): *answer = self.answer!(job),
+                compiled: fn(_job): (*answer).clone()
+            }
+        )
+        let (reports, shell) = $.with(
+            Clock=ManualClock::new(Timestamp::from_unix_milliseconds(4)),
+            Console=MemoryConsole::new(),
+            ConsoleInput=ScriptedInput::new([]),
+            Env=ScriptedEnv::new({}),
+            FsRead=files,
+            FsWrite=files,
+            Launcher=launcher,
+            Machine=FakeMachine::new(),
+            Process=ScriptedProcess::new(),
+            Sys=ScriptedSys::new({ "current_dir": "/w", "os": "linux" }),
+        ):
+            open_session!(.Native, true, "/w").unwrap()
+        assert(reports.is_empty())
+        shell.unwrap()
+
+it("builds each input over those that joined, and has the host run it"):
+    bench := Bench::of(std!(), [])
+    shell := bench.shell!()
+    # The engine, and that the session is a terminal's.
+    assert_equal(
+        &bench.guests[0],
+        &bytes(fn(w):
+            w.str("session")
+            w.raw(&[1u8, 1])
+        )
+    )
+    shell.keep(1, "a := 41")
+    assert_equal(shell.build!(1, &[], true), (true, []))
+    ran := Ran { live: .Some((End.Joined, "")) }
+    assert_equal(shell.run!(.Some(1), .None), .Ok(ran))
+    shell.commit(true)
+
+    # An input that does not build leaves the session as it was.
+    shell.keep(2, "missing")
+    let (made, found) = shell.build!(2, &[], false)
+    assert(!made && found[0].error && found[0].shown.contains("missing"), debug(&found))
+    shell.drop(&[2])
+
+    shell.keep(2, "fn next() -> i32: i32(a) + 1")
+    assert_equal(shell.build!(2, &[], false), (true, []))
+    assert_equal(shell.run!(.Some(2), .Some(2)).is_ok(), true)
+    shell.commit(false)
+    shell.keep(3, "next()")
+    assert_equal(shell.build!(3, &[], false), (true, []))
+    assert_equal(shell.run!(.Some(3), .None).is_ok(), true)
+
+    # Each run has the texts of the inputs that it replays.
+    let mut runs: List[(List[u32], List[(u32, string)])] = []
+    let mut programs: List[List[u8]] = []
+    for job in bench.guests.iter().skip(1):
+        let mut r = reader(job.clone())
+        assert_equal((r.str(), r.str()), ("guest", "run"))
+        live := [for _ in 0..r.count() => r.u32()]
+        runs.push((live, [for _ in 0..r.count() => (r.u32(), r.str())]))
+        assert_equal((r.u8(), r.u32(), r.u32(), r.u32(), r.u32()), (0, 1, 0, 0, 0))
+        program := r.blob()
+        assert(program.starts_with(&[0, 0x61, 0x73, 0x6D]))
+        assert(!programs.contains(&program))
+        programs.push(program)
+    let (one, two) = ((1u32, "a := 41"), (2u32, "fn next() -> i32: i32(a) + 1"))
+    assert_equal(&runs[0], &([1u32], [one]))
+    assert_equal(&runs[1], &([2u32], [one]))
+    assert_equal(&runs[2], &([3u32], [one, two, (3u32, "next()")]))
+
+    assert_equal(shell.clear!(), .Ok(()))
+    # Afresh, the names before are none of the session's.
+    shell.drop(&[1, 2, 3])
+    shell.keep(4, "a")
+    assert_equal(shell.build!(4, &[], true)._0, false)
+
+it("knows where a line's names are declared"):
+    bench := Bench::of(std!(), [])
+    shell := bench.shell!()
+    shell.keep(1, "## Of one.\nfn one() -> i32: 1")
+    assert_equal(shell.build!(1, &[], true), (true, []))
+    shell.commit(true)
+    for (line, text) in [
+        ("one()", "fn one()"),
+        ("println(\"\")", "pub fn println"),
+        ("fn two(): 2", "fn two"),
+    ]:
+        at := if line.starts_with("fn "): 3usize else: 0
+        answer := shell.ask!(2, &[], line, .Refers, at).unwrap()
+        let (of, _) = read_reference(answer).unwrap()
+        source := shell.source!(of.unwrap().declared.unwrap().module)
+        assert(source.unwrap_or("").contains(text), "$line: ${debug(&source)}")
+    assert_equal(shell.source!("no.such"), .None)
+
+it("loads the package again, and tells two libraries' files of one name apart"):
+    sets := [
+        files(
+            [
+                (
+                    "src/lib.hd",
+                    "use dep.red.shade as r\nuse dep.blue.shade as b\npub fn old(): r() + b()",
+                ),
+            ],
+        ),
+        files([("src/lib.hd", "pub fn shade() -> i32: 1"), ("tests/a.hd", "")]),
+        files([("src/lib.hd", "pub fn shade() -> i32: 2")]),
+        files([("src/lib.hd", "pub fn new() -> i32: 3")]),
+    ]
+    bench := Bench::of(std!(), sets)
+    session := bytes(fn(w):
+        w.str("session")
+        w.raw(&[0u8, 0])
+        w.len(3)
+        for n in 0..3u64:
+            w.u64(n)
+    )
+    assert_equal(bench.answer!(session), .Ok([]))
+    # The process of the command runs the inputs of a session on Node.
+    assert(bench.guests.is_empty())
+    job := fn(kind: string, put: fn(&mut Writer) -> void) -> List[u8]:
+        bytes(fn(w):
+            w.str("repl")
+            w.u8(0)
+            w.len(0)
+            w.len(0)
+            w.str(kind)
+            put(w)
+        )
+    asked := fn!(line: string, offset: u32, sets: List[usize]) -> string:
+        typed := source_file("repl#1", line)
+        let mut packages: List[PkgWire] = []
+        for (n, at) in sets.iter().enumerate():
+            own := bench.sets[*at].get().files.iter().filter(fn(f): f.name() == "src/lib.hd")
+            let mut listed = [for f in own => (f.name(), f.stamp)]
+            if n == 0:
+                listed.insert(0, (typed.name(), typed.stamp))
+            name := ["app", "red", "blue"][n]
+            packages.push(
+                PkgWire {
+                    name,
+                    identity: name,
+                    library_only: n > 0,
+                    requires: if n == 0 && sets.len() > 1: [("red", 1), ("blue", 2)] else: [],
+                    files: listed,
+                }
+            )
+        req := CmdReq {
+            mode: CMD_IDE_ANALYZE,
+            package: "app",
+            goal_kind: REQ_GOAL_REPL_INPUT,
+            repl_input: 1,
+            repl_from: .Some(1),
+            repl_text: .Some(line),
+            flags: F_HAS_SESSION | F_SESSION_LINKED | F_HAS_QUERY | F_APPEND_STD,
+            max_workers: 0,
+            packages,
+            check_roots: .Some(["repl#1"]),
+            query: .Some((ask_wire(&Ask.Refers), offset, "repl#1")),
+        }
+        answer := bench.answer!(
+            job("ask", fn(w):
+                w.str("repl#1")
+                w.str(line)
+                w.u8(0)
+                w.blob(&encode_cmd_req(&req))
+            )
+        )
+            .unwrap()
+        let mut r = reader(answer)
+        assert_equal(r.u8(), 1)
+        let (of, _) = read_reference(r.blob()).unwrap()
+        module := of.unwrap().declared.unwrap().module
+        let mut r = reader(bench.answer!(job("source", fn(w): w.str(module))).unwrap())
+        assert_equal(r.u8(), 1)
+        r.str()
+    assert_equal(asked!("use dep.red.shade\nshade()", 18, [0, 1, 2]), "pub fn shade() -> i32: 1")
+    assert_equal(asked!("use dep.blue.shade\nshade()", 19, [0, 1, 2]), "pub fn shade() -> i32: 2")
+    load := job("load", fn(w):
+        w.len(1)
+        w.u64(3)
+    )
+    assert_equal(bench.answer!(load), .Ok([]))
+    assert_equal(asked!("new()", 0, [3]), "pub fn new() -> i32: 3")

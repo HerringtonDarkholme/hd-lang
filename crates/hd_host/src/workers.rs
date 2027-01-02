@@ -2,30 +2,29 @@
 //! `Workers.send!` starts an OS thread with a second instance of the
 //! program's module, which runs `hd.init`, then `hd.worker`
 //! (`std.remote.worker_serve`). Its `WorkerPort.next` takes each frame
-//! from a channel, and `reply` answers the send that frame came from. A
-//! send waits on the `hd-io` runtime, so the program's other operations
-//! go on meanwhile. Cancelling it aborts that wait, which drops its reply's
-//! receiver, and the worker skips a frame whose receiver is gone. Cost:
+//! from a channel, and `reply` answers the send that frame came from, so
+//! the program's other operations go on meanwhile. The worker skips a frame
+//! whose send was cancelled, which wants no answer any more. Cost:
 //! one thread and one instance per run; per send, one copy of the frame
 //! and one of the reply each way.
 
 use std::sync::atomic::{AtomicBool, AtomicU32};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
+use std::time::Duration;
 
 use hd_engine::{Caller, Val};
-use tokio::sync::oneshot;
 
 use crate::abi::{CrossError, HostMethod, Id};
 use crate::codec::{Enc, encode};
-use crate::host::offload::{finished, not_completed, pending};
+use crate::host::offload::{finished, not_completed};
 use crate::host::{Host, HostIo, Ret, bytes};
 use crate::native::Suspension;
-use crate::runtime::reactor::Done;
+use crate::runtime::reactor::{Answer, Done};
 
 /// A frame for the worker, and where its reply goes.
-type Job = (Vec<u8>, oneshot::Sender<Vec<u8>>);
+type Job = (Vec<u8>, Answer<Vec<u8>>);
 /// A worker's frames, and the reply of the one taken.
-pub type Port = (mpsc::Receiver<Job>, Option<oneshot::Sender<Vec<u8>>>);
+pub type Port = (mpsc::Receiver<Job>, Option<Answer<Vec<u8>>>);
 
 impl Spawn {
     /// The engine and module a durable run's step instance starts from.
@@ -71,6 +70,8 @@ pub(crate) struct State {
     /// set once `thread_spawn` starts a native OS thread so host reads/writes
     /// switch to relaxed `AtomicU8` accesses.
     pub(crate) threaded: Arc<AtomicBool>,
+    /// [`crate::RunOptions::ends_with_thread`], which each thread's threads share.
+    pub(crate) ends_with_thread: Option<u8>,
     link: Option<mpsc::Sender<Job>>,
     pub(crate) port: Option<Port>,
 }
@@ -100,35 +101,25 @@ pub(crate) fn call(
         Id::WorkersSend => {
             let frame = frame(caller, params)?;
             let host = caller.data_mut();
-            let (tx, rx) = oneshot::channel();
-            // A worker that ended takes no job: the next one starts.
-            let mut job = (frame, tx);
-            let mut sent = false;
+            let (h, answer) = host.reactor.answered(None, |reply| {
+                Done::Workers(reply.map_or_else(lost, |reply| encode(&Ok::<_, CrossError>(reply))))
+            });
+            // A worker that ended takes no job: the next one starts. With none, the
+            // job's end is the send's.
+            let mut job = (frame, answer);
             for _ in 0..2 {
                 let Some(link) = host.workers.link() else {
                     break;
                 };
                 match link.send(job) {
-                    Ok(()) => {
-                        sent = true;
-                        break;
-                    }
+                    Ok(()) => break,
                     Err(mpsc::SendError(back)) => {
                         job = back;
                         host.workers.link = None;
                     }
                 }
             }
-            if !sent {
-                return Ret::ready(lost());
-            }
-            let reply = async move {
-                Done::Workers(
-                    rx.await
-                        .map_or_else(|_| lost(), |reply| encode(&Ok::<_, CrossError>(reply))),
-                )
-            };
-            pending(host.reactor.offload(reply), |_| lost())
+            Ok(Ret::pair(1, h))
         }
         Id::WorkerPortNext => {
             let next = caller.data_mut().workers.port.as_mut().and_then(take);
@@ -139,8 +130,7 @@ pub(crate) fn call(
             if let Some((_, reply)) = &mut caller.data_mut().workers.port
                 && let Some(to) = reply.take()
             {
-                // ruled out: a parent that stopped waiting drops the reply.
-                let _ = to.send(frame);
+                to.give(frame);
             }
             Ok(Ret::void())
         }
@@ -150,12 +140,11 @@ pub(crate) fn call(
 
 /// The next frame whose send still waits, which `reply` then answers. A
 /// frame whose send was cancelled before the worker took it is dropped
-/// unrun (`std-host.op.cancel`), as tokio's `spawn_blocking` abort drops a
-/// task that has not started; one already taken runs to its end, and its
-/// reply finds no receiver. Cost: one closed check per frame.
+/// unrun (`std-host.op.cancel`); one already taken runs to its end, and its
+/// reply comes too late. Cost: one check per frame.
 #[must_use]
 pub fn take((frames, reply): &mut Port) -> Option<Vec<u8>> {
-    let (frame, to) = frames.iter().find(|(_, to)| !to.is_closed())?;
+    let (frame, to) = frames.iter().find(|(_, to)| to.is_wanted())?;
     *reply = Some(to);
     Some(frame)
 }
@@ -211,7 +200,12 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
 /// `hd.thread(block, 0)`, or `hd.thread(block, 2)` once that stopped, so
 /// the threads that wait for it wake. Whether its instance started; the
 /// caller waits for that. Cost: one thread and one instance per thread.
-pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: usize) -> bool {
+pub(crate) fn start_thread(
+    spawn: &Spawn,
+    heap: hd_engine::SharedMemory,
+    block: usize,
+    ends_with_thread: Option<u8>,
+) -> bool {
     let (tx, rx) = mpsc::channel();
     let child_spawn = spawn.clone();
     let (engine, module, package) = (
@@ -238,6 +232,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
             );
             host.workers.spawn = Some(child_spawn);
             host.workers.heap = Some(heap);
+            host.workers.ends_with_thread = ends_with_thread;
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
@@ -305,23 +300,62 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
                 start.call(store, &[block, hd_engine::Val::I32(stopped)], &mut [])
             };
             if let Err(error) = call(&mut store, 0) {
-                // `module.rt.thread.stop.held`: a thread that stops while it
-                // holds a lock stops every instance, with its report and
-                // the panic status, so no waiter on the lock hangs.
-                if held.is_some_and(|g| g.get(&mut store).i32().is_some_and(|n| n > 0)) {
-                    let host = store.data_mut();
-                    crate::instance::report_stop(host, &error);
-                    // The trapped run's end: it flushes, then waits until
-                    // the output writer has given every accepted byte,
-                    // the report too, to the OS before the process exits.
-                    host.finish_run(true);
-                    std::process::exit(3);
-                }
+                end_with_thread(&mut store, held, &error);
                 // ruled out: a trap here leaves its waiters as they were.
                 let _ = call(&mut store, 2);
             }
         });
     started.is_ok() && rx.recv() == Ok(true)
+}
+
+/// Ends the process, with the report of `error`, if the thread that it stopped is not to
+/// stop alone: one of a run with [`crate::RunOptions::ends_with_thread`], or one that holds
+/// a lock, whose waiters would hang (`module.rt.thread.stop.held`, the panic status).
+fn end_with_thread(
+    store: &mut hd_engine::Store<Host>,
+    held: Option<hd_engine::Global>,
+    error: &hd_engine::Error,
+) {
+    let holds = held.is_some_and(|g| g.get(&mut *store).i32().is_some_and(|n| n > 0));
+    let host = store.data_mut();
+    if let Some(status) = host.workers.ends_with_thread.or(holds.then_some(3)) {
+        crate::instance::report_stop(host, error);
+        // The trapped run's end: it flushes, then waits until the output writer has given
+        // every accepted byte, the report too, to the OS before the process exits.
+        host.finish_run(true);
+        std::process::exit(i32::from(status));
+    }
+}
+
+/// How many threads of a metered program have yet to count what they ran.
+static COUNTING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// One of [`COUNTING`], until its drop.
+struct Counted;
+
+impl Counted {
+    fn new() -> Self {
+        *COUNTING.0.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        Self
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        *COUNTING.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        COUNTING.1.notify_all();
+    }
+}
+
+/// Waits until the threads of a metered program have counted what they ran,
+/// which they do just after the program sees their end. A thread that the
+/// program did not wait for is not worth more than a second.
+pub(crate) fn all_counted() {
+    let counting = COUNTING.0.lock().unwrap_or_else(PoisonError::into_inner);
+    // ruled out: a thread that still runs has no count to give.
+    let _ = COUNTING
+        .1
+        .wait_timeout_while(counting, Duration::from_secs(1), |n| *n > 0);
 }
 
 /// Starts a native-pointer thread of a program (`module.rt.thread.spawn`)
@@ -339,8 +373,10 @@ pub(crate) fn start_native_thread(
     threaded: Arc<AtomicBool>,
     rodata: Option<Arc<hd_engine::MappedRodata>>,
     block: usize,
+    ends_with_thread: Option<u8>,
 ) -> bool {
     let (tx, rx) = mpsc::channel();
+    let counted = spawn.engine.counts().then(Counted::new);
     let child_spawn = spawn.clone();
     let (engine, module, package) = (
         Arc::clone(&spawn.engine),
@@ -356,6 +392,7 @@ pub(crate) fn start_native_thread(
         .stack_size(crate::engine::thread_stack(&spawn.config))
         // cost: one OS thread per program thread_spawn call
         .spawn(move || {
+            let _counted = counted;
             let mut host = Host::new(
                 HostIo::process(),
                 Vec::new(),
@@ -367,6 +404,7 @@ pub(crate) fn start_native_thread(
             host.workers.spawn = Some(child_spawn);
             host.workers.rodata.clone_from(&rodata);
             host.workers.threaded = threaded;
+            host.workers.ends_with_thread = ends_with_thread;
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
@@ -426,16 +464,14 @@ pub(crate) fn start_native_thread(
                 start.call(store, &[block_val, hd_engine::Val::I32(stopped)], &mut [])
             };
             if let Err(error) = call(&mut store, 0) {
-                if held.is_some_and(|g| g.get(&mut store).i32().is_some_and(|n| n > 0)) {
-                    let host = store.data_mut();
-                    crate::instance::report_stop(host, &error);
-                    host.finish_run(true);
-                    std::process::exit(3);
-                }
+                end_with_thread(&mut store, held, &error);
                 let _ = call(&mut store, 2);
                 // The state word is the fifth of the block
                 // (`thread_start` in `selfhost/src/emit/rt/entry.hd`).
                 let _ = hd_engine::os_notify((block + 4 * size_of::<u64>()) as *const AtomicU32);
+            }
+            if engine.counts() {
+                crate::engine::count_fuel(&mut store);
             }
         });
     started.is_ok() && rx.recv() == Ok(true)

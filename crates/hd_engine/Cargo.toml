@@ -6,8 +6,8 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-# `tools/src/publish_crates.hd` stages `qbe/` and `qbe.files` into the package.
-include = ["/src/**", "/build.rs", "/qbe/**", "/qbe.files"]
+# `tools/src/publish_crates.hd` stages `qbe/` and `image.files` into the package.
+include = ["/src/**", "/build.rs", "/qbe/**", "/image.files"]
 description = "hd's own engine for WebAssembly: a module to machine code with QBE, and the runtime that runs it (hd compiler internals, no stable API; install `hd-lang`)"
 
 [lib]
@@ -17,20 +17,25 @@ name = "hd_engine"
 default = ["compiler"]
 compiler = [
     "dep:fxprof-processed-profile",
-    "dep:rayon",
     "dep:serde_json",
-    "dep:sha2",
     "dep:wasmparser",
 ]
 testing = []
+# TLS by rustls, as macOS has it, in place of the system's library, for its test:
+# `cargo test -p hd_native_engine --features tls-rustls --test tls`.
+tls-rustls = ["dep:rustls", "dep:webpki-roots"]
 
 [dependencies]
 fxprof-processed-profile = { version = "0.8.1", optional = true }
 hd_base = { workspace = true }
-rayon = { version = "1", optional = true }
 serde_json = { version = "1", optional = true }
-sha2 = { version = "0.10", default-features = false, optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 wasmparser = { version = "0.261.0", default-features = false, features = ["features", "simd", "std", "validate"], optional = true }
+webpki-roots = { version = "=1.0.9", optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "=1.0.9"
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.190"
@@ -56,6 +61,8 @@ cc = "1"
 [dev-dependencies]
 # The pinned Node.
 hd_testkit = { path = "../hd_testkit" }
+# The other side of `tests/tls.rs`, with the features that hd_host has of it.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tempfile = "=3.27.0"
 wasm-encoder = { version = "0.261.0", default-features = false, features = ["std"] }
 

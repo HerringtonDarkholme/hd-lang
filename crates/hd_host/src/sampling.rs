@@ -1,11 +1,11 @@
 //! Optional guest sampling, using the existing process epoch clock.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::engine::{Module, NativeEngine};
 use crate::host::Host;
-use crate::run::Sample;
 use crate::runtime::epochs;
 
 pub(crate) type Collector = Arc<Mutex<Option<hd_engine::GuestProfiler>>>;
@@ -13,7 +13,7 @@ pub(crate) type Collector = Arc<Mutex<Option<hd_engine::GuestProfiler>>>;
 pub(crate) struct Sampling<'a> {
     pub(crate) profiler: Collector,
     output: tempfile::NamedTempFile,
-    sample: Sample<'a>,
+    path: &'a Path,
 }
 
 impl<'a> Sampling<'a> {
@@ -21,13 +21,12 @@ impl<'a> Sampling<'a> {
         engine: &NativeEngine,
         module: &Module,
         name: &str,
-        sample: Sample<'a>,
+        path: &'a Path,
     ) -> Result<Self, String> {
         // cost: one explicitly requested output; samples visit only this
         // module's live stack, never accumulated runs or cached modules.
         // Publish by replacement: even an output naming the selected native
         // image never truncates bytes while the engine has them mapped.
-        let path = sample.path;
         let parent = path
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
@@ -47,7 +46,7 @@ impl<'a> Sampling<'a> {
         Ok(Self {
             profiler,
             output,
-            sample,
+            path,
         })
     }
 
@@ -66,14 +65,12 @@ impl<'a> Sampling<'a> {
         profiler
             .finish(&mut bytes)
             .map_err(|error| format!("cannot write guest profile: {error:#}"))?;
-        // cost: one pass over the profile's text to name its functions.
-        let bytes = (self.sample.named)(bytes)?;
         std::io::Write::write_all(&mut output, &bytes)
             .map_err(|error| format!("cannot write guest profile: {error}"))?;
         output
-            .persist(self.sample.path)
+            .persist(self.path)
             .map(|_| ())
-            .map_err(|error| format!("profile {}: {error}", self.sample.path.display()))
+            .map_err(|error| format!("profile {}: {error}", self.path.display()))
     }
 }
 

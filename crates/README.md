@@ -1,9 +1,9 @@
 # The hd Compiler
 
-The compiler is written in hd ([`selfhost/`](../selfhost)). The Cargo workspace
-at the repository root runs it: the threads, files and store of a run, the
-`hd` command's process, and the hosts that run a compiled program on V8 through
-Node, or in process on hd's own engine. Rust commands below run from the
+The compiler is written in hd ([`selfhost/`](../selfhost)), and so is the command
+`hd`: one program, with its threads, files and cache. The Cargo workspace at the
+repository root starts it (`hd_command`), and holds the hosts that run a compiled
+program on V8 through Node, or in process on hd's own engine. Rust commands below run from the
 repository root. The toolchain is pinned in
 [`rust-toolchain.toml`](../rust-toolchain.toml).
 
@@ -16,22 +16,14 @@ in each crate's `Cargo.toml`.
 | Crate | Role | Design |
 | --- | --- | --- |
 | `hd_base` | Hashes, hash tables of a fixed order, sorts, and the codec of the wire forms; leaf crate | [Core data structures](../docs/compiler/data-structures.md#3-core-data-structures) |
-| `hd_project` | The source sets that a run reads: in memory, with unsaved text over another set, and std on disk (`deps`) or in a bundle. `selfhost/src/modules` finds the modules and units in them | [Discovery and units](../docs/compiler/resolution.md#47-discovery-module-identity-and-units), [dependencies](../spec/cli/command-line.md#dependencies) |
 | `hd_host_abi` | Host import and ABI descriptions | [Host interface](hd_host/DESIGN.md#17-host-interface-and-embedding) |
-| `hd_cache` | Cache keys, entry framing, memory and disk stores | [Cache](hd_cache/DESIGN.md#5-cache) |
 | `hd_run` | Engine-neutral program loading and run outcomes | [Runtime](hd_host/DESIGN.md#16-runtime), [execution engines](../docs/compiler/engines-and-test-runner.md#18-execution-engines-and-tiers) |
-| `hd_host` | The host of the native engine: its providers, and the runs of programs, tests and stages | [Runtime and host interface](hd_host/DESIGN.md) |
+| `hd_host` | The host of the native engine: its providers, and the runs of programs and tests | [Runtime and host interface](hd_host/DESIGN.md) |
 | `hd_engine` | (the package `hd_native_engine`) hd's own engine for Wasm modules: machine code by the vendored QBE, and the runtime that runs it | [Native Engine](#native-engine) |
-| `hd_driver` | The host of a run, whose steps `selfhost/src/driver` decides: the sources, the bytes and the store (`host`), the threads (`sched`), and the instances of the stages (`selfhost`) | [Pipeline and task graph](../docs/compiler/design-overview.md#1-overview), [resolution](../docs/compiler/resolution.md), [TIR](../docs/compiler/tir.md#41311-the-typed-ir-tir), [optimizer](../docs/compiler/optimizer.md), [Wasm](../docs/compiler/wasm.md#23-linear-memory-layout), [scheduler](../docs/compiler/scheduler.md) |
-| `hd_web` | Playground compile session over an in-memory store | [Playground on Wasm](hd_web/DESIGN.md) |
-| `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_features` | No code: the one set of features every test build asks for | [One Feature Set](#one-feature-set) |
-| `hd_testkit` | Determinism and incremental-test support, and what starts the test suites whose runners are hd (`selfhost/src/cases`, `selfhost/src/testkit`) | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
-| `hd_stages` | The compiler stages written in hd, as the Wasm modules the last release built, and their runner on Node | [Stage0](#stage0) |
-| `hd_stages_code` | No code: the published package that holds two of the stages, as crates.io takes 10 MB at most | [Stage0](#stage0) |
-| `hd_native` | The stages of a build as machine code, which the shipped `hd` runs in place of their modules | [Stages As Machine Code](#stages-as-machine-code) |
-| `hd_stages_native` | The stages' runner on the native engine, in process | [What Runs In hd](#what-runs-in-hd) |
-| `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
+| `hd_testkit` | What the Rust tests share: their builds, which `selfhost/src/suites` makes, Node, test directories and C libraries | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
+| `hd_program` | Where the program `hd` and std are (`HD_STAGES`, `HD_STD`, an installed `hd`, a checkout), and the images of the program | [Stage0](#stage0) |
+| `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, the launcher of the program `hd`, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
 | `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features, and std's sources in `~/.hd` | [Publishing](#publishing) |
 
 ## Build And Run
@@ -59,22 +51,15 @@ it. A package host trait selects Node before startup, unless an explicit
 `--engine` names an engine, or every one has a C provider, which selects
 `native`.
 
-Developer and test builds default to Node, also optimized builds with only the
-feature `native` and debug builds with all features. The cargo feature `native`
-of `hd_command` adds the engine (`--engine native`, `HD_ENGINE=native`). It is
-off by default, since a build of it compiles QBE and the compiler's stages.
-`hd_engine`, `hd_host` and `hd_stages_native` are outside the
-workspace's `default-members`, so plain `cargo build`, `cargo test` and
-`cargo clippy` never compile them.
+Developer and test builds default to Node, also optimized builds without the
+feature `dist` and debug builds with all features. Every `hd` has both engines
+(`--engine native`, `HD_ENGINE=native`), since `hd` itself is an hd program that
+runs on `native` in the process `hd`.
 
 ```sh
-cargo build --bin hd                     # Node only
-cargo build --bin hd --features native   # Node and native
+cargo build --bin hd                     # programs run on Node by default
+cargo build --bin hd --features dist     # and here on native, when optimized
 ```
-
-An `hd` built without the feature refuses the engine when it reads the name,
-with ``this build of hd has no native engine; rebuild with `--features
-native` ``. It never falls back to Node.
 
 Every build that runs is tuned for the engine that runs it
 ([optimization pipelines](../docs/compiler/optimizer.md), §5): `hd run`,
@@ -82,29 +67,24 @@ Every build that runs is tuned for the engine that runs it
 `HD_ENGINE`, else that compiler build's default, so `hd build --engine native`
 writes a module tuned for `native`, which `hd --engine native FILE.wasm` runs.
 Every target's module runs on every engine; a mismatch costs only speed. The
-REPL builds for `native` and `hd_web` for the browser.
+REPL builds for `native`, and the playground's compiler for the browser.
 
 The REPL (`hd` with no arguments on a terminal, `selfhost/src/command/repl.hd`)
-runs on `native` only, so its line editor (`rustyline`) and Ctrl-C handler
-(`ctrlc`) come with the feature too. An `hd` without it says so and exits with
-status 101; piped standard input still runs as a program.
+runs on `native` only.
 
-The tests that need the engine run only with the feature. `hd_driver` has a
-feature `native` of its own for them: the native modes of its conformance test
-(`HD_CONFORMANCE_ENGINE=native` and `native-only`) and the float text
-comparison. In those modes each engine runs a build for its own target, so the
-compare mode builds each program for `V8` and for `Native`; CI runs it, and a
-local run without the variable tests the `V8` target on Node only. The native
-modes of the CLI cases' runner (`hd-tools.sh cli-conformance`) need an `hd`
-built with the feature. Without it those modes are refused and the other tests
-run unchanged.
+The compiler's suites are one hd program, which `hd` builds
+([Tests](#tests)). Its native modes (`HD_CONFORMANCE_ENGINE=native` and
+`native-only`) run what they built on `hd_host`'s engine, in the process that
+`hd_host/src/bin/suite_engine.rs` is. Each engine runs a build for its own
+target, so the compare mode builds each program for `V8` and for `Native`; CI
+runs it, and a local run without the variable tests the `V8` target on Node
+only.
 
 ```sh
-cargo test --workspace --all-features    # everything, as CI runs it
-cargo test --features native             # default members plus the engine
+cargo test --workspace --all-features    # every Rust test, as CI runs them
 cargo test -p hd_native_engine           # each instruction against Node, and traces
-cargo test -p hd_host            # the host alone
-HD_CONFORMANCE_ENGINE=native cargo test --features native -p hd_driver --test conformance
+cargo test -p hd_host                    # the host alone
+HD_CONFORMANCE_ENGINE=native bash scripts/hd-suites.sh conformance
 ```
 
 ### How It Works
@@ -116,23 +96,23 @@ engine runs on x86-64 Linux and Windows, on a CPU with SSE4.2, `popcnt`,
 says so; `hd` without the feature runs there on Node. The build compiles QBE,
 so it needs a C compiler.
 
-1. The compiler stage `qbe` (`selfhost/src/qbe`), written in hd, translates the
-   module to QBE's input: words, which QBE takes without reading any text. The
-   stage runs on the engine itself. `target/stages/qbe.files` has what it
-   answers for its own module, so nothing else is needed to start it.
-   Its machine code goes to a file beside the other stages' images, which the
-   next process maps (`hd_engine::keep_stage`), and a release holds that file.
+1. The program `selfhost/src/native`, written in hd, makes a whole image of a
+   module. It translates each function to QBE's input: words, which QBE takes
+   without reading any text. QBE compiles each by itself, on as many threads as
+   the build has, and the program links the code. The command `hd` has it in its
+   own process. The engine runs it for a module that it gets as Wasm
+   (`hd_engine/src/compile/maker.rs`), after it has checked the module.
    It writes the body of a small function, or of one with a single caller, in
    place of a call (`selfhost/src/qbe/uses.hd`). A stack trace names those
    functions all the same. A module can hold how often each part of its code
    ran (`Config::record`). Then only the calls that ran most are replaced, and
    code that never ran is apart from the rest.
-2. QBE compiles each function by itself, on as many threads as the build has,
-   and `hd_engine/src/compile` checks the module and links the code. A function's
-   words do not say where it is in the module, so a store that keeps its code
-   by their hash has it again after an edit elsewhere
-   (`hd_engine/src/compile/units.rs`,
-   [compile caches](../docs/compiler/engines-and-test-runner.md#182-compile-caches)).
+2. The engine's copy of that program needs machine code too.
+   `target/stages/image.files` has the program and QBE's input for it, so the
+   crate links it with QBE alone (`hd_engine/src/compile/mod.rs`), and nothing
+   else is needed to start. Its image goes to a file beside the other stages'
+   images, which the next process maps (`hd_engine::keep_stage`), and a release
+   holds that file.
 3. The rest of `hd_engine` is what running needs: memories, tables, traps,
    calls both ways, epochs, counts of what ran, stack traces and profiles.
 
@@ -155,10 +135,10 @@ beside the executable. Developer builds use the checkout and build output.
 It enables `dist`, which has the native engine, and is outside `default-members`.
 Every published crate shares `[workspace.package].version`; exact
 `=X.Y.Z` internal dependencies name one compiler source set. Its
-`build.rs` copies the std tree a published hd_driver carries, with that
+`build.rs` copies the std tree a published hd_program carries, with that
 build's manifest, to `$HD_HOME/std/<hash>/` (`~/.hd` by default), through a
 temporary sibling and one rename. `hd` looks there after `HD_STD` and
-`lib/std` beside itself. A checkout's hd_driver passes no tree, so
+`lib/std` beside itself. A checkout's hd_program passes no tree, so
 checkout builds and release archives never write there.
 
 A published hd-lang makes the images of the compiler's own programs as well, in
@@ -169,10 +149,11 @@ published manifest has is in `hd-lang/published.toml`: that dependency, and a
 package that it installs.
 
 `tools/tasks/publish-crates.hd` stages packages under `target/publish/`.
-It copies `lib/std` into hd_driver and the stripped Node host into
-hd_command, because registry packages cannot read sibling directories. It
-copies the stages' profile into hd_native from `target/profile/`, where
-`scripts/hd-profile.sh` writes it, and an upload needs it.
+It copies `lib/std` and the program of stack traces into hd_program and the
+stripped Node host into hd_command, because registry packages cannot read sibling
+directories. crates.io takes 10 MB a package at most, and the program `hd` is
+24 MB compressed, so it writes four crates, `hd_program_1` to `hd_program_4`, that
+each hold a quarter of its module; hd_program's build script joins them.
 It packages every crate, `cargo install`s the hd-lang package against the
 other packages with HOME and HD_HOME inside the run, runs that `hd` without
 Node from an unrelated directory, checks that this first run compiled no
@@ -213,26 +194,23 @@ check keys, so it cannot reuse an unchecked result.
   instead, so a test build compiles the library once, not again in test
   mode: `[lib] test = false`, and a `testing` feature, which the crate's
   dev-dependency on itself turns on, exports what they reach
-  (`hd_driver/src/testing.rs`, and `hd_host/src/internals.rs`, whose
-  crate already has a public `testing` module). Run them with
+  (`hd_host/src/internals.rs`). Run them with
   `cargo test -p <crate> --test unit`.
 - Compiler output is tested with stage cases: a plain `.hd` file under
-  `crates/hd_driver/tests/cases/<topic>/` with its generated output under
-  `tests/baselines/<topic>/`. All are `hd_driver`'s: `tests/syntax/` (tokens,
+  `tests/cases/<topic>/` with its generated output under
+  `tests/baselines/<topic>/`. `tests/syntax/` (tokens,
   tree), `tests/wasm/` (wat) and `tests/` itself (the rest); run them with
-  `cargo test -p hd_driver --test stages`. The runner is hd,
-  [`selfhost/src/cases`](../selfhost/src/cases/mod.hd), which every test
-  build holds: run `scripts/build-stages.sh` after an edit there. It makes
-  every view, from what
-  [`hd_testkit/src/stages.rs`](hd_testkit/src/stages.rs) answers of a build
-  and of a run of its program. The header's directives are in
+  `bash scripts/hd-suites.sh cases`. The runner is hd,
+  [`selfhost/src/cases`](../selfhost/src/cases/mod.hd), and compiles each case
+  in its own process. The header's directives are in
   [`case.hd`](../selfhost/src/cases/case.hd); the views and how to write a
   case are in the
   [compiler-tests skill](../.agents/skills/compiler-tests/SKILL.md).
-- The parser's corpus and cases are under `crates/hd_driver/tests/syntax/`; the
+- The parser's corpus and cases are under `tests/syntax/`; the
   tests that run over them are `selfhost/tests/{lexer,parser,syntax,skim}.hd`.
-  Checker, runtime, incremental, and standard-library tests are under
-  `crates/hd_driver/tests/`.
+  Runtime tests are under `tests/std_rt/`, and the checks of
+  whole compiler runs, such as what an edit makes again, are
+  `selfhost/src/checks` (`bash scripts/hd-suites.sh checks`).
 - The self-hosted compiler's stages are the `selfhost/` hd package (#3384).
   Its own tests are `hd test` in `selfhost/`, which CI runs with the `hd` of
   the commit, so the compiler that it tests has compiled itself.
@@ -242,15 +220,14 @@ check keys, so it cannot reuse an unchecked result.
   indexed case must pass except a row of
   [`KNOWN_FAILURES.tsv`](../KNOWN_FAILURES.tsv) (`path`, `issue`,
   `engine`, `reason`), and a listed case that passes fails too. Both
-  tiers (`hd_driver/tests/conformance.rs`,
-  `../tools/src/conformance/cli_suite.hd`) print their counts. The driver tier's runner is hd
-  (`../selfhost/src/conformance`): the Rust test runs an instance of it per
-  case and does what it asks, a build or a run. The test's module
-  documentation lists the variables that both read.
+  tiers (`bash scripts/hd-suites.sh conformance`, whose runner is
+  `../selfhost/src/conformance`, and `../tools/src/conformance/cli_suite.hd`)
+  print their counts. `../selfhost/src/conformance/settings.hd` lists the
+  variables that the first reads.
   Both build with the linear backend, the default.
-  `HD_CONFORMANCE_CHECKED=1 cargo test -p hd_driver --test
-  conformance` builds every case in checked mode instead, so a leak or a
-  count change on a freed block fails it.
+  `HD_CONFORMANCE_CHECKED=1 bash scripts/hd-suites.sh conformance` builds every
+  case in checked mode instead, so a leak or a count change on a freed block
+  fails it.
 
 From the repository root, `cargo test` runs the default members, which
 leave out `hd_host` and the tests that need it. `cargo test --workspace
@@ -263,33 +240,32 @@ and the generated host ABI files
 `selfhost/src/host_abi/table.hd` changed).
 
 ```sh
-HD_BLESS=1 cargo test -p hd_driver --test stages
+HD_BLESS=1 bash scripts/hd-suites.sh cases
 ```
 
-While you edit, name the cases that you work on, and run the stages in
-process with `native`:
+`scripts/hd-suites.sh` builds the suites with this checkout's `hd`
+(`target/release/hd`, or `HD`), which takes 20 s after an edit of the compiler
+and nothing when none was made. The compiler that the suites test is the one
+they link, so no stage is rebuilt for them. While you edit, name the cases that
+you work on:
 
 ```sh
 HD_STAGE_ONLY=own/,iteration/heap-pop-descends-to-leaf.hd \
-  cargo test -p hd_driver --features native --test stages
+  bash scripts/hd-suites.sh cases
 HD_CONFORMANCE_ONLY=lang/references/matching-through-a-reference/ \
-  cargo test -p hd_driver --features native --test conformance \
-  specification_conformance_passes_except_known_failures -- --exact
+  bash scripts/hd-suites.sh conformance --exact \
+  specification_conformance_passes_except_known_failures
 ```
 
 `HD_STAGE_ONLY` runs only the stage cases whose path in a suite's folder
 (`tests/cases/` for the first suite) starts with one of its comma-separated
-prefixes, and no other test of the file. It checks and blesses only those
+prefixes, and no other test of the command. It checks and blesses only those
 cases' baselines, and fails when no suite has such a case.
 `HD_CONFORMANCE_ONLY` takes the cases whose path or rule contains a part.
 
-Such a run keeps the parts that it compiled in `target/tests-kept`, so the next
-one starts with std checked. It finds a part only under the same compiler
-(every crate's sources and the driver, front, optimizer and code stages), the
-same std and the same engine sources, so an edit of any of these compiles std
-again. It links and runs each case again. A run of all cases, one with
-`HD_CONFORMANCE_DETERMINISM` and one with `CI` set start from nothing and keep
-nothing. To start from nothing yourself, set `CI=true` or delete the folder.
+`HD_TEST_JOBS` is how many processes compile beside each other, one per core by
+default. Each keeps the parts of std that it compiled for its later cases, in
+memory, and every run starts from nothing.
 
 A checked run also audits dynamic retain/release pairs. Set
 `HD_COUNT_AUDIT_REPORT` to a JSONL file while running explicitly selected
@@ -299,16 +275,16 @@ Node host writes them, which conformance runs on. For example:
 
 ```sh
 mkdir -p target/count-audit
-HD_CACHE=target/count-audit/cache HD_COUNT_AUDIT_REPORT=target/count-audit/cases.jsonl \
+HD_COUNT_AUDIT_REPORT=target/count-audit/cases.jsonl HD_CONFORMANCE_CHECKED=1 \
 HD_CONFORMANCE_ONLY=lang/references/matching-through-a-reference/projected-view-binding-keeps-owner.hd \
-HD_CONFORMANCE_CHECKED=1 cargo test -q -p hd_driver \
-  --test conformance specification_conformance_passes_except_known_failures -- --exact
-HD_CACHE=target/count-audit/cache cargo run -q -p hd_driver \
-  --example count_audit -- bench/programs/structure-walk/main.hd > target/count-audit/benches.jsonl
+  bash scripts/hd-suites.sh conformance --exact \
+  specification_conformance_passes_except_known_failures
+bash scripts/hd-suites.sh count-audit bench/programs/structure-walk/main.hd \
+  > target/count-audit/benches.jsonl
 bash scripts/hd-tools.sh count-audit target/count-audit/cases.jsonl target/count-audit/benches.jsonl
 ```
 
-The example accepts individual program paths; with no arguments it runs every
+`count-audit` accepts individual program paths; with no arguments it runs every
 study and runtime benchmark, for CI's complete audit. Local checks stay focused.
 The detector ends an object's pending pairs on a count-word read, a view read,
 heap/global publication or free. Raw memory stores conservatively treat any
@@ -342,112 +318,58 @@ Before the first cargo command in a checkout, and after an edit of a listed
 source or of `lib/std`, run:
 
 ```sh
-bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website's too
+bash scripts/build-stages.sh
 ```
 
-- [`selfhost/STAGES`](../selfhost/STAGES) lists the stages and their sources.
-  To add one, add its line and register it in `hd_stages::Program`.
+- [`selfhost/STAGES`](../selfhost/STAGES) lists the programs (stages) and their sources.
 - The `std` line names no stage: that release also lexes `lib/std`, and writes
   std's manifest and the browser's bundle (`target/stages/std.files`), which
-  `hd_driver`'s build script only checks and copies.
+  `hd_program`'s build script and `tools/src/web_build.hd` only check and copy.
 - [`selfhost/STAGE0`](../selfhost/STAGE0) pins the release by the SHA-256 of
   its archives. `scripts/stage0.sh` downloads it once, keeps it in
   `target/stage0/` and prints the path of its `hd`. With no network, set
   `HD_STAGE0_ARCHIVE` to the archive's path; the script's header has the rest.
-- `hd` and tests load the modules from files via `hd_stages::StageDir`
+- `hd` and tests load the modules from files via `hd_program::Programs`
   (`HD_STAGES`, a release's `stages/` in the `lib/` beside its binary, `$HD_HOME/stages/<hash>/`
   for `cargo install`, or `target/stages/` in a checkout), verified against
-  `hd-stages.manifest`. Only `hd_web` (`feature = "page"`) embeds its packed
-  `page.wasm`. The published crates `hd_stages` and `hd_stages_code` hold those
-  that `hd` runs (`tools/src/publish_crates.hd`). Run
+  `hd-stages.manifest`. Run
   `bash scripts/build-stages.sh --check` (also run by `.githooks/pre-commit`)
   to fail when any stage is missing or older than its sources.
+- `hd_native` is the program `hd` with the compiler in itself, for the
+  system's memory, where that release cannot run a compiler on threads. So it
+  builds `selfhost/src/bin/bootstrap.hd`, this commit's compiler on one thread
+  (`selfhost/src/unified/alone.hd`), and that compiles the program: 3 minutes and
+  6 GB. Go's toolchain1 builds its toolchain2 so. Its module is the same for every
+  machine, and the same bytes as the program makes of itself on any number of threads.
+- After an edit of the compiler or of std, the `hd` that cargo built before it
+  (`target/release/hd`, or else `target/debug/hd`) builds the bootstrap program instead,
+  on all threads: 54 seconds on four cores, or 100 the first time after cargo built that
+  `hd`, and the same bytes. The script keeps what
+  that `hd` runs in `target/stages/given/` (72 MB at most, shared with `target/stages/`
+  until the next build). `HD_STAGES_HD=PATH` names another `hd`. CI, a checkout without
+  one, and `HD_STAGES_HD= bash scripts/build-stages.sh`, where the variable is empty,
+  take stage0. Run that last one before you hand over a change of the compiler.
 - The code in `selfhost/` and `tools/` must compile with that `hd`: it uses a
   new feature only after a release has it and the pin has moved. CI builds
   every stage with it on each push.
 
 ## What Runs In hd
 
-The lexer, the parser, the skims, the resolver, the emitter, the optimizer of
-Wasm and the linker are written in hd alone (`selfhost/src/`), and every `hd`
-runs their stages from files (`hd_stages::StageDir`): the front stage
-([docs/compiler/resolution.md §4.13](../docs/compiler/resolution.md#413-the-stage-frame)),
-the optimizer stage and the code stage. To try an edit of one, run
+The whole compiler is hd (`selfhost/src/`): every `hd` runs the one program
+`hd_native` from a file (`hd_program::Programs`), which has the command, the
+compiler, its cache and its threads (`selfhost/src/unified`). To try an edit, run
 `scripts/build-stages.sh`: no Rust crate needs rebuilding.
 
-- **Nothing stands in for a stage.** What it fails on is an internal error
-  that names the stage and the file or the unit.
-- **Without `--features native`** the stages run in one Node process, which
-  starts with the first file to parse (`hd_stages/src/node/stages.rs`,
-  `host/stage-node.ts`). Build their modules with `--engine node`: V8 lacks
-  the wide arithmetic that a module for `native` may use.
-- **The ownership passes**, the bounds proofs and selects over an owned body,
-  its verifier and the SIMD legalization run in the optimizer stage
-  (`selfhost/src/program/job.hd`) in every build, native and web. The Rust
-  they replaced is gone, so they have no feature.
-- **The driver's tests with `--features native`**, as CI runs them, have the
-  front, optimizer and code stages as machine code in process
-  (`hd_driver::selfhost::embedded`), as `hd` does. Without the feature they
-  run on Node, which takes a tenth longer for the stage cases and 1.6 times as
-  long for a conformance sample (4 cores). The images are in
-  `target/stages/native`, with the machine code of each function. So the first
-  run after an edit of one function takes 3 s more, and the first of all 13 s
-  more.
+The compiler's package calls C functions and uses `std.rt`
+(`module.rt.own-compiler`), which `hd` takes from it alone and only with
+`HD_BOOTSTRAP=1` in the environment: `cd selfhost && HD_BOOTSTRAP=1 hd check`.
+`scripts/build-stages.sh` and CI set it. Its results have keys of their own in
+the cache.
 
-## Stages As Machine Code
-
-A shipped `hd`, and one that `cargo install` builds, runs the stages of a
-build as machine code that `rustc` made (`hd_native`): the front, optimizer and
-code stages, and those of packages and of host bindings. Their modules are the ones that other builds run, so there is
-one source and one compiler. The profiles `dev` and `release` do not make it
-(the workspace's `Cargo.toml`), so no daily build or test waits for it.
-`cargo test -p hd_native --profile dist` tests it, and so does CI: its Linux
-build turns it on (`.github/cargo-tests.toml`), where it saves about a quarter
-of a conformance run's processor time. The stages on `hd_engine` are tested by
-the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
-
-- **The build.** `hd_native`'s build script writes each module as Rust
-  (`codegen/translate.rs`), as library crates of about 800 KB of Wasm each, and
-  compiles them with cargo's own `rustc` (`codegen/compile.rs`). It needs no
-  tool beside `rustc`, so `cargo install hd-lang` has it too.
-- **The rules of Wasm hold.** A trap ends the instance with the stage's
-  message, by a jump past its frames (`run` in `codegen/rt.rs`), so they need no
-  unwind tables. Arithmetic wraps, and an address reaches only the instance's own
-  reservation, as on `hd_engine`. `crates/hd_native/tests/instructions.rs` runs each instruction
-  that the translator knows, on Node too, and compares the results; the
-  translator refuses a module with any other.
-- **An instance** waits on a stack of its own (`src/instance.rs`), a
-  fiber of the crate `wasmtime-internal-fiber`. Its memory comes from the
-  system in steps of 2 MB, and Linux backs each step that the heap
-  grows by with a huge page. An instance that ends leaves its memory and stack
-  to the next one, up to a cap, and that one clears only what it must find
-  empty (`Kept`). An access outside those steps, or a full stack,
-  ends `hd` with an internal error that names the stage (`src/fault.rs`).
-- **A release has a profile** (`scripts/hd-profile.sh`): `rustc` lays `hd` out
-  by how often each branch ran while it checked and built `selfhost`. The cost
-  of these stages is spread over thousands of small functions, which is where a
-  profile helps: a check takes a fifth less time. A published `hd_native`
-  holds the part of it that is the stages', and its build script gives it to
-  `rustc`, so `cargo install` has it too. A `rustc` that cannot read it builds
-  without it.
-- **A release copies less code** than LLVM does by itself with a profile. The
-  flags and their reasons are in `scripts/hd-profile.sh --flags`. `cargo
-  install` takes none of them, as no published crate can set them.
-- **CI's Linux tests have one too**, of an earlier commit. Twice a day, the job
-  Stages' profile on `main` counts the branches of the stages alone
-  (`scripts/hd-profile.sh --stages`) and keeps the result in the repository's
-  cache, and each Build takes the newest. Samples of the conformance suite
-  take 9% less processor time with it, and 7% less once it is ten hours old.
-  `rustc` finds a function in it by its symbol, so a symbol is the function's
-  name in the source and a hash of its control flow (`codegen/names.rs`), and
-  an edit elsewhere leaves it alone. To try one locally, run that command and
-  copy `target/profile/stages.profdata` to a folder `profile` of
-  `crates/hd_native`.
-- **A work report** (`HD_WORK`) counts the instructions of the modules, so it
-  runs them on `hd_engine`. So does every other stage, such as the formatter: it is
-  small, and its command compiles it once.
-
-So the first check of a small program by a new `hd` has no module to compile.
+The Rust that is left starts that program and gives it what std has no name for
+(`crates/hd_command/DESIGN.md`), runs programs (`hd_engine`, `hd_host`, `host/`), and
+words its own errors. `hd_testkit` runs the three small programs that only tests
+need, those of `host_abi`, `abi_model` and `durable`.
 
 ## Pre-Commit Hook
 
@@ -493,7 +415,7 @@ implementations in their required home. The directive requires only the
 ### Measured conformance shards (#3130)
 
 CI keeps two shards and every selected case. Their checked-in assignments are
-`hd_driver/tests/data/conformance-shards.tsv`, generated from the complete
+`tests/data/conformance-shards.tsv`, generated from the complete
 Compare logs of green run 52964081893. The runtime cases and the others are
 assigned independently, and so is each path-hash quarter of them: a mode builds
 one quarter twice and audits it, which takes several times as long. Within one

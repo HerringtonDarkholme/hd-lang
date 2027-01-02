@@ -2,7 +2,7 @@
 //! File-backed streams use OS append descriptors, like Rust's file-backed Stdio.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::path::PathBuf;
 use std::process::Stdio;
 
@@ -36,17 +36,6 @@ impl Destination {
             Self::Null => Stdio::null(),
             Self::Append(path) => Stdio::from(append(path)?),
             Self::File(file) => Stdio::from(file.try_clone()?),
-        })
-    }
-
-    /// The same destination for a child whose guest runs in this process.
-    pub fn writer(&self, error: bool) -> io::Result<Box<dyn Write + Send>> {
-        Ok(match self {
-            Self::Inherit if error => Box::new(io::stderr()),
-            Self::Inherit => Box::new(io::stdout()),
-            Self::Null => Box::new(io::sink()),
-            Self::Append(path) => Box::new(append(path)?),
-            Self::File(file) => Box::new(file.try_clone()?),
         })
     }
 }

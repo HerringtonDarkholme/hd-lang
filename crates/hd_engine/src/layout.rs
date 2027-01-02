@@ -52,8 +52,6 @@ pub const FILL: i64 = STORE + 72;
 pub const RESULTS: i64 = STORE + 1024;
 /// The bytes for them: Wasm allows a function 1,000.
 pub const RESULTS_SIZE: i64 = 16 << 10;
-/// The end of the store's part.
-const STORE_END: i64 = RESULTS + RESULTS_SIZE;
 
 /// What code asks of the engine by the way it calls a host function: the
 /// number is `REQUEST` and the discriminant. Each argument and the result
@@ -174,9 +172,13 @@ pub fn is_beside(end: i64) -> bool {
     end <= BESIDE_END || end >= BESIDE_CONTEXT
 }
 
-/// Where a store's first instance ends if its part is too large for the room
-/// above the store's.
-const LARGE_END: i64 = STORE;
+/// Whether this process gave out `end`, which [`is_beside`].
+pub fn is_given(end: i64) -> bool {
+    let (heap, context) = (&NEXT, &NEXT_CONTEXT);
+    end <= BESIDE_END && end > heap.load(Ordering::Relaxed)
+        || end >= BESIDE_CONTEXT && end < context.load(Ordering::Relaxed)
+}
+
 /// The first place of the modules beside a first one, which has room for 32
 /// million functions that it calls by number.
 const BESIDE_END: i64 = -(256 << 20);
@@ -193,30 +195,16 @@ pub const CONTEXT: i64 = 2 << 30;
 /// As [`NEXT`], in a `VmCtx`, whose parts go up.
 static NEXT_CONTEXT: AtomicI64 = AtomicI64::new(BESIDE_CONTEXT);
 
-/// Where a module's part of the heap ends, or where its part of a `VmCtx`
-/// starts if it shares another's, and 0 if it has one of its own.
-pub fn end(meta: &Meta) -> Option<i64> {
+/// The next place of a module with so many globals, memories, tables and imported
+/// functions, `places`, that shares another's memory: [`end`] of it. `native_mem`
+/// says that it has the system's memory.
+pub fn beside(native_mem: bool, places: usize) -> Option<i64> {
     // At most 16 bytes for each place.
-    let places =
-        meta.globals.len() + meta.memories.len() + meta.tables.len() + meta.imported_funcs as usize;
-    let size = 16 * i64::try_from(places + 2).ok()?;
-    if meta.native_mem {
-        if !meta.is_beside() {
-            return Some(0);
-        }
+    let size = i64::try_from(places).ok()?.checked_add(2)?;
+    let size = size.checked_mul(16).filter(|&size| size < CONTEXT)?;
+    if native_mem {
         let start = NEXT_CONTEXT.fetch_add(size, Ordering::Relaxed);
         return (start + size <= CONTEXT).then_some(start);
-    }
-    if !meta.is_beside() {
-        let (end, first) = if -size >= STORE_END {
-            (0, STORE)
-        } else {
-            (LARGE_END, LARGE_END - size)
-        };
-        // The table that only typed code calls through is below both parts, from
-        // a multiple of 4096 on.
-        let typed = TYPED_ENTRY * i64::from(meta.typed.unwrap_or(0)) + 4096;
-        return (first - typed > BESIDE_END).then_some(end);
     }
     let end = NEXT.fetch_sub(size, Ordering::Relaxed);
     // The heap's guard must stay large enough to be one.

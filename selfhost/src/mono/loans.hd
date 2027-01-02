@@ -33,6 +33,9 @@ pub trait Shapes:
     fn reference(&self, ty: u32) -> Reference?
     ## `ty` without its newtypes.
     fn strip(&self, ty: u32) -> u32
+    ## Whether tasks share the values of the type as they share a host handle.
+    fn is_handle(&self, _ty: u32) -> bool:
+        false
     ## The type of field `k` of a tuple or a struct, and that of a variant's.
     fn field(&self, ty: u32, k: u32) -> u32?
     fn payload(&self, ty: u32, variant: u32, k: u32) -> u32?
@@ -359,6 +362,9 @@ impl ProgramCx for Program:
             for (i, from) in &self.link(row).conversions:
                 let .Some(.VTable(root)) = calls.get(&i).copied() else:
                     continue
+                object := self.shapes.reference(from).map(fn(r): r.target).unwrap_or(from)
+                if self.shapes.is_handle(object):
+                    continue
                 let mut traits: List[u32] = []
                 let mut open = [root]
                 while true:
@@ -516,8 +522,15 @@ tests:
             assert_equal(got, met)
 
     it("a `*dyn` receiver meets the types converted to its trait or a subtrait"):
-        for (converted, kept) in [(true, true), (false, false)]:
+        # But none that tasks share as they do a host handle.
+        for (converted, handle, kept) in [
+            (true, false, true),
+            (true, true, false),
+            (false, false, false),
+        ]:
             let mut c = case()
+            if handle:
+                c.declared.handles = [c.types.cell]
             table := fn(trait_: u32, parents: List[u32]) -> VTable:
                 VTable {
                     trait_,

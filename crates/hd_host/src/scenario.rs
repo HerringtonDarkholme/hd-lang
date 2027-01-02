@@ -78,11 +78,9 @@ fn drive(
     use hd_run::{LoadError, StartError};
 
     let engine = NativeEngine::new_with_profile(config, profile)?;
-    let module = engine
-        .load(wasm, &hd_cache::MemoryStore::default())
-        .map_err(|e| match e {
-            LoadError::NotHd(m) | LoadError::Engine(m) => m,
-        })?;
+    let module = engine.load(wasm).map_err(|e| match e {
+        LoadError::NotHd(m) | LoadError::Engine(m) => m,
+    })?;
     let io = crate::HostIo {
         out: Box::new(out.clone()),
         err: Box::new(err.clone()),

@@ -235,6 +235,10 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
             if !f.dead:
                 f.label(b.labels[k], f.ran)
         end := if k + 1 < code.blocks.len(): usize(code.blocks[k + 1]) else: code.op.len()
+        # What of a block runs is all of it, but for what follows a trap.
+        if f.env.counts && !f.dead:
+            f.passed += i64(end - usize(code.blocks[k]))
+            f.count()
         for i in usize(code.blocks[k])..end:
             # Nothing reads what code gives that never runs.
             let at: Arg? = if f.dead || wide: .None else: b.placed(&mut *f, i)

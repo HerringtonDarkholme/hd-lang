@@ -52,36 +52,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/hd-tools.sh release-workflow gate
 
-  # One profile for all four targets (scripts/hd-profile.sh).
-  profile:
-    needs: gate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    env:
-      CARGO_BUILD_JOBS: 2
-      HD_JOBS: 2
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.gate.outputs.sha }}
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
-      - name: Run an hd that counts its branches
-        shell: bash
-        run: |
-          bash scripts/build-stages.sh
-          bash scripts/hd-profile.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: hd-profile
-          path: target/profile/*.profdata
-          if-no-files-found: error
-          retention-days: 7
-
   build:
-    needs: [gate, profile]
+    needs: gate
     strategy:
       fail-fast: false
       matrix:
@@ -115,21 +87,14 @@ jobs:
           # A release is rare, so its 1.4 GB of build caches only pushed
           # main's entries out of the 10 GB limit (#2437).
           save-if: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: hd-profile
-          path: target/profile
       - name: Build the shipped binary
         env:
           TARGET: ${{ matrix.target }}
-          RUSTFLAGS: -Cprofile-use=${{ github.workspace }}/target/profile/hd.profdata
         shell: bash
         run: |
           mkdir -p target
           bash scripts/build-stages.sh
-          # shellcheck disable=SC2046 # flags are words
-          cargo rustc -j 2 --locked --profile dist -p hd_command --features dist --bin hd --target "$TARGET" --message-format=json-render-diagnostics \
-            -- $(bash scripts/hd-profile.sh --flags "$TARGET") > target/hd-release-build.jsonl
+          cargo build -j 2 --locked --profile dist -p hd_command --features dist --bin hd --target "$TARGET" --message-format=json-render-diagnostics > target/hd-release-build.jsonl
           cargo build -j 2 --locked --profile runtime -p hd_host --no-default-features --features runtime-bin --bin hd-runtime-min --bin hd-runtime-min-offline --target "$TARGET"
           bash scripts/static-runtime.sh
           node scripts/bootstrap-tools-std.ts target/hd-release-build.jsonl
@@ -183,7 +148,7 @@ jobs:
         run: bash scripts/hd-tools.sh release-workflow publish
 
   registry:
-    needs: [gate, profile, publish]
+    needs: [gate, publish]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -207,12 +172,6 @@ jobs:
         run: |
           stage0="$(bash scripts/stage0.sh)"
           echo "$(dirname "$stage0")" >> "$GITHUB_PATH"
-      # What `cargo install` lays the stages' code out by.
-      - uses: actions/download-artifact@v8
-        if: env.CARGO_REGISTRY_TOKEN != ''
-        with:
-          name: hd-profile
-          path: target/profile
       # --publish packages, installs and checks every crate before any upload.
       - name: Verify and publish packages, skipping existing versions
         if: env.CARGO_REGISTRY_TOKEN != ''

@@ -1,6 +1,6 @@
 ## The build as the program collection asks: a live [`ProgramEnv`] and
 ## [`Planner`] over the driver's answers
-## (`crates/hd_driver/src/opt_answers.rs` gives them).
+## (`pkg.program.back_host`).
 ##
 ## Each distinct question is asked once. A declaration's record says all
 ## that collection reads of it, so a body's callees take one question, asked
@@ -927,10 +927,10 @@ impl ProgramEnv for Asked:
                 fields.any(fn(f): !f.public)
             _ => false
 
-    fn host_bridge(&self, key: u32) -> HostBridge?:
+    fn host_bridge(&self, key: u32, handle: bool) -> HostBridge?:
         let mut pool = self.build.pool
         let mut paths = self.build.paths
-        bridge(&mut *pool, &mut *paths, key, self.build.settings.os_memory)
+        bridge(&mut *pool, &mut *paths, key, !handle && self.build.settings.os_memory)
 
     fn host_boundary(&self, def: u32, handle: bool) -> HostBoundary:
         path := dotted(self.build.paths, def)

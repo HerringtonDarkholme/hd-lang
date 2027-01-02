@@ -35,7 +35,7 @@ Touched: `iface`, `parse`, `check` and `graph` entries. Dependency
 bodies are never parsed: interfaces come from syntax alone.
 
 A warm run reads only the source files that changed (§5.5 of
-crates/hd_cache/DESIGN.md). A warm run with no change replays its kept
+docs/compiler/cache.md). A warm run with no change replays its kept
 report instead: the key is `disk::Program::key`, all that the program is
 made of, with the scope, the FILE, the flags of `hd lint` and the program `hd`;
 one lookup, no doc-test skim, source-allow parse, rendered docs or build. A report holding an internal or command-line error is not
@@ -206,23 +206,24 @@ images in its build script and keeps them (and `hd-stages.manifest`, with no
 (`crates/hd-lang/build.rs`).
 rustc and Go ship a compiler that is ready to run too; hd keeps the images
 beside the program, not in it, since a mapped file costs a run only the pages
-that it touches. The five stages that `hd_native` holds as code of `hd` itself
-have no image. The images of the others are 13 MB.
+that it touches.  The image of the program `hd`, which has the compiler in itself,
+is 47 MB, and those of the others are 2.3 MB.
 
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
-hd are one program, `selfhost/src/bin/hd.hd`, a module per command in
-`selfhost/src/command`. `hd` starts it as `hd run` starts a program, on
-`native` in this process, or on Node where a build has no native engine. Its files,
+hd are one program, a module per command in `selfhost/src/command`, and `hd`
+starts it as `hd run` starts a program, on `native` in this process, on every
+build. That is `selfhost/src/bin/hd_native.hd`, which has the compiler in itself
+and keeps its heap in the system's memory (`hd_program::HD`). Its module holds
+it in the low-level IR, and the engine's code of it is an image like a stage's.
+It counts its work for `HD_WORK` (`pkg.unified.trace`), and then its image counts
+the instructions that it runs. Its files,
 processes, clock and terminal are std's traits. What std has no name for is the
 one host trait `host.Launcher`: this toolchain's version, lock files that an
-`hd` of another version sees too, and, until the compiler is one program with
-them, its compiles. The program loads every package itself and hands it to the
+`hd` of another version sees too, and the runs of programs. The program loads every package itself and hands it to the
 compiler, which asks the disk for the listed files alone; a job may ask the
 program something while it runs (`asked.rs`). The
 launcher answers it and decides nothing. A wait for a lock takes a thread, so it
-stops one task of the program alone. Node has no file locks, so there `hd --launcher` holds them, a process
-that answers `host/launcher.ts` one JSON line a call and gives every lock back
-when the program ends. Go's `go` command and Zig's `zig` are one program in
+stops one task of the program alone. Go's `go` command and Zig's `zig` are one program in
 their own language too, but need no launcher, since they compile to native
 code; this one goes when `hd` does (piece 21 of #3384).
 
@@ -376,9 +377,10 @@ terminal REPL runs on `native`; a scripted session (`hd --repl FILE`)
 takes `--engine` and also runs on Node (`cli.repl.script.engine`). Its
 rules are `selfhost/src/lsp/repl.hd`, which says what to read, build and run
 next. `repl.rs` holds the session, on a thread of its own, and `prompt.rs` the
-terminal's line editor. On a build that runs programs on Node the program that
-an input runs has the standard streams of `hd` through that program, since
-those of `hd --launcher` carry its answers.
+terminal's line editor. Where `hd` compiles in its own process
+(`src/bin/hd_native.hd`) `selfhost/src/unified/repl_desk.hd` has the sources,
+the builds and what each leaves, and `repl.rs` runs what the job `guest` hands
+it.
 
 1. In package mode the session acts as code inside `src/lib.hd`
    ([`cli.repl.package.lib`](../../spec/cli/command-line.md#r-cli.repl.package.lib)):
@@ -415,9 +417,9 @@ those of `hd --launcher` carry its answers.
 ### 7.9 The Playground
 
 ```text
- page (main thread)          compiler worker (hd_web.wasm)    run worker (JS host)
+ page (main thread)          compiler worker (page_stage.hd)  run worker (JS host)
  ──────────────────          ─────────────────────────────    ────────────────────
- editor ─ "check" / "run" ─► Session::compile: one serial driver run
+ editor ─ "check" / "run" ─► one run of the compiler, on one thread
                              ◄── diagnostics JSON, built Wasm
  "run" ──────────────────────────────────────────────────────► instantiate on V8
                                                                 with host/web.ts
@@ -426,15 +428,15 @@ those of `hd --launcher` carry its answers.
                                                                 worker only
 ```
 
-1. The compiler worker loads `hd_web`'s Wasm and the separate std bundle
-   in parallel, then initializes std once (crates/hd_web/DESIGN.md).
-2. Each request sends every file; the session keeps its `MemoryStore`, so
-   unchanged entries are reused.
+1. The compiler worker loads the compiler's Wasm and the separate std bundle
+   in parallel, then initializes std once (website/playground/DESIGN.md).
+2. Each request sends every file; the compiler keeps its entries in memory, so
+   unchanged ones are reused.
 3. "Run" hands the built Wasm bytes to a separate program worker, which
    instantiates them with the JS host. Stopping or timing out a program
    terminates that worker only, so the compiler's warm state survives.
    The compiler worker answers Run and Test with what it built
-   (`compileProject`, website/playground/src/rust-runner.ts), and the
+   (`compileProject`, website/playground/src/project-runner.ts), and the
    page's client hands that to `run-worker.ts`. A Stop or the run limit
    during a compile still restarts the compiler worker.
 
@@ -473,7 +475,7 @@ one run of the driver per question
    package that holds it under a root, else the file alone.
 3. A request loads the project from the disk, as `hd check` does, and
    runs `Goal::CheckTests` over an overlay of the open documents' text
-   (`hd_project::Overlay`) with the open documents as check roots and the
+   (`selfhost/src/unified/package_sources.hd`) with the open documents as check roots and the
    request's position as the driver's query. What it
    computed is published on a thread after the run. The
    next request reads from memory what this one read or wrote (`Recent`).
@@ -509,7 +511,7 @@ Continuing §7.3 at step 4:
 
 1. Check (§7.5), build the program in the dev pipeline, or with
    `--release` in the optimized pipeline and the release profile, and
-   compile it in process; the engine takes each function's machine code
+   make its image in process, which takes each function's machine code
    from the program's `clpack` entry when an earlier run compiled it
    (docs/compiler/engines-and-test-runner.md §18.2), so a warm run
    of the same module translates and compiles none, and a run after an
@@ -523,14 +525,15 @@ Continuing §7.3 at step 4:
 5. Exit with the program's status: the entry's `ExitCode`, 1 for an
    `.Err`, or the profile's panic status.
 
-Under `--durable` (`selfhost/src/command/run.hd`, `asked/durable.rs`), step 3 first publishes the run
+Under `--durable` (`selfhost/src/command/durable_run.hd`, `asked/durable.rs`), step 3 first publishes the run
 under the package's `.hd/runs`, or the working directory's outside a
 package (`selfhost/src/durable/runs.hd`): the module's bytes, the resolved grant, the
 arguments, the working directory, the time limit, and the identities of
 the selected package providers with the entry whose loading selected
 them.
-`hd` prints the run's id and holds its lock while the durable
-stage (`hd_stages::durable`) journals each call, a package provider's included.
+`hd` prints the run's id, and its program stays while the guest runs: it holds
+the lock and journals each call, a package provider's included
+(`asked/talk.rs`, `selfhost/src/command/serving.hd`).
 A durable run needs `native` and the portable module. `hd resume` opens
 a stopped run, selects its providers again from the pinned package and
 checks their identities, enters its pinned directory, and runs its
@@ -586,8 +589,8 @@ replaces the pinned limit.
 
 Continuing §7.9:
 
-1. "Run" in the compiler worker: check, then `Collect` and `Link` in
-   `hd_web` with the serial scheduler. The `MemoryStore` holds `check`
+1. "Run" in the compiler worker: check, then `Collect` and `Link` on
+   its one thread. Its cache holds `check`
    and `link` entries, so a second run with no edit reads the linked
    module.
 2. Browser providers (`host/web.ts` over `host/core.ts`): `Console` to

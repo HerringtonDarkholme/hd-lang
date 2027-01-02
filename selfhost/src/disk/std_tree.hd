@@ -38,6 +38,31 @@ pub fn place!(chosen: string?, beside: string?, cargo: string?) -> Place? $ FsRe
 fn in_tree(root: string, remedy: string) -> Place:
     Place { root, manifest: "${Path(root).join(FILE)}", remedy }
 
+## The manifest of the tree at `place`, whose identity is to be `expected`, that
+## of the std which the compiler of version `version` was built with. Cost: linear
+## in the manifest.
+pub fn manifest_at!(
+    place: &Place,
+    expected: Hash128,
+    version: string,
+) -> Result[Manifest, string] $ FsRead:
+    root := place.root
+    if !has!(Path(root), .Directory):
+        return .Err("std source directory $root is missing; ${place.remedy}")
+    path := place.manifest
+    remedy := place.remedy
+    bytes := read_bytes!(Path(path)).map_err(fn(e): "cannot read std manifest $path: $e; $remedy")?
+    # The head alone names a mismatch, even in a form that this compiler
+    # cannot read further; one of the same identity has this form.
+    match identity(&bytes):
+        .Some((found, by)) if found != expected =>
+            built := by.map(fn(by): "hd $by").unwrap_or("an older hd")
+            return .Err(
+                "the std tree $root is from $built, and this compiler is hd $version (std identity ${found.hex()}, expected ${expected.hex()}); reinstall the release, or rebuild `hd_command` and repackage std",
+            )
+        _ => ()
+    read_manifest(bytes).map_err(fn(e): "invalid std manifest $path: $e")
+
 pub struct StdTree:
     pub root: string
     manifest: Manifest
@@ -50,35 +75,17 @@ pub struct StdTree:
     pub errors: List[string] = []
 
 impl StdTree:
-    ## Opens the tree at `place`, whose identity is to be `expected`, that of
-    ## the std which the compiler of version `version` was built with. Cost:
-    ## linear in the manifest.
+    ## Opens the tree at `place` ([`manifest_at!`]).
     pub fn open!(
         place: &Place,
         expected: Hash128,
         version: string,
     ) -> Result[StdTree, string] $ FsRead:
-        root := place.root
-        if !has!(Path(root), .Directory):
-            return .Err("std source directory $root is missing; ${place.remedy}")
-        path := place.manifest
-        remedy := place.remedy
-        bytes := read_bytes!(Path(path))
-            .map_err(fn(e): "cannot read std manifest $path: $e; $remedy")?
-        # The head alone names a mismatch, even in a form that this compiler
-        # cannot read further; one of the same identity has this form.
-        match identity(&bytes):
-            .Some((found, by)) if found != expected =>
-                built := by.map(fn(by): "hd $by").unwrap_or("an older hd")
-                return .Err(
-                    "the std tree $root is from $built, and this compiler is hd $version (std identity ${found.hex()}, expected ${expected.hex()}); reinstall the release, or rebuild `hd_command` and repackage std",
-                )
-            _ => ()
-        manifest := read_manifest(bytes).map_err(fn(e): "invalid std manifest $path: $e")?
+        manifest := manifest_at!(place, expected, version)?
         let mut places: Map[string, usize] = {}
         for (i, file) in manifest.files.iter().enumerate():
             places[file.path] = i
-        .Ok(StdTree { root, manifest, places })
+        .Ok(StdTree { root: place.root, manifest, places })
 
     ## std's sources, in the order of their paths. The documents that its
     ## documentation includes are none (`cli.doc.include.std`).
@@ -99,19 +106,22 @@ impl StdTree:
             .Some(known) => return known.clone().ok()
             .None => ()
         file := self.manifest.files[*self.places.get(&path)?]
-        read := verified!(Path(self.root).join(path), &file)
+        read := verified!(self.root, file.path, file.stamp)
         match &read:
             .Err(error) => self.errors.push(error.clone())
             .Ok(_) => ()
         self.texts[path] = read
         read.ok()
 
-fn verified!(at: Path, file: &Listed) -> Result[string, string] $ FsRead:
+## The text of the file `path` of the tree at `root`, which has to have the hash
+## `stamp`.
+pub fn verified!(root: string, path: string, stamp: Hash128) -> Result[string, string] $ FsRead:
+    at := Path(root).join(path)
     text := read_text!(at).map_err(fn(e): "cannot read std source $at: $e")?
     found := content_stamp(text)
-    if u64(text.len()) != file.size || found != file.stamp:
+    if found != stamp:
         return .Err(
-            "std module ${file.path} ($at) does not match its manifest: expected digest ${file.stamp.hex()}, found digest ${found.hex()}; reinstall the release, or rebuild `hd_command` and repackage std",
+            "std module $path ($at) does not match its manifest: expected digest ${stamp.hex()}, found digest ${found.hex()}; reinstall the release, or rebuild `hd_command` and repackage std",
         )
     .Ok(text)
 

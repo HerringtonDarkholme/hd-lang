@@ -48,16 +48,27 @@ impl Sink:
 
     ## Puts an entry.
     pub fn put_entry!(&mut self, content: *dyn Content) -> Done:
-        match content.bytes():
-            .Some(bytes) => self.put!(&*bytes)
-            .None => self.take!(content)
+        before := self.waiting.len()
+        if !content.copy(&mut self.waiting):
+            return self.take!(content)
+        self.len += u64(self.waiting.len() - before)
+        if self.waiting.len() >= CHUNK: self.flush!() else: .Ok(())
 
 ## The bytes of an entry that is put, wherever they are.
 pub trait Content:
     ## How many they are now.
     fn len(&self) -> u64
-    ## Them, when this program holds them; else [`Content.write`] writes them.
+    ## Them, when this program holds them as one list.
     fn bytes(&self) -> (*List[u8])?
+    ## Adds them to `to` when this program holds them; else [`Content.write`]
+    ## writes them.
+    fn copy(&self, to: &mut List[u8]) -> bool:
+        match self.bytes():
+            .Some(bytes) =>
+                let mut copy = byte_slice(&*bytes, 0, bytes.len())
+                to.append(&mut copy)
+                true
+            .None => false
     ## Writes them to the end of `file`, and tells how many they were.
     fn write!(&self, file: *mut dyn File) -> Result[u64, CacheError]
 

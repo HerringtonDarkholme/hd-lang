@@ -11,7 +11,6 @@ use std::rc::Rc;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use hd_cache::MemoryStore;
 use hd_host_abi::schema::{Contract, Identity, Interface, Method, Value};
 use hd_run::{Grants, HostSetup, Instance, Limits, Outcome, StartError};
 use wasm_encoder::{
@@ -251,7 +250,7 @@ fn refusal(wasm: &[u8], bindings: Bindings) -> String {
 
 fn refusal_in(wasm: &[u8], setup: &HostSetup, bindings: Bindings) -> String {
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine.load(wasm, &MemoryStore::default()).unwrap();
+    let module = engine.load(wasm).unwrap();
     match engine.instantiate_with_bindings(&module, setup, HostIo::process(), bindings) {
         Err(StartError::Refused(message)) => message,
         Err(StartError::Engine(message)) => panic!("not a refusal: {message}"),
@@ -262,9 +261,7 @@ fn refusal_in(wasm: &[u8], setup: &HostSetup, bindings: Bindings) -> String {
 #[test]
 fn without_a_registry_a_required_trait_is_refused_before_the_guest_starts() {
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine
-        .load(&guarded(&server(sdk())), &MemoryStore::default())
-        .unwrap();
+    let module = engine.load(&guarded(&server(sdk()))).unwrap();
     let Err(StartError::Refused(message)) = engine.instantiate(&module, &setup()) else {
         panic!("the hd command registers no provider")
     };
@@ -313,7 +310,7 @@ fn a_registered_provider_is_called_and_its_result_reaches_the_guest() {
             unsafe { hd_host::load_native(&image) }.expect("load native artifact")
         } else {
             let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-            let module = engine.load(&wasm, &MemoryStore::default()).unwrap();
+            let module = engine.load(&wasm).unwrap();
             (engine, module)
         };
         let mut instance = engine
@@ -343,7 +340,7 @@ fn a_package_call_outside_a_step_is_journaled_like_a_std_call() {
         false,
     );
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine.load(&wasm, &MemoryStore::default()).unwrap();
+    let module = engine.load(&wasm).unwrap();
     let calls = Rc::default();
     let recorder = Recorder {
         calls: Rc::clone(&calls),
@@ -455,9 +452,7 @@ fn manifest_consent_without_a_registration_is_refused_as_unregistered() {
         unregistered
     );
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine
-        .load(&guarded(&contract), &MemoryStore::default())
-        .unwrap();
+    let module = engine.load(&guarded(&contract)).unwrap();
     let Err(StartError::Refused(message)) = engine.instantiate(&module, &setup()) else {
         panic!("consent registers no provider")
     };
@@ -584,10 +579,7 @@ fn run(
 ) -> (Outcome, String) {
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
     let module = engine
-        .load(
-            &module(contract, imports, init, false),
-            &MemoryStore::default(),
-        )
+        .load(&module(contract, imports, init, false))
         .unwrap();
     let err = Shared::default();
     let io = HostIo {
@@ -814,10 +806,7 @@ fn waited(
     let contract = waiting();
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
     let module = engine
-        .load(
-            &module(&contract, WAIT_IMPORTS, body, false),
-            &MemoryStore::default(),
-        )
+        .load(&module(&contract, WAIT_IMPORTS, body, false))
         .unwrap();
     let (completions, received) = mpsc::channel();
     let calls = Calls::default();
@@ -1240,10 +1229,7 @@ struct Opened {
 fn opened(engine: &NativeEngine, body: &[I<'_>]) -> Opened {
     let contract = handled();
     let module = engine
-        .load(
-            &module(&contract, HANDLE_IMPORTS, body, false),
-            &MemoryStore::default(),
-        )
+        .load(&module(&contract, HANDLE_IMPORTS, body, false))
         .unwrap();
     let seen = Rc::<Seen>::default();
     let probes = Rc::<RefCell<Vec<usize>>>::default();
