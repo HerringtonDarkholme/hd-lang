@@ -3,9 +3,10 @@
 ## `selfhost/src/program/coordinator.hd`), and a debug build patches the module of the
 ## last link where the program names what it did (`selfhost/src/link/patch.hd`) (#3384).
 ## Each module is a clean build's, whether it does or not.
-use pkg.{native, program}
+use pkg.{has_native, native, program}
 use pkg.remade.edited
 use pkg.report.verifies
+use std.host.Env
 use std.testing.{assert, assert_equal, skip}
 use std.time.minutes
 
@@ -112,47 +113,53 @@ fn spaced(text: string, n: usize) -> string:
         )
     all.join("")
 
+# What gives `hd build` a module, and a program for the native engine where this hd has
+# one.
+fn formats() -> List[List[string]] $ Env:
+    if has_native(): [[], ["--format", "native"]] else: [[]]
+
 it("patches the module of the last link", timeout=20minutes):
     text := spaced(program!("remade/links/patched.hd"), 1100)
     work := "fn work(x: i32) -> i32:\n"
-    let mut at = edited!()
-    all := at.build!([("main", text)]).count("linked_functions")
-    assert(all > 1024, "a program of $all functions")
-    # Edits one after another that leave the program with what it had.
-    for edits in [
-        [
-            ("x + 40", "x + 41"),
-            ("k * 2", "k - 2"),
-            ("[\"one\", \"two\"]", "[\"one\"]"),
-            ("\"too large a sum\"", "\"a sum that is much too large\""),
-        ],
-        [
-            # Its code moves in its file too, and has more lines.
-            (work, "# A comment.\n\n$work    let y = x\n    y += 1\n    y -= 1\n"),
-            ("[\"one\", \"two\"]", "[\"one\", \"two\", \"two\", \"three\"]"),
-            # Calls of what the program calls elsewhere, one more and one less.
-            ("x + 40", "x + 40 + rare(x) + rare(2)"),
+    for args in formats():
+        let mut at = edited!(args.clone(), name="args-${args.len()}")
+        all := at.build!([("main", text)]).count("linked_functions")
+        assert(all > 1024, "a program of $all functions")
+        # Edits one after another that leave the program with what it had.
+        for edits in [
+            [
+                ("x + 40", "x + 41"),
+                ("k * 2", "k - 2"),
+                ("[\"one\", \"two\"]", "[\"one\"]"),
+                ("\"too large a sum\"", "\"a sum that is much too large\""),
+            ],
+            [
+                # Its code moves in its file too, and has more lines.
+                (work, "# A comment.\n\n$work    let y = x\n    y += 1\n    y -= 1\n"),
+                ("[\"one\", \"two\"]", "[\"one\", \"two\", \"two\", \"three\"]"),
+                # Calls of what the program calls elsewhere, one more and one less.
+                ("x + 40", "x + 40 + rare(x) + rare(2)"),
+                ("work(5) + rare(3)", "work(5)"),
+            ],
+        ]:
+            let edited = text
+            for (k, (from, to)) in edits.iter().enumerate():
+                edited = with(edited, from, to)
+                files := [("main", edited)]
+                made := if k + 1 == edits.len(): at.edit!(files) else: at.build!(files)
+                wrote := made.count("linked_functions")
+                assert(verifies() || wrote < 10, "`$to`: $wrote of $all functions")
+        # Edits that change more: what a binding holds and who reads it, what the program
+        # has, and code that others copy.
+        for (from, to) in [
+            ("hello there", "hello, you there"),
+            ("sum + i32(all.len())", "sum + i32(all.len() + GREETING.len())"),
+            ("sum + i32(all.len())", "sum + i32(all.capacity())"),
             ("work(5) + rare(3)", "work(5)"),
-        ],
-    ]:
-        let edited = text
-        for (k, (from, to)) in edits.iter().enumerate():
-            edited = with(edited, from, to)
-            files := [("main", edited)]
-            made := if k + 1 == edits.len(): at.edit!(files) else: at.build!(files)
-            wrote := made.count("linked_functions")
-            assert(verifies() || wrote < 10, "`$to`: $wrote of $all functions")
-    # Edits that change more: what a binding holds and who reads it, what the program
-    # has, and code that others copy.
-    for (from, to) in [
-        ("hello there", "hello, you there"),
-        ("sum + i32(all.len())", "sum + i32(all.len() + GREETING.len())"),
-        ("sum + i32(all.len())", "sum + i32(all.capacity())"),
-        ("work(5) + rare(3)", "work(5)"),
-        ("self.count\n\nlet GREETING", "self.count + 1\n\nlet GREETING"),
-    ]:
-        wrote := at.build!([("main", with(text, from, to))]).count("linked_functions")
-        assert(wrote > 1024, "`$to`: $wrote of $all functions")
+            ("self.count\n\nlet GREETING", "self.count + 1\n\nlet GREETING"),
+        ]:
+            wrote := at.build!([("main", with(text, from, to))]).count("linked_functions")
+            assert(wrote > 1024, "`$to`: $wrote of $all functions")
 
 it("patches the program of the last link for the native engine", timeout=10minutes):
     native()
@@ -182,10 +189,11 @@ it("writes the one edited function at any size", timeout=10minutes):
     if verifies():
         skip("this hd links each patched program again")
     head := program!("remade/links/patched.hd")
-    for n in [1100usize, 2200]:
-        text := spaced(head, n)
-        at := edited!(name="of-$n")
-        assert(at.build!([("main", text)]).count("linked_functions") > n)
-        for step in 41..43:
-            made := at.build!([("main", with(text, "x + 40", "x + $step"))])
-            assert_equal(made.count("linked_functions"), 1, "$n functions")
+    for args in formats():
+        for n in [1100usize, 2200]:
+            text := spaced(head, n)
+            at := edited!(args.clone(), name="of-$n-${args.len()}")
+            assert(at.build!([("main", text)]).count("linked_functions") > n)
+            for step in 41..43:
+                made := at.build!([("main", with(text, "x + 40", "x + $step"))])
+                assert_equal(made.count("linked_functions"), 1, "$n functions")
