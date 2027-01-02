@@ -272,6 +272,7 @@ pub use std.rt.thread.{
     run_here,
     running,
     share,
+    start,
     state_of,
     take,
     wait,

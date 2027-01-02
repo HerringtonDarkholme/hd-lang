@@ -216,17 +216,20 @@ pub fn futex_wake(word: &AtomicU32, count: u32) -> Result<u32> {
     Ok(u32::try_from(futex::wake(word, futex::Flags::empty(), count)?).unwrap_or(u32::MAX))
 }
 
-/// Waits while `*word == expected`, or for less.
+/// Waits while `*word == expected`, or for less. The word is one of this process
+/// alone, which the kernel finds by its address, without the lock of the mappings.
+/// What `std.rt.sys` waits with is private too, as each only wakes its like.
 pub fn address_wait(word: &AtomicU32, expected: u32) {
     // An error says that the word differs or that a signal came.
-    let _ = futex::wait(word, futex::Flags::empty(), expected, None);
+    let _ = futex::wait(word, futex::Flags::PRIVATE, expected, None);
 }
 
 /// Wakes all that wait at `word`, which need not be there any more.
 pub fn address_wake(word: *const AtomicU32) {
+    const WAKE: i32 = libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG;
     // SAFETY: the kernel only looks up the address, and reads nothing there.
     unsafe {
-        libc::syscall(libc::SYS_futex, word, libc::FUTEX_WAKE, i32::MAX);
+        libc::syscall(libc::SYS_futex, word, WAKE, i32::MAX);
     }
 }
 

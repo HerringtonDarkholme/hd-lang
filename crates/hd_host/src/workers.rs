@@ -232,6 +232,22 @@ fn imports_of(spawn: &Spawn) -> Result<hd_engine::Linker<Host>, String> {
     Ok(linker)
 }
 
+/// A module whose imports `linker` gives.
+fn ready(
+    linker: &hd_engine::Linker<Host>,
+    module: &hd_engine::Module,
+) -> Result<hd_engine::InstancePre<Host>, String> {
+    let ready = linker.instantiate_pre(module);
+    ready.map_err(|e| format!("{e:#}"))
+}
+
+/// What each thread of a program in the system's memory makes its instance from.
+/// Cost: [`imports_of`] once for a program.
+fn linked(spawn: &Spawn) -> &Result<hd_engine::InstancePre<Host>, String> {
+    let made = || imports_of(spawn).and_then(|linker| ready(&linker, &spawn.module));
+    spawn.linked.get_or_init(made)
+}
+
 /// The instance of a program's thread that has `state`: its store, `hd.thread` and how
 /// many locks it holds.
 fn thread_instance(spawn: &Spawn, state: State) -> Result<Started, String> {
@@ -244,21 +260,13 @@ fn thread_instance(spawn: &Spawn, state: State) -> Result<Started, String> {
     if let Some(rodata) = rodata {
         store.set_shared_rodata(rodata);
     }
-    let ready = |linker: hd_engine::Linker<Host>| {
-        linker.instantiate_pre(module).map_err(|e| format!("{e:#}"))
-    };
     let instance = if module.is_native_mem() {
-        let shared = spawn
-            .linked
-            .get_or_init(|| imports_of(spawn).and_then(ready));
-        shared
-            .as_ref()
-            .map_err(String::clone)?
-            .instantiate(&mut store)
+        let linked = linked(spawn).as_ref();
+        linked.map_err(String::clone)?.instantiate(&mut store)
     } else {
         let mut linker = imports_of(spawn)?;
         crate::engine::link_heap(&mut linker, &mut store, module)?;
-        ready(linker)?.instantiate(&mut store)
+        ready(&linker, module)?.instantiate(&mut store)
     }
     .map_err(|e| format!("{e:#}"))?;
     if instance.vmctx_ptr(&store).is_some() {
@@ -276,13 +284,21 @@ fn thread_instance(spawn: &Spawn, state: State) -> Result<Started, String> {
 /// Starts a thread of the program of `host` (`module.rt.thread.spawn`): an OS thread with
 /// an instance of its module on the same memory, which runs `hd.thread(block, 0)`, or
 /// `hd.thread(block, 2)` once that stopped, so the threads that wait for it wake. Whether
-/// its instance started; the caller waits for that. Cost: one thread and one instance.
+/// its instance started.
+///
+/// Cost: one thread and one instance. In the system's memory the new thread makes its
+/// instance while the caller goes on, since only a system that has no memory left can
+/// refuse one there, and that ends the process. In a Wasm memory the caller waits for it.
 pub(crate) fn start_thread(host: &Host, block: usize) -> bool {
     let Some(spawn) = host.workers.spawn.clone() else {
         return false;
     };
     let native = host.is_native_memory();
     if native {
+        if let Err(error) = linked(&spawn) {
+            eprintln!("hd: a thread's instance did not start: {error}");
+            return false;
+        }
         host.workers.threaded.store(true, Ordering::Release);
     }
     let state = State {
@@ -307,6 +323,9 @@ pub(crate) fn start_thread(host: &Host, block: usize) -> bool {
                     // does not start is a host error: say so, rather than
                     // let `std.thread` run the closure here unannounced.
                     eprintln!("hd: a thread's instance did not start: {error}");
+                    if native {
+                        std::process::exit(3);
+                    }
                     // ruled out: the parent stopped waiting only when it ended.
                     let _ = tx.send(false);
                     return;
@@ -341,7 +360,7 @@ pub(crate) fn start_thread(host: &Host, block: usize) -> bool {
             }
         }
     };
-    spawn.thread("hd-thread").spawn(run).is_ok() && rx.recv() == Ok(true)
+    spawn.thread("hd-thread").spawn(run).is_ok() && (native || rx.recv() == Ok(true))
 }
 
 /// Ends the process, with the report of `error`, if the thread that it stopped is not to
