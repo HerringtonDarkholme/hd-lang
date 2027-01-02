@@ -2,7 +2,6 @@
 # pipe to or from a child (`std.process`), or a special file, such as a FIFO or a
 # terminal (`std.fs`). A task that waits lets the others run, and no thread waits for it
 # ([`std.ready_internal`]).
-use std.mem.take
 use std.rt
 use std.rt.{AsSpan, Drop, Held, add_source, marking, read_list, read_more, would_block, write_some}
 use std.ready_internal.{changes, rings, shares}
@@ -14,8 +13,6 @@ pub struct Pipe:
     # Whether it is a FIFO that nobody may have opened to write yet: a read would take
     # that for its end.
     unmet: bool = false
-    # What [`meet`] found in it, which the next read has.
-    found: List[u8] = []
 
 impl !Copy for Pipe
 impl !Clone for Pipe
@@ -41,13 +38,6 @@ impl Pipe:
                 return .Err(error)
         # Tasks that read and write it share it, and whoever gave it to them.
         .Ok(box(Pipe { file: held, unmet }))
-
-    # What was found in it, at most `max` bytes.
-    fn take_found(&mut self, max: usize) -> List[u8]:
-        rest := self.found.split_off(if max < self.found.len(): max else: self.found.len())
-        found := take(&mut self.found)
-        self.found = rest
-        found
 
     pub fn is_open(&self) -> bool:
         self.file.number >= 0
@@ -86,8 +76,6 @@ pub fn receive!(pipe: *mut Pipe, max: usize) -> Result[List[u8], i64]?:
     while true:
         if !pipe.is_open():
             return .None
-        if !pipe.found.is_empty():
-            return .Some(.Ok(pipe.take_found(max)))
         match read_list(pipe.file.number, max, pipe.usual):
             .Ok(bytes) =>
                 pipe.usual = bytes.len()
@@ -104,7 +92,6 @@ pub fn drain!(pipe: *mut Pipe?) -> Result[List[u8], i64]:
     let mut out: List[u8] = []
     for from in pipe:
         met!(from)
-        out = take(&mut from.found)
         while from.is_open():
             got := read_more(from.file.number, &mut out)
             if got == 0:
@@ -131,19 +118,30 @@ fn leave!(pause: i64) -> i64:
 
 ## Waits until someone has opened the FIFO `pipe` to write, as an open that waits does.
 ## The system tells of what was written and of a writer that left, but not of one that
-## is there and silent: a read says that, so this looks again as [`open_special`] does.
+## is there and silent: a look into the FIFO says that, so this looks again as
+## [`open_special`] does. Nothing is read, since a child process may get the FIFO
+## (`Stdio.from`).
+##
+## Cost: a pipe, until someone has, and a system call for each look.
 pub fn meet!(pipe: *mut Pipe) -> void:
+    if !pipe.unmet:
+        return
+    # Without room for it, the first read waits for the writer ([`met`]).
+    let .Ok((reads, writes)) = rt.new_pipe() else:
+        return
+    copied := (Held::new(reads), Held::new(writes))
     let pause = SOON
-    while pipe.unmet && pipe.is_open():
-        match read_list(pipe.file.number, rt.READ_MOST, 0):
-            .Ok(bytes) =>
-                gone := pipe.file.source.map(fn(source): source.hung).unwrap_or(true)
-                pipe.unmet = bytes.is_empty() && !gone
-                pipe.found = bytes
-            # Nothing yet, but a writer is there. Or the next read says what is wrong.
-            .Err(_) => pipe.unmet = false
-        if pipe.unmet:
-            pause = leave!(pause)
+    while pipe.is_open():
+        got := rt.look_into(pipe.file.number, copied._1.number)
+        gone := pipe.file.source.map(fn(source): source.hung).unwrap_or(true)
+        if got != 0 || gone:
+            # Something is there, or nothing yet but a writer. Where the system refuses to
+            # look, the first read waits.
+            pipe.unmet = got < 0 && got != -would_block()
+            break
+        pause = leave!(pause)
+    copied._0.close()
+    copied._1.close()
 
 ## Opens the special file at `at`, whose kind is `kind`. A FIFO cannot be opened to write
 ## before someone reads it, and the system tells nobody when that is, so this looks again:

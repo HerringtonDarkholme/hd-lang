@@ -213,7 +213,15 @@ pub use std.rt.tls.{
     tls_socket_error,
     tls_write,
 }
-pub use std.rt.stream.{MOST as READ_MOST, new_pipe, read_list, read_more, waiting, write_some}
+pub use std.rt.stream.{
+    MOST as READ_MOST,
+    look_into,
+    new_pipe,
+    read_list,
+    read_more,
+    waiting,
+    write_some,
+}
 pub use std.rt.socket.{
     Address,
     accept_next as socket_accept_next,

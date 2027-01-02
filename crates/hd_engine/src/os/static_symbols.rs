@@ -108,6 +108,7 @@ functions! {
     socket
     socketpair
     statx
+    tee
     strerror_r
     symlinkat
     syscall
