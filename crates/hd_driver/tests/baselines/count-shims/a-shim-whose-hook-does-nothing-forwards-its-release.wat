@@ -106,7 +106,6 @@
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[f64]" (func $"impl[T] Drop for Buffer[T].drop[f64]" (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "println[i64]" (func $"println[i64]" (param i64 i32 i32)))
@@ -114,7 +113,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t2 i32) (local $v.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $size i32) (local $v.buffer.capacity i32) (local $total f64) (local $x f64) (local $value f64)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $v.buffer.ptr i32) (local $t1 i32) (local $t0 i32) (local $size i32) (local $v.buffer.capacity i32) (local $total f64) (local $x f64) (local $value f64)
     ;; 13 |     let total = 0.0
     global.get $stack
     global.get $stack_limit
@@ -144,7 +143,7 @@
     ;; 15 |         v := make(i)
         local.get $size
         f64.convert_i32_u
-        local.set $x
+        local.tee $x
         i32.const 24
         call $alloc
         local.tee $size
@@ -153,24 +152,13 @@
         local.get $size
         i32.const 0
         i32.store $heap offset=4
+        local.get $t0
         local.get $size
         i32.const 8
         i32.add
-        local.set $size
-        local.get $t2
-        if
-          local.get $t0
-          i32.const 8
-          i32.add
-          call $"impl[T] Drop for Buffer[T].drop[f64]"
-        end
         local.get $t0
         i64.const 0
         i64.store $heap
-        i32.const 1
-        local.set $t2
-        local.get $t0
-        local.get $size
         i32.store $heap offset=8
         local.get $t0
         i32.const 2
@@ -178,7 +166,6 @@
         local.get $t0
         i32.const 0
         i32.store $heap offset=16
-        local.get $x
         f64.const 0x1p+0
         f64.add
         local.set $value
