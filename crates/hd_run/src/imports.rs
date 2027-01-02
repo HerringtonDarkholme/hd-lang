@@ -225,20 +225,6 @@ pub fn validate_startup_metadata(wasm: &[u8]) -> Result<StartupSummary, String> 
     Ok(summary)
 }
 
-/// The name of each export of a Wasm module, in order.
-pub fn module_exports(wasm: &[u8]) -> Result<Vec<String>, String> {
-    let mut out = Vec::new();
-    for body in sections(wasm, 7)? {
-        let mut r = Bytes { b: body, at: 0 };
-        for _ in 0..r.len()? {
-            out.push(r.name()?);
-            r.byte()?;
-            r.leb()?;
-        }
-    }
-    Ok(out)
-}
-
 /// The sections of `wasm` with an id of `ids`, and its custom ones `named`,
 /// each its id and its body: what `selfhost/src/host_abi/sections.hd` reads.
 ///
@@ -360,40 +346,9 @@ pub(crate) fn metadata_projection_parts(wasm: &[u8]) -> Result<(Vec<u8>, Vec<u8>
     Ok((startup, cold))
 }
 
-/// The import/export descriptions and custom metadata of `wasm`, without
-/// function bodies or data. This is a metadata projection, never runnable
-/// Wasm. Native artifacts use the same host and frame readers as Wasm.
-/// Cost: one section-header walk and copies of retained sections only.
-pub fn metadata_projection(wasm: &[u8]) -> Result<Vec<u8>, String> {
-    let (mut startup, cold) = metadata_projection_parts(wasm)?;
-    startup.extend_from_slice(&cold);
-    Ok(startup)
-}
-
-/// Takes the custom section `name` out of `wasm`, if it has one.
-///
-/// cost: a step for each section, and a move of what comes after.
-pub fn cut_section(wasm: &mut Vec<u8>, name: &str) {
-    let Ok(sections) = all_sections(wasm) else {
-        return;
-    };
-    let mut start = 8;
-    for (id, at, body) in sections {
-        let end = at + body.len();
-        if id == 0 && (Bytes { b: body, at: 0 }).name().is_ok_and(|n| n == name) {
-            wasm.drain(start..end);
-            return;
-        }
-        start = end;
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        cut_section, line_sections, metadata_projection, module_exports, module_imports,
-        sections_of,
-    };
+    use super::{line_sections, metadata_projection_parts, module_imports, sections_of};
 
     #[test]
     fn shared_integer_reader_keeps_heap_types_and_decode_errors() {
@@ -450,7 +405,6 @@ mod tests {
         e.extend([7, 11, 1, 7]);
         e.extend(b"hd.init");
         e.extend([0, 0]);
-        assert_eq!(module_exports(&e).expect("exports"), ["hd.init"]);
         // Those that are asked for.
         let ids = |wasm, named| {
             let sections = sections_of(wasm, &[2, 7], named).expect("sections");
@@ -476,21 +430,15 @@ mod tests {
         let sections = line_sections(&m, &["x"]).expect("sections");
         let starts = [&[14][..], b"hd.code.starts", &[2, 19, 0xc9, 1]].concat();
         assert_eq!(sections, [(0, vec![1, b'x', 9].into()), (0, starts.into())]);
-        let projected = metadata_projection(&m).expect("metadata");
+        let projection = |m: &[u8]| {
+            let (startup, cold) = metadata_projection_parts(m).expect("metadata");
+            [startup, cold].concat()
+        };
+        let projected = projection(&m);
         assert!(projected.len() < 40);
         assert_eq!(line_sections(&projected, &["x"]), Ok(sections));
-        assert_eq!(metadata_projection(&projected), Ok(projected));
+        assert_eq!(projection(&projected), projected);
         assert!(line_sections(b"nope", &[]).is_err());
-    }
-
-    #[test]
-    fn cuts_one_custom_section() {
-        let mut m = b"\0asm\x01\0\0\0".to_vec();
-        m.extend([0, 3, 1, b'x', 9, 0, 2, 1, b'y']);
-        cut_section(&mut m, "z");
-        assert_eq!(m.len(), 17);
-        cut_section(&mut m, "x");
-        assert_eq!(m, b"\0asm\x01\0\0\0\0\x02\x01y");
     }
 
     #[test]

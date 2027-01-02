@@ -27,9 +27,7 @@ fn image() -> Result<Native, String> {
             positions: true,
             ..Wanted::default()
         };
-        let mut wasm = build(&[], &wanted).module();
-        hd_run::cut_section(&mut wasm, "hd.inlined");
-        hd_run::cut_section(&mut wasm, "hd.names");
+        let wasm = build(&[], &wanted).module();
         let machine = hd_host::precompile_program(&wasm, 2, false)
             .expect("the program compiles to machine code");
         let image = hd_run::artifact::encode(machine, &wasm, Hash128(1)).expect("an image");
