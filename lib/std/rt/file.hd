@@ -39,6 +39,8 @@ use std.rt.sys.{LINUX, clear_error, is_arm, last_error, platform, signed}
 ## `errno` values, which Linux and macOS number alike.
 pub let EPERM: i64 = 1
 pub let ENOENT: i64 = 2
+## What opens a FIFO to write that nobody reads.
+pub let ENXIO: i64 = 6
 pub let EINTR: i64 = 4
 pub let EACCES: i64 = 13
 pub let EEXIST: i64 = 17
@@ -47,6 +49,8 @@ pub let ENOTDIR: i64 = 20
 pub let EISDIR: i64 = 21
 pub let EINVAL: i64 = 22
 pub let EPIPE: i64 = 32
+## What a Linux gives for a call that it does not have, and no other system.
+pub let ENOSYS: i64 = 38
 
 fn on_linux() -> bool:
     platform() == LINUX
@@ -272,6 +276,8 @@ pub struct Opening:
     ## Creates the file, which must not be there; `create` and `truncate` say nothing
     ## more then.
     pub create_new: bool = false
+    ## Has no call on the file wait, its open included ([`would_block`]).
+    pub unwaiting: bool = false
 
 # `O_CLOEXEC`: no child process has the file.
 fn close_on_exec() -> i32:
@@ -289,6 +295,9 @@ fn no_follow() -> i32:
 fn flags_of(o: &Opening) -> i32:
     linux := on_linux()
     let flags = close_on_exec()
+    if o.unwaiting:
+        # `O_NONBLOCK`.
+        flags |= if linux: 0o4000 else: 4
     if o.write || o.append:
         flags |= if o.read: 2 else: 1
     if o.append:
