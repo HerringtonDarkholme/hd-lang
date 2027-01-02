@@ -17,20 +17,32 @@ use hd_engine::{Caller, Val};
 use crate::abi::{HostMethod, Trait};
 use crate::host::{Host, Ret, Stop};
 
-/// What serves the calls of the three, and what gives programs the functions for TLS.
-type Providers = (Call, fn());
-
 type Call = fn(&'static HostMethod, bool, &mut Caller<'_, Host>, &[Val]) -> hd_engine::Result<Ret>;
 
 /// Whether a run has the network's providers, and where they are.
+///
+/// [`Network::NONE`] has functions too. As the `None` of an `Option` it left them undefined,
+/// and LLVM then takes what [`Network::ALL`] has for the only value there is (`IPSCCP`), so
+/// that every executable held TLS.
 #[derive(Clone, Copy)]
-pub struct Network(Option<Providers>);
+pub struct Network {
+    /// Serves the calls of the three.
+    call: Call,
+    /// Gives programs the functions for TLS.
+    offer: fn(),
+}
 
 impl Network {
     /// The providers of `Http`, `HttpServer` and `Net`.
-    pub const ALL: Self = Self(Some((route, hd_engine::os::tls::offer)));
+    pub const ALL: Self = Self {
+        call: route,
+        offer: hd_engine::os::tls::offer,
+    };
     /// None of them: for a program that imports none ([`Network::is_used`]).
-    pub const NONE: Self = Self(None);
+    pub const NONE: Self = Self {
+        call: absent,
+        offer: || (),
+    };
 
     /// Whether a program with these imports, each a module and a name, needs
     /// [`Network::ALL`].
@@ -58,9 +70,7 @@ impl Network {
 
     /// Gives the program of a run the functions for TLS.
     pub(crate) fn offer(self) {
-        if let Some((_, offer)) = self.0 {
-            offer();
-        }
+        (self.offer)();
     }
 
     /// A call of one of the three, which a program without them never makes:
@@ -72,14 +82,7 @@ impl Network {
         caller: &mut Caller<'_, Host>,
         params: &[Val],
     ) -> hd_engine::Result<Ret> {
-        let (call, _) = self.0.ok_or_else(|| {
-            Stop::Internal(format!(
-                "this executable's runtime has no network, which `{}` `{}` needs",
-                method.trait_.module(),
-                method.name
-            ))
-        })?;
-        call(method, finish, caller, params)
+        (self.call)(method, finish, caller, params)
     }
 }
 
@@ -88,6 +91,21 @@ impl Default for Network {
     fn default() -> Self {
         Self::ALL
     }
+}
+
+/// Serves none of them.
+fn absent(
+    method: &'static HostMethod,
+    _finish: bool,
+    _caller: &mut Caller<'_, Host>,
+    _params: &[Val],
+) -> hd_engine::Result<Ret> {
+    Err(Stop::Internal(format!(
+        "this executable's runtime has no network, which `{}` `{}` needs",
+        method.trait_.module(),
+        method.name
+    ))
+    .into())
 }
 
 #[cfg(windows)]

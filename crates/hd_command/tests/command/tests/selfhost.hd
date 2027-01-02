@@ -5,7 +5,7 @@ use pkg.linear.each
 use pkg.report.{counted, counter, verifies}
 use pkg.{Place, checkout, exits, manifest, place, prints, program}
 use std.fs.{FsRead, FsWrite, read_text, remove_file, walk}
-use std.host.Env
+use std.host.{Env, Sys}
 use std.process.Process
 use std.testing.TestRunner
 use std.time.minutes
@@ -497,13 +497,15 @@ it("refuses a wrong use path of an unreached module", timeout=5minutes):
 
 # Std's runtime modules and C's functions are for std, and for the package that hd's own
 # build makes, which says so in `HD_BOOTSTRAP` (`module.rt.own-compiler`). No other build
-# takes what the cache has of such a one.
+# takes what the cache has of such a one. On Windows C's functions are those of the system's
+# own libraries.
 it("lets hd's own build alone use the runtime's modules", timeout=5minutes):
+    name := if $.use(Sys).os() == .Ok("windows"): "GetCurrentProcessId" else: "getpid"
     text := (
         "use std.rt.memory.address_of\n\n"
-        + "@extern(\"c\", \"abs\")\nfn size(_of: i32) -> i32:\n    panic(\"extern\")\n\n"
+        + "@extern(\"c\", \"$name\")\nfn process() -> i32:\n    panic(\"extern\")\n\n"
         + "pub fn main() -> void \$ Console:\n    let mut of = 1\n"
-        + "    println(size(-3) == 3 && address_of(&mut of) > 0)\n"
+        + "    println(process() > 0 && address_of(&mut of) > 0)\n"
     )
     at := package!("own", [("src/main.hd", text)])
     for own in [false, true, false, true]:
