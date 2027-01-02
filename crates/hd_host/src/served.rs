@@ -434,6 +434,7 @@ fn serve(
         engine: None,
         bindings: None,
         of_hd: true,
+        ends_with_thread: None,
         serving: Some(shared),
     };
     // SAFETY: the image is one that this hd made, and its writers replace it.

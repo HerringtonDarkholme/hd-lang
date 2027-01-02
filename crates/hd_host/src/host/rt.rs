@@ -123,12 +123,20 @@ pub(super) fn rt(
                         std::sync::Arc::clone(&host.workers.threaded),
                         host.workers.rodata.clone(),
                         block,
+                        host.workers.ends_with_thread,
                     )
                 })
             } else {
                 (host.workers.spawn.as_ref())
                     .zip(host.workers.heap.clone())
-                    .is_some_and(|(spawn, heap)| crate::workers::start_thread(spawn, heap, block))
+                    .is_some_and(|(spawn, heap)| {
+                        crate::workers::start_thread(
+                            spawn,
+                            heap,
+                            block,
+                            host.workers.ends_with_thread,
+                        )
+                    })
             };
             Ret::int(i64::from(started))
         }

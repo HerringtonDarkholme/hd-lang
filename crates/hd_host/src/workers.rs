@@ -70,6 +70,8 @@ pub(crate) struct State {
     /// set once `thread_spawn` starts a native OS thread so host reads/writes
     /// switch to relaxed `AtomicU8` accesses.
     pub(crate) threaded: Arc<AtomicBool>,
+    /// [`crate::RunOptions::ends_with_thread`], which each thread's threads share.
+    pub(crate) ends_with_thread: Option<u8>,
     link: Option<mpsc::Sender<Job>>,
     pub(crate) port: Option<Port>,
 }
@@ -198,7 +200,12 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
 /// `hd.thread(block, 0)`, or `hd.thread(block, 2)` once that stopped, so
 /// the threads that wait for it wake. Whether its instance started; the
 /// caller waits for that. Cost: one thread and one instance per thread.
-pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: usize) -> bool {
+pub(crate) fn start_thread(
+    spawn: &Spawn,
+    heap: hd_engine::SharedMemory,
+    block: usize,
+    ends_with_thread: Option<u8>,
+) -> bool {
     let (tx, rx) = mpsc::channel();
     let child_spawn = spawn.clone();
     let (engine, module, package) = (
@@ -225,6 +232,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
             );
             host.workers.spawn = Some(child_spawn);
             host.workers.heap = Some(heap);
+            host.workers.ends_with_thread = ends_with_thread;
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
@@ -292,23 +300,31 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
                 start.call(store, &[block, hd_engine::Val::I32(stopped)], &mut [])
             };
             if let Err(error) = call(&mut store, 0) {
-                // `module.rt.thread.stop.held`: a thread that stops while it
-                // holds a lock stops every instance, with its report and
-                // the panic status, so no waiter on the lock hangs.
-                if held.is_some_and(|g| g.get(&mut store).i32().is_some_and(|n| n > 0)) {
-                    let host = store.data_mut();
-                    crate::instance::report_stop(host, &error);
-                    // The trapped run's end: it flushes, then waits until
-                    // the output writer has given every accepted byte,
-                    // the report too, to the OS before the process exits.
-                    host.finish_run(true);
-                    std::process::exit(3);
-                }
+                end_with_thread(&mut store, held, &error);
                 // ruled out: a trap here leaves its waiters as they were.
                 let _ = call(&mut store, 2);
             }
         });
     started.is_ok() && rx.recv() == Ok(true)
+}
+
+/// Ends the process, with the report of `error`, if the thread that it stopped is not to
+/// stop alone: one of a run with [`crate::RunOptions::ends_with_thread`], or one that holds
+/// a lock, whose waiters would hang (`module.rt.thread.stop.held`, the panic status).
+fn end_with_thread(
+    store: &mut hd_engine::Store<Host>,
+    held: Option<hd_engine::Global>,
+    error: &hd_engine::Error,
+) {
+    let holds = held.is_some_and(|g| g.get(&mut *store).i32().is_some_and(|n| n > 0));
+    let host = store.data_mut();
+    if let Some(status) = host.workers.ends_with_thread.or(holds.then_some(3)) {
+        crate::instance::report_stop(host, error);
+        // The trapped run's end: it flushes, then waits until the output writer has given
+        // every accepted byte, the report too, to the OS before the process exits.
+        host.finish_run(true);
+        std::process::exit(i32::from(status));
+    }
 }
 
 /// How many threads of a metered program have yet to count what they ran.
@@ -357,6 +373,7 @@ pub(crate) fn start_native_thread(
     threaded: Arc<AtomicBool>,
     rodata: Option<Arc<hd_engine::MappedRodata>>,
     block: usize,
+    ends_with_thread: Option<u8>,
 ) -> bool {
     let (tx, rx) = mpsc::channel();
     let counted = spawn.engine.counts().then(Counted::new);
@@ -387,6 +404,7 @@ pub(crate) fn start_native_thread(
             host.workers.spawn = Some(child_spawn);
             host.workers.rodata.clone_from(&rodata);
             host.workers.threaded = threaded;
+            host.workers.ends_with_thread = ends_with_thread;
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
@@ -446,12 +464,7 @@ pub(crate) fn start_native_thread(
                 start.call(store, &[block_val, hd_engine::Val::I32(stopped)], &mut [])
             };
             if let Err(error) = call(&mut store, 0) {
-                if held.is_some_and(|g| g.get(&mut store).i32().is_some_and(|n| n > 0)) {
-                    let host = store.data_mut();
-                    crate::instance::report_stop(host, &error);
-                    host.finish_run(true);
-                    std::process::exit(3);
-                }
+                end_with_thread(&mut store, held, &error);
                 let _ = call(&mut store, 2);
                 // The state word is the fifth of the block
                 // (`thread_start` in `selfhost/src/emit/rt/entry.hd`).
