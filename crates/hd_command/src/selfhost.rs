@@ -157,7 +157,7 @@ fn shipped(dir: &Path, key: Hash128, path: &Path) -> Option<PathBuf> {
 }
 
 /// `hd --stage-images DIR`: writes a versioned `hd-stages.manifest` and the
-/// `.native` image of each program of [`Program::RUN`] that this `hd` does not
+/// `.native` image of each program of [`StageDir::run`] that this `hd` does not
 /// hold as its own machine code, for a release to hold as `lib/stages/`.
 /// No `.wasm` stage files are shipped: `hd_native` holds the five translated
 /// stages and `lib/stages/` holds the `.native` images for the rest.
@@ -166,11 +166,12 @@ fn shipped(dir: &Path, key: Hash128, path: &Path) -> Option<PathBuf> {
 /// `cli.jobs` threads, about 5 CPU seconds, plus writing the manifest.
 pub(crate) fn ship(dir: &Path) -> Result<(), String> {
     let source = stages()?;
-    let images = Program::RUN
+    let programs = source.run();
+    let images = programs
         .into_iter()
         .filter(|&p| !source.hash(p).is_ok_and(|h| hd_stages_native::holds(p, h)));
     hd_stages_native::write_images(source, dir, images, crate::default_jobs())?;
-    source.write_manifest(dir, &Program::RUN, env!("CARGO_PKG_VERSION"))
+    source.write_manifest(dir, &programs, env!("CARGO_PKG_VERSION"))
 }
 
 /// cost: one manifest lookup, and the stage's image made once per module.
@@ -272,15 +273,35 @@ fn apart() -> bool {
     APART.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The program `hd` that this run is: under `HD_WORK` the one that asks the
+/// stages to compile, whose work is what that counts.
+///
+/// # Errors
+/// Under `HD_WORK`, when there are no modules to make counting images of.
+pub(crate) fn command_program() -> Result<Program, String> {
+    let dir = stages()?;
+    if !hd_base::work::on() {
+        return Ok(dir.command());
+    }
+    if dir.path(Program::Hd).is_file() {
+        return Ok(Program::Hd);
+    }
+    Err(format!(
+        "HD_WORK counts the work of the compiler's modules, which {} does not hold; set HD_STAGES to a directory that does, such as a checkout's `target/stages` (bash scripts/build-stages.sh)",
+        dir.root().display()
+    ))
+}
+
 /// The file of the program `hd`'s image, which its first use makes.
 ///
 /// cost: one manifest lookup; the native compile once per module and cache, or
 /// none in a release. Under [`keep_apart`], a copy of the cache's image, since
 /// Windows removes no file that runs, or the compile when there is none.
 pub(crate) fn program_image() -> Result<PathBuf, String> {
+    let program = command_program()?;
     let own = image_by(
-        Program::Hd,
-        stage_hash(Program::Hd)?,
+        program,
+        stage_hash(program)?,
         crate::engine::program_key()?,
         crate::engine::program_image,
     );
@@ -513,6 +534,7 @@ mod tests {
                 "conformance",
                 "durable",
                 "edit",
+                "hd",
                 "page",
                 "syntax",
                 "tir_view",

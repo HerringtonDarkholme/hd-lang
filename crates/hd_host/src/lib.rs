@@ -105,5 +105,6 @@ pub use hd_engine::{StageFiles, keep_stage, stage_image};
 pub use precompiled::load as load_native;
 #[cfg(feature = "compiler")]
 pub use precompiled::{
-    kept_stage, precompile, precompile_key, precompile_reusing, precompile_stage, stage_key,
+    kept_stage, precompile, precompile_key, precompile_program, precompile_reusing,
+    precompile_stage, stage_key,
 };

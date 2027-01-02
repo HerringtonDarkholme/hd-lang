@@ -1,0 +1,6 @@
+## What the threads of a run share and wait with: std's, by the names that
+## `pkg.unified` uses. stage0 builds the compiler with [`pkg.unified.alone`] in
+## this module's place (`selfhost/STAGES`), so what `pkg.unified` needs of
+## `std.sync` and `std.thread` it takes from here.
+pub use std.sync.{Arc, Atomic, Condvar, Mutex}
+pub use std.thread.{Scope, background, scope}

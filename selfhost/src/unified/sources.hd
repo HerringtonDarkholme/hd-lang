@@ -5,7 +5,7 @@
 ## search. Its text goes into the run's blobs once, uncopied.
 use std.fs.{EntryKind, FsRead, list_dir, read_text}
 use std.path.Path
-use std.sync.{Arc, Mutex}
+use pkg.unified.sync.{Arc, Mutex}
 use pkg.driver.protocol.{
     RUN_SET_MEM,
     RUN_SET_PARENT,

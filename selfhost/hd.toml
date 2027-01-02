@@ -96,6 +96,12 @@ module = "bin.cache_stage"
 name = "durable-stage"
 module = "bin.durable_stage"
 
+# Not a stage: compiles the program `hd` for the system's memory, which
+# `scripts/build-stages.sh` runs.
+[[executable]]
+name = "bootstrap"
+module = "bin.bootstrap"
+
 # Writes the files of the ABI model, for `crates/hd_host_abi/tests/abi_model.rs`.
 [[executable]]
 name = "abi_model-stage"

@@ -346,6 +346,13 @@ bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website
   that `hd` runs (`tools/src/publish_crates.hd`). Run
   `bash scripts/build-stages.sh --check` (also run by `.githooks/pre-commit`)
   to fail when any stage is missing or older than its sources.
+- `hd_native` is the program `hd` with the compiler in itself, for the
+  system's memory, where that release cannot run a compiler on threads. So it
+  builds `selfhost/src/bin/bootstrap.hd`, this commit's compiler on one thread
+  (`selfhost/src/unified/alone.hd`), and that compiles the program: 3 minutes and
+  6 GB after an edit of a source of it. Its module is the same for every machine, and
+  the same bytes as the program makes of itself on any number of threads. Go's
+  toolchain1 builds its toolchain2 so.
 - The code in `selfhost/` and `tools/` must compile with that `hd`: it uses a
   new feature only after a release has it and the pin has moved. CI builds
   every stage with it on each push.

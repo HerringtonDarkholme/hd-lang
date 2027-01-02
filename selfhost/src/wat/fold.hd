@@ -21,7 +21,7 @@ pub let DEEPEST: usize = 50
 ## Starts a line, `depth` levels to the right.
 pub fn line(out: &mut BytesOut, depth: usize) -> void:
     out.str_raw("\n")
-    for _ in 0..depth.min(DEEPEST):
+    for _ in 0..(if depth < DEEPEST: depth else: DEEPEST):
         out.str_raw("  ")
 
 # What an instruction does to the blocks that are open.

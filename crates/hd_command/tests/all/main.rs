@@ -117,7 +117,7 @@ fn verified_objects() -> std::path::PathBuf {
 /// (`HD_STAGES`): those that [`shared`] made, but the lexer's, so that a test
 /// sees a command make one.
 ///
-/// cost: a copy of each program, 32 MB in all, and of the images.
+/// cost: a copy of each program, 100 MB in all, and of the images.
 fn released() -> hd_testkit::Scratch {
     let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "released-stages");
     let stages = hd_stages::StageDir::dev().expect("checkout stages");
@@ -229,18 +229,21 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
     let wrong = run(&scratch.join("wrong-cache"));
     assert_eq!(wrong.status.code(), Some(101));
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("from hd 0.0.1"));
-    // Append a valid Wasm custom section `"hd.test"` to `front.wasm`, update the
-    // manifest, and confirm `hd` runs the altered stage file (even when `hd_native`
-    // holds a different built-in `front`) under a fresh `.native` cache key.
-    let mut front = dev.read(Program::Front).expect("front");
-    front.extend_from_slice(b"\0\x09\x07hd.test*");
-    std::fs::write(stages.join("front.wasm"), &front).expect("write front");
-    let front_hash = hd_base::hash128(&front);
+    // Append a valid Wasm custom section `"hd.test"` to the program `hd`, update
+    // the manifest, and confirm `hd` runs the altered file under a fresh
+    // `.native` cache key.
+    //
+    // cost: a native compile of the program, 18 s of processor time.
+    let program = Program::HdNative;
+    let mut altered = dev.read(program).expect("the program");
+    altered.extend_from_slice(b"\0\x09\x07hd.test*");
+    std::fs::write(stages.join(program.file_name()), &altered).expect("write the program");
+    let altered = hd_base::hash128(&altered);
     let entries: Vec<_> = Program::RUN
         .into_iter()
         .map(|p| {
-            let h = if p == Program::Front {
-                front_hash
+            let h = if p == program {
+                altered
             } else {
                 dev.hash(p).expect("hash")
             };
@@ -249,8 +252,6 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
         .collect();
     std::fs::write(stages.join(MANIFEST), format_manifest("", &entries)).expect("manifest");
     let cache = scratch.join("altered-cache");
-    // The run is not about the image of the program `hd`.
-    copy_images(&cache.join("native/stages"), |program| program == "hd");
     let ok = run(&cache);
     assert!(
         ok.status.success(),
@@ -258,7 +259,7 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
         String::from_utf8_lossy(&ok.stderr)
     );
     let key = hd_host::stage_key(false).expect("stage key");
-    let (_, expected) = Program::Front.image_key(key, front_hash);
+    let (_, expected) = program.image_key(key, altered);
     assert!(
         cache.join("native/stages").join(&expected).is_file(),
         "missing {expected}"

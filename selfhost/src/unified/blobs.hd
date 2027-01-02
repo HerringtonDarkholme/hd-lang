@@ -7,7 +7,7 @@
 ## Cost: each request takes the lock once, for as long as it takes to copy the
 ## handles it names. Bytes are read, compared, hashed, copied and freed outside.
 use std.mem.take
-use std.sync.{Arc, Mutex}
+use pkg.unified.sync.{Arc, Mutex}
 use pkg.driver.protocol.{
     GATHER_BLOB,
     GATHER_BLOB_IF_CHANGED,

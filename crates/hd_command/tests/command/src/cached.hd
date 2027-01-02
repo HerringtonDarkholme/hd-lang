@@ -35,18 +35,19 @@ pub fn alone!(at: &Place, args: List[string]) -> *mut Command $ Env + FsRead:
     start(tested!(), args).current_dir(at.root).env("HD_CACHE", at.cache.to_string())
 
 ## Gives the cache of `at` a folder of images of its own, for a test of what
-## commands leave or take there, with those of `programs` in it: commands make
-## every image but these.
-pub fn own_images!(at: &Place, programs: List[string]) -> void $ Env + FsRead + FsWrite:
+## commands leave or take there, with the program `hd`'s and those of `programs`
+## in it: commands make every image but these.
+pub fn own_images!(at: &Place, programs: List[string] = []) -> void $ Env + FsRead + FsWrite:
     # A command's cache has a link to the images that the tests share.
     sharing := Place { root: at.root, cache: Path("${at.cache}.shared") }
     _ := sharing.command!([])
     own := at.cache.join("native/stages")
     create_dir_all!(own).expect("the images")
+    named := ["hd", "hd_native", programs...]
     # cost: one step per image that the tests share.
     for image in list_dir!(sharing.cache.join("native/stages")).expect("the shared images"):
         # A name is the program's, `-` and the image's key.
-        given := programs.any(fn(program): image.name.starts_with("$program-"))
+        given := named.any(fn(program): image.name.starts_with("$program-"))
         if given && !image.name.ends_with(".lock"):
             copy!(image.path, own.join(image.name)).expect(image.name)
 

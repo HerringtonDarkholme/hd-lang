@@ -35,7 +35,7 @@ use pkg.unified.sources.{SourceFile, SourceSet, listed_set, overlay, source_file
 use std.fs.{FsWrite, write_bytes}
 use std.mem.take
 use std.path.Path
-use std.sync.Arc
+use pkg.unified.sync.Arc
 
 let NATIVE: u8 = 1
 

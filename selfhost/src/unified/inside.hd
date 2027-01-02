@@ -14,13 +14,11 @@ use std.meta.{Send, Sync}
 use std.collections.Set
 use std.path.Path
 use std.random.Random
-use std.sync.{Arc, Mutex}
 use std.task.join
-use std.thread.background
-use std.time.Clock
+use std.time.{Clock, monotonic}
 use pkg.cache.files.{Disk, Window}
 use pkg.cache.host.{HostLocks, host_locks}
-use pkg.cache.key.{Key, Kind}
+use pkg.cache.key.{Key, Kind, kind_of}
 use pkg.cache.locks.Locks
 use pkg.cache.retire.Maker
 use pkg.cache.run.{Owner, Run, start}
@@ -33,6 +31,7 @@ use pkg.diag.record.Report
 use pkg.driver.cmd.failure
 use pkg.driver.request.{
     COMP_PROFILE,
+    COMP_TRACE,
     COMP_WAT,
     SET_MEM,
     SET_REGISTERED,
@@ -74,7 +73,9 @@ use pkg.unified.sources.{
     source_bytes,
     source_set,
 }
+use pkg.unified.sync.{Arc, Mutex, background}
 use pkg.unified.test_modules.{AskedRun, TestModules}
+use pkg.unified.trace.{MADE, Trace, begin, micros}
 use pkg.unified.works.{After, Works, run_all}
 
 # `std.rt.entry`, which std's tree has not.
@@ -156,7 +157,11 @@ pub struct Inside:
 struct About:
     name: string
     build: Hash128
+    # The hash of std's files, as they are now.
+    std: Hash128
     settings: Settings
+    # What the command did, if `HD_TRACE` asks for it.
+    trace: Arc[Trace]?
 
 struct Front:
     desk: Arc[Desk]
@@ -215,6 +220,8 @@ impl Inside:
         run.store.window.close_all!()
         for why in run.failed.as_ref():
             _ := self.outer.compile!(text_job("cache failed", "$why"))
+        for trace in self.about.and_then(fn(about): about.trace.clone()):
+            _ := self.outer.compile!(trace.get().take(micros(monotonic())))
         if wanted:
             _ := self.outer.compile!(text_job("cache collect", ""))
 
@@ -243,13 +250,18 @@ impl Inside:
         for about in self.about:
             return .Ok(about)
         let mut r = reader(self.outer.compile!(text_job("compiler", ""))?)
-        name := r.str()
-        build := xxh3_128(&"$name ${r.hash().hex()}".to_utf8())
-        _ := r.hash()
+        stages := r.str()
+        std := r.hash()
+        name := "$stages program=${r.hash().hex()}"
+        build := xxh3_128(&"$name ${std.hex()}".to_utf8())
         _ := r.u8()
         flags := r.u8()
         settings := Settings { texts: flags & COMP_WAT != 0, profiles: flags & COMP_PROFILE != 0 }
-        about := box(About { name, build, settings })
+        let trace: Arc[Trace]? = if flags & COMP_TRACE != 0:
+            .Some(Arc::new(Trace::new()))
+        else:
+            .None
+        about := box(About { name, build, std, settings, trace })
         self.about = .Some(about)
         .Ok(about)
 
@@ -258,10 +270,8 @@ impl Inside:
             return .Ok(std.clone())
         let mut r = reader(self.outer.compile!(text_job("std", ""))?)
         root := r.str()
-        let (_, _) = (r.str(), r.str())
-        hash := r.hash()
         set := load_std_sources!(Path(root), RT_ENTRY)?
-        std := Arc::new(std_of(set, hash))
+        std := Arc::new(std_of(set, self.about!()?.std))
         self.std = .Some(std.clone())
         .Ok(std)
 
@@ -372,7 +382,8 @@ impl Inside:
         job := r.blob()
         if usize(target) >= TARGETS.len():
             return .Err("a run for an unknown target")
-        .Ok((recent, Asked { std: self.std!()?, sets, target, threads, job }))
+        trace := self.about!()?.trace.clone()
+        .Ok((recent, Asked { std: self.std!()?, sets, target, threads, trace, job }))
 
     fn driver!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
         let (sink, meta) = (r.u8(), r.blob())
@@ -513,6 +524,7 @@ impl Inside:
                 target: run.target,
                 threads: self.threads(),
                 positions: true,
+                trace: self.about!()?.trace.clone(),
                 job: run.job.get().clone(),
             },
         )
@@ -671,14 +683,17 @@ impl Inside:
         run := self.run!()?
         let (desk, cache) = self.desk(recent)
         let (theirs, ends) = (cache.clone(), desk.clone())
+        trace := self.about.and_then(fn(about): about.trace.clone())
         _ := join!(
             background(fn() -> void:
                 task.get().go(theirs.get())
                 ends.get().close()
             ),
-            serve(desk.clone(), cache.clone(), run, asking),
+            serve(desk.clone(), cache.clone(), run, asking, trace.clone()),
         )
         desk.get().open()
+        for trace in trace:
+            note_misses(&trace, cache.get())
         for toolchain in cache.get().toolchains():
             _ := self.made.insert(toolchain)
         if recent:
@@ -736,6 +751,14 @@ impl Inside:
 
     fn put!(*mut self, kept: List[(At, BlobSlice)]) -> Result[void, string] $ Disk:
         if kept.is_empty(): .Ok(()) else: self.serve!(Arc::new(Task.Put(kept)), 1)
+
+# How often a task looked for an entry in vain, by its kind.
+fn note_misses(trace: &Arc[Trace], cache: &Cache) -> void:
+    for (number, (_, misses)) in cache.counts().iter().enumerate():
+        for kind in kind_of(u16(number)):
+            if misses > 0:
+                name := "count miss ${debug(&kind).to_ascii_lowercase()} $misses"
+                begin(trace, name).end(trace, MADE, 0)
 
 # A place of the cache: the toolchain of what is there, and its key.
 type At = (Hash128, Key)

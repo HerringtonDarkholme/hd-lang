@@ -11,7 +11,6 @@
 ## that gave them, and copied once to be kept. Each run of the driver is kept
 ## once for all modules that it made.
 use std.ops.FnMut
-use std.sync.Arc
 use pkg.command.basis.{Place, read_place}
 use pkg.driver.request.{SET_MEM, SET_REGISTERED, SET_STD}
 use pkg.types.bytes_out.bytes_out
@@ -19,6 +18,7 @@ use pkg.types.wire.{Cursor, Reader, cursor, cursor_of, reader, writer}
 use pkg.unified.artifact.{put_lines, put_said}
 use pkg.unified.blobs.{BlobArena, BlobSlice}
 use pkg.unified.host.Shared
+use pkg.unified.sync.Arc
 
 ## A run of the driver, as a job asks it.
 pub struct AskedRun:
