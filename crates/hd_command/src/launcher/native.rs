@@ -297,13 +297,8 @@ mod tests {
 
     use super::*;
 
-    /// Runs the program `main` as `hd` runs its own, with `args`.
-    fn ran(
-        dir: &std::path::Path,
-        main: &str,
-        args: Vec<String>,
-        out: Box<dyn std::io::Write + Send>,
-    ) -> Result<RunEnd, String> {
+    /// Makes the image of the program `main`, for [`ran`].
+    fn make(dir: &std::path::Path, main: &str) -> Result<(), String> {
         let host = include_str!("../../../../selfhost/src/host.hd");
         let of = Wanted {
             files: &[("src/main.hd", main), ("src/host.hd", host)],
@@ -313,17 +308,24 @@ mod tests {
             ..Wanted::default()
         };
         let wasm = build(&[], &of).module();
-        let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
-        let image = dir.join("program.native");
         let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;
-        std::fs::write(&image, bytes).map_err(|e| e.to_string())?;
+        std::fs::write(dir.join("program.native"), bytes).map_err(|e| e.to_string())
+    }
+
+    /// Runs the program that [`make`] left in `dir` as `hd` runs its own, with `args`.
+    fn ran(
+        dir: &std::path::Path,
+        args: Vec<String>,
+        out: Box<dyn std::io::Write + Send>,
+    ) -> Result<RunEnd, String> {
         let io = HostIo {
             out,
             err: Box::new(std::io::stderr()),
             input: None,
             process: false,
         };
-        let native = hd_run::artifact::Native::open(&image)?;
+        let native = hd_run::artifact::Native::open(&dir.join("program.native"))?;
+        let contract = hd_host_abi::schema::from_wasm(&native.metadata)?.ok_or("no contract")?;
         let setup = super::super::setup(&contract, args);
         command(native, &contract, &setup, io, &Arc::default())
     }
@@ -338,7 +340,8 @@ mod tests {
         let out = std::fs::File::create(&said).map_err(|e| e.to_string())?;
         let path = dir.join("own.lock").to_string_lossy().into_owned();
         let main = include_str!("../../tests/command/programs/launcher/locks.hd");
-        let end = ran(&dir, main, vec![path], Box::new(out))?;
+        make(&dir, main)?;
+        let end = ran(&dir, vec![path], Box::new(out))?;
         assert_eq!(end, RunEnd::Exit(0));
         let expected = include_str!("../../tests/command/programs/launcher/locks.txt");
         assert_eq!(
@@ -355,12 +358,15 @@ mod tests {
     fn a_thread_that_stops_ends_the_command() -> Result<(), String> {
         const INNER: &str = "HD_TEST_STOPPED_THREAD";
         if let Some(dir) = std::env::var_os(INNER) {
-            let main = include_str!("../../tests/command/programs/launcher/stops.hd");
-            let end = ran(dir.as_ref(), main, Vec::new(), Box::new(std::io::sink()))?;
+            let end = ran(dir.as_ref(), Vec::new(), Box::new(std::io::sink()))?;
             return Err(format!("the program ended: {end:?}"));
         }
         let root = std::env::temp_dir();
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-launcher-stops");
+        make(
+            &dir,
+            include_str!("../../tests/command/programs/launcher/stops.hd"),
+        )?;
         let why = |e: std::io::Error| e.to_string();
         let said = dir.join("err.txt");
         let mut child = std::process::Command::new(std::env::current_exe().map_err(why)?)

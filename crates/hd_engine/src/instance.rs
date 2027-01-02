@@ -743,7 +743,12 @@ impl Instance {
                 let vmctx = &core.vmctxs[vmctx_idx as usize];
                 for (k, (func, _)) in element.items.iter().flatten().enumerate() {
                     let place = vmctx_layout.entries_offset + vmctx::TYPED_ENTRY * k;
-                    vmctx.set(place, core.code_of(index, *func));
+                    let address = if *func < inner.meta.imported_funcs {
+                        core.code_of(index, *func)
+                    } else {
+                        inner.function(*func) as u64
+                    };
+                    vmctx.set(place, address);
                 }
                 continue;
             }
@@ -869,9 +874,9 @@ fn eval_constant(
     rodata_base: Option<u64>,
 ) -> Result<Val> {
     let bad = || Error::msg("a global's first value is no number");
-    let mut stack: Vec<Val> = Vec::new();
-    for step in steps {
-        let value = match *step {
+    // The value of a step that takes none.
+    let value = |step: &Step| -> Result<Option<Val>> {
+        Ok(Some(match *step {
             Step::I32(k) => Val::I32(k.cast_signed()),
             Step::I64(k) => Val::I64(k.cast_signed()),
             Step::F32(k) => Val::F32(k),
@@ -887,17 +892,27 @@ fn eval_constant(
                 // SAFETY: the store owns the place, and no code runs.
                 Val::from_raw(ty, unsafe { read(ty, data.place) })
             }
-            step => {
-                let (b, a) = (stack.pop().ok_or_else(bad)?, stack.pop().ok_or_else(bad)?);
-                match (step, a, b) {
-                    (Step::I32Add, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_add(b)),
-                    (Step::I32Sub, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_sub(b)),
-                    (Step::I32Mul, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_mul(b)),
-                    (Step::I64Add, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_add(b)),
-                    (Step::I64Sub, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_sub(b)),
-                    (Step::I64Mul, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_mul(b)),
-                    _ => return Err(bad()),
-                }
+            _ => return Ok(None),
+        }))
+    };
+    let steps = match steps {
+        Constant::One(step) => return value(step)?.ok_or_else(bad),
+        Constant::Steps(steps) => steps,
+    };
+    let mut stack: Vec<Val> = Vec::new();
+    for step in steps {
+        let value = if let Some(value) = value(step)? {
+            value
+        } else {
+            let (b, a) = (stack.pop().ok_or_else(bad)?, stack.pop().ok_or_else(bad)?);
+            match (step, a, b) {
+                (Step::I32Add, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_add(b)),
+                (Step::I32Sub, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_sub(b)),
+                (Step::I32Mul, Val::I32(a), Val::I32(b)) => Val::I32(a.wrapping_mul(b)),
+                (Step::I64Add, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_add(b)),
+                (Step::I64Sub, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_sub(b)),
+                (Step::I64Mul, Val::I64(a), Val::I64(b)) => Val::I64(a.wrapping_mul(b)),
+                _ => return Err(bad()),
             }
         };
         stack.push(value);

@@ -153,6 +153,11 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
         }
         "stage" => Dispatch::Now(desk.talk.told(r.rest().to_vec())),
         "tested" => test_run::tested(&mut r),
+        // At most the tail of an image is read, and a module is taken as it came: a thread
+        // for the answer would cost more than that.
+        "compiler" | "keep code" | "module" | "open image" | "target" => {
+            Dispatch::Now(answer(&job, &desk))
+        }
         _ => Dispatch::Later(Box::new(move || answer(&job, &desk))),
     }
 }

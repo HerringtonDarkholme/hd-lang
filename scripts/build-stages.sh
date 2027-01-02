@@ -153,6 +153,8 @@ build() {
       mv "$image.files" "$out/image.files"
     fi
     rm -f "$image.wasm" "$out/hd-stages.manifest"
+    # A checkout of before this stage was part of hd_native takes the record for its own.
+    rm -f "$out/frames.inputs"
     mv "$frames" "$out/frames.wasm"
   # V8's build: a module for `native` may use wide arithmetic, which V8 lacks.
   elif [[ ! -f "$package.texts" ]]; then

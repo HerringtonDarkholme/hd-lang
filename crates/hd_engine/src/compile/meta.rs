@@ -26,7 +26,13 @@ pub enum Step {
     I64Mul,
 }
 
-pub type Constant = Box<[Step]>;
+/// The first value of a global or the place of a segment: the steps to it.
+///
+/// A module has thousands, nearly all of one step, so that one is in place.
+pub enum Constant {
+    One(Step),
+    Steps(Box<[Step]>),
+}
 
 pub struct Import {
     pub module: String,
@@ -127,11 +133,12 @@ fn value(ty: u8) -> Result<ValType> {
 
 /// The steps of a value. The upper half of `head` is its operation.
 fn constant(head: u32, first: u32, second: u32, steps: &[[u32; 3]]) -> Result<Constant> {
-    let one = [[head >> 16, first, second]];
-    let steps = match head >> 16 {
-        STEPPED => part(steps, first, second)?,
-        _ => &one,
-    };
+    let op = head >> 16;
+    if op != STEPPED {
+        let long = u64::from(first) | u64::from(second) << 32;
+        return step(op, first, long).map(Constant::One);
+    }
+    let steps = part(steps, first, second)?;
     let mut out = Vec::with_capacity(steps.len());
     let mut steps = steps.iter();
     while let Some([op, a, b]) = steps.next().copied() {
@@ -144,7 +151,7 @@ fn constant(head: u32, first: u32, second: u32, steps: &[[u32; 3]]) -> Result<Co
             step(op, a, long)?
         });
     }
-    Ok(out.into())
+    Ok(Constant::Steps(out.into()))
 }
 
 fn step(op: u32, a: u32, long: u64) -> Result<Step> {
@@ -289,16 +296,21 @@ impl Meta {
         if imported.filter(|(own, (func, _))| own == func).count() != m.imported_funcs as usize {
             return Err(cut());
         }
-        let items = program.rows(program::ITEMS)?;
-        let items = items.map(|[func, number]| (func != u32::MAX).then_some((func, number)));
-        let items = items.collect::<Vec<_>>();
         for [head, table, first, second, item, of] in program.rows(program::ELEMENTS)? {
+            let items = program.rows(program::ITEMS)?;
+            let (item, of) = (item as usize, of as usize);
+            if item.checked_add(of).is_none_or(|end| end > items.len()) {
+                return Err(cut());
+            }
+            let items = items.skip(item).take(of);
             m.elements.push(Element {
                 active: match head & 1 {
                     0 => None,
                     _ => Some((table, constant(head, first, second, &steps)?)),
                 },
-                items: part(&items, item, of)?.to_vec(),
+                items: items
+                    .map(|[func, number]| (func != u32::MAX).then_some((func, number)))
+                    .collect(),
             });
         }
         if tables.iter().any(|row| row[0] & TYPED != 0) {
@@ -366,10 +378,10 @@ impl Meta {
             [] => &[][..],
             [
                 Element {
-                    active: Some((0, at)),
+                    active: Some((0, Constant::One(Step::I32(0)))),
                     items,
                 },
-            ] if matches!(at[..], [Step::I32(0)]) => items,
+            ] => items,
             _ => return None,
         };
         let outside = |place: &Extern| matches!(place, Extern::Table(_));
