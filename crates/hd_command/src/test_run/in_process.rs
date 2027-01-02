@@ -18,10 +18,9 @@ use hd_run::{Consent, Grants, HostSetup, Limit};
 
 use super::{CASE, Tell};
 use crate::asked::build::Module;
-use crate::asked::run::{consent, grants, libraries, limits};
-use crate::asked::{flag, put_text, put_texts, text_owned as text};
+use crate::asked::run::{consent, limits};
+use crate::asked::{flag, put_text, put_texts, strings, text_owned as text};
 use crate::engine::{ProgramLimits, in_process as engine};
-use crate::node::CLibrary;
 use crate::test_cmd::Package;
 
 /// The cases of a package and what they are run with.
@@ -31,20 +30,11 @@ pub(super) struct Run {
     durable: bool,
     limits: ProgramLimits,
     consent: Consent,
-    /// The programs that a case may start by name (`cli.test.process`):
-    /// those that run on this engine too, and the words that start the others.
-    native: Vec<Child>,
-    commands: Vec<(String, Vec<String>)>,
+    /// The programs that a case may start by name (`cli.test.process`).
+    children: Vec<NamedProgram>,
     cases: Vec<Case>,
     /// The module of the property engine, if a property runs.
     property: Option<Module>,
-}
-
-struct Child {
-    name: String,
-    module: Module,
-    grants: Grants,
-    c: Vec<CLibrary>,
 }
 
 struct Case {
@@ -60,22 +50,9 @@ impl Run {
         let durable = flag(r);
         let wall_ms = flag(r).then(|| r.u64());
         let consent = consent(r);
-        let native = (0..r.count())
-            .map(|_| {
-                Ok(Child {
-                    name: r.str().to_owned(),
-                    module: crate::asked::module(r)?,
-                    grants: grants(r),
-                    c: libraries(r),
-                })
-            })
+        let children = (0..r.count())
+            .map(|_| child(r))
             .collect::<Result<_, String>>()?;
-        let commands = (0..r.count())
-            .map(|_| {
-                let name = r.str().to_owned();
-                (name, (0..r.count()).map(|_| r.str().to_owned()).collect())
-            })
-            .collect();
         let cases = (0..r.count()).map(|_| case(r, &package)).collect();
         // Of `std.testing.engine`, if a property runs.
         let property = flag(r).then(|| crate::asked::module(r)).transpose()?;
@@ -84,8 +61,7 @@ impl Run {
             durable,
             limits: ProgramLimits { wall_ms },
             consent,
-            native,
-            commands,
+            children,
             cases,
             property,
         })
@@ -99,7 +75,7 @@ impl Run {
     /// to sort by.
     ///
     /// cost: one instance for each case.
-    pub(super) fn go(mut self, tell: &Tell) -> Result<(), String> {
+    pub(super) fn go(self, tell: &Tell) -> Result<(), String> {
         let jobs = crate::default_jobs();
         let config = EngineConfig {
             compilation_jobs: jobs,
@@ -114,10 +90,9 @@ impl Run {
             engine.prepare(&compiled, TestHostKind::Unit)
         };
         let property = self.property.as_ref().map(prepare).transpose()?;
-        let (children, _packs) = self.children()?;
         let taken = AtomicUsize::new(0);
         let (run, taken) = (&self, &taken);
-        let (programs, property, children) = (&programs, property.as_ref(), &children);
+        let (programs, property) = (&programs, property.as_ref());
         std::thread::scope(|scope| {
             let mut started = Vec::new();
             let mut failed = None;
@@ -143,7 +118,7 @@ impl Run {
                             let program = programs[case.program]
                                 .as_ref()
                                 .ok_or("internal: a case of no program")?;
-                            run.case(case, program, children, engine, &mut |ended| {
+                            run.case(case, program, engine, &mut |ended| {
                                 put_ended(&tell, place, &ended);
                             })?;
                         }
@@ -189,54 +164,17 @@ impl Run {
         runs.into_iter().enumerate().map(prepare).collect()
     }
 
-    /// The children that a case may start, each a process, and the files of those that
-    /// run on this engine, for as long as the cases run.
-    ///
-    /// cost: one file for each program.
-    fn children(&mut self) -> Result<(Vec<NamedProgram>, Option<engine::Packs>), String> {
-        let mut children = Vec::new();
-        let native = std::mem::take(&mut self.native);
-        let mut packs = None;
-        for child in native {
-            let packs = match &mut packs {
-                Some(packs) => packs,
-                packs => packs.insert(engine::Packs::new()?),
-            };
-            let (program, args) = packs.add(engine::Pack {
-                name: child.name.clone(),
-                module: child.module,
-                grants: child.grants,
-                c: &child.c,
-            })?;
-            children.push(NamedProgram {
-                name: child.name,
-                program,
-                args,
-            });
-        }
-        let node = crate::node::node_program().to_string_lossy();
-        for (name, words) in std::mem::take(&mut self.commands) {
-            children.push(NamedProgram {
-                name,
-                program: node.clone().into_owned(),
-                args: words,
-            });
-        }
-        Ok((children, packs))
-    }
-
     fn case(
         &self,
         case: &Case,
         program: &PreparedTest,
-        children: &[NamedProgram],
         property: Option<Rc<RefCell<PropertyEngine>>>,
         mut done: &mut dyn FnMut(CaseRun),
     ) -> Result<(), String> {
         // A unit test has no host, so neither directory nor children.
         let here = self.package.built[case.program].here;
         let (cwd, children) = if here {
-            (self.package.root().to_path_buf(), children.to_vec())
+            (self.package.root().to_path_buf(), self.children.clone())
         } else {
             let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
             (cwd, Vec::new())
@@ -272,6 +210,21 @@ impl Run {
 fn loaded(engine: &TestEngine, native: &Native) -> Result<TestModule, String> {
     // SAFETY: the image is one that hd made in this process.
     unsafe { engine.load(native) }
+}
+
+/// A program that Node runs, or a pack that this `hd` runs.
+fn child(r: &mut Reader<'_>) -> Result<NamedProgram, String> {
+    let (name, node) = (r.str().to_owned(), flag(r));
+    let program = if node {
+        crate::node::node_program().into()
+    } else {
+        std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?
+    };
+    Ok(NamedProgram {
+        name,
+        program: program.to_string_lossy().into_owned(),
+        args: strings(r),
+    })
 }
 
 fn case(r: &mut Reader<'_>, package: &Package) -> Case {

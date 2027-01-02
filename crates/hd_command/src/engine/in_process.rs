@@ -84,58 +84,42 @@ pub(crate) fn keep_code(key: hd_base::Hash128, entry: Vec<u8>) {
     });
 }
 
-/// Locates the prebuilt runtime stub `name` ([`host::standalone::runtime_name`])
-/// beside `hd`, via `HD_RUNTIME`, or in a checkout's
-/// `target/{runtime,dist,release,debug}/`.
-fn runtime_stub(name: &str) -> Result<std::path::PathBuf, String> {
-    let exe = std::env::current_exe().ok();
-    let exe_dir = exe.as_deref().and_then(std::path::Path::parent);
-    if let Some(found) = host::standalone::find_runtime_stub(exe_dir, name)? {
-        return Ok(found);
+/// What the program `hd` needs to know of this one to find a runtime and to tell which
+/// an executable has (`selfhost/src/unified/executables.hd`): the folder of a checkout's
+/// builds, if `hd` is of one, and the hash of each image of [`own_images`].
+pub(crate) fn own_programs() -> Result<Vec<u8>, String> {
+    let builds = hd_program::DEV_PROGRAMS
+        .and_then(|stages| std::path::Path::new(stages).parent())
+        .map(std::path::Path::to_string_lossy);
+    let mut images = vec![crate::selfhost::programs()?.hash(hd_program::FRAMES)?];
+    #[cfg(unix)]
+    images.push(super::served::key()?);
+    let mut out = hd_base::wire::Writer::default();
+    crate::asked::put_text(&mut out, builds.as_deref());
+    out.len_of(&images);
+    for image in images {
+        out.hash(image);
     }
-    if let Some(dev_stages) = hd_program::DEV_PROGRAMS
-        && let Some(target_dir) = std::path::Path::new(dev_stages).parent()
-    {
-        let suffix = std::env::consts::EXE_SUFFIX;
-        // `hd_host`'s own binaries, which have no compiler in them.
-        let min = name.replacen("hd-runtime", "hd-runtime-min", 1);
-        let names = [format!("{name}{suffix}"), format!("{min}{suffix}")];
-        for profile in ["runtime", "dist", "release", "debug"] {
-            for name in &names {
-                let candidate = target_dir.join(profile).join(name);
-                if candidate.is_file() {
-                    return Ok(candidate);
-                }
-            }
-        }
-    }
-    Err(format!(
-        "cannot find {name} stub for standalone executable; install a complete hd release, \
-         build it with `cargo build -p hd_command --bin {name}`, \
-         or set HD_RUNTIME"
-    ))
+    Ok(out.bytes)
 }
 
-/// Identity of the standalone packaging inputs (both runtime stubs, the `frames`
-/// panic stage and the program that serves system calls) folded into an executable's incremental cache key. Which of the
-/// stubs an executable has follows from its program, which has a key of its own.
-pub(crate) fn standalone_key() -> Result<hd_base::Hash128, String> {
-    let mut h = hd_base::StableHasher::new("standalone-stub-v4");
-    h.hash(crate::selfhost::programs()?.hash(hd_program::FRAMES)?);
+/// The files of the images that an executable gets beside its program's: the one that names
+/// a panic's frames, and if `served` the one that serves its system calls.
+pub(crate) fn own_images(served: bool) -> Result<Vec<u8>, String> {
+    let mut out = hd_base::wire::Writer::default();
+    out.str(&crate::selfhost::frames_image()?.to_string_lossy());
     #[cfg(unix)]
-    h.hash(super::served::key()?);
-    for name in [host::standalone::RUNTIME, host::standalone::RUNTIME_OFFLINE] {
-        let stub = runtime_stub(name)?;
-        let meta = std::fs::metadata(&stub).map_err(|e| format!("{}: {e}", stub.display()))?;
-        let mtime = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0u128, |d| d.as_nanos());
-        h.u64(meta.len());
-        h.bytes(&mtime.to_le_bytes());
-    }
-    Ok(h.finish())
+    let serving = served.then(super::served::image).transpose()?;
+    #[cfg(not(unix))]
+    let serving = served.then(std::path::PathBuf::new);
+    crate::asked::put_text(
+        &mut out,
+        serving
+            .as_deref()
+            .map(std::path::Path::to_string_lossy)
+            .as_deref(),
+    );
+    Ok(out.bytes)
 }
 
 /// Opens the embedded native image inside an existing standalone executable.
@@ -158,60 +142,8 @@ pub(crate) fn open_standalone_keys(
     ))
 }
 
-/// Packages `native_bytes` with the runtime stub that its imports need, baked grants,
-/// C-provider libraries, precomputed `cli.cap.total.refuse` message, the
-/// lazily-loaded `frames` panic line-table stage image, and the program that serves
-/// its system calls if it may not call the system itself.
-pub(crate) fn package_standalone(
-    native_bytes: &[u8],
-    program: String,
-    grants: hd_run::Grants,
-    config_key: hd_base::Hash128,
-    denied_message: Option<String>,
-    c: &[crate::node::CLibrary],
-) -> Result<Vec<u8>, String> {
-    let image = hd_run::artifact::parse_bytes(native_bytes)?;
-    let imports = hd_run::module_imports(image.startup)?;
-    let name = host::standalone::runtime_name(&imports, !c.is_empty());
-    let stub_path = runtime_stub(name)?;
-    // Only `HD_RUNTIME` can name the other one: say so now, not when it runs.
-    if name == host::standalone::RUNTIME
-        && stub_path
-            .file_stem()
-            .is_some_and(|stem| stem.to_string_lossy().ends_with("-offline"))
-    {
-        return Err(format!(
-            "the program uses `Http`, `HttpServer`, `Net` or a C library, and the runtime {} has none of them; \
-             set HD_RUNTIME to {name}, or unset it",
-            stub_path.display()
-        ));
-    }
-    let stub_key = standalone_key()?;
-    let stub_bytes =
-        std::fs::read(&stub_path).map_err(|e| format!("{}: {e}", stub_path.display()))?;
-    let frames_path = crate::selfhost::frames_image()?;
-    let frames_bytes =
-        std::fs::read(&frames_path).map_err(|e| format!("{}: {e}", frames_path.display()))?;
-    let serving_bytes = serving_image(&imports)?;
-    let images = host::standalone::Images {
-        native: native_bytes,
-        frames: &frames_bytes,
-        serving: &serving_bytes,
-    };
-    let config = host::standalone::StandaloneConfig {
-        program,
-        grants,
-        wall_ms: None,
-        config_key,
-        stub_key,
-        denied_message,
-        c_libraries: libraries(c),
-    };
-    let stub_cache = crate::cache_root().join("native");
-    host::standalone::package_cached(&stub_bytes, &images, &config, Some(&stub_cache))
-}
-
-/// The first word of an `hd` that only runs a pack of [`Packs`], which is the next.
+/// The first word of an `hd` that only runs a pack, the file that the next one names: a
+/// program that a test starts (`selfhost/src/command/test_run.hd`).
 const RUN_PACK: &str = "--run-pack";
 
 /// Runs the pack that this process was started for, if it was for one.
@@ -223,81 +155,6 @@ pub(crate) fn packed() -> Option<std::process::ExitCode> {
     let path = std::path::PathBuf::from(words.next()?);
     let args = words.map(|word| word.to_string_lossy().into_owned());
     Some(host::standalone::run_packed(&path, args.collect()))
-}
-
-/// A folder of programs that `hd` starts as processes of their own
-/// (`host::standalone::pack`), until this is dropped.
-pub(crate) struct Packs {
-    dir: std::path::PathBuf,
-    count: usize,
-}
-
-/// A program of [`Packs`], which hd linked, with its grants and C providers.
-pub(crate) struct Pack<'a> {
-    pub(crate) name: String,
-    pub(crate) module: crate::asked::build::Module,
-    pub(crate) grants: hd_run::Grants,
-    pub(crate) c: &'a [crate::node::CLibrary],
-}
-
-impl Packs {
-    pub(crate) fn new() -> Result<Packs, String> {
-        let since = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos());
-        let dir = std::env::temp_dir().join(format!("hd-packs-{}-{since}", std::process::id()));
-        let mut make = std::fs::DirBuilder::new();
-        // They are code, so no other user may have made the folder or write to it.
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
-        make.create(&dir)
-            .map_err(|e| format!("{}: {e}", dir.display()))?;
-        Ok(Packs { dir, count: 0 })
-    }
-
-    /// Adds `pack`: what starts it, and the words before its own.
-    pub(crate) fn add(&mut self, pack: Pack<'_>) -> Result<(String, Vec<String>), String> {
-        let native = crate::asked::build::image_bytes(pack.module)?;
-        let frames = crate::selfhost::frames_image()?;
-        let frames = std::fs::read(&frames).map_err(|e| format!("{}: {e}", frames.display()))?;
-        let images = host::standalone::Images {
-            native: &native,
-            frames: &frames,
-            serving: &[],
-        };
-        let config = host::standalone::StandaloneConfig {
-            program: pack.name,
-            grants: pack.grants,
-            wall_ms: None,
-            config_key: hd_base::Hash128(0),
-            stub_key: hd_base::Hash128(0),
-            denied_message: None,
-            c_libraries: libraries(pack.c),
-        };
-        let path = self.dir.join(self.count.to_string());
-        self.count += 1;
-        std::fs::write(&path, host::standalone::pack(&images, &config)?)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        let hd = std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?;
-        let text = |path: &std::path::Path| path.to_string_lossy().into_owned();
-        Ok((text(&hd), vec![RUN_PACK.to_owned(), text(&path)]))
-    }
-}
-
-impl Drop for Packs {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-/// The image that serves the system calls of an executable with these imports, or
-/// nothing if it needs none.
-fn serving_image(imports: &[(String, String)]) -> Result<Vec<u8>, String> {
-    #[cfg(unix)]
-    if host::Network::is_served(imports) {
-        let path = super::served::image()?;
-        return std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()));
-    }
-    let _ = imports;
-    Ok(Vec::new())
 }
 
 /// The stack a test worker thread needs to host a guest.

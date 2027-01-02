@@ -17,7 +17,7 @@
 ## waits, so many short cases take few jobs. The cases that ended since the last
 ## answer are looked up in one listing of the temporary directories, which holds
 ## no more than the cases that run and those.
-use pkg.command.compile.{Module, Providers, asked, job, put_libraries, put_text}
+use pkg.command.compile.{Module, Providers, asked, job, pack, put_text}
 use pkg.command.doc_tests.Doc
 use pkg.command.engine.Engine
 use pkg.command.limits.{Limits, real_paths}
@@ -223,7 +223,7 @@ impl Running:
         }
         batch := batch!(placed, &shared)?
         let mut w = job("test node")
-        put_used(&mut w, [for program in &batch.programs => u32(*program)], &[], property)
+        put_used(&mut w, [for program in &batch.programs => u32(*program)], property)
         put_property(&mut w, property)
         w.str(batch.directory())
         w.len(batch.programs.len())
@@ -239,24 +239,34 @@ impl Running:
         placed: List[Placed],
         property: u64?,
     ) -> Result[void, string] $ Launcher:
+        packs := [for (place, _) in native.iter()
+            .enumerate() => "${self.temporary.path.join("pack-$place")}"]
+        for (child, path) in native.iter().zip(&packs):
+            pack!(
+                child.module.number,
+                *path,
+                child.name,
+                &child.limits,
+                &child.consent,
+                &child.providers.libraries,
+            )?
         let mut w = job("test run")
-        children := [for child in &native => child.module.number]
-        put_used(&mut w, [for one in &placed => u32(one.program)], &children, property)
+        put_used(&mut w, [for one in &placed => u32(one.program)], property)
         put_flag(&mut w, run.durable)
         put_flag(&mut w, run.time_limit.is_some())
         for limit in run.time_limit:
             w.u64(limit)
         run.consent.write(&mut w)
-        w.len(native.len())
-        for child in native:
+        # What a case may start: each name, whether Node runs it or this `hd`, and the words
+        # that start it.
+        w.len(native.len() + self.started.len())
+        for (child, path) in native.iter().zip(packs):
             w.str(child.name)
-            w.u64(child.module.number)
-            child.limits.write(&mut w)
-            child.consent.write(&mut w)
-            put_libraries(&mut w, &child.providers.libraries)
-        w.len(self.started.len())
+            put_flag(&mut w, false)
+            put_texts(&mut w, &["--run-pack", path])
         for one in &self.started:
             w.str(one.name)
+            put_flag(&mut w, true)
             put_texts(&mut w, &one.words())
         w.len(placed.len())
         for one in placed:
@@ -409,16 +419,14 @@ fn put_property(w: &mut Writer, property: u64?) -> void:
         w.u64(number)
 
 # What a job runs, which it starts with: the places of the test programs, each once, and the
-# numbers of the other modules.
-fn put_used(w: &mut Writer, programs: List[u32], children: &List[u64], property: u64?) -> void:
+# number of the property engine.
+fn put_used(w: &mut Writer, programs: List[u32], property: u64?) -> void:
     let mut programs = programs
     programs.sort()
     programs.dedup()
     w.len(programs.len())
     w.words(&programs)
-    w.len(children.len() + (if property.is_some(): 1 else: 0))
-    for number in children:
-        w.u64(*number)
+    w.len(if property.is_some(): 1 else: 0)
     for number in property:
         w.u64(number)
 

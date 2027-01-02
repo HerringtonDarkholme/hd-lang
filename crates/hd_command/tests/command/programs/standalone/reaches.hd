@@ -1,0 +1,13 @@
+use std.cli.Args
+use std.net.{Net, connect}
+use std.process.{Command, Process}
+
+# Starts the program that its words name, and looks for a server where there is none.
+pub fn main!() -> void $ Args + Console + Net + Process:
+    args := $.use(Args).list()
+    if args.is_empty():
+        println("a child")
+        return
+    ran := Command::new(args[0]).run!().unwrap()
+    println("started ${ran.stdout.trim()}")
+    println("no server: ${connect!("127.0.0.1", 9).is_err()}")

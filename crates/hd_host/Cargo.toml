@@ -16,7 +16,7 @@ test = false
 
 [features]
 default = ["compiler"]
-compiler = ["hd_engine/compiler", "dep:sha2", "hd_run/serde"]
+compiler = ["hd_engine/compiler", "hd_run/serde"]
 runtime-bin = []
 # What `tests/unit` and `tests/standalone` reach inside the engine, its test
 # hooks, and the standalone runtime stub; the dev-dependency on itself turns it on.
@@ -57,7 +57,6 @@ libloading = "=0.9.1"
 hd_engine = { workspace = true, default-features = false }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
-sha2 = { version = "0.10", default-features = false, optional = true }
 
 [lints]
 workspace = true
