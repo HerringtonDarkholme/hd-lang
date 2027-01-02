@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: v8 release | native release
 # @helper: std/io/impl Read for Empty.read
 # @helper: std/io/impl Write for Sink.write

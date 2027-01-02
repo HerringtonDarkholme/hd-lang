@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release program
 # Release (#3180): `Node.walk` is called on a `*mut Node`, which its call
 # loans exclusively, and through a `&mut Node` parameter whose caller
@@ -16,7 +16,8 @@ impl Node:
         let .Some(left) = self.left else:
             self.n = 1
             return
-        let .Some(right) = self.right else: return
+        let .Some(right) = self.right else:
+            return
         left.walk()
         right.walk()
         self.n = left.n + right.n

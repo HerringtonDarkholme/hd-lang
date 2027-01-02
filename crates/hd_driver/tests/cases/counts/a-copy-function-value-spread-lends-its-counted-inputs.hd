@@ -1,4 +1,4 @@
-# @dump: stdout own counts wat
+# @dump: stdout own counts low
 # @build: native dev | native checked | native release
 # expected: a Copy tuple spread lends its inputs and preserves the caller's counted values
 use std.meta.inline

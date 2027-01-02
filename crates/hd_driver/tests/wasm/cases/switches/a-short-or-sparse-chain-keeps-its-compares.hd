@@ -1,12 +1,11 @@
 # @dump: wat
-# @build: native release
-# Equality chains the jump-table rule keeps as compares (#2912). A
-# chain of a few cases is a run of predicted compares, which a machine
-# runs faster than its bounds-clamped indirect jump: `operator`'s four
-# chars, as expr-eval's dispatch. So is one of fewer than 40 cases,
-# even dense: `digit`'s 32 bytes. A chain whose cases fill less than
-# 40% of their span would make a table larger than its compares:
-# `sparse`'s 40 constants 10 apart.
+# @build: v8 release
+# Equality chains and a jump table (#2912). `operator`'s four chars lie close
+# together, and a table answers them in one branch (`pkg.low.table`: at
+# least four entries, two fifths of them full). `digit`'s 32 bytes are
+# fewer than the 40 cases that the optimizer makes a switch of, so its
+# chain is a run of predicted compares. `sparse`'s 40 constants 10 apart
+# would make a table larger than its compares.
 fn operator(op: char, a: i64, b: i64) -> i64:
     match op:
         '+' => a + b

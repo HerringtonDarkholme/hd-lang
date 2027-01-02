@@ -16,7 +16,7 @@ use pkg.cases.build.{Asked, Built, Code, Static}
 use pkg.cases.case.Program
 use pkg.cases.selectors.selected
 use pkg.cases.text.{Lines, quoted}
-use pkg.cases.wat.{Names, function_names, short_name}
+use pkg.cases.wat.{Names, Sources, function_names, short_name}
 use pkg.low.program.{
     CODE,
     CODES,
@@ -228,7 +228,10 @@ fn excerpt(
                 name := variables.get(&a).copied().unwrap_or("@global$a")
                 .Variable(if b == 0: name else: "$name + $b")
         )
-    let locals: List[string?] = []
+    source := Sources::of(one.code.own)
+    let locals: List[string?] = [for name in &one.code.locals => match name:
+        .Some(name) => source.printed(name)
+        .None => .None]
     shown := show(&one.f, &Known { name: called.name(one.index), names, locals }, &one.keep)
     if !shown.lines.any(fn(l): is_code(l)):
         return false

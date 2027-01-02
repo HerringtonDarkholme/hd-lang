@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # The constructor and the borrower are considered in the same batch.
 # After the constructor inlines, the whole copy carries the constant

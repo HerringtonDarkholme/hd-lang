@@ -1,4 +1,4 @@
-# @dump: stdout wat
+# @dump: stdout wat low
 # @build: dev | checked | release | native release
 # expected: runtime loan requirements for B do not make A's quiet nested borrowed
 # calls consume another receiver's header. The borrowed free parameter is

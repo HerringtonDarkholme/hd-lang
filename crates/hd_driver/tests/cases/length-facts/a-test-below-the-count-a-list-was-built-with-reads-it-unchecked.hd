@@ -1,13 +1,17 @@
-# @dump: wat stdout
+# @dump: low stdout
 # @build: native release
 # In release, a list built with a known count holds at least that many
 # elements, so a loop test against the count bounds an index below the
-# list's length (`pkg.opt.prove`'s lengths): a comprehension over `0..n`
-# read in a `while j < n` that steps by `i`, a comprehension over
-# `0..xs.len()` read in a `for j in 0..n`, pushes in a counted loop onto
-# `List::with_capacity`, comprehensions over a module constant's value
-# and over a literal count, and a literal. Each access in a loop below
-# is unchecked but `flags[i]`, whose test `i * i < n` bounds no index.
+# list's length: a comprehension over `0..n` read in a `while j < n` that
+# steps by `i`, a comprehension over `0..xs.len()` read in a `for j in
+# 0..n`, pushes in a counted loop onto `List::with_capacity`,
+# comprehensions over a module constant's value and over a literal count,
+# and a literal.
+# expected: each access is unchecked but `flags[i]`, whose test `i * i < n`
+# bounds no index. Today no pass knows the length that a loop of pushes
+# ends with. A loop runs as far as the length and then tests whether it
+# stopped early, and where it is unrolled, as in `constant` and `literal`,
+# every element has a check of its own.
 N := 50
 
 pub fn sieve(n: usize) -> usize:

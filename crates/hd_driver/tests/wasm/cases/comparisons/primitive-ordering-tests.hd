@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: release | native release
 # expected: primitive comparisons used only by decisions become relations,
 # including values forwarded through inline return blocks and branch joins.

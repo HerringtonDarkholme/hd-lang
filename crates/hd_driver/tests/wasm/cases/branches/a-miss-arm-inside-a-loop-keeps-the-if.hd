@@ -1,6 +1,6 @@
 # expected: copied Map results test the lookup condition once, and short query keys stay in registers rather than loop-address slots (#3069)
 # @dump: wat
-# @build: native release
+# @build: v8 release
 # Inside a loop, an `if A else br N` whose `br` stays in the loop keeps
 # its `if` (#3040): a backend may lay out an `if`'s `then` arm next to the
 # join, so the hit arm falls through, where `i32.eqz; br_if` would put the

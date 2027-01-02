@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # #2935: `grow` may write the list, so `t[j]` loads and is checked on
 # every iteration.

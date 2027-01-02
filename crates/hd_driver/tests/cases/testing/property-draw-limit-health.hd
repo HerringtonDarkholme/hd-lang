@@ -1,4 +1,4 @@
-# @dump: wat tests
+# @dump: wat low tests
 # @build: dev | checked | release | native release
 # expected: the draw-limit health check fails at 20 overruns before 10 valid cases.
 use std.testing.{Choices, it_prop_with}

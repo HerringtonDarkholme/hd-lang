@@ -23,27 +23,3 @@
     end
   )
 )
-== @build: native release
-(module
-  (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "heap_floor" (global $heap_floor i32))
-  (import "fixture" "heap" (memory $heap 1))
-  (func $persist (param $dir.path.0 i32) (param $dir.path.1 i32) (param $dir.state i32) (result i32 i32)
-    ;; 8 |     dir.keep()
-    local.get $dir.state
-    i32.const 1
-    i32.store8 $heap offset=16
-    local.get $dir.state
-    i32.load $heap
-    local.tee $dir.path.0
-    local.get $dir.state
-    i32.load $heap offset=4
-    local.get $dir.path.0
-    global.get $heap_floor
-    i32.ge_u
-    if
-      local.get $dir.path.0
-      call $retain
-    end
-  )
-)
