@@ -32,6 +32,7 @@ mod linker;
 mod memory;
 pub mod os;
 mod rodata;
+mod rows;
 mod store;
 mod switch;
 mod trace;

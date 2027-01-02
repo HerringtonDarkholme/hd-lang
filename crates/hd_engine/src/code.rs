@@ -15,10 +15,13 @@ use crate::compile::meta::{Extern, Import, Meta};
 use crate::compile::program::Program;
 #[cfg(feature = "compiler")]
 use crate::compile::{self, Code, Compiled};
-use crate::compile::{FRAMED, INLINED, NO_LOC, NOWHERE, SITE_WORDS};
+use crate::compile::{FRAMED, INLINED, NO_LOC, NOWHERE};
 use crate::layout::{Layout, is_beside, is_given};
 use crate::os::Map;
 use crate::rodata::{MappedRodata, Rodata};
+#[cfg(feature = "compiler")]
+use crate::rows::Writer;
+use crate::rows::{Cursor, Rows};
 use crate::types::{
     CCaller, ExportType, ExternType, FuncType, GlobalType, ImportType, TableType, Val,
 };
@@ -42,8 +45,8 @@ pub(crate) struct Inner {
     end: usize,
     /// The tables that say what code is where, as an image has them.
     numbers: Bytes,
-    /// Where each table starts in those, in words, and where the last ends.
-    tables: [usize; 8],
+    /// Where each table starts in those, and where the last ends.
+    tables: Starts,
     /// How often each part of the code ran, if it records that.
     records: Option<Map>,
     /// Compact `VmCtx` layout when this module uses native OS pointers instead
@@ -121,52 +124,65 @@ pub struct NativeModuleSpec {
     pub start: Option<u32>,
 }
 
-/// The tables of a module: where each function's code is, that of each entry,
-/// what has a cold part, the locations, what is in place of a call, the frames,
-/// and the PC-indexed trap table. They stay in the image's mapping, as
-/// Wasmtime's and Go's `pclntab` do, so a run that never stops reads no page
-/// of them.
+/// The tables of a module, in their order: where each function's code is, that
+/// of each entry, and the PC-indexed trap table, each of words.
 const FUNCS: usize = 0;
 const ENTRIES: usize = 1;
-const COLDS: usize = 2;
-const LOCS: usize = 3;
-const SITES: usize = 4;
-const FRAMES: usize = 5;
-const TRAPS: usize = 6;
+const TRAPS: usize = 2;
+/// Then those that only a panic or a profile reads ([`Rows`]): what has a cold
+/// part, the locations, what is in place of a call, where the bodies of those are
+/// in the Wasm, and the frames. First come the indices of all, then the rows of
+/// all. They stay in the image's mapping, as Wasmtime's and Go's `pclntab` do, so
+/// a run that never stops reads no page of them.
+const COLDS: usize = 3;
+const LOCS: usize = 4;
+const SITES: usize = 5;
+const BODIES: usize = 6;
+const FRAMES: usize = 7;
+/// How many of those there are.
+const CODED: usize = 5;
+const TABLES: usize = 3 + 2 * CODED;
+/// How many bytes a row of each has.
+const WIDTHS: [usize; TABLES] = [4, 4, 8, 8, 8, 8, 8, 8, 1, 1, 1, 1, 1];
 
-/// A row of a table: numbers of four bytes, of which the first is a place in
-/// the code, or a location.
-type Row<const N: usize> = [[u8; 4]; N];
+type Starts = [usize; TABLES + 1];
 
-/// The numbers of a row.
-fn read<const N: usize>(row: &Row<N>) -> [u32; N] {
-    row.map(u32::from_le_bytes)
-}
-
-/// The last of `rows` that starts at or before `place`. Cost: the logarithm of
-/// how many there are.
-fn last_at<const N: usize>(rows: &[Row<N>], place: u32) -> Option<[u32; N]> {
-    let after = rows.partition_point(|row| u32::from_le_bytes(row[0]) <= place);
-    rows.get(after.checked_sub(1)?).map(read)
-}
-
-/// Where tables of so many rows start, in words, and where the last ends.
-fn table_starts([funcs, entries, colds, locs, sites, frames, traps]: [usize; 7]) -> [usize; 8] {
-    let words = [
-        funcs,
-        entries,
-        2 * colds,
-        2 * locs,
-        SITE_WORDS * sites,
-        2 * frames,
-        2 * traps,
-    ];
-    let mut out = [0; 8];
-    for (k, words) in words.into_iter().enumerate() {
-        out[k + 1] = out[k] + words;
+/// Where tables of so many rows start, in bytes, and where the last ends.
+fn table_starts(counts: [usize; TABLES]) -> Option<Starts> {
+    let mut out = [0usize; TABLES + 1];
+    for (k, (rows, width)) in counts.into_iter().zip(WIDTHS).enumerate() {
+        out[k + 1] = out[k].checked_add(rows.checked_mul(width)?)?;
     }
-    out
+    Some(out)
 }
+
+/// The tables of a module that was just made, and where each starts: those of
+/// words, then the others.
+fn tables(
+    funcs: &[u32],
+    entries: &[u32],
+    traps: &[(u32, u8)],
+    coded: [(&[u8], &[u8]); CODED],
+) -> Result<(Bytes, Starts)> {
+    let words = funcs.iter().chain(entries).copied();
+    let traps_of = traps.iter().flat_map(|&(at, trap)| [at, u32::from(trap)]);
+    let mut numbers: Vec<u8> = words.chain(traps_of).flat_map(u32::to_le_bytes).collect();
+    let mut counts = [0; TABLES];
+    (counts[FUNCS], counts[ENTRIES], counts[TRAPS]) = (funcs.len(), entries.len(), traps.len());
+    for (k, (index, _)) in coded.iter().enumerate() {
+        counts[COLDS + k] = index.len() / WIDTHS[COLDS];
+        numbers.extend(*index);
+    }
+    for (k, (_, bytes)) in coded.iter().enumerate() {
+        counts[COLDS + CODED + k] = bytes.len();
+        numbers.extend(*bytes);
+    }
+    let starts = table_starts(counts).ok_or_else(|| Error::msg("the module is too large"))?;
+    Ok((Bytes::Own(numbers.into()), starts))
+}
+
+/// A row of two words, the first a place in the code.
+type Row = [[u8; 4]; 2];
 
 /// What an address in the code is of.
 pub(crate) struct Place {
@@ -232,7 +248,7 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin9");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengi10");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts at a multiple of
@@ -245,18 +261,14 @@ struct Header {
     end: u64,
     rest: u64,
     places: u64,
-    funcs: u64,
-    entries: u64,
-    colds: u64,
-    locs: u64,
-    sites: u64,
     image: u64,
     text: u64,
-    frames: u64,
-    traps: u64,
+    /// How many rows each table has.
+    tables: [u64; TABLES],
 }
 
-const HEADER: usize = 14 * 8;
+const HEADER_WORDS: usize = 7 + TABLES;
+const HEADER: usize = HEADER_WORDS * 8;
 
 /// What the code's place in an image is a multiple of: the pages that `AArch64`'s
 /// `adrp` counts in, and not those of the system that wrote the image. So an image
@@ -269,62 +281,51 @@ const CODE_ALIGN: usize = 4096;
 const OTHER: &str = "of another version or other options";
 
 impl Header {
-    fn words(&self) -> [u64; 14] {
-        [
+    fn words(&self) -> [u64; HEADER_WORDS] {
+        let mut out = [0; HEADER_WORDS];
+        out[..7].copy_from_slice(&[
             self.magic,
             self.compatibility,
             self.end,
             self.rest,
             self.places,
-            self.funcs,
-            self.entries,
-            self.colds,
-            self.locs,
-            self.sites,
             self.image,
             self.text,
-            self.frames,
-            self.traps,
-        ]
+        ]);
+        out[7..].copy_from_slice(&self.tables);
+        out
     }
 
     fn read(bytes: &[u8]) -> Option<Header> {
-        let word = |k: usize| {
-            Some(u64::from_le_bytes(
-                bytes.get(k * 8..k * 8 + 8)?.try_into().ok()?,
-            ))
-        };
+        let words: &[[u8; 8]; HEADER_WORDS] = bytes.as_chunks().0.first_chunk()?;
+        let word = |k: usize| u64::from_le_bytes(words[k]);
         Some(Header {
-            magic: word(0)?,
-            compatibility: word(1)?,
-            end: word(2)?,
-            rest: word(3)?,
-            places: word(4)?,
-            funcs: word(5)?,
-            entries: word(6)?,
-            colds: word(7)?,
-            locs: word(8)?,
-            sites: word(9)?,
-            image: word(10)?,
-            text: word(11)?,
-            frames: word(12)?,
-            traps: word(13)?,
+            magic: word(0),
+            compatibility: word(1),
+            end: word(2),
+            rest: word(3),
+            places: word(4),
+            image: word(5),
+            text: word(6),
+            tables: std::array::from_fn(|k| word(7 + k)),
         })
+    }
+
+    /// Where the tables start, from the end of the places on, and where the last ends.
+    fn tables(&self) -> Option<Starts> {
+        let mut counts = [0; TABLES];
+        for (count, rows) in counts.iter_mut().zip(self.tables) {
+            *count = usize::try_from(rows).ok()?;
+        }
+        table_starts(counts)
     }
 
     /// Where the numbers, the module and the code start, and where all ends.
     fn places(&self) -> Option<[usize; 4]> {
-        let numbers = self
-            .places
-            .checked_add(self.funcs)?
-            .checked_add(self.entries)?
-            .checked_add(self.colds.checked_mul(2)?)?
-            .checked_add(self.locs.checked_mul(2)?)?
-            .checked_add(self.sites.checked_mul(SITE_WORDS as u64)?)?
-            .checked_add(self.frames.checked_mul(2)?)?
-            .checked_add(self.traps.checked_mul(2)?)?;
-        let rest = usize::try_from(numbers.checked_mul(4)?)
+        let rest = usize::try_from(self.places.checked_mul(4)?)
             .ok()?
+            .checked_add(self.tables()?[TABLES])?
+            .checked_next_multiple_of(4)?
             .checked_add(HEADER)?;
         let image = rest
             .checked_add(usize::try_from(self.rest).ok()?)?
@@ -390,25 +391,28 @@ impl Module {
         } = made;
         traps.sort_stable_by_key(|&(offset, _)| offset);
         let map = Map::from_bytes(&image)?;
-        let tables = table_starts([
-            funcs.len(),
-            entries.len(),
-            colds.len(),
-            locs.len(),
-            sites.len(),
-            frames.len(),
-            traps.len(),
-        ]);
-        let mut numbers = Vec::with_capacity(tables[7] * 4);
-        numbers.extend(
-            (funcs.iter().chain(&entries).copied())
-                .chain(colds.iter().flat_map(|cold| [cold.offset, cold.func]))
-                .chain(locs.iter().flat_map(|loc| [loc.offset, loc.wasm]))
-                .chain(sites.iter().flat_map(|site| site.words()))
-                .chain(frames.iter().flat_map(|f| [f.offset, f.size]))
-                .chain(traps.iter().flat_map(|&(off, code)| [off, u32::from(code)]))
-                .flat_map(u32::to_le_bytes),
-        );
+        let mut coded: [Writer; CODED] = std::array::from_fn(|_| Writer::new());
+        let mut bodies = BTreeMap::new();
+        let [of_colds, of_locs, of_sites, of_bodies, of_frames] = &mut coded;
+        for cold in &colds {
+            of_colds.row(cold.offset)?.number(cold.func);
+        }
+        for loc in &locs {
+            of_locs.row(loc.offset)?.location(loc.wasm);
+        }
+        for site in &sites {
+            let row = of_sites.row(site.place)?.number(site.func);
+            row.near().location(site.caller);
+            bodies.insert(site.func, site.body);
+        }
+        for (func, body) in bodies {
+            of_bodies.row(func)?.location(body);
+        }
+        for frame in &frames {
+            of_frames.row(frame.offset)?.number(frame.size);
+        }
+        let coded = coded.each_ref().map(|of| (&of.index[..], &of.bytes[..]));
+        let (numbers, tables) = tables(&funcs, &entries, &traps, coded)?;
         let (vmctx_layout, rodata) = native_parts(&meta, layout.end, &rest)?;
         let inner = Inner {
             engine: engine.clone(),
@@ -418,7 +422,7 @@ impl Module {
             map,
             code: 0..text as usize,
             end: image.len(),
-            numbers: Bytes::Own(numbers.into()),
+            numbers,
             tables,
             records: None,
             vmctx_layout,
@@ -565,28 +569,8 @@ impl Module {
 
         spec.traps.sort_stable_by_key(|&(offset, _)| offset);
         let map = Map::from_bytes(&spec.image)?;
-        let tables = table_starts([
-            spec.funcs.len(),
-            spec.entries.len(),
-            0,
-            0,
-            0,
-            0,
-            spec.traps.len(),
-        ]);
-        let mut numbers = Vec::with_capacity(tables[7] * 4);
-        numbers.extend(
-            spec.funcs
-                .iter()
-                .chain(&spec.entries)
-                .copied()
-                .chain(
-                    spec.traps
-                        .iter()
-                        .flat_map(|&(off, code)| [off, u32::from(code)]),
-                )
-                .flat_map(u32::to_le_bytes),
-        );
+        let (numbers, tables) =
+            tables(&spec.funcs, &spec.entries, &spec.traps, Default::default())?;
         let inner = Inner {
             engine: engine.clone(),
             meta,
@@ -596,7 +580,7 @@ impl Module {
             map,
             code: 0..text,
             end: spec.image.len(),
-            numbers: Bytes::Own(numbers.into()),
+            numbers,
             tables,
             records: None,
             vmctx_layout: Some(vmctx_layout),
@@ -628,11 +612,15 @@ impl Module {
             .make_executable(inner.code.start, inner.end - inner.code.start)?;
         #[cfg(feature = "compiler")]
         if let Some(profiler) = inner.engine.0.config.profiler {
+            let colds = inner.coded(COLDS).each(Cursor::number);
+            let colds: Vec<Row> = (colds.iter())
+                .map(|&(at, func)| [at, func].map(u32::to_le_bytes))
+                .collect();
             let loaded = crate::Loaded {
                 code: inner.machine_code(),
                 entries: inner.entries(),
                 funcs: inner.funcs(),
-                colds: inner.colds(),
+                colds: &colds,
                 names: crate::compile::program::Program::of(inner.rest())?.names()?,
             };
             profiler(&loaded).map_err(Error::msg)?;
@@ -661,15 +649,11 @@ impl Module {
             end: inner.layout.end.cast_unsigned(),
             rest: count(inner.rest().len()),
             places: count(inner.layout.places.len()),
-            funcs: count(inner.funcs().len()),
-            entries: count(inner.entries().len()),
-            colds: count(inner.colds().len()),
-            locs: count(inner.rows::<2>(LOCS).len()),
-            sites: count(inner.rows::<SITE_WORDS>(SITES).len()),
             image: count(inner.end - inner.code.start),
             text: count(inner.code.len()),
-            frames: count(inner.rows::<2>(FRAMES).len()),
-            traps: count(inner.traps().len()),
+            tables: std::array::from_fn(|k| {
+                count((inner.tables[k + 1] - inner.tables[k]) / WIDTHS[k])
+            }),
         };
         let starts = header
             .places()
@@ -678,7 +662,8 @@ impl Module {
         out.extend(header.words().iter().flat_map(|word| word.to_le_bytes()));
         let places = inner.layout.places.iter();
         out.extend(places.flat_map(|place| place.to_le_bytes()));
-        out.extend(inner.bytes(&inner.numbers));
+        out.extend(&inner.bytes(&inner.numbers)[..inner.tables[TABLES]]);
+        out.resize(starts[1], 0);
         out.extend(inner.rest());
         out.resize(starts[2], 0);
         // SAFETY: the code and its constants are mapped to read.
@@ -765,18 +750,7 @@ impl Module {
                 "of a module that shares another's memory, whose place is another process's",
             ));
         }
-        let tables = table_starts(
-            [
-                header.funcs,
-                header.entries,
-                header.colds,
-                header.locs,
-                header.sites,
-                header.frames,
-                header.traps,
-            ]
-            .map(|rows| rows as usize),
-        );
+        let tables = header.tables().ok_or_else(|| refuse("cut"))?;
         let numbers = numbers..numbers + header.places as usize * 4;
         let places = bytes[numbers.clone()].as_chunks().0;
         let places = places
@@ -907,32 +881,34 @@ impl Inner {
         unsafe { self.map.first().add(self.code.start + offset) }
     }
 
-    /// The rows of table `at`.
-    fn rows<const N: usize>(&self, at: usize) -> &[Row<N>] {
-        let words = self.bytes(&self.numbers).as_chunks().0;
-        words[self.tables[at]..self.tables[at + 1]].as_chunks().0
+    /// The bytes of table `at`.
+    fn table(&self, at: usize) -> &[u8] {
+        &self.bytes(&self.numbers)[self.tables[at]..self.tables[at + 1]]
+    }
+
+    /// The table `at` of those that only a panic or a profile reads.
+    fn coded(&self, at: usize) -> Rows<'_> {
+        Rows {
+            index: self.table(at).as_chunks().0.as_chunks().0,
+            bytes: self.table(at + CODED),
+        }
     }
 
     /// Where the code of each function starts.
     pub fn funcs(&self) -> &[[u8; 4]] {
-        self.rows::<1>(FUNCS).as_flattened()
+        self.table(FUNCS).as_chunks().0
     }
 
     /// Where the entry of each function that the outside knows starts, by number
     /// (`Meta::known`), or [`NOWHERE`] for an import that has none.
     pub fn entries(&self) -> &[[u8; 4]] {
-        self.rows::<1>(ENTRIES).as_flattened()
-    }
-
-    /// Where the cold part of a function starts, and which function's it is.
-    pub fn colds(&self) -> &[Row<2>] {
-        self.rows(COLDS)
+        self.table(ENTRIES).as_chunks().0
     }
 
     /// The offset of each instruction that stops a native program, in order, and its
     /// trap: what `lib/std/rt/trap.hd` looks in.
-    pub fn traps(&self) -> &[Row<2>] {
-        self.rows(TRAPS)
+    pub fn traps(&self) -> &[Row] {
+        self.table(TRAPS).as_chunks().0.as_chunks().0
     }
 
     /// Base address of executable machine code for this module.
@@ -993,36 +969,44 @@ impl Inner {
     /// Which code is at `pc`. None for that of an import or an entry.
     pub fn place(&self, pc: usize) -> Option<Place> {
         let offset = u32::try_from(pc.checked_sub(self.address(0) as usize)?).ok()?;
-        let (func, start) = if let Some([start, func]) = last_at(self.colds(), offset) {
+        let cold = self.coded(COLDS).last_at(offset, Cursor::number);
+        let (func, start) = if let Some((start, func)) = cold {
             (func as usize, start)
         } else {
             let own = self.meta.imported_funcs as usize;
             // The functions are in the order of their indices, the
             // imports' and the entries' code before them.
-            let funcs = &self.rows::<1>(FUNCS)[own..];
-            let after = funcs.partition_point(|row| read(row)[0] <= offset);
+            let funcs = &self.funcs()[own..];
+            let after = funcs.partition_point(|at| u32::from_le_bytes(*at) <= offset);
             let func = after.checked_sub(1)?;
-            (own + func, read(&funcs[func])[0])
+            (own + func, u32::from_le_bytes(funcs[func]))
         };
-        let loc = last_at(self.rows(LOCS), offset).filter(|[at, _]| *at >= start);
+        let loc = self.location(offset, start);
         Some(Place {
             func: u32::try_from(func).ok()?,
             offset: loc
-                .map(|[_, wasm]| wasm & !FRAMED)
+                .map(|(_, wasm)| wasm & !FRAMED)
                 .filter(|wasm| *wasm != NO_LOC),
         })
+    }
+
+    /// The location of the code at `offset`, whose function starts at `start`, and
+    /// where its code starts.
+    fn location(&self, offset: u32, start: u32) -> Option<(u32, u32)> {
+        let found = self.coded(LOCS).last_at(offset, Cursor::location);
+        found.filter(|(at, _)| *at >= start)
     }
 
     /// Where the return address of the code at `pc` is, which may be of a
     /// function, an import or an entry.
     pub fn returns(&self, pc: usize) -> Option<Return<'_>> {
         let offset = u32::try_from(pc.checked_sub(self.address(0) as usize)?).ok()?;
-        let [start, size] = last_at(self.rows(FRAMES), offset)?;
-        let loc = last_at(self.rows(LOCS), offset).filter(|[at, _]| *at >= start);
-        if loc.is_some_and(|[_, wasm]| wasm & FRAMED != 0) {
+        let (start, size) = self.coded(FRAMES).last_at(offset, Cursor::number)?;
+        let loc = self.location(offset, start);
+        if loc.is_some_and(|(_, wasm)| wasm & FRAMED != 0) {
             return Some(Return::Framed(size));
         }
-        let from = loc.map_or(start, |[at, _]| at);
+        let from = loc.map_or(start, |(at, _)| at);
         // SAFETY: the code is mapped to read as long as `self`, and `offset` is
         // in it: a frame is of code, and `pc` of the same.
         Some(Return::Unframed(unsafe {
@@ -1036,7 +1020,12 @@ impl Inner {
         if offset < INLINED {
             return None;
         }
-        let [place, body, func, caller] = last_at(self.rows(SITES), offset)?;
+        let (place, (func, caller)) = self.coded(SITES).last_at(offset, |of| {
+            let func = of.number();
+            of.near();
+            (func, of.location())
+        })?;
+        let (_, body) = self.coded(BODIES).last_at(func, Cursor::location)?;
         Some((func, body + (offset - place), caller))
     }
 }

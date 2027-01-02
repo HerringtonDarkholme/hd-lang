@@ -20,8 +20,6 @@ pub const INLINED: u32 = 0x1000_0000;
 /// The place of a function whose body is in place of the one call of it, and of the
 /// entry of an import that is no method of a C library.
 pub const NOWHERE: u32 = u32::MAX;
-/// Words per inlined-site row in an image's `SITES` table.
-pub const SITE_WORDS: usize = 4;
 
 #[cfg(all(test, feature = "compiler"))]
 pub use maker::own_words;

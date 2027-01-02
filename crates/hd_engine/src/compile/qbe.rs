@@ -61,10 +61,6 @@ impl Site {
         };
         words.as_chunks().0.iter().map(of).collect()
     }
-
-    pub fn words(self) -> [u32; Site::WORDS] {
-        [self.place, self.body, self.func, self.caller]
-    }
 }
 
 const SECTIONS: usize = 6;

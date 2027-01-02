@@ -1,0 +1,124 @@
+## The rows of a table of an image, which only a panic or a profile reads, as differences
+## in as few bytes as they need (`crates/hd_engine/src/rows.rs` reads them).
+##
+## A row is the number that the table is in the order of, as the distance from that of the
+## row before, and then what the row says of it: numbers, and locations as the distance
+## from the last one of a body or of a body in place of a call, whichever it is of. Each is
+## in LEB128. The index has the first number of every [`BLOCK`]th row and where its bytes
+## are, and nothing before such a row is needed to read it.
+##
+## Precedent: the line table of DWARF, and the `pclntab` of Go, whose index is by function.
+##
+## Cost: a step for each number. A reader takes a binary search of the index, then at most
+## [`BLOCK`] rows.
+use pkg.qbe.layout.INLINED
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+
+## How many rows are read without the index: the first of them costs eight bytes there and
+## its locations in full, and a sample of a profile reads half of them.
+pub let BLOCK: usize = 128
+
+## A bit of a location, for code of a function that has made its frame, and the rest of
+## the location of code that has none.
+pub let FRAMED: u32 = 0x80000000
+pub let NO_LOC: u32 = 0x7FFFFFFF
+
+# The low two bits of a location: of a body, of one in place of a call, or none; or the
+# next one is of code with a frame where the last was not, or the other way around.
+let OF_BODY: u64 = 0
+let OF_INLINED: u64 = 1
+let OF_NONE: u64 = 2
+let OTHER_FRAME: u8 = 3
+
+pub struct Rows:
+    pub index: BytesOut = bytes_out(0)
+    pub bytes: BytesOut = bytes_out(0)
+    count: usize = 0
+    # What the next differences are from.
+    first: u32 = 0
+    body: u32 = 0
+    inlined: u32 = INLINED
+    framed: u32 = 0
+
+## None yet.
+pub fn no_rows() -> Rows:
+    Rows {}
+
+impl Rows:
+    ## Starts a row of `first`, which no row before it exceeds.
+    pub fn row(&mut self, first: u32) -> void:
+        if self.count % BLOCK == 0:
+            self.index.u32(first)
+            # The link refuses a table of more bytes than that.
+            self.index.u32(u32(self.bytes.written() & 0xFFFFFFFF))
+            self.first = first
+            self.body = 0
+            self.inlined = INLINED
+            self.framed = 0
+        self.count += 1
+        self.leb(u64(first - self.first))
+        self.first = first
+
+    pub fn number(&mut self, n: u32) -> void:
+        self.leb(u64(n))
+
+    ## The location `at`, framed or not.
+    pub fn location(&mut self, at: u32) -> void:
+        let (framed, plain) = (at & FRAMED, at & ~FRAMED)
+        if framed != self.framed:
+            self.framed = framed
+            self.bytes.u8(OTHER_FRAME)
+        if plain == NO_LOC:
+            self.leb(OF_NONE)
+        else if plain < INLINED:
+            self.leb(zigzag(plain, self.body) << 2 | OF_BODY)
+            self.body = plain
+        else:
+            self.leb(zigzag(plain, self.inlined) << 2 | OF_INLINED)
+            self.inlined = plain
+
+    ## Has the next location in place of a call count from `place`.
+    pub fn near(&mut self, place: u32) -> void:
+        self.inlined = place
+
+    fn leb(&mut self, n: u64) -> void:
+        let n = n
+        while n >= 0x80:
+            self.bytes.u8(u8(n & 0x7F) | 0x80)
+            n >>= 7
+        self.bytes.u8(u8(n))
+
+# How far `to` is from `from`: 0, -1, 1, -2, ... as 0, 1, 2, 3, ....
+fn zigzag(to: u32, from: u32) -> u64:
+    if to >= from: 2 * u64(to - from) else: 2 * u64(from - to) - 1
+
+tests:
+    use std.testing.assert_equal
+
+    fn written(out: &BytesOut) -> List[u8]:
+        out.raw_bytes().slice(0, out.written())
+
+    it("a row is how far it is from the one before it"):
+        let mut rows = Rows {}
+        rows.row(300)
+        rows.location(5)
+        rows.row(301)
+        rows.location(INLINED + 2 | FRAMED)
+        rows.row(301)
+        rows.location(4 | FRAMED)
+        rows.row(304)
+        rows.location(NO_LOC)
+        rows.near(INLINED + 9)
+        rows.location(INLINED + 8)
+        rows.number(200)
+        assert_equal(written(&rows.index), [44, 1, 0, 0, 0, 0, 0, 0])
+        assert_equal(written(&rows.bytes), [0, 40, 1, 3, 17, 0, 4, 3, 3, 2, 5, 200, 1])
+
+    it("every so many rows one starts anew, which the index names"):
+        let mut rows = Rows {}
+        for k in 0..BLOCK + 1:
+            rows.row(u32(k))
+            rows.location(7)
+        from := 2 * BLOCK
+        assert_equal(written(&rows.index), [0, 0, 0, 0, 0, 0, 0, 0, 128, 0, 0, 0, 0, 1, 0, 0])
+        assert_equal(written(&rows.bytes).slice(from, from + 2), [0, 56])
