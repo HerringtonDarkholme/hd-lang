@@ -1415,6 +1415,37 @@ dom_by_single_pred_succ(Blk *b, Blk *x)
 	return 0;
 }
 
+/* what an argument of an instruction in b is on the way from p */
+static Ref
+argfrom(Fn *fn, Blk *b, Blk *p, Ref r)
+{
+	Phi *q;
+
+	if (rtype(r) == RTmp && r.val >= Tmp0)
+		for (q=b->phi; q; q=q->link)
+			if (req(q->to, r))
+				return phiarg(q, p);
+	return r;
+}
+
+/* Two whole numbers that are the same one on the way from p compare as 0 and 0
+ * do.  Who returns the shorter of two lengths for equal bytes has its caller
+ * find that it is no less than the shorter one. */
+static int
+cmpself(Fn *fn, Blk *b, Blk *p, Ins *i, Con *res)
+{
+	static const Con zero = {.type = CBits};
+	Con c;
+	int k, cc;
+
+	if (!iscmp(i->op, &k, &cc) || KBASE(k) != 0
+	|| rtype(i->arg[0]) != RTmp
+	|| !req(argfrom(fn, b, p, i->arg[0]), argfrom(fn, b, p, i->arg[1])))
+		return 0;
+	c = zero;
+	return evalins(res, i, &c, &c);
+}
+
 static int
 threadjmp_round(Fn *fn)
 {
@@ -1525,14 +1556,16 @@ threadjmp_round(Fn *fn)
 				Con c0, c1, res;
 				if (i->op == Onop || i->op == Odbgloc)
 					continue;
-				if (!thread_eval_ref(fn, b, P, i->arg[0], eref, econ, neval, &c0))
-					continue;
-				c1 = (Con){.type = CBits};
-				if (!req(i->arg[1], R)
-				&& !thread_eval_ref(fn, b, P, i->arg[1], eref, econ, neval, &c1))
-					continue;
-				if (!evalins(&res, i, &c0, &c1))
-					continue;
+				if (!cmpself(fn, b, P, i, &res)) {
+					if (!thread_eval_ref(fn, b, P, i->arg[0], eref, econ, neval, &c0))
+						continue;
+					c1 = (Con){.type = CBits};
+					if (!req(i->arg[1], R)
+					&& !thread_eval_ref(fn, b, P, i->arg[1], eref, econ, neval, &c1))
+						continue;
+					if (!evalins(&res, i, &c0, &c1))
+						continue;
+				}
 				eref[neval] = i->to;
 				econ[neval] = res;
 				neval++;

@@ -47,6 +47,17 @@ struct GvnEnt {
 static THREAD GvnEnt *gvntbl;
 static THREAD uint gvntbln;
 
+/* The choice that a phi makes between two values by a jump's condition */
+typedef struct Choice Choice;
+struct Choice {
+	Phi *p;
+	Blk *b;
+	Ref c, t, e;
+};
+
+static THREAD Choice *choices;
+static THREAD uint nchoices;
+
 static int
 gvnmergeok(Blk *b, Blk *b1)
 {
@@ -212,6 +223,65 @@ dedupphi(Fn *fn, Blk *b)
 			*pp = p->link;
 		} else
 			pp = &p->link;
+	}
+}
+
+/* which way out of d, 1 or 2, all runs that come to b from its predecessor p
+ * have gone; 0 if it is not known */
+static int
+wayout(Blk *d, Blk *p, Blk *b)
+{
+	Blk *s;
+	int n;
+
+	for (n=1; n<=2; n++) {
+		s = n == 1 ? d->s1 : d->s2;
+		if (p == d ? s == b : s->npred == 1 && dom(s, p))
+			return n;
+	}
+	return 0;
+}
+
+/* A phi of two values that the jump above it chooses between is a function of
+ * the jump's condition and of the two, so another that takes the same three, in
+ * a block that it dominates, is the same: the gated functions of Ottenstein,
+ * Ballance and MacCabe, by which LLVM's and GCC's selects are numbered too.  One
+ * is kept for each three.  O(phis) */
+static void
+dedupchoice(Fn *fn, Blk *b)
+{
+	Blk *d;
+	Phi *p, **pp;
+	Choice k, *c;
+	int w0, w1;
+	uint h;
+
+	d = b->idom;
+	if (!b->phi || b->npred != 2 || !d || d->jmp.type != Jjnz || d->s1 == d->s2)
+		return;
+	w0 = wayout(d, b->pred[0], b);
+	w1 = wayout(d, b->pred[1], b);
+	if (!w0 || !w1 || w0 == w1)
+		return;
+	for (pp=&b->phi; (p=*pp);) {
+		k = (Choice){p, b, d->jmp.arg,
+			phiarg(p, b->pred[w0 == 1 ? 0 : 1]),
+			phiarg(p, b->pred[w0 == 1 ? 1 : 0])};
+		h = mix(rhash(k.c), mix(rhash(k.t), mix(rhash(k.e), p->cls)));
+		for (;; h++) {
+			c = &choices[h & (nchoices-1)];
+			if (!c->p || (c->p->cls == p->cls && req(c->c, k.c)
+			&& req(c->t, k.t) && req(c->e, k.e)))
+				break;
+		}
+		if (c->p && dom(c->b, b)) {
+			replaceuses(fn, p->to, c->p->to);
+			p->to = R;
+			*pp = p->link;
+			continue;
+		}
+		*c = k;
+		pp = &p->link;
 	}
 }
 
@@ -833,7 +903,7 @@ gvn(Fn *fn)
 	Blk *b;
 	Phi *p;
 	Ins *i;
-	uint n, nins;
+	uint n, nins, nphi;
 
 	con01[0] = getcon(0, fn);
 	con01[1] = getcon(1, fn);
@@ -849,15 +919,20 @@ gvn(Fn *fn)
 
 	for (n=0; n<(uint)fn->ntmp; n++)
 		fn->tmp[n].visit = 0;
-	nins = 0;
+	nins = nphi = 0;
 	for (b=fn->start; b; b=b->link) {
 		b->visit = 0;
 		nins += b->nins;
+		for (p=b->phi; p; p=p->link)
+			nphi++;
 	}
 
 	for (gvntbln=16; gvntbln<2*nins+1;)
 		gvntbln *= 2;
 	gvntbl = alloc(gvntbln * sizeof gvntbl[0]);
+	for (nchoices=16; nchoices<2*nphi+1;)
+		nchoices *= 2;
+	choices = alloc(nchoices * sizeof choices[0]);
 	{
 		int jmp_changed = 0;
 		char *dead = alloc(fn->nblk);
@@ -866,6 +941,7 @@ gvn(Fn *fn)
 			if ((dead[n] = livephis(b, dead)))
 				continue;
 			dedupphi(fn, b);
+			dedupchoice(fn, b);
 			for (i=b->ins; i<&b->ins[b->nins]; i++)
 				dedupins(fn, b, i);
 			jmp_changed |= dedupjmp(fn, b);
@@ -874,6 +950,7 @@ gvn(Fn *fn)
 			rebuildcfg(fn);
 	}
 	gvntbl = 0;
+	choices = 0;
 
 	if (debug['G']) {
 		fprintf(stderr, "\n> After GVN:\n");

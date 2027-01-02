@@ -1644,6 +1644,9 @@ printfn(Fn *fn, FILE *f)
 				fprintf(f, ", :%s", typ[fn->retty].name);
 			fprintf(f, "\n");
 			break;
+		case Jtail:
+			fprintf(f, "\ttail\n");
+			break;
 		case Jhlt:
 			fprintf(f, b->never ? "\thlt 0\n" : "\thlt\n");
 			break;
