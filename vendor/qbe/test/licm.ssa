@@ -330,16 +330,16 @@ function w $hoist_pressure(w %n, l %base, l %vals) {
 # }
 # <<<
 # >>> code amd64
-# hoist_basic 1 ; ret; mov \(%rsi\),
+# hoist_basic 1 ; jle [^;]*; mov \(%rsi\),
 # hoist_aloc_call 1 ; mov 0x4\(%rsp\),%[^;]*; xor
-# hoist_nested_both 1 ; ret; mov \(%rdx\),
-# hoist_chained 1 ; ret; mov \(%rsi\),%[^;]*; mov \(%
+# hoist_nested_both 1 ; jle [^;]*; mov \(%rdx\),
+# hoist_chained 1 ; jle [^;]*; mov \(%rsi\),%[^;]*; mov \(%
 # no_hoist_store 1 ; xor [^;]*; .*; mov \(%rsi\),
 # <<<
 # >>> code arm64
-# hoist_basic 1 ; ret; ldr w[0-9]+, \[x1\]
+# hoist_basic 1 ; b\.le [^;]*; ldr w[0-9]+, \[x1\]
 # hoist_aloc_call 1 ; ldr w[0-9]+, \[x29, #[0-9a-fx]+\]; mov w[0-9]+, #0x0
-# hoist_nested_both 1 ; ret; ldr w[0-9]+, \[x2\]
-# hoist_chained 1 ; ret; ldr x[0-9]+, \[x1\]; ldr w[0-9]+, \[x
+# hoist_nested_both 1 ; b\.le [^;]*; ldr w[0-9]+, \[x2\]
+# hoist_chained 1 ; b\.le [^;]*; ldr x[0-9]+, \[x1\]; ldr w[0-9]+, \[x
 # no_hoist_store 1 ; mov w[0-9]+, w[0-9]+; ldr w[0-9]+, \[x1\]
 # <<<

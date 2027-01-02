@@ -3573,6 +3573,15 @@ chains(Fn *fn, Blk **o, char *st)
 	return m;
 }
 
+/* Ends the function early: of a test's two ways, the one that goes on is the
+ * likelier one (the return heuristic of Ball and Larus, "Branch prediction for
+ * free", 1993, and GCC's "early return").  An error that `?` hands on ends so. */
+static int
+ends(Blk *b)
+{
+	return b->jmp.type == Jret0;
+}
+
 void
 hdlayout(Fn *fn)
 {
@@ -3641,7 +3650,9 @@ hdlayout(Fn *fn)
 				if (f1 && f2)
 					f1 = b->s1->loop > b->s2->loop
 						|| (b->s1->loop == b->s2->loop
-						 && b->s1->id < b->s2->id);
+						 && (ends(b->s1) != ends(b->s2)
+						  ? ends(b->s2)
+						  : b->s1->id < b->s2->id));
 				b = f1 ? b->s1 : f2 ? b->s2 : 0;
 			}
 		}
