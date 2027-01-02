@@ -24,8 +24,8 @@
 //! imports and the `hd:prim` primitives. Each trait's provider is one
 //! module with one `call` entry point (`console`, `sys`, `fs`, `process`,
 //! `http`, `net`, `testing::provider`, and the fixtures' `profiles`), which
-//! `host/call.rs` routes to; what they share (the reactor, the `hd-io`
-//! runtime, the epoch ticker, native error categories) is `runtime/`.
+//! `host/call.rs` routes to; what they share (the reactor, the
+//! threads for calls that block, the epoch ticker, native error categories) is `runtime/`.
 //! A module that imports any other is refused at
 //! load with a message naming it; `hd` runs those on Node. A package host
 //! trait its contract describes is refused at instantiation instead, unless
@@ -45,24 +45,30 @@ mod console;
 mod engine;
 mod fs;
 mod host;
+#[cfg(windows)]
 mod http;
 mod instance;
 #[cfg(feature = "testing")]
 pub mod internals;
 mod limits;
 pub mod native;
+#[cfg(windows)]
 mod net;
 mod network;
 #[allow(unsafe_code)]
 mod precompiled;
 mod process;
 mod profiles;
+mod request_clients;
 mod run;
 mod runtime;
 #[cfg(feature = "compiler")]
 mod sampling;
 #[cfg(feature = "compiler")]
 pub mod scenario;
+#[cfg(unix)]
+pub mod served;
+#[cfg(windows)]
 mod server;
 #[cfg(feature = "compiler")]
 mod session;
@@ -95,7 +101,7 @@ pub(crate) use run::Shared;
 #[cfg(feature = "compiler")]
 pub use run::{Captured, run_captured, run_captured_with_profile, run_wasm};
 pub use run::{RunOptions, run_native};
-pub use runtime::io::io_started;
+pub use runtime::pool::pool_started;
 #[cfg(feature = "compiler")]
 pub use session::{NativeSession, Ran, SessionInfo, Stopper};
 #[cfg(feature = "compiler")]

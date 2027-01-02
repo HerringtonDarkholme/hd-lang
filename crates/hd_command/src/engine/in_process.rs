@@ -137,12 +137,14 @@ fn runtime_stub(name: &str) -> Result<std::path::PathBuf, String> {
     ))
 }
 
-/// Identity of the standalone packaging inputs (both runtime stubs + `frames`
-/// panic stage) folded into an executable's incremental cache key. Which of the
+/// Identity of the standalone packaging inputs (both runtime stubs, the `frames`
+/// panic stage and the program that serves system calls) folded into an executable's incremental cache key. Which of the
 /// stubs an executable has follows from its program, which has a key of its own.
 pub(crate) fn standalone_key() -> Result<hd_base::Hash128, String> {
-    let mut h = hd_base::StableHasher::new("standalone-stub-v3");
+    let mut h = hd_base::StableHasher::new("standalone-stub-v4");
     h.hash(crate::selfhost::programs()?.hash(hd_program::FRAMES)?);
+    #[cfg(unix)]
+    h.hash(super::served::key()?);
     for name in [host::standalone::RUNTIME, host::standalone::RUNTIME_OFFLINE] {
         let stub = runtime_stub(name)?;
         let meta = std::fs::metadata(&stub).map_err(|e| format!("{}: {e}", stub.display()))?;
@@ -178,8 +180,9 @@ pub(crate) fn open_standalone_keys(
 }
 
 /// Packages `native_bytes` with the runtime stub that its imports need, baked grants,
-/// C-provider libraries, precomputed `cli.cap.total.refuse` message, and the
-/// lazily-loaded `frames` panic line-table stage image.
+/// C-provider libraries, precomputed `cli.cap.total.refuse` message, the
+/// lazily-loaded `frames` panic line-table stage image, and the program that serves
+/// its system calls if it may not call the system itself.
 pub(crate) fn package_standalone(
     native_bytes: &[u8],
     program: String,
@@ -210,6 +213,12 @@ pub(crate) fn package_standalone(
     let frames_path = crate::selfhost::frames_image()?;
     let frames_bytes =
         std::fs::read(&frames_path).map_err(|e| format!("{}: {e}", frames_path.display()))?;
+    let serving_bytes = serving_image(&imports)?;
+    let images = host::standalone::Images {
+        native: native_bytes,
+        frames: &frames_bytes,
+        serving: &serving_bytes,
+    };
     let config = host::standalone::StandaloneConfig {
         program,
         grants,
@@ -220,13 +229,98 @@ pub(crate) fn package_standalone(
         c_libraries: libraries(c),
     };
     let stub_cache = crate::cache_root().join("native");
-    host::standalone::package_cached(
-        &stub_bytes,
-        native_bytes,
-        &config,
-        Some(&frames_bytes),
-        Some(&stub_cache),
-    )
+    host::standalone::package_cached(&stub_bytes, &images, &config, Some(&stub_cache))
+}
+
+/// The first word of an `hd` that only runs a pack of [`Packs`], which is the next.
+const RUN_PACK: &str = "--run-pack";
+
+/// Runs the pack that this process was started for, if it was for one.
+pub(crate) fn packed() -> Option<std::process::ExitCode> {
+    let mut words = std::env::args_os().skip(1);
+    if words.next()? != RUN_PACK {
+        return None;
+    }
+    let path = std::path::PathBuf::from(words.next()?);
+    let args = words.map(|word| word.to_string_lossy().into_owned());
+    Some(host::standalone::run_packed(&path, args.collect()))
+}
+
+/// A folder of programs that `hd` starts as processes of their own
+/// (`host::standalone::pack`), until this is dropped.
+pub(crate) struct Packs {
+    dir: std::path::PathBuf,
+    count: usize,
+}
+
+/// A program of [`Packs`], which hd linked, with its grants and C providers.
+pub(crate) struct Pack<'a> {
+    pub(crate) name: String,
+    /// Names it among the builds that take machine code from each other.
+    pub(crate) artifact: &'a std::path::Path,
+    pub(crate) module: crate::asked::build::Module,
+    pub(crate) grants: hd_run::Grants,
+    pub(crate) c: &'a [crate::node::CLibrary],
+}
+
+impl Packs {
+    pub(crate) fn new() -> Result<Packs, String> {
+        let since = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!("hd-packs-{}-{since}", std::process::id()));
+        let mut make = std::fs::DirBuilder::new();
+        // They are code, so no other user may have made the folder or write to it.
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+        make.create(&dir)
+            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        Ok(Packs { dir, count: 0 })
+    }
+
+    /// Adds `pack`: what starts it, and the words before its own.
+    pub(crate) fn add(&mut self, pack: Pack<'_>) -> Result<(String, Vec<String>), String> {
+        let native = crate::asked::build::image_bytes(pack.module, pack.artifact, false)?;
+        let frames = crate::selfhost::frames_image()?;
+        let frames = std::fs::read(&frames).map_err(|e| format!("{}: {e}", frames.display()))?;
+        let images = host::standalone::Images {
+            native: &native,
+            frames: &frames,
+            serving: &[],
+        };
+        let config = host::standalone::StandaloneConfig {
+            program: pack.name,
+            grants: pack.grants,
+            wall_ms: None,
+            config_key: hd_base::Hash128(0),
+            stub_key: hd_base::Hash128(0),
+            denied_message: None,
+            c_libraries: libraries(pack.c),
+        };
+        let path = self.dir.join(self.count.to_string());
+        self.count += 1;
+        std::fs::write(&path, host::standalone::pack(&images, &config)?)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let hd = std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?;
+        let text = |path: &std::path::Path| path.to_string_lossy().into_owned();
+        Ok((text(&hd), vec![RUN_PACK.to_owned(), text(&path)]))
+    }
+}
+
+impl Drop for Packs {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The image that serves the system calls of an executable with these imports, or
+/// nothing if it needs none.
+fn serving_image(imports: &[(String, String)]) -> Result<Vec<u8>, String> {
+    #[cfg(unix)]
+    if host::Network::is_served(imports) {
+        let path = super::served::image()?;
+        return std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()));
+    }
+    let _ = imports;
+    Ok(Vec::new())
 }
 
 /// A build's release image (#2826): each function that the last build of

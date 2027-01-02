@@ -575,7 +575,7 @@ impl Started:
             for key in env.row_keys(pool, *def, EMPTY_LIST):
                 if !trait_value(&*pool, key) || !keys.insert(key):
                     continue
-                wrap := match env.host_bridge(key):
+                wrap := match env.host_bridge(key, false):
                     .Some(bridge) => (bridge.adapter, pool.list(&[bridge.wire]))
                     .None => (env.host_items().host_provider, pool.list(&[key]))
                 self.providers.push((key, extra.place(wrap)))
@@ -707,7 +707,7 @@ impl Started:
     ) -> void:
         for def in polled:
             for key in env.row_keys(pool, *def, EMPTY_LIST):
-                wire := env.host_bridge(key).map_or(key, fn(b): b.wire)
+                wire := env.host_bridge(key, false).map_or(key, fn(b): b.wire)
                 match pool.get(wire):
                     .TraitValue(def, _, _) if env.host_boundary(def, false) == .Package =>
                         if !env.host_library(def):

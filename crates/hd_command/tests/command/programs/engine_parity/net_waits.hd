@@ -1,0 +1,111 @@
+# Sockets that many tasks wait for together, several of them for the same one.
+use std.net.{Net, NetError, TcpListener, TcpStream, UdpSocket, bind_udp, connect, listen}
+use std.task.{join, map_join, race}
+use std.time.{Clock, Duration, ms, sleep}
+
+let HOST: string = "127.0.0.1"
+
+fn serve!(listener: *mut dyn TcpListener, count: usize) -> usize:
+    let sum: usize = 0
+    for _ in 0..count:
+        stream := listener.accept!().unwrap()
+        while true:
+            bytes := stream.read!(64).unwrap()
+            if bytes.is_empty():
+                break
+            sum += bytes.len()
+            stream.write!(bytes).unwrap()
+        stream.close().unwrap()
+    sum
+
+fn ask!(port: u16, n: usize) -> bool $ Net:
+    stream := connect!("localhost", port).unwrap()
+    let same = true
+    for k in 0..5usize:
+        sent := "$n $k".to_utf8()
+        stream.write!(sent.clone()).unwrap()
+        same = same && stream.read!(64).unwrap() == sent
+    stream.close().unwrap()
+    same
+
+# Every task of the server accepts from the one listener.
+fn clients!() -> void $ Console + Net:
+    listener := listen!(HOST, 0).unwrap()
+    port := listener.local_address().unwrap()._1
+    numbers := [for n in 0..400usize => n]
+    let (served, asked) = join!(
+        map_join([for _ in 0..8 => 50usize], 8, fn(n: usize): serve(listener, n)),
+        map_join(numbers, 40, fn(n: usize): ask(port, n))
+    )
+    println("${served.len()} served, ${[for ok in asked if ok => ok].len()} asked")
+    listener.close().unwrap()
+
+fn pair!() -> (*mut dyn TcpStream, *mut dyn TcpStream) $ Net:
+    listener := listen!(HOST, 0).unwrap()
+    port := listener.local_address().unwrap()._1
+    let (client, server) = join!(connect(HOST, port), listener.accept())
+    listener.close().unwrap()
+    (client.unwrap(), server.unwrap())
+
+fn send!(stream: *mut dyn TcpStream, bytes: List[u8]) -> void:
+    stream.write!(bytes).unwrap()
+
+fn take!(stream: *mut dyn TcpStream, count: usize) -> usize:
+    let got: usize = 0
+    while got < count:
+        got += stream.read!(1 << 20).unwrap().len()
+    got
+
+# Both ends write more than the system keeps, while another task of each reads.
+fn both_ways!() -> void $ Console + Net:
+    let (a, b) = pair!()
+    let bytes: List[u8] = List::filled(8_000_000, 7)
+    let (_, _, one, two) = join!(
+        send(a, bytes.clone()),
+        send(b, bytes.clone()),
+        take(a, bytes.len()),
+        take(b, bytes.len()),
+    )
+    println("both ways $one $two")
+
+fn nap!(time: Duration) -> Result[List[u8], NetError] $ Clock:
+    sleep!(time)
+    .Ok([])
+
+# A read that lost a race takes nothing, and one whose stream closes ends.
+fn ends!() -> void $ Clock + Console + Net:
+    let (a, b) = pair!()
+    for _ in 0..50:
+        _ := race!(a.read(8), nap(ms(0)))
+    println("lost ${debug(race!(a.read(8), nap(ms(5))))}")
+    b.write!([1, 2, 3]).unwrap()
+    println("the next ${debug(a.read!(8))}")
+    let (first, second, _) = join!(a.read(8), a.read(8), closes(a))
+    println("closed ${debug(first)} ${debug(second)}")
+    println("its peer ${debug(b.read!(8))}")
+
+fn closes!(stream: *mut dyn TcpStream) -> void $ Clock:
+    sleep!(ms(5))
+    stream.close().unwrap()
+
+fn hear!(socket: *mut dyn UdpSocket, count: usize) -> usize:
+    let sum: usize = 0
+    for _ in 0..count:
+        sum += usize(socket.receive!(8).unwrap().bytes[0])
+    sum
+
+fn tell!(socket: *mut dyn UdpSocket, port: u16) -> void:
+    for n in 0..100u8:
+        socket.send_to!(HOST, port, [n]).unwrap()
+
+fn datagrams!() -> void $ Console + Net:
+    socket := bind_udp!(HOST, 0).unwrap()
+    port := socket.local_address().unwrap()._1
+    let (one, two, _) = join!(hear(socket, 50), hear(socket, 50), tell(socket, port))
+    println("datagrams ${one + two}")
+
+pub fn main!() -> void $ Clock + Console + Net:
+    clients!()
+    both_ways!()
+    ends!()
+    datagrams!()

@@ -1,26 +1,24 @@
-//! The `hd-io` runtime starts lazily: a
-//! program that makes no offloaded host call starts no thread. Its own
-//! test binary, so no other test in the process starts the runtime.
+//! A program whose host calls do not block starts no thread for them. Its own
+//! test binary, so no other test in the process starts one.
 
 #[path = "support/hd_source.rs"]
 mod hd_source;
 
-use hd_host::{EngineConfig, io_started, run_captured};
+use hd_host::{EngineConfig, pool_started, run_captured};
 use hd_run::{Grants, HostSetup, Limits};
 use hd_testkit::builds::program_wasm;
 
 #[test]
-fn hello_starts_no_io_runtime() {
+fn hello_starts_no_thread() {
     let ran = run_main("pub fn main() -> void $ Console:\n    println(42)\n");
     assert_eq!((ran.status, ran.stdout.as_slice()), (0, &b"42\n"[..]));
-    assert!(!io_started(), "hello started the hd-io runtime");
+    assert!(!pool_started());
 }
 
 /// `std-fs.special-file`: a regular file and a directory run inline, so
-/// an `Fs` program that touches only those spawns no task and starts no
-/// `hd-io` thread.
+/// an `Fs` program that touches only those starts no thread for them.
 #[test]
-fn regular_file_fs_calls_start_no_io_runtime() {
+fn calls_on_regular_files_start_no_thread() {
     let dir = std::env::temp_dir().join(format!("hd-io-fs-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("makes a directory");
     let file = dir.join("data.txt");
@@ -38,10 +36,7 @@ fn regular_file_fs_calls_start_no_io_runtime() {
         ),
         (0, "inline\nfalse\n".to_owned())
     );
-    assert!(
-        !io_started(),
-        "a regular-file call started the hd-io runtime"
-    );
+    assert!(!pool_started());
 }
 
 fn run_main(source: &str) -> hd_host::Captured {

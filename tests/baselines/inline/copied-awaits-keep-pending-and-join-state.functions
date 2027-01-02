@@ -168,7 +168,7 @@ rt:drop#0
 rt:waker_drop
 rt:waker_slot
 rt:race_cancel
-rt:pending_cancel
+rt:wait_cancel
 rt:waker_live
 rt:free_class_loaded
 rt:drop#1
@@ -445,7 +445,7 @@ rt:drop#0
 rt:waker_drop
 rt:waker_slot
 rt:race_cancel
-rt:pending_cancel
+rt:wait_cancel
 rt:waker_live
 rt:wake_signal
 rt:drop#1
@@ -620,7 +620,7 @@ rt:drop#0
 rt:waker_drop
 rt:waker_slot
 rt:race_cancel
-rt:pending_cancel
+rt:wait_cancel
 rt:waker_live
 rt:wake_signal
 rt:free_class_loaded
@@ -825,7 +825,7 @@ rt:drop#0
 rt:waker_drop
 rt:waker_slot
 rt:race_cancel
-rt:pending_cancel
+rt:wait_cancel
 rt:waker_live
 rt:wake_signal
 rt:drop#1

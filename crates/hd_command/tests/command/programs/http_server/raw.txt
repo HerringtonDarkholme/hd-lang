@@ -1,0 +1,19 @@
+in turn: 200 /a, 200 slow, 200 /b, 200 /last
+bodies: 200 abcdefghijk, 200 vwxyz, 200 /last
+byte by byte: 200 abcdefghijk, 200 vwxyz, 200 /last
+no host: 400
+line feeds alone: 400
+a space before the colon: 400
+a folded line: 400
+no version: 400
+length and chunks: 400
+chunks and length: 400
+two lengths: 400
+a length with a sign: 400
+no such coding: 400
+a coding that is none: 400
+chunks twice: 400
+a size that is none: 400
+a chunk that goes on: 400
+a size with a line feed alone: 400
+stopped

@@ -9,6 +9,17 @@ use std.testing.TestRunner
 pub fn engines() -> List[string]:
     ["node", "native"]
 
+## The flags of each way that a program runs: on each engine, and on hd's own as a durable
+## run and in Wasm memory, where another program makes its calls of the system
+## (`crates/hd_host/src/served.rs`).
+pub fn ways() -> List[List[string]]:
+    [
+        ["--engine", "node"],
+        ["--engine", "native"],
+        ["--engine", "native", "--durable"],
+        ["--engine", "native", "--target", "wasm32"],
+    ]
+
 ## A directory `name` outside any package.
 pub fn outside!(name: string) -> Place $ FsWrite + TestRunner:
     place!(name, [("none", "")])

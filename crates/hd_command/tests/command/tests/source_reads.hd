@@ -113,8 +113,10 @@ it("looks for as many entries at ten times the modules", timeout=10minutes):
         # times (`stat_manifest.hd`), which a slow run's larger package alone may have.
         assert(grown <= 900 * 1600, "$grown bytes for 900 modules")
 
-# A run of the tests takes its plan and its programs whole (#1510): as many entries
-# at any size, and for a file with no package, whatever std has for it.
+# A run of the tests takes its plan and its programs whole (#1510): no entry for a
+# module, and as few for a file with no package, whatever std has for it. The store has
+# a program in parts of 4 to 32 KB (`selfhost/src/cache/parts.hd`), so one of 40
+# modules, whose code is some 20 KB more, has a few more parts.
 it("looks for as few entries for a second test run at any size", timeout=10minutes):
     let mut warm: List[usize] = []
     case := fn(i: usize): "\ntests:\n    it(\"is $i\"):\n        assert_equal(value$i(), $i)\n"
@@ -125,9 +127,9 @@ it("looks for as few entries for a second test run at any size", timeout=10minut
         )
         warm.push(again!(&given.at, ["test"]))
     alone := place!("alone", [("alone.hd", module(0, 0)._1 + case(0))])
-    assert_equal(warm[1], warm[0], "40 modules and one")
+    assert(warm[1] <= warm[0] + 5, "${warm[1]} for 40 modules, ${warm[0]} for one")
     of_file := again!(&alone, ["test", "alone.hd"])
-    assert(of_file <= warm[0], "$of_file for a file, ${warm[0]} for a package")
+    assert(of_file <= warm[0] + 1, "$of_file for a file, ${warm[0]} for a package")
 
 # A second run of a program takes the one that the first kept, and a panic has its
 # lines from that (#1510). An edit builds again.

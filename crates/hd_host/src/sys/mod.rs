@@ -1,6 +1,6 @@
 //! The system providers: `Clock` (`clock.rs`), `Sys` (`platform.rs`),
 //! `Random` (`random.rs`), and `Args` and `Env` (`env.rs`). None of their
-//! methods waits on the `hd-io` runtime: `Clock.sleep` is a reactor timer.
+//! methods waits on another thread: `Clock.sleep` is a reactor timer.
 
 use hd_engine::{Caller, Val};
 
@@ -8,7 +8,7 @@ use crate::abi::{HostMethod, Id};
 use crate::host::{Host, Ret, Stop, usize_arg};
 
 mod clock;
-mod env;
+pub(crate) mod env;
 pub(crate) mod platform;
 pub(crate) mod random;
 mod signals;

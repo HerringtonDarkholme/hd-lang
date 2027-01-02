@@ -161,6 +161,10 @@ pub mod host {
     pub mod boundary {
         pub use crate::host::boundary::{Len, Region, put_heap, region_bytes};
     }
+    #[cfg(unix)]
+    pub mod names {
+        pub use crate::host::names::of_configured_families;
+    }
     pub mod output {
         pub use crate::host::output::*;
         pub use crate::runtime::reactor::Stream;
@@ -172,6 +176,7 @@ pub mod host {
 pub mod session {
     pub use crate::session::SessionInfo;
 }
+#[cfg(windows)]
 pub mod http {
     pub mod connector {
         pub use crate::http::connector::*;
@@ -387,6 +392,7 @@ pub mod native {
         }
     }
 }
+#[cfg(windows)]
 pub mod net {
     pub mod ops {
         pub use crate::abi::NetError;
@@ -403,13 +409,14 @@ pub mod net {
     }
 }
 
+#[cfg(windows)]
 pub mod process {
-    pub use crate::process::environment::Environment;
     pub mod native {
         pub use crate::process::native::*;
     }
 }
 pub mod runtime {
+    #[cfg(windows)]
     pub mod io {
         pub use crate::runtime::io::*;
     }

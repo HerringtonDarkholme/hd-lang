@@ -50,30 +50,10 @@ hd_run = { workspace = true, default-features = false }
 # `cap-fs-ext` adds the opens that do not follow a final symbolic link.
 cap-fs-ext = { version = "=4.0.3", default-features = false, features = ["std"] }
 cap-std = "=4.0.3"
-flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
 getrandom = "0.4"
-socket2 = "0.6"
-# The built-in HTTP server (spec/std/http.md#wire-host-contract): HTTP/1.1 only. TokioIo is hyper's safe adapter
-# to the existing hd-io runtime, with no client/pool/HTTP2 utility features.
-hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server"] }
-hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
-ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
-rustls = { version = "0.23", default-features = false, features = ["std"] }
-webpki-roots = "=1.0.9"
 # C providers (#2388): opens a package's `native/<target-triple>/` library
 # and takes its entry symbol, on every platform `hd` ships for.
 libloading = "=0.9.1"
-# The `hd-io` runtime that offloaded host operations run on
-# one current-thread runtime, so no `rt-multi-thread`; no `macros`,
-# `signal` or `fs`.
-tokio = { version = "=1.53.2", default-features = false, features = [
-    "io-util",
-    "net",
-    "process",
-    "rt",
-    "sync",
-    "time",
-] }
 hd_engine = { workspace = true, default-features = false }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
@@ -82,16 +62,8 @@ sha2 = { version = "0.10", default-features = false, optional = true }
 [lints]
 workspace = true
 
-# No harness: the test must own every thread to choose which one may take
-# SIGCHLD (#160).
-[[test]]
-name = "child_signals"
-harness = false
-
 [dev-dependencies]
 hd_host = { path = ".", features = ["testing"] }
-# Makes a bound socket that does not listen, for the connector's tests.
-socket2 = { version = "0.6", features = ["all"] }
 # A test whose compile waits on a worker of a pool.
 rayon = "1"
 wasm-encoder = "=0.258.3"
@@ -101,8 +73,27 @@ hd_program = { path = "../hd_program" }
 hd_testkit = { path = "../hd_testkit" }
 
 [target.'cfg(windows)'.dependencies]
-# Synchronous Windows pipe handles need Tokio's file adapter.
-tokio = { version = "=1.53.2", default-features = false, features = ["fs"] }
+# The network's providers, which are hd on Linux and macOS (`network.rs`).
+# The built-in HTTP server (spec/std/http.md#wire-host-contract): HTTP/1.1 only. TokioIo is hyper's safe adapter
+# to the existing hd-io runtime, with no client/pool/HTTP2 utility features.
+flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
+hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
+rustls = { version = "0.23", default-features = false, features = ["std"] }
+socket2 = "0.6"
+ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
+webpki-roots = "=1.0.9"
+# The children of `Process`; synchronous Windows pipe handles need Tokio's file adapter.
+# One current-thread runtime, so no `rt-multi-thread`; no `macros` or `signal`.
+tokio = { version = "=1.53.2", default-features = false, features = [
+    "fs",
+    "io-util",
+    "net",
+    "process",
+    "rt",
+    "sync",
+    "time",
+] }
 # Optional by-handle identity fields; cap-fs-ext's dev/ino accessors unwrap them.
 cap-primitives = "=4.0.3"
 # `Process.run!` puts each child in a Job object whose termination kills
@@ -120,12 +111,12 @@ hostname = "0.4"
 # The engine's first mapping reports this concrete errno type; `process` kills a child's process group (`process/native.rs`); `system`
 # reads the host name for `Sys.hostname` (`sys/platform.rs`); `fs` makes FIFOs
 # and reads descriptor flags in tests.
-rustix = { version = "=1.1.6", default-features = false, features = ["fs", "mm", "param", "process", "std", "system", "termios"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["event", "fs", "mm", "param", "process", "std", "system", "termios", "time"] }
 
 [target.'cfg(target_env = "musl")'.dependencies]
 # The allocator of the static runtime (`src/bin/hd_runtime_offline.rs`).
 dlmalloc = "=0.2.14"
 
-[target.'cfg(unix)'.dev-dependencies]
-# Only `tests/child_signals.rs`: rustix has no thread signal mask.
-nix = { version = "0.31.3", default-features = false, features = ["signal"] }
+[target.'cfg(windows)'.dev-dependencies]
+# Makes a bound socket that does not listen, for the connector's tests.
+socket2 = { version = "0.6", features = ["all"] }

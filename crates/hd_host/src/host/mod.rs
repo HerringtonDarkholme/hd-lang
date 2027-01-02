@@ -24,7 +24,7 @@
 //!   snapshot update hook.
 //! - `reply.rs` reads arguments from and writes results to the exchange
 //!   buffer; `offload.rs` is the `.start` and `.finish` every provider
-//!   that waits on the `hd-io` runtime shares.
+//!   that waits on something else shares.
 //! - `package.rs` indexes a module's package host contract, resolves an
 //!   embedder's native providers against it, and links their root methods.
 //! - `state.rs` is the per-instance `Host`: its streams, grants, deadline,
@@ -38,9 +38,11 @@ use crate::runtime::reactor::now_ns;
 use hd_host_abi::messages;
 
 pub(crate) mod boundary;
-mod call;
+pub(crate) mod call;
 mod kind;
 mod link;
+#[cfg(unix)]
+pub(crate) mod names;
 pub(crate) mod offload;
 pub(crate) mod output;
 pub(crate) mod package;
@@ -132,7 +134,7 @@ impl std::error::Error for Stop {}
 
 /// Starts the monotonic clock, so it counts from the process's start.
 pub fn start_clock() {
-    now_ns();
+    let _ = now_ns();
 }
 
 /// The stop for a host method routed to a provider that does not handle

@@ -46,6 +46,7 @@
 ## Cost: linear in the operands, plus for each value and local the blocks
 ## up to its home and a binary search, and for each jump the drops it
 ## writes and the blocks with items it leaves, each a binary search.
+use std.collections.Set
 use std.testing.{assert, assert_equal}
 use pkg.own.cx.OwnCx
 use pkg.own.frame.{FrameUse, run as frame_run, runs_framed, viewed_values}
@@ -542,7 +543,9 @@ fn parameters(b: &Body) -> List[(u32, u32)]:
 
 # Rule 3: each owned local's `Drop` after its last access, and its exit
 # row. An entry local, a parameter or a capture, is homed at its
-# sub-body's root.
+# sub-body's root. A closure's body may use, through a captured reference, a
+# local that it does not capture (`pkg.own.frame`): the local is not its own to
+# drop, and each use of the closure's value is an access where the local lives.
 fn locals(
     b: &Body,
     topo: &Topology,
@@ -555,7 +558,15 @@ fn locals(
 ) -> void:
     let mut acc = named
     let mut entries = parameters(b)
+    through := acc.len()
     celled := accesses(b, topo, &mut acc, &mut entries)
+    # The locals that each sub-body itself names, in a body with closures.
+    closures := b.sub_root.len() > 1
+    let mut own: Set[(u32, u32)] = Set::new()
+    if closures:
+        for k in through..acc.len():
+            let (s, l, _) = acc[k]
+            _ := own.insert((s, l))
     acc.sort()
     entries.sort()
     entries.dedup()
@@ -586,7 +597,7 @@ fn locals(
             while end < acc.len() && acc[end]._0 == s && acc[end]._1 == l:
                 end += 1
             placed[usize(l)] = s
-            if owned[usize(l)]:
+            if owned[usize(l)] && (!closures || entry[usize(l)] == s || own.contains(&(s, l))):
                 place_local(b, topo, t, &acc, k, end, entry[usize(l)] == s, ends, drops)
             k = end
         # An entry local with no access is dropped at its body's start.

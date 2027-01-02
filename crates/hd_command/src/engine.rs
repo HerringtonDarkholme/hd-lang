@@ -15,6 +15,8 @@ use hd_run::{HostSetup, Limits, RunEnd};
 
 /// The engine in this process.
 pub(crate) mod in_process;
+#[cfg(unix)]
+pub(crate) mod served;
 
 /// A durable run's engine, as the host holds it
 /// (`hd_host::Wrapped`).

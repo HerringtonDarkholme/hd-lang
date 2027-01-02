@@ -432,6 +432,8 @@ const waitStart: Handler = (_request, spawned, started) => {
     spawned.stdinResource = null;
     spawned.waited = true;
     spawned.waits.push(state);
+    // A wait given up on was the child's last owner (std-process.child.drop).
+    state.abort = () => killGroup(spawned);
     settleWaits(spawned);
   } else {
     state.result = { ok: false, error: { tag: "Other", message: "the child was released" } };

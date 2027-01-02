@@ -203,9 +203,9 @@
               local.get $provider0
               i32.store $heap offset=12
               local.get $t2
-              i32.const 3608 ;; &vtable[main#1]
+              i32.const 3636 ;; &vtable[main#1]
               i32.store $heap offset=8
-              i32.const 3608 ;; &vtable[main#1]
+              i32.const 3636 ;; &vtable[main#1]
               local.tee $t8
               i32.const 0
               local.set $t9
@@ -225,7 +225,7 @@
                 end
               end
               i64.const 0
-              i32.const 3608 ;; &vtable[main#1]
+              i32.const 3636 ;; &vtable[main#1]
               call $"crossing_number[fn!(()) -> i32 $ Base]"
               local.set $t10
               i32.const 16
@@ -248,7 +248,7 @@
               i32.const 47
               i32.store $heap
               local.get $t3
-              i32.const 3608 ;; &vtable[main#1]
+              i32.const 3636 ;; &vtable[main#1]
               i32.store $heap offset=4
               local.get $t3
               local.get $t10
@@ -305,7 +305,7 @@
               i32.const 0
               local.set $t6
               i32.const 0
-              i32.const 3936 ;; &"based"
+              i32.const 3964 ;; &"based"
               i32.const 5
               local.get $t3
               local.get $t5

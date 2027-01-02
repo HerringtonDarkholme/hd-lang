@@ -127,6 +127,9 @@ pub struct RunOptions<'a> {
     /// ([`crate::precompile_stage`]): `HD_PROFILE` asks about the user's
     /// program, so this one runs without that profiler.
     pub of_hd: bool,
+    /// The calls of another instance, if this run serves them (`served.rs`).
+    #[cfg(unix)]
+    pub serving: Option<&'a std::sync::Arc<crate::served::Shared>>,
 }
 
 /// Runs `wasm` to its end on a thread with the stack it needs, its

@@ -33,9 +33,9 @@
 # (spec/lang/10-modules.md#console), declared here; the checker knows `ConsoleError`
 # by name. The default profile binds a host `ConsoleInput` to standard input, and
 # `println` calls the provider's `write_sync`, so a `MemoryConsole` records it too.
+use std.rt
 use std.rt.{copy, new_string, string_bytes}
 use std.rt.{AsSpan, Keeper, host_scope, keep_alive, kept}
-use std.rt.file
 use std.text.StringBuilder
 
 # The host console capability; `write_sync` takes `&mut self`, so it is a
@@ -774,17 +774,17 @@ fn os_write(number: i32, from: usize, bytes: usize) -> i64:
     let takes = if number == 1: os_out else: os_error
     if takes == OS_UNKNOWN:
         # A pipe, a socket and a terminal have no position.
-        takes = if file.seek(number, 0, 1) < 0: OS_NOW else: OS_ALL
+        takes = if rt.file_seek(number, 0, 1) < 0: OS_NOW else: OS_ALL
         os_takes(number, takes)
     if takes == OS_ALL:
-        got := file.write_all(number, from, bytes)
+        got := rt.file_write_all(number, from, bytes)
         return if got < 0: got else: i64(bytes)
     if takes == OS_HOST:
         return 0
-    got := file.write_now(number, from, bytes)
-    if got >= 0 || got == -file.EPIPE:
+    got := rt.file_write_now(number, from, bytes)
+    if got >= 0 || got == -rt.EPIPE:
         return got
-    if got != -file.would_block() && got != -file.EINTR:
+    if got != -rt.would_block() && got != -rt.EINTR:
         os_takes(number, OS_HOST)
     # The host writes it, and says what is wrong if that is an error.
     0
@@ -827,7 +827,7 @@ fn os_rest(number: i32, text: string) -> Result[string?, ConsoleError]:
     size := text.len()
     got := os_write(number, from, size)
     if got < 0:
-        return .Err(if -got == file.EPIPE: .Closed else: .Other(i32(-got)))
+        return .Err(if -got == rt.EPIPE: .Closed else: .Other(i32(-got)))
     done := usize(got)
     if done == size:
         return .Ok(.None)

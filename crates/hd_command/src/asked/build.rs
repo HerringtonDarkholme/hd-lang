@@ -231,7 +231,11 @@ pub(super) fn bytes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 
 /// The `.native` file of `module`: the image that the program `hd` made, or else one
 /// that the engine makes.
-fn image_bytes(module: Module, artifact: &Path, epochs: bool) -> Result<Vec<u8>, String> {
+pub(crate) fn image_bytes(
+    module: Module,
+    artifact: &Path,
+    epochs: bool,
+) -> Result<Vec<u8>, String> {
     if let Some(native) = module.native {
         return match native.into_source() {
             Source::Memory(bytes) => Ok(bytes),

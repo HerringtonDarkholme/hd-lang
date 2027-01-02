@@ -14,10 +14,13 @@ pub(crate) mod fs;
 #[path = "../support/hd_source.rs"]
 pub(crate) mod hd_source;
 pub(crate) mod host;
+#[cfg(windows)]
 pub(crate) mod http;
 pub(crate) mod limits;
 pub(crate) mod native;
+#[cfg(windows)]
 pub(crate) mod net;
+#[cfg(windows)]
 pub(crate) mod process;
 mod run;
 pub(crate) mod runtime;
@@ -31,8 +34,3 @@ pub(crate) mod test_fifo;
 pub(crate) mod testing;
 pub(crate) mod tests;
 pub(crate) mod workers;
-
-mod process_environment;
-
-#[cfg(target_os = "macos")]
-mod pipe_race;

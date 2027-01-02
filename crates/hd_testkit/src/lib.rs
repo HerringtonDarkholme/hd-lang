@@ -12,8 +12,6 @@ use hd_features as _;
 pub mod builds;
 pub mod cdylib;
 pub mod node;
-#[cfg(target_os = "macos")]
-pub mod pipe_race;
 pub mod stage;
 mod suites;
 

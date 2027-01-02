@@ -1,32 +1,60 @@
 ## What a program sees of the commands it runs, on each engine: how they end,
 ## what they are given, where their output goes (`std-process`), and that none
 ## outlives a call its caller gave up on (`std-process.cancel`).
-use pkg.session.engines
+use pkg.session.ways
 use pkg.{place, program, unix}
 use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
-use std.process.Process
+use std.io.{Read, Write}
+use std.process.{Command, Process}
 use std.testing.{TestRunner, assert_equal}
-use std.time.minutes
+use std.time.{minutes, s}
 
-it("runs commands and ends them", timeout=2minutes):
+# Runs the program `name` of `children` each way, in a package of its own, and then
+# with `refused`, which has no grant for what it runs.
+fn runs!(
+    name: string,
+    refused: bool = false,
+) -> void $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
     unix("the commands are shell scripts")
-    # cost: two runs for each engine.
-    for engine in engines():
+    # cost: two runs at most for each way.
+    for way in ways():
+        said := way.join(" ")
         at := place!(
-            "children-$engine",
+            "children-$name-${said.replace(" ", "")}",
             [
                 ("hd.toml", program!("children/package.toml")),
-                ("src/main.hd", program!("children/main.hd")),
+                ("src/main.hd", program!("children/$name.hd")),
                 ("work/kept", ""),
             ],
         )
-        ran := at.hd!(["run", "--engine", engine])
+        ran := at.hd!(["run", way.clone()...])
         assert_equal(
             (ran.stdout, ran.status),
-            (program!("children/main.txt"), 0),
-            "$engine: ${ran.stderr}",
+            (program!("children/$name.txt"), 0),
+            "$said: ${ran.stderr}",
         )
-        # A grant comes before any look at the program or its arguments.
-        refused := at.hd!(["run", "--engine", engine, "--cap", "Process=git", "--", "refused"])
-        assert_equal(refused.stdout, "refused program not granted, program not granted\n", engine)
+        if refused:
+            # A grant comes before any look at the program or its arguments.
+            ran := at.hd!(["run", way.clone()..., "--cap", "Process=git", "--", "refused"])
+            assert_equal(ran.stdout, "refused program not granted, program not granted\n", said)
+
+it("runs commands and ends them", timeout=2minutes):
+    runs!("main", refused=true)
+
+it("talks to its children and gives them files and pipes", timeout=2minutes):
+    runs!("handles")
+
+it("reads its input while it waits for a child's output", timeout=30s):
+    unix("it runs `cat`")
+    # `relay` shows each piece of its input before the next one comes.
+    relay := Command::new("relay").args(["cat"]).input(.Piped).stdout(.Piped)
+    let mut child = relay.spawn!().expect("relay")
+    let input = child.take_stdin().expect("its input")
+    let output = child.take_stdout().expect("its output")
+    for piece in ["one", "two"]:
+        input.write!(piece.to_utf8()).expect("its input")
+        input.flush!().expect("its input")
+        assert_equal(output.read!(16), .Ok(piece.to_utf8()))
+    input.close()
+    assert_equal(child.wait!().expect("its end").status, 0)

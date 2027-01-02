@@ -234,6 +234,10 @@ impl NativeEngine {
         if let Some((interrupt, _)) = options.cancel {
             host.interrupt = Some(Arc::clone(&interrupt.flag));
         }
+        #[cfg(unix)]
+        {
+            host.serving = options.serving.cloned();
+        }
         let bindings = options.bindings.map(|make| make());
         let mut inst = self.instantiate_native(m, host, bindings, Entry::Main, options.engine)?;
         if let Some((interrupt, bound)) = options.cancel {

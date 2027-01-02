@@ -92,6 +92,17 @@ fn outputs!() -> void $ Clock + Console + FsRead + FsWrite + Process:
             .run!()
         println("${shown(ran)}, made ${stat!(Path("work/allowed")).unwrap().is_some()}")
 
+    # A grant is of where a path leads, and no file is made on the way to a refusal.
+    _ := shell("ln -s ../outside work/leaves; ln -s log work/stays").run!()
+    for out in ["work/leaves", "work/../outside", "work/stays", "work/none/log", "work"]:
+        ran := shell("printf L").stdout(.Append(Path(out))).run!()
+        # Each host quotes the path and the system's words for a fault in its own way.
+        said := shown(ran)
+        ended := if said.contains("cannot open output path"): "cannot open" else: said
+        println("$out: $ended")
+    made := shell("ls | grep -c outside; cat work/log").run!().unwrap().stdout
+    println("which left ${debug(made)}")
+
 fn releases!(log: Path) -> void $ Clock + Console + FsRead + FsWrite:
     while read_text!(log).unwrap() != "prior:A":
         sleep!(ms(5))

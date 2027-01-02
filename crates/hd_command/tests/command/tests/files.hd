@@ -1,7 +1,7 @@
-## What a program may do with files under scoped grants, on each engine
+## What a program may do with files under scoped grants, in each kind of run
 ## (`cli.cap.scope.path`, `std-fs.link`): nothing outside them, by name, by
 ## `..` or by a link; and what stays of a temporary directory after it.
-use pkg.session.engines
+use pkg.session.ways
 use pkg.{exits, place, prints, program, unix}
 use std.fs.{FsRead, FsWrite, list_dir, lstat, read_text, remove, remove_dir_all, rename, symlink}
 use std.host.{Env, Sys}
@@ -12,10 +12,10 @@ use std.time.minutes
 
 it("keeps a program to the files under its grants", timeout=2minutes):
     unix("the program uses Unix modes, and names that hold a `\\`")
-    # cost: one run for each engine.
-    for engine in engines():
+    # cost: one run for each way.
+    for (k, way) in ways().into_iter().enumerate():
         at := place!(
-            "files-$engine",
+            "files-$k",
             [
                 ("hd.toml", program!("files/package.toml")),
                 ("src/main.hd", program!("files/main.hd")),
@@ -27,22 +27,26 @@ it("keeps a program to the files under its grants", timeout=2minutes):
         )
         outside := at.root.join("outside")
         symlink!(Path("../granted/file"), outside.join("in")).unwrap()
-        ran := at.hd!(["run", "--engine", engine])
+        ran := at.hd!(["run", way.clone()...])
         assert_equal(
             (ran.stdout, ran.status),
             (program!("files/main.txt"), 0),
-            "$engine: ${ran.stderr}",
+            "${way.join(" ")}: ${ran.stderr}",
         )
         left := list_dir!(outside).unwrap().iter().map(fn(entry): entry.name).collect::[List]()
-        assert_equal(left, ["a", "in"], engine)
-        assert_equal(read_text!(outside.join("a")), .Ok("secret"), engine)
+        assert_equal(left, ["a", "in"], way.join(" "))
+        assert_equal(read_text!(outside.join("a")), .Ok("secret"), way.join(" "))
 
 # The race between the check of a path and the call on it: a link that is swapped in at
 # any moment leads no call outside. The engine on Node has no calls below a handle.
-it("keeps to its grants while a directory becomes a link and back", timeout=2minutes):
+it("keeps to its grants while a directory becomes a link and back", timeout=3minutes):
     unix("a symbolic link needs a right that a user lacks")
+    for (k, way) in ways().into_iter().skip(1).enumerate():
+        swaps!("swapped-$k", way)
+
+fn swaps!(name: string, way: List[string]) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
     at := place!(
-        "swapped",
+        name,
         [
             (
                 "hd.toml",
@@ -60,10 +64,7 @@ it("keeps to its grants while a directory becomes a link and back", timeout=2min
     before := lstat!(outside.join("a")).unwrap().unwrap()
     name := at.root.join("granted/sub")
     aside := at.root.join("aside")
-    let mut child = at.command!(["run", "--engine", "native"])
-        .stderr(Stdio.Piped)
-        .spawn!()
-        .expect("hd")
+    let mut child = at.command!(["run", way...]).stderr(Stdio.Piped).spawn!().expect("hd")
     # The program makes the name itself when it finds none, so each move takes that away.
     # cost: four calls a turn until the program has seen both states often enough.
     while !at.has!("granted/ended") && child.try_wait!().unwrap().is_none():
@@ -113,18 +114,18 @@ it("leaves the temporary directories that a program gave away", timeout=3minutes
             ("src/main.hd", program!("files/published.hd")),
         ],
     )
-    # cost: a run for each engine, build and way to let go.
-    for engine in engines():
+    # cost: a run for each way, build and way to let go.
+    for way in ways():
         for build in [[], ["--release"]]:
             for mode in ["keep", "alias", "raw", "dispose"]:
-                ran := at.hd!(["run", "--engine", engine, build.clone()..., "--", mode])
+                ran := at.hd!(["run", way.clone()..., build.clone()..., "--", mode])
                 assert_equal(ran.status, 0, ran.stderr)
                 made := Path(ran.stdout.trim())
                 named := made.file_name().unwrap_or("")
                 assert(named.starts_with("hd-publish-"), ran.stdout)
                 if mode == "dispose":
-                    assert_equal(lstat!(made).unwrap(), .None, "$engine $mode")
+                    assert_equal(lstat!(made).unwrap(), .None, "${way.join(" ")} $mode")
                 else:
                     held := read_text!(made.join("sentinel"))
-                    assert_equal(held, .Ok("retained"), "$engine $mode")
+                    assert_equal(held, .Ok("retained"), "${way.join(" ")} $mode")
                     remove_dir_all!(made).unwrap()

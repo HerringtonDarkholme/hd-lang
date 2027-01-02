@@ -42,7 +42,7 @@ pub use std.rt.bytes.{
     write_unsigned_sized,
 }
 pub use std.rt.cycle.{marking}
-pub use std.rt.scan.{utf8_valid_len}
+pub use std.rt.scan.{find_byte, utf8_valid_len}
 pub use std.rt.hash.{FoldHasher, hash_key}
 pub use std.rt.memory.{
     AsSpan,
@@ -82,6 +82,7 @@ pub use std.rt.memory.{
     fill,
     free_room,
     is_copy,
+    is_os_memory,
     keep_alive,
     kept,
     load_u16,
@@ -106,7 +107,148 @@ pub use std.rt.memory.{
     total_bytes,
     word,
 }
-pub use std.rt.sys.{atomic_notify, atomic_wait_u32}
+pub use std.rt.sys.{
+    atomic_notify,
+    atomic_wait_u32,
+    host_child,
+    host_scope,
+    monotonic,
+    process_id,
+    since_1970,
+}
+pub use std.rt.file.{
+    BLOCKS,
+    CHARACTERS,
+    DIRECTORY,
+    Directory,
+    EACCES,
+    EEXIST,
+    EINTR,
+    EINVAL,
+    EISDIR,
+    ENOENT,
+    ENOTDIR,
+    EPERM,
+    EPIPE,
+    FIFO,
+    Held,
+    LINK,
+    Moment,
+    Opening,
+    Place,
+    REGULAR,
+    SOCKET,
+    Status,
+    c_name,
+    c_path,
+    close_file,
+    copy_rest as file_copy_rest,
+    error_text,
+    fill_random,
+    is_routed,
+    link_target,
+    link_target_at,
+    link_to,
+    make_directory,
+    make_directory_in,
+    move_to as file_move_to,
+    open_directory,
+    open_file,
+    open_listing,
+    open_straight as file_open_straight,
+    random,
+    read_rest as file_read_rest,
+    read_rest_at as file_read_rest_at,
+    real_path as file_real_path,
+    remove as file_remove,
+    remove_tree,
+    route,
+    routed,
+    seek as file_seek,
+    set_length as file_set_length,
+    set_mode as file_set_mode,
+    set_mode_of as file_set_mode_of,
+    set_times as file_set_times,
+    status as file_status,
+    status_at as file_status_at,
+    status_of as file_status_of,
+    stored_name as file_stored_name,
+    symlink_to,
+    sync as file_sync,
+    temporary_directory,
+    timed_out,
+    too_many_links,
+    working_directory,
+    would_block,
+    write_all as file_write_all,
+    write_now as file_write_now,
+}
+pub use std.rt.reactor.{
+    Alarm,
+    Source,
+    add_source,
+    awaits,
+    before_idle,
+    end_reactor,
+    spent,
+    unwaiting,
+    wake,
+}
+pub use std.rt.names.{ask_names, ask_stop, read_names}
+pub use std.rt.tls.{
+    TRUNCATED as TLS_TRUNCATED,
+    WANT_READ as TLS_WANT_READ,
+    WANT_WRITE as TLS_WANT_WRITE,
+    tls_accept,
+    tls_close,
+    tls_connect,
+    tls_error,
+    tls_handshake,
+    tls_read,
+    tls_socket_error,
+    tls_write,
+}
+pub use std.rt.stream.{MOST as READ_MOST, new_pipe, read_list, read_more, waiting, write_some}
+pub use std.rt.socket.{
+    Address,
+    accept_next as socket_accept_next,
+    bind_to as socket_bind_to,
+    connect_to as socket_connect_to,
+    connecting as socket_connecting,
+    end_writing as socket_end_writing,
+    gone as socket_gone,
+    network as socket_network,
+    open_socket,
+    outcome as socket_outcome,
+    own_address as socket_own_address,
+    peer_address as socket_peer_address,
+    receive_from as socket_receive_from,
+    refused as socket_refused,
+    send_some as socket_send_some,
+    send_to as socket_send_to,
+    set_keepalive as socket_set_keepalive,
+    set_nodelay as socket_set_nodelay,
+    shut as socket_shut,
+}
+pub use std.rt.process.{
+    Ending,
+    KILL,
+    Starting,
+    TERMINATE,
+    Words,
+    c_bytes,
+    can_watch as child_can_watch,
+    environment as child_environment,
+    find as child_find,
+    give_terminal,
+    is_directory,
+    reap as child_reap,
+    signal_group,
+    start as child_start,
+    under as child_under,
+    variable as child_variable,
+    watch as child_watch,
+}
 pub use std.rt.thread.{
     abandon,
     held_locks_add,
@@ -120,7 +262,8 @@ pub use std.rt.thread.{
     take,
     wait,
 }
-pub use std.rt.sys.{host_scope, process_id, running_time, wall_time}
+pub use std.rt.sys.{host_scope, process_id}
+pub use std.rt.served.{next_served, reply_served}
 pub use std.rt.wait.{WaitCell, idle_hook, wait_cell, wait_signal}
 # The inline and cold decorators, which std.meta re-exports.
 pub use std.rt.hint.{InlineHint, inline, Cold, cold}
@@ -129,7 +272,26 @@ pub use std.rt.hint.{InlineHint, inline, Cold, cold}
 # `wait` name the modules; the functions above keep those names for every
 # other `use std.rt.{...}`. The browser build drops the checked runtime's
 # files, and with them the line that names them (`selfhost/src/syntax/browser.hd`).
-pub use std.rt.{alloc, bytes, cycle, file, hash, memory, os_alloc, scan, sys, text, thread, wait}
+pub use std.rt.{
+    alloc,
+    bytes,
+    cycle,
+    file,
+    hash,
+    memory,
+    names,
+    os_alloc,
+    process,
+    reactor,
+    scan,
+    socket,
+    stream,
+    sys,
+    text,
+    thread,
+    tls,
+    wait,
+}
 pub use std.rt.{checked, checked_report} # not in the browser build
 
 ## The standard library's final-release hook. Release glue calls `drop` before releasing the value's fields.

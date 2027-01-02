@@ -77,6 +77,14 @@ the guest. Requests, replies and probes decode with `hd_host_abi::wire`,
 the codec the hosts use. A package call is opaque bytes to the engine, so
 it gets the default.
 
+Who makes a call does not matter to the engine either. The sockets, the
+child processes and the HTTP client of a recorded run are hd code in an instance of its own, which the host
+passes those calls to
+([Calls On `native`](../../crates/hd_host/DESIGN.md#172-import-shapes)). They may
+not be in the program's instance, as they are in an ordinary run: the cycle
+collector runs by the heap in use, and a replay, which makes no such call, would
+drop values at other moments than the run did.
+
 | Call | At the resume boundary |
 | --- | --- |
 | `hd:prim`, console output | not recorded: not an operation |

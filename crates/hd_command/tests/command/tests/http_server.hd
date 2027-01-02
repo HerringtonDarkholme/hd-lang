@@ -13,6 +13,9 @@ use std.time.minutes
 
 # Runs `hd` beside a client that asks until something listens, and stops it
 # once the client has its answer.
+let NATIVE: List[string] = ["--engine", "native"]
+let WASM: List[string] = ["--target", "wasm32", "--engine", "native"]
+
 let ASK: string = [
     "\"\$0\" \"\$@\" > said 2> errors & hd=\$!",
     "tries=0",
@@ -30,7 +33,7 @@ fn free_port!() -> u16 $ Net:
     using! listener = listen!("127.0.0.1", 0).unwrap()
     listener.local_address().unwrap()._1
 
-fn serves!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sys + TestRunner:
+fn serves!(how: List[string]) -> void $ Env + FsRead + FsWrite + Net + Process + Sys + TestRunner:
     unix("SIGTERM stops the server")
     at := place!(
         "serve",
@@ -43,7 +46,7 @@ fn serves!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sy
         ],
     )
     port := "${free_port!()}"
-    asked := at.shell!(ASK, ["run", "--engine", engine]).env("HD_SERVER_PORT", port).run!().unwrap()
+    asked := at.shell!(ASK, ["run", how.clone()...]).env("HD_SERVER_PORT", port).run!().unwrap()
     said := asked.stdout
     assert(said.starts_with("HTTP/1.1 200 OK\r\n"), said + at.read!("said") + at.read!("errors"))
     assert(said.ends_with("\r\n\r\nhello"), said)
@@ -52,7 +55,7 @@ fn serves!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sy
 
     # The flag's one entry covers port 1 alone, so HD_SERVER_PORT names a port
     # outside the grant: start! refuses it, and nothing listens.
-    refused := at.command!(["run", "--engine", engine, "--cap", "HttpServer=127.0.0.1:1"])
+    refused := at.command!(["run", how.clone()..., "--cap", "HttpServer=127.0.0.1:1"])
         .env("HD_SERVER_PORT", port)
         .run!()
         .unwrap()
@@ -62,15 +65,32 @@ fn serves!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sy
         refused.stderr,
     )
 
+    # What names no address says why.
+    for (cap, asked, why) in [
+        ("127.0.0.1:1", "80x", "127.0.0.1:80x: HD_SERVER_PORT is no port number"),
+        ("127.0.0.1:port", "", "127.0.0.1:port: the HttpServer entry's port is no port number"),
+        ("localhost:1", "", "localhost:1: a server listens only on an IP address"),
+    ]:
+        let mut run = at.command!(["run", how.clone()..., "--cap", "HttpServer=$cap"])
+        run = if asked == "":
+            run.env_remove("HD_SERVER_PORT")
+        else:
+            run.env("HD_SERVER_PORT", asked)
+        assert_equal(run.run!().unwrap().stdout, "cannot listen on $why\n")
+
 it("serves on the granted port and refuses another on Node", timeout=2minutes):
-    serves!("node")
+    serves!(["--engine", "node"])
 
 it("serves on the granted port and refuses another on `native`", timeout=2minutes):
-    serves!("native")
+    serves!(NATIVE.clone())
 
 # What a client on a raw socket sees of a server with small limits: how answers
-# are framed, what is refused before a handler, and what frees its place.
-fn wire!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sys + TestRunner:
+# are framed, what is refused before a handler, and what frees its place. In `raw` it
+# speaks HTTP that is cut anywhere, follows itself, or is no HTTP.
+fn wire!(
+    how: List[string],
+    name: string,
+) -> void $ Env + FsRead + FsWrite + Net + Process + Sys + TestRunner:
     unix("SIGTERM stops the server")
     at := place!(
         "wire",
@@ -79,22 +99,34 @@ fn wire!(engine: string) -> void $ Env + FsRead + FsWrite + Net + Process + Sys 
                 "hd.toml",
                 "[package]\nname = \"wire\"\n\n[capabilities]\nArgs = true\nClock = true\nConsole = true\nHttpServer = [\"127.0.0.1\"]\nNet = [\"127.0.0.1\"]\nProcess = true\n",
             ),
-            ("src/main.hd", program!("http_server/wire.hd")),
+            ("src/main.hd", program!("http_server/$name.hd")),
         ],
     )
     port := "${free_port!()}"
     # The program stops itself as a user would, through `hd`.
-    ran := at.shell!(
-        "echo \$\$ > pid; exec \"\$0\" \"\$@\"",
-        ["run", "--engine", engine, "--", port],
-    )
+    ran := at.shell!("echo \$\$ > pid; exec \"\$0\" \"\$@\"", ["run", how.clone()..., "--", port])
         .env("HD_SERVER_PORT", port)
         .run!()
         .unwrap()
-    assert_equal((ran.stdout, ran.status), (program!("http_server/wire.txt"), 0), ran.stderr)
+    assert_equal((ran.stdout, ran.status), (program!("http_server/$name.txt"), 0), ran.stderr)
+
+it("serves a Wasm program on the granted port and refuses another", timeout=2minutes):
+    serves!(WASM.clone())
 
 it("frames, bounds and stops requests on Node", timeout=2minutes):
-    wire!("node")
+    wire!(["--engine", "node"], "wire")
 
 it("frames, bounds and stops requests on `native`", timeout=2minutes):
-    wire!("native")
+    wire!(NATIVE.clone(), "wire")
+
+it("answers in turn and refuses what has two meanings on Node", timeout=2minutes):
+    wire!(["--engine", "node"], "raw")
+
+it("answers in turn and refuses what has two meanings on `native`", timeout=2minutes):
+    wire!(NATIVE.clone(), "raw")
+
+it("frames, bounds and stops the requests of a Wasm program", timeout=2minutes):
+    wire!(WASM.clone(), "wire")
+
+it("answers in turn and refuses what has two meanings in a Wasm program", timeout=2minutes):
+    wire!(WASM.clone(), "raw")
