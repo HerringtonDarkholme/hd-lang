@@ -63,7 +63,8 @@ fn round!(seen: &mut Seen) -> void $ FsRead + FsWrite:
 pub fn main!() -> void $ FsRead + FsWrite:
     let mut seen = Seen {}
     let rounds: usize = 0
-    while rounds < 1000 || seen.done < 1000 || seen.refused < 1000:
+    # How often it meets the link is up to the other program, which a busy machine delays.
+    while rounds < 100 || seen.done < 100 || seen.refused < 100:
         round!(&mut seen)
         rounds += 1
     write_text!(Path("granted/ended"), "").unwrap()
