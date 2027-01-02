@@ -32,7 +32,7 @@ pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<NativeEngine, S
     engine_of(EngineConfig {
         compilation_jobs: jobs,
         epochs: false,
-        profiler: None,
+        profiler: false,
         metered,
         ..EngineConfig::default()
     })
@@ -148,7 +148,7 @@ pub fn precompile_program(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec
     let config = EngineConfig {
         compilation_jobs: jobs,
         epochs: false,
-        profiler: None,
+        profiler: false,
         linked: true,
         metered,
         ..EngineConfig::default()

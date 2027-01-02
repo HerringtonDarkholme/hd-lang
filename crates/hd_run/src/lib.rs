@@ -40,23 +40,12 @@ pub type RawFrame = (u32, u32);
 
 use std::task::Poll;
 
-/// Native symbol registration, opt-in through `HD_PROFILE` at build and run time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum NativeProfiler {
-    PerfMap,
-    JitDump,
-}
-
-impl NativeProfiler {
-    /// Selects exact opt-in values; unset or unrelated values keep defaults.
-    #[must_use]
-    pub fn from_env() -> Option<Self> {
-        match std::env::var("HD_PROFILE").as_deref() {
-            Ok("perfmap") => Some(Self::PerfMap),
-            Ok("jitdump") => Some(Self::JitDump),
-            _ => None,
-        }
-    }
+/// Whether a profiler of the system is to know the program's functions, which
+/// `HD_PROFILE` says at build and run time, and so they keep their names. The program
+/// `hd` tells it (`selfhost/src/command/symbols.hd`).
+#[must_use]
+pub fn profiled() -> bool {
+    std::env::var("HD_PROFILE").is_ok_and(|name| ["perfmap", "jitdump"].contains(&name.as_str()))
 }
 
 /// A guest exit stays distinct from a host termination with the same status.

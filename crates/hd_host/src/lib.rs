@@ -91,8 +91,9 @@ pub use code_cache::{
 };
 #[cfg(feature = "compiler")]
 pub use code_store::{LockFile, LooseStore};
-pub use engine::{EngineConfig, Module, NativeEngine, thread_stack};
+pub use engine::{EngineConfig, Module, NativeEngine, profiler, thread_stack};
 pub(crate) use engine::{engine_config, new_store};
+pub use hd_engine::Loaded;
 pub use host::{GuestMemory, HostIo, Wrapped};
 pub use instance::NativeInstance;
 pub use network::Network;

@@ -29,10 +29,10 @@ pub struct EngineConfig {
     /// (`cli.cancel.kill`). A module compiled either way loads only into
     /// an engine of the same choice, which is in every image's key.
     pub epochs: bool,
-    /// What native symbols the program's code is registered with. A stage
-    /// of the compiler registers none ([`crate::Stage`]): `HD_PROFILE` asks
-    /// about the program, and a host may have no such profiler.
-    pub profiler: Option<hd_run::NativeProfiler>,
+    /// Whether a profiler of the system is told the program's functions, where the
+    /// process has who does it ([`profiler`]). Not those of a stage of the compiler
+    /// ([`crate::Stage`]): `HD_PROFILE` asks about the program.
+    pub profiler: bool,
     /// Whether compiled code counts the instructions it runs
     /// (`Config::consume_fuel`), so that a stage's work can be reported
     /// (`HD_WORK`'s `stage_fuel`). It is in the same key.
@@ -41,6 +41,15 @@ pub struct EngineConfig {
     /// (`Config::linked`): then a function may be in hd's low-level IR. A Wasm
     /// file has no such function, and one that has is refused.
     pub linked: bool,
+}
+
+static PROFILER: std::sync::OnceLock<hd_engine::Profiler> = std::sync::OnceLock::new();
+
+/// Has `profiler` hear of each module that an engine of this process loads from now
+/// on, unless its [`EngineConfig::profiler`] is off.
+pub fn profiler(profiler: hd_engine::Profiler) {
+    // ruled out: a process has one, when it starts.
+    let _ = PROFILER.set(profiler);
 }
 
 impl EngineConfig {
@@ -65,7 +74,7 @@ impl Default for EngineConfig {
             // frames grow, so deep recursion costs nothing until it runs.
             max_wasm_stack: 16 << 20,
             epochs: true,
-            profiler: hd_run::NativeProfiler::from_env(),
+            profiler: PROFILER.get().is_some(),
             metered: false,
             linked: false,
         }
@@ -460,10 +469,7 @@ pub fn engine_config(config: EngineConfig) -> hd_engine::Config {
         ))
         .max_wasm_stack(config.max_wasm_stack)
         .compile_threads(config.compilation_jobs)
-        .profiler(config.profiler.map(|profiler| match profiler {
-            hd_run::NativeProfiler::PerfMap => hd_engine::Profiler::PerfMap,
-            hd_run::NativeProfiler::JitDump => hd_engine::Profiler::JitDump,
-        }));
+        .profiler(PROFILER.get().copied().filter(|_| config.profiler));
     c
 }
 

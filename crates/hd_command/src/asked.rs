@@ -117,6 +117,8 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
             out.str(&hd.to_string_lossy());
             out.bytes
         })),
+        // The module that a profiler is to know, for `hd --symbols`.
+        "symbols" => Dispatch::Now(whole(&r).map(|()| crate::launcher::symbols::told())),
         // How the user's program ended, for `hd --epilogue`.
         "ended" => Dispatch::Now(whole(&r).map(|()| run::ended())),
         // What the program `hd` has to say of the cache as it ends.
@@ -229,7 +231,7 @@ fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             out.hash(crate::selfhost::programs()?.hash(hd_program::HD)?);
             let verify = std::env::var_os("HD_VERIFY").is_some();
             let wat = build::writes_text();
-            let profile = hd_run::NativeProfiler::from_env().is_some();
+            let profile = hd_run::profiled();
             let keeps = !(verify || wat || profile);
             out.u8(u8::from(keeps));
             let flags = u8::from(verify)

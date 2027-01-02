@@ -645,7 +645,14 @@ impl Module {
             .make_executable(inner.code.start, inner.end - inner.code.start)?;
         #[cfg(feature = "compiler")]
         if let Some(profiler) = inner.engine.0.config.profiler {
-            crate::symbols::register(profiler, &inner)?;
+            let loaded = crate::Loaded {
+                code: inner.machine_code(),
+                entries: inner.entries(),
+                funcs: inner.funcs(),
+                colds: inner.colds(),
+                names: crate::compile::program::Program::of(inner.rest())?.names()?,
+            };
+            profiler(&loaded).map_err(Error::msg)?;
         }
         let base = inner.map.first() as usize;
         let code = base + inner.code.start..base + inner.code.end;

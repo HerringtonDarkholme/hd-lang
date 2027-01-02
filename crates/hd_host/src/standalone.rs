@@ -948,7 +948,7 @@ pub unsafe fn format_panic_frames(
 
     let config = crate::EngineConfig {
         epochs: false,
-        profiler: None,
+        profiler: false,
         ..crate::EngineConfig::default()
     };
     let engine = crate::NativeEngine::new(config)?;

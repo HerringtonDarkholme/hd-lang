@@ -245,7 +245,7 @@ impl Next {
         }
         put_sections(&mut out, &names);
         *crate::lock(&ENDED) = out.bytes;
-        crate::launcher::epilogue().unwrap_or_else(|why| {
+        crate::launcher::again("--epilogue").unwrap_or_else(|why| {
             eprintln!("error: {}", failure.as_ref().unwrap_or(&why));
             status
         })
