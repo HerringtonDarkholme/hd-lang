@@ -296,9 +296,11 @@ tests:
         # A collection for a full heap doubles the limit of what it leaves. If
         # it kept the old one, a few rings would reach that again.
         found := walks(2000, 2000)
+        # Each ring takes two pages, and the heap holds 64 once it is crowded:
+        # about thirty rings double it. The old limit is four rings away.
         # Checked frees quarantine blocks, so there the heap does fill up.
         if released() == 0:
-            assert(found <= 10, "2,000 rounds walked the live objects $found times")
+            assert(found <= 2000 / 20, "2,000 rounds walked the live objects $found times")
 
     it("two hundred thousand dropped recursive closures run in bounded memory"):
         start := reuse_start()

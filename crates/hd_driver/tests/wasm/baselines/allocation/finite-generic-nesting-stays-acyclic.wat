@@ -132,7 +132,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 497 ;; &"inner"
+    i32.const 551 ;; &"inner"
     i32.const 5
     i32.const 1
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]"
@@ -141,7 +141,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 502 ;; &"outer"
+    i32.const 556 ;; &"outer"
     i32.const 5
     local.get $t0
     i32.load $heap offset=48

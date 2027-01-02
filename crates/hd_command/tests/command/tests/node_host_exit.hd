@@ -2,7 +2,7 @@
 ## `--time-limit` (`cli.limit.time`) while the program computes or waits on a
 ## host operation (#161).
 use pkg.wasm.spinning
-use pkg.{UNTRIED, Place, checkout, exits, place, program, start, unix}
+use pkg.{Place, checkout, exits, place, program, start, unix}
 use std.fs.{FsRead, FsWrite, canonicalize, write_bytes}
 use std.host.{Env, Sys}
 use std.io.read_to_string
@@ -83,7 +83,6 @@ it("cuts a wait for a socket once the output is out"):
 
 # The pipe stays open and empty: the process must still exit.
 it("cuts a read of input that never comes"):
-    unix(UNTRIED)
     at := built!("node_time_limit_ends_a_read_of_input_that_never_comes")
     command := at.command!([WASM, "--engine=node", "--time-limit=1s"])
     # It passes each piece on as it comes.
@@ -96,7 +95,6 @@ it("cuts a read of input that never comes"):
     assert_equal((ran.status, ran.stdout, said), (3, "prompt\n", PAST))
 
 it("leaves the lines of the input to a limited program"):
-    unix(UNTRIED)
     at := built!("node_time_limit_leaves_input_lines_to_the_program")
     ran := at.command!([WASM, "--engine=node", "--time-limit=60s"])
         .stdin("one\r\ntwo")
@@ -105,7 +103,6 @@ it("leaves the lines of the input to a limited program"):
     assert_equal((ran.status, ran.stdout, ran.stderr), (0, "[one]\n[two]\nend\n", ""))
 
 it("cuts a wait for a child process"):
-    unix(UNTRIED)
     at := built!("node_time_limit_ends_a_child_process_wait")
     started := monotonic()
     ran := at.hd!([WASM, "--engine=node", "--cap", "Process=node", "--time-limit=1s"])

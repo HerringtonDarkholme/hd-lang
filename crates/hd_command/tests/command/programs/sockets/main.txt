@@ -22,11 +22,11 @@ in use true
 a write no one reads Result.Err(NetError.Timeout)
 two at once 200 ok, 200 ok
 headers: HttpError.Timeout, the client left true
-headers given up: HttpError.Timeout, the client left true
+headers given up: no answer, the client left true
 body: HttpError.Timeout, the client left true
-body given up: HttpError.Timeout, the client left true
+body given up: no answer, the client left true
 handshake: HttpError.Timeout, the client left true
-handshake given up: HttpError.Timeout, the client left true
+handshake given up: no answer, the client left true
 a broken answer
 200: GET /a/b/c?x= HTTP/1.1, accept-encoding=br, ""
 200: GET /a/b/c?x= HTTP/1.1, accept-encoding=identity, range=bytes=0-3, ""

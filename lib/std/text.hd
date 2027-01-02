@@ -61,6 +61,8 @@ use std.rt.{
     load_u64,
     store_u8,
     Ptr,
+    room_bytes,
+    total_bytes,
 }
 use std.meta.{cold, inline}
 use std.float_text_internal.parse_decimal
@@ -1343,16 +1345,28 @@ impl string:
     ## assert_equal("-".repeat(0), "")
     ## ```
     pub fn repeat(self, count: usize) -> string:
-        let repeated = ""
-        let run = self
-        let remaining = count
-        while remaining > 0:
-            if remaining % 2 == 1:
-                repeated = repeated + run
-            remaining = remaining / 2
-            if remaining > 0:
-                run = run + run
-        repeated
+        size := bytes_len(self)
+        if size == 0 || count == 0:
+            return ""
+        if count == 1:
+            return self
+        # As Rust's `[T]::repeat`: one buffer of the whole length, in which each
+        # copy doubles what is there. So a length that no heap holds panics at
+        # once, and does not fill the memory first.
+        # cost: one allocation; each byte is written once.
+        total := total_bytes(count, size)
+        if total > room_bytes():
+            panic_with("heap-exhausted", "a repeated string does not fit the address space")
+        end := usize(total)
+        result := new_string(end)
+        start := string_bytes(result).address
+        copy(start, string_bytes(self).address, size)
+        let done = size
+        while done < end:
+            more := if done < end - done: done else: end - done
+            copy(start + done, start, more)
+            done += more
+        result
 
     # The text before and after the first `separator`, or `.None` when it
     # does not occur. An empty separator is found at 0

@@ -52,6 +52,7 @@ std/encoding.json/impl[P < TextPolicy, L < TextLayout] Serializer for TextWriter
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.encoding.json.FrameKind]
 std/encoding.json/write_quoted#0
 std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
+std/text/impl string.repeat#0
 std/rt.alloc/retain#0
 app/main/Row.structure handle 0 1#2
 std/rt.memory/impl[T] Buffer[T].grow#0 [u8]
@@ -86,7 +87,6 @@ std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].new#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
-std/rt.text/str_append#0
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
 app/main/Row.structure handle 0 0#1
 std/encoding.json/impl[P < TextPolicy, L < TextLayout] TextWriter[P, L].matching_end#0 [std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]
@@ -148,9 +148,10 @@ rt:panic#7
 rt:release_spilled
 rt:panic#8
 rt:new/class-3
-rt:type_info#0
 rt:panic#9
+rt:type_info#0
 rt:panic#10
+rt:panic#11
 rt:type_info#1
 rt:panic_str
 rt:entry_init
@@ -158,17 +159,17 @@ rt:collect_poll
 rt:to_buf
 rt:dec#0
 rt:leb_get
-rt:panic#11
+rt:panic#12
 rt:dec#1
 rt:dec#2
 rt:dec#3
-rt:panic#12
-rt:panic_with
 rt:panic#13
+rt:panic_with
+rt:panic#14
 rt:release_drain
 rt:new
 rt:collect
-rt:panic#14
+rt:panic#15
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free

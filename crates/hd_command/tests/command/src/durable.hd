@@ -1,14 +1,14 @@
 ## Durable runs: what `hd resume --list` says of them, the rows of a journal,
 ## and a run that is held at one point.
 use pkg.wasm.{named, number}
-use pkg.{Place, exits, start, tested}
+use pkg.{Place, exits, start, tested, unix}
 use std.encoding.Deserialize
 use std.encoding.json.decode
 use std.fs.{FsRead, FsWrite, remove}
-use std.host.Env
+use std.host.{Env, Sys}
 use std.io.BufReader
 use std.process.{Child, ChildOutput, ChildStdin, Process, ProcessOutput}
-use std.testing.{assert, assert_equal}
+use std.testing.{TestRunner, assert, assert_equal}
 
 ## A run as `hd resume --list --format json` shows it.
 @derive(Debug, Deserialize)
@@ -62,8 +62,9 @@ pub struct Held:
     pub process: u32
 
 ## Makes the files `names` of `at` pipes that nobody writes to: a program that
-## reads one waits there until it is stopped.
-pub fn shuts!(at: &Place, names: List[string]) -> void $ Process:
+## reads one waits there until it is stopped. Windows has none.
+pub fn shuts!(at: &Place, names: List[string]) -> void $ Process + Sys + TestRunner:
+    unix("a named pipe holds the run")
     pipes := [for name in names => at.root.join(name).to_string()]
     exits(&start("mkfifo", pipes).run!().expect("mkfifo"), 0)
 

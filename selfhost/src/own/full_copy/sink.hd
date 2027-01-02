@@ -26,6 +26,7 @@ use pkg.tir.tag.{
     NEW_TUPLE,
     PRIM,
     P_ADD,
+    P_DIV,
     P_EQ,
     P_GT,
     P_LT,
@@ -202,6 +203,20 @@ impl Facts:
         match &self.nodes[id]:
             .Const(ty, bits) if ty == u32(USIZE) && bits <= U32_MAX => .Some(bits)
             _ => .None
+
+    # Whether `id` is `~usize(0)`, the most an address holds on every target.
+    fn greatest(&self, id: usize) -> bool:
+        match &self.nodes[id]:
+            .Op(op, args) if op == P_NOT => args.len() == 1 && self.constant(args[0], 0)
+            _ => false
+
+    # Whether `factor` times each `usize` up to `id` fits an address of every
+    # target: `id` is a literal that fits the narrowest, or a quotient of the
+    # most an address holds.
+    fn multiplies(&self, id: usize, factor: u64) -> bool:
+        match self.op(id, P_DIV):
+            .Some((top, parts)) => self.greatest(top) && self.literal(parts).unwrap_or(0) >= factor
+            .None => self.literal(id).unwrap_or(U32_MAX + 1) <= U32_MAX / factor
 
     # The field of parameter `k` that `id` is.
     fn field(&self, id: usize, k: usize) -> u32?:
@@ -527,9 +542,7 @@ fn checked_sum(b: &Body, f: &Facts) -> Action?:
     branch := single_if(b)?
     let (n, remaining) = f.op(f.condition(b, branch)?, P_GT)?
     let (max, used) = f.op(remaining, P_SUB)?
-    top := match &f.nodes[max]:
-        .Op(op, args) if op == P_NOT => args.len() == 1 && f.constant(args[0], 0)
-        _ => f.constant(max, U32_MAX)
+    top := f.greatest(max) || f.constant(max, U32_MAX)
     panics := f.only(&.Panic)?.row
     let (yes, no) = arms(b, branch)?
     if (
@@ -706,7 +719,7 @@ fn grow(b: &Body, f: &Facts) -> Action?:
     if (
         f.params.len() != 2
         || b.local_ty[usize(f.params[1])] != u32(USIZE)
-        || !only_ops(b, &[P_EQ, P_LT, P_GT, P_MUL])
+        || !only_ops(b, &[P_EQ, P_LT, P_GT, P_MUL, P_NOT, P_DIV])
     ):
         return .None
     sum := f.only(&.CheckedSum)?
@@ -742,7 +755,8 @@ fn grow(b: &Body, f: &Facts) -> Action?:
     ):
         return .None
     g := growth(f, cap, need, f.values[cap_row], lp)?
-    # The stored product is the body's only multiplication.
+    # The stored product is the body's only multiplication, and the limit its only
+    # quotient.
     for i in 0..b.len():
         if b.tags[i] == PRIM && b.a[i] == P_MUL && b.b[g.grow] != word(i):
             return .None
@@ -750,6 +764,7 @@ fn grow(b: &Body, f: &Facts) -> Action?:
     let seeded: usize? = .None
     let limited: usize? = .None
     let looped: usize? = .None
+    let top: usize? = .None
     for i in 0..b.len():
         if b.tags[i] != IF:
             continue
@@ -759,8 +774,9 @@ fn grow(b: &Body, f: &Facts) -> Action?:
             .Some((c, zero)) => c == cap && f.constant(zero, 0)
             .None => false
         past := match f.op(test, P_GT):
-            .Some((c, half)) if c == cap =>
-                f.literal(half).unwrap_or(U32_MAX + 1) <= U32_MAX / g.factor
+            .Some((c, half)) if c == cap && f.multiplies(half, g.factor) =>
+                top = .Some(half)
+                true
             _ => false
         if empty && f.topo.blk[g.seed] == first:
             seeded = .Some(i)
@@ -769,6 +785,9 @@ fn grow(b: &Body, f: &Facts) -> Action?:
         else if f.op(test, P_LT) == .Some((cap, need)):
             looped = .Some(i)
     let (seed_if, limit_if, loop_if) = (seeded?, limited?, looped?)
+    for i in 0..b.len():
+        if b.tags[i] == PRIM && b.a[i] == P_DIV && top != .Some(f.values[i]):
+            return .None
     let (grow_arm, exit_arm) = arms(b, loop_if)?
     let (limit_arm, limit_else) = arms(b, limit_if)?
     let (_, seed_else) = arms(b, seed_if)?
@@ -1020,6 +1039,8 @@ struct Shape:
     seed: u64 = 16
     factor: u64 = 2
     half: u64 = U32_MAX / 2
+    # The limit is this part of the most an address holds, not `half`.
+    part: u64? = .None
     # Whether the copy runs only for a used prefix.
     guarded: bool = true
     # The length copied is the need, not the used prefix.
@@ -1049,7 +1070,13 @@ fn grown(s: &Shape) -> Body:
     d := b.get(cap, READ_COPY, us, NONE)
     less := b.prim(P_LT, &[d, need], u32(BOOL), NONE)
     more := b.open_block()
-    half := b.const_value(us, s.half)
+    half := match s.part:
+        .Some(part) =>
+            none := b.const_value(us, 0)
+            most := b.prim(P_NOT, &[none], us, NONE)
+            parts := b.const_value(us, part)
+            b.prim(P_DIV, &[most, parts], us, NONE)
+        .None => b.const_value(us, s.half)
     e := b.get(cap, READ_COPY, us, NONE)
     past := b.prim(P_GT, &[e, half], u32(BOOL), NONE)
     when(&mut b, past, fn(b):
@@ -1185,6 +1212,12 @@ tests:
             (Shape { guarded: false }, true),
             (Shape { factor: 3, half: U32_MAX / 3 }, true),
             (Shape { factor: 3 }, false),
+            (Shape { half: U32_MAX }, false),
+            (Shape { part: .Some(2) }, true),
+            (Shape { part: .Some(3) }, true),
+            (Shape { part: .Some(1) }, false),
+            (Shape { part: .Some(0) }, false),
+            (Shape { factor: 3, part: .Some(2) }, false),
             (Shape { factor: 1 }, false),
             (Shape { seed: 0 }, false),
             (Shape { whole: true }, false),

@@ -3190,7 +3190,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1136 ;; &"present"
+    i32.const 1192 ;; &"present"
     i32.const 7
     i64.const 3
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i64]"
@@ -3361,7 +3361,7 @@
       unreachable
     end
     local.get $values
-    i32.const 1000 ;; &bytes[8]
+    i32.const 1056 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
     i64.load $heap
     local.get $provider0
@@ -3379,7 +3379,7 @@
       unreachable
     end
     local.get $values
-    i32.const 1008 ;; &bytes[8]
+    i32.const 1064 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, i64]"
     i64.load $heap
     local.get $provider0
@@ -4655,7 +4655,7 @@
       i64.const 0
       i64.store $heap
       local.get $t0
-      i32.const 1143 ;; &"other"
+      i32.const 1199 ;; &"other"
       i32.store $heap offset=8
       local.get $t0
       i32.const 5

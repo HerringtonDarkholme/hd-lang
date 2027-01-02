@@ -4,7 +4,7 @@
 ## configuration holds, and each refusal exits 1 with one diagnostic. An
 ## ordinary run writes nothing under `.hd/runs`.
 use pkg.durable.{Held, STEP_END, announced, held, listed, opens, refused, rows, shuts}
-use pkg.{Place, exits, native, place, program, unix}
+use pkg.{Place, exits, native, place, program}
 use std.fs.{FsRead, FsWrite, list_dir}
 use std.host.{Env, Sys}
 use std.process.{Process, ProcessOutput}
@@ -15,13 +15,11 @@ let DURABLE: List[string] = ["--engine", "native", "--durable", "main.hd"]
 
 # The program `name` as a file of its own.
 fn single!(name: string) -> Place $ Env + FsRead + FsWrite + Sys + TestRunner:
-    unix("a named pipe holds most of these runs")
     native()
     place!(name, [("main.hd", program!("durable_runs/$name.hd"))])
 
 # The package `shop`, whose program is `name`.
 fn shop!(name: string) -> Place $ Env + FsRead + FsWrite + Sys + TestRunner:
-    unix("a named pipe holds most of these runs")
     native()
     place!(
         "shop",

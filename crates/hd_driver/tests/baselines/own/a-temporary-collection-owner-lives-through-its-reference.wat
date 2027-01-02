@@ -60,7 +60,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 616 ;; &bytes[8]
+    i32.const 652 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]"
     call $read
     local.set $t2

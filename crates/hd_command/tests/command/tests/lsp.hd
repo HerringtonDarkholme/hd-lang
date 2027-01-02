@@ -4,7 +4,7 @@
 ##
 ## A place is `FILE:LINE:CHARACTER`, from 0.
 use pkg.lsp.{Server, label, opened, parts}
-use pkg.{manifest, place, program, unix}
+use pkg.{manifest, place, program}
 use std.encoding.json.{Json, Number}
 use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
@@ -19,7 +19,6 @@ fn text!(name: string) -> string $ FsRead:
 fn app!(
     files: List[(string, string)],
 ) -> Server $ Env + FsRead + FsWrite + Process + Sys + TestRunner:
-    unix("the client writes the URI of a Unix path")
     at := place!("app", [("hd.toml", manifest("app"))])
     # cost: one write per file.
     for (file, name) in files:

@@ -1,0 +1,8 @@
+# test: a deque's capacity whose byte count wraps to a small number panics before a slot is written
+# Spec std-collections.deque.with-capacity and flow.panic.heap-exhausted.
+use std.collections.Deque
+use std.num.Integer
+
+pub fn main() -> void $ Console:
+    let items: Deque[u8] = Deque::with_capacity(usize::max_value() / 2 + 2) # panic: heap-exhausted
+    println(items.len())
