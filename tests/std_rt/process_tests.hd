@@ -6,7 +6,7 @@ use std.rt.file.{EACCES, close_file}
 use std.rt.memory.is_os_memory
 use std.rt.process
 use std.rt.stream.{MOST, new_pipe, read_list}
-use std.rt.sys.{LINUX, WINDOWS, platform}
+use std.rt.sys.{WINDOWS, platform}
 use std.testing.{assert, assert_equal}
 
 fn has_processes() -> bool:
@@ -73,13 +73,14 @@ tests:
             assert_equal(rest(slows), "")
 
     it("can watch a child that ended before"):
-        if has_processes() && process.can_watch() && platform() == LINUX:
-            let (child, output) = started("exit 0", [])
-            assert_equal(rest(output), "")
-            watch := process.watch(child)
-            assert(watch > 0)
-            close_file(i32(watch))
-            assert_equal(process.reap(child, true), .Ok(.Some((0, .None))))
+        if has_processes() && process.can_watch():
+            for _ in 0..50:
+                let (child, output) = started("exit 0", [])
+                assert_equal(rest(output), "")
+                watch := process.watch(child)
+                assert(watch > 0, "$watch")
+                close_file(i32(watch))
+                assert_equal(process.reap(child, true), .Ok(.Some((0, .None))))
 
     it("finds a program as a shell does"):
         if has_processes():

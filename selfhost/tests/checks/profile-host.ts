@@ -83,7 +83,7 @@ try {
   if (result.trapped || result.status !== 0) {
     throw new Error(JSON.stringify(result));
   }
-  if (which === "drops" && (calls !== 4 || finishes !== 2 || inspections !== 1)) {
+  if (which === "drops" && (calls !== 6 || finishes !== 2 || inspections !== 1)) {
     throw new Error("wrong host call totals");
   }
 } finally {

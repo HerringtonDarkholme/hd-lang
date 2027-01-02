@@ -562,7 +562,12 @@ fn what_is_no_certificate_or_key_is_said_before_a_byte_is_sent() {
     }
     // What can be used waits for the first read or write too.
     drop(Tls::connect(ours, "localhost", HTTP, ROOT));
-    assert_eq!(theirs.read(&mut [0; 9]).expect("the end"), 0);
+    // That end may take a moment to come.
+    let got = until(|| match theirs.read(&mut [0; 9]) {
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => None,
+        got => Some(got),
+    });
+    assert_eq!(got.expect("the end"), 0);
 }
 
 #[test]
