@@ -7,7 +7,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $reserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $output.buffer.ptr i32) (local $output.buffer.capacity'1 i32) (local $output.len i32) (local $t1 i32) (local $value i32) (local $t0 i32) (local $output.buffer.capacity'2 i32) (local $bytes i64)
+  (func $reserved (param $count i32) (param $transform i32) (result i32 i32 i32) (local $output.buffer.ptr i32) (local $output.buffer.capacity'1 i32) (local $output.len i32) (local $t1 i32) (local $value i32) (local $t0 i32) (local $output.buffer.capacity'2 i32)
     ;; 19 |     let mut output = List::[usize].with_capacity(count)
     global.get $stack
     global.get $stack_limit
@@ -26,22 +26,22 @@
     local.get $count
     local.set $output.buffer.capacity'1
     local.get $count
-    i64.extend_i32_u
-    i64.const 4
-    i64.mul
-    local.tee $bytes
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 4
     else
-      local.get $bytes
-      i64.const 4294836224
+      local.get $count
+      i64.extend_i32_u
+      i64.const 1073709056
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $bytes
+      local.get $count
+      i64.extend_i32_u
+      i64.const 4
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add

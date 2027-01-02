@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use crate::{StageRunner as _, UnitColumns};
 use hd_base::SliceSort as _;
-use hd_base::wire::{Reader, Writer};
+use hd_base::wire::Writer;
 
 use super::{NodeStages, host_key, lock, write_host};
 use crate::Program;
@@ -52,29 +52,26 @@ fn given(stages: &NodeStages, job: &str) -> Result<UnitColumns, String> {
     stage.run(job.into(), &mut |_| Vec::new())
 }
 
-/// The message in the report of a diagnostic that says `text`: the stage's
-/// job for the reports of a run (`selfhost/src/diag/settled.hd`) with that one
-/// and no file.
+/// The message in the line of an error that says `text`: the stage's job `l`,
+/// for the lines of a list of reports (`selfhost/src/diag/record.hd`).
 fn reported(stages: &NodeStages, text: &str) -> Result<String, String> {
     let mut job = Writer::default();
-    // No files, no modules and no roots.
-    job.bytes.resize(12, 0);
-    job.u32(1);
-    job.str("syntax-error");
+    // As text, one report, with no code.
     job.u8(0);
-    job.bytes.resize(job.bytes.len() + 12, 0);
+    job.u32(1);
+    job.str("");
+    job.u8(0);
     job.str(text);
-    // No labels and no fixes.
-    job.bytes.resize(job.bytes.len() + 8, 0);
-    job.u8(b'r');
+    // No place, and no fixes or labels.
+    job.bytes.resize(job.bytes.len() + 9, 0);
+    job.u8(b'l');
     let mut stage = stages.tool(Program::Driver)?;
     let [answer, ..] = stage.run(job.bytes, &mut |_| Vec::new())?;
-    let answer = answer.ok_or("no answer")?;
-    // One place, which is 0, then one report: its code and its severity.
-    let mut r = Reader::new(&answer);
-    assert_eq!([r.u32(), r.u32(), r.u32()], [1, 0, 1]);
-    assert_eq!((r.str(), r.u8()), ("syntax-error", 0));
-    Ok(r.str().to_owned())
+    let line = String::from_utf8(answer.ok_or("no answer")?).map_err(|e| e.to_string())?;
+    let said = line
+        .strip_prefix("error: ")
+        .and_then(|l| l.strip_suffix('\n'));
+    said.map(str::to_owned).ok_or(line)
 }
 
 #[test]

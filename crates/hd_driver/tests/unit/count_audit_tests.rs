@@ -1,81 +1,41 @@
 //! A focused runtime test, independent of the aggregate std runner.
-use hd_driver::*;
+use hd_testkit::stages::{Wanted, module};
 use std::io::Write as _;
 use std::process::Stdio;
 
-/// Both targets: a counter's place crosses to the host as an address.
-const TARGETS: [WasmTarget; 2] = [WasmTarget::Wasm32, WasmTarget::Wasm64];
-
 #[test]
 fn pending_counts_stop_at_observation_boundaries() {
-    for target in TARGETS {
-        pending_counts_on(target);
+    let source = include_str!("../std_rt/count_pair_detector.hd");
+    for wasm64 in BOTH {
+        run_detector(&built(source, "std", wasm64), "");
     }
 }
 
-fn pending_counts_on(wasm_target: WasmTarget) {
-    let mut sources = hd_testkit::std_sources();
-    sources.insert(
-        "rt_count_pair_tests/mod.hd",
-        include_str!("../std_rt/count_pair_detector.hd"),
-    );
-    let store = hd_cache::MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
-    let out = build_packages(
-        &host,
-        "std",
-        &Packages {
-            wasm_target,
-            ..Packages::default()
-        },
-        &Goal::Program {
-            entry: "rt_count_pair_tests".into(),
-        },
-    );
-    assert!(!out.diags.has_errors(), "{}", out.render());
-    let wasm = out.wasm.expect("detector program builds");
-    run_detector(&wasm, "");
+/// A counter's place crosses to the host as an address.
+const BOTH: [bool; 2] = [false, true];
+
+/// The module of `source`, as a module of std, that reports its counts.
+fn built(source: &str, build: &str, wasm64: bool) -> Vec<u8> {
+    module(&Wanted {
+        files: &[("main.hd", source)],
+        build,
+        report: true,
+        wasm_target: if wasm64 { "wasm64" } else { "wasm32" },
+        ..Wanted::default()
+    })
 }
 
-#[cfg(feature = "checked-report")]
 #[test]
 fn emitted_pairs_have_source_lines_and_observation_barriers() {
-    for target in TARGETS {
-        emitted_pairs_on(target);
-    }
+    BOTH.into_iter().for_each(emitted_pairs_on);
 }
 
-#[cfg(feature = "checked-report")]
-fn emitted_pairs_on(wasm_target: WasmTarget) {
-    let mut sources = hd_testkit::std_sources();
-    sources.insert(
-        "rt_count_pair_tests/mod.hd",
-        include_str!("../std_rt/count_pair_emission.hd"),
-    );
-    let store = hd_cache::MemoryStore::default();
-    let host = hd_testkit::serial_host(&sources, &store);
-    let build = |target| {
-        let out = build_packages(
-            &host,
-            "std",
-            &Packages {
-                wasm_target,
-                target,
-                checked: true,
-                report: true,
-                ..Packages::default()
-            },
-            &Goal::Program {
-                entry: "rt_count_pair_tests".into(),
-            },
-        );
-        assert!(!out.diags.has_errors(), "{}", out.render());
-        out.wasm.expect("checked program builds")
-    };
-    let wasm = build(EngineTarget::V8);
+fn emitted_pairs_on(wasm64: bool) {
+    let source = include_str!("../std_rt/count_pair_emission.hd");
+    let wasm = built(source, "std checked", wasm64);
     #[cfg(feature = "native")]
-    for wasm in [&wasm, &build(EngineTarget::Native)] {
-        reports_on_native(wasm_target, wasm);
+    for wasm in [&wasm, &built(source, "std checked native", wasm64)] {
+        reports_on_native(wasm64, wasm);
     }
     run_detector(
         &wasm,
@@ -84,7 +44,7 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
         const rows=report.countPairRows(module,instance);
         assert.ok(rows, 'metadata exists');
         assert.deepEqual(rows.filter(r=>r.function.includes('/redundant')), [{
-          function:'std/rt_count_pair_tests/redundant', file:'rt_count_pair_tests/mod.hd', line:12, reason:'source call', count:'3'
+          function:'std/rt_tests.stage_case/redundant', file:'rt_tests/stage_case.hd', line:12, reason:'source call', count:'3'
         }]);
         assert.equal(rows.some(r=>r.function.includes('/needed_')),false,JSON.stringify(rows));
         assert.equal(snapshots[0].find(r=>r.function.endsWith('/redundant')).count,'3');
@@ -94,15 +54,15 @@ fn emitted_pairs_on(wasm_target: WasmTarget) {
         // snapshot's difference: those three, not the cumulative six.
         await host.run(instance,'hd.init','hd.poll');
         assert.deepEqual(snapshots.at(-1).filter(r=>r.function.includes('/redundant')), [{
-          function:'std/rt_count_pair_tests/redundant', file:'rt_count_pair_tests/mod.hd', line:12, reason:'source call', count:'3'
+          function:'std/rt_tests.stage_case/redundant', file:'rt_tests/stage_case.hd', line:12, reason:'source call', count:'3'
         }], 'a repeated snapshot does not double count');
     ",
     );
 }
 
 /// The native host prints the checked report of `wasm` too.
-#[cfg(all(feature = "checked-report", feature = "native"))]
-fn reports_on_native(wasm_target: WasmTarget, wasm: &[u8]) {
+#[cfg(feature = "native")]
+fn reports_on_native(wasm64: bool, wasm: &[u8]) {
     let config = hd_host::EngineConfig {
         linked: true,
         ..hd_host::EngineConfig::default()
@@ -117,7 +77,7 @@ fn reports_on_native(wasm_target: WasmTarget, wasm: &[u8]) {
     let report = String::from_utf8_lossy(&ran.stderr);
     assert!(
         ran.status == 0 && report.starts_with("cycles freed: "),
-        "the native host on {wasm_target:?} reports what it freed: {report}"
+        "the native host on Wasm64 ({wasm64}) reports what it freed: {report}"
     );
     let sites = sites(wasm);
     let pairs: Vec<_> = String::from_utf8_lossy(&ran.stdout)
@@ -129,7 +89,7 @@ fn reports_on_native(wasm_target: WasmTarget, wasm: &[u8]) {
         })
         .filter(|(function, ..)| function.contains("/redundant") || function.contains("/needed_"))
         .collect();
-    let redundant = "std/rt_count_pair_tests/redundant".to_owned();
+    let redundant = "std/rt_tests.stage_case/redundant".to_owned();
     assert_eq!(
         pairs,
         [(redundant, 12, "source call".to_owned(), "3".to_owned())],
@@ -138,7 +98,7 @@ fn reports_on_native(wasm_target: WasmTarget, wasm: &[u8]) {
 }
 
 /// The function, the line and the reason of each count site of `wasm`.
-#[cfg(all(feature = "checked-report", feature = "native"))]
+#[cfg(feature = "native")]
 fn sites(wasm: &[u8]) -> std::collections::BTreeMap<u32, (String, u32, String)> {
     const NAME: &str = "hd.count.sites";
     let sections = hd_run::sections_of(wasm, &[], &[NAME]).expect("sections");

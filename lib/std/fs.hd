@@ -45,7 +45,7 @@ use std.mem.take
 use std.path_parts_internal.{parse_glob_component, glob_component_matches}
 use std.fs_sandbox_internal as sandbox
 use std.rt
-use std.rt.{AsSpan, Kept, Ptr, host_scope, kept}
+use std.rt.{AsSpan, Keeper, Ptr, host_scope, kept}
 use std.rt.file
 use std.time.Timestamp
 
@@ -3250,20 +3250,20 @@ fn os_reader[W < FsRead & 'static](wire: W) -> *mut dyn FsRead:
 fn os_writer[W < FsWrite & 'static](wire: W) -> *mut dyn FsWrite:
     match (os_grant("FsWrite"), os_grant("FsRead")):
         (.Some(writes), .Some(reads)) =>
-            wire := kept(wire)
             # A host's provider is no more than its name, so a copy of it is one too.
-            let shared: *mut dyn FsWrite = box(wire.read().value)
+            wire := kept(wire)
+            let shared: *mut dyn FsWrite = box(wire.copied().value)
             box(OsWriter { wire, shared: kept(shared), writes, reads })
         _ => box(wire)
 
 struct OsReader[W]:
-    wire: Ptr[Kept[W]]
+    wire: Keeper[W]
     reads: OsGrant
 
 struct OsWriter[W]:
-    wire: Ptr[Kept[W]]
+    wire: Keeper[W]
     # The same as a reference, which `open_options!` takes.
-    shared: Ptr[Kept[*mut dyn FsWrite]]
+    shared: Keeper[*mut dyn FsWrite]
     writes: OsGrant
     # What a file may be read by, which `copy!` and a readable file need.
     reads: OsGrant
@@ -3781,12 +3781,14 @@ impl[W < FsWrite] FsWrite for OsWriter[W]:
         )
         if got < 0:
             return .Err(os_failed(got, path, "open"))
-        status := file.status_of(i32(got)).map_err(fn(error): os_failed(error, path, "fstat"))?
+        # Its drop closes the file, if the status fails.
+        opened := file.Held::new(i32(got))
+        status := file.status_of(opened.number).map_err(fn(error): os_failed(error, path, "fstat"))?
         # The open file outlives this call.
         .Ok(
             box(
                 OsFile {
-                    file: file.Held::new(i32(got)),
+                    file: opened,
                     path,
                     kind: status.kind(),
                     readable: options.read_access,

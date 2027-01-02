@@ -1,0 +1,6 @@
+# test: a repeat whose length does not fit the address space panics at once, without filling the heap first
+# Spec std-text.string.repeat and flow.panic.heap-exhausted.
+use std.num.Integer
+
+pub fn main() -> void $ Console:
+    println("ab".repeat(usize::max_value() / 2 + 2).len()) # panic: heap-exhausted

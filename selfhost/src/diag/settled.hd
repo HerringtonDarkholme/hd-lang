@@ -10,52 +10,43 @@
 ## poisons its value instead ([`pkg.check.report`] on the checker's side), and
 ## what two jobs both report is equal, which [`order`] sees.
 use pkg.diag.lines.{LineIndex, line_index}
-use pkg.diag.record.{Edit, Fix as ReportFix, Label, Place, Report, write_reports}
-use pkg.diag.rows.read_row
+use pkg.diag.record.{Edit, Fix as ReportFix, Label, Place, Report}
 use pkg.diag.shown.{Shown, shown}
 use pkg.modules.packages.ShownRoot
 use pkg.resolve.diag.Diag
 use pkg.resolve.src.Span
 use pkg.syntax.lexer.Fix
-use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.collections.Set
 use std.text.StringBuilder
 
 # What the message of an error in the compiler itself starts with, whose code
-# is `unsupported` (`hd_base::diag::INTERNAL_ERROR`). The specification has no code
+# is `unsupported` (`pkg.driver.done.bug`). The specification has no code
 # for a compiler's bug, so none is shown.
 let INTERNAL_ERROR: string = "internal-error: "
 
-## The answer to `job`: the names of the run's files, the paths of its modules
-## and how it shows its module roots, then its diagnostics as
-## [`pkg.diag.rows`] writes them. The answer is a count and the places in
-## the job of the diagnostics that stay, in their order, then the report of
-## each ([`pkg.diag.record`]). `ask` answers `text` and a file's place with its
-## text, once for each file that a diagnostic names.
+## The places among `rows`, the diagnostics of a run, of those that stay, in
+## their order, and the report of each ([`pkg.diag.record`]). `names` are the
+## run's files, `modules` the paths of its modules, and `roots` how it shows its
+## module roots. `text` gives the text of a file by its place, and is asked once
+## for each file that a diagnostic names.
 ##
 ## Cost: the names, one sort of the diagnostics, one pass over each text asked
 ## for and two binary searches for each place in it, and one pass over each
-## text that the user reads.
-pub fn settled(job: List[u8], ask: fn(&List[u8]) -> List[u8]) -> List[u8]:
-    let mut r = reader(job)
-    names := [for _ in 0..r.count() => r.str()]
-    modules := [for _ in 0..r.count() => r.str()]
-    roots := [for _ in 0..r.count() => read_root(&mut r)]
-    rows := [for _ in 0..r.count() => read_row(&mut r)]
-    if !r.ok() || !r.at_end():
-        panic("the diagnostics to settle do not read")
-    let mut files = Files { shown: shown(&modules, &names, roots), names, ask }
-    let mut w = writer()
-    kept := order(&rows)
-    w.len(kept.len())
-    for k in &kept:
-        w.u32(u32(*k))
-    write_reports(&mut w, &[for k in &kept => files.report(&rows[*k])])
-    w.bytes
-
-fn read_root(r: &mut Reader) -> ShownRoot:
-    let (root, ident) = (r.str(), r.str())
-    ShownRoot { root, ident, key: if r.u8() == 0: .None else: .Some(r.str()) }
+## text that the user reads. Nothing without a diagnostic.
+pub fn settled(
+    names: &List[string],
+    modules: &List[string],
+    roots: &List[ShownRoot],
+    rows: &List[Diag],
+    text: fn(usize) -> List[u8],
+) -> (List[usize], List[Report]):
+    if rows.is_empty():
+        return ([], [])
+    names := names.clone()
+    let mut files = Files { shown: shown(modules, &names, roots.clone()), names, text }
+    kept := order(rows)
+    reports := [for k in &kept => files.report(&rows[*k])]
+    (kept, reports)
 
 # The places of the diagnostics that stay: each equal to an earlier one goes,
 # as two jobs that each report one fact of an item, such as the check of its
@@ -114,7 +105,7 @@ fn shown_message(d: &Diag) -> string:
 struct Files:
     names: List[string]
     shown: Shown
-    ask: fn(&List[u8]) -> List[u8]
+    text: fn(usize) -> List[u8]
     read: Map[usize, *(string, LineIndex)] = {}
 
 impl Files:
@@ -159,8 +150,8 @@ impl Files:
         match self.read.get(&file):
             .Some(known) => return *known
             .None => pass
-        ask := self.ask
-        text := string::from_utf8_lossy(ask(&"text $file".to_utf8()))
+        read := self.text
+        text := string::from_utf8_lossy(read(file))
         found := box((text, line_index(text)))
         self.read[file] = found
         found
@@ -173,40 +164,19 @@ fn located(file: *(string, LineIndex), offset: u32) -> (u64, u64):
     (u64(line), u64(column))
 
 tests:
-    use pkg.diag.record.read_reports
-    use pkg.diag.rows.write_row
     use pkg.resolve.diag.Diags
     use pkg.types.intern.NONE
     use std.testing.assert_equal
 
-    # The job of `rows` over the files `a.hd` and `b.hd`.
-    fn job(rows: &List[Diag]) -> List[u8]:
-        let mut w = writer()
-        for names in [["a.hd", "b.hd"], ["app", "app.b"]]:
-            w.len(names.len())
-            for name in names:
-                w.str(name)
-        w.len(1)
-        w.str("money\$2")
-        w.str("money")
-        w.u8(1)
-        w.str("wallet")
-        w.len(rows.len())
-        for d in rows:
-            write_row(d, &mut w)
-        w.bytes
-
     # The places of the rows that stay, the report of each, and how often a
-    # text was asked for.
-    fn of(rows: List[Diag]) -> (List[u32], List[Report], usize):
+    # text was asked for, over the files `a.hd` and `b.hd`.
+    fn of(rows: List[Diag]) -> (List[usize], List[Report], usize):
         let asked: *mut usize = box(0)
-        ask := fn(request: &List[u8]) -> List[u8]:
+        text := fn(file: usize) -> List[u8]:
             *asked += 1
-            (if *request == "text 0".to_utf8(): "é = 1\nxy\n" else: "z\n").to_utf8()
-        let mut r = reader(settled(job(&rows), ask))
-        kept := [for _ in 0..r.count() => r.u32()]
-        found := read_reports(&mut r)
-        assert(r.ok() && r.at_end())
+            (if file == 0: "é = 1\nxy\n" else: "z\n").to_utf8()
+        roots := [ShownRoot { root: "money\$2", ident: "money", key: .Some("wallet") }]
+        let (kept, found) = settled(&["a.hd", "b.hd"], &["app", "app.b"], &roots, &rows, text)
         (kept, found, *asked)
 
     fn at(lo: u32) -> Span:

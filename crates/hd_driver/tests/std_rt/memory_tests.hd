@@ -36,6 +36,7 @@ use std.rt.memory.{
     store_u16,
     store_u32,
     store_u64,
+    total_bytes,
     word,
 }
 
@@ -99,6 +100,19 @@ fn check_byte_copy(at: usize, from: usize, to: usize, count: usize) -> void:
 
 tests:
     use std.testing.{assert, it}
+
+    it("the bytes of many values never wrap to a small number"):
+        assert(total_bytes(0, 8) == 0 && total_bytes(8, 0) == 0, "nothing takes nothing")
+        assert(total_bytes(~usize(0), 0) == 0, "no bytes each")
+        assert(total_bytes(~usize(0), 1) == u64(~usize(0)), "the largest count")
+        assert(total_bytes(1 << 31, 1 << 31) == 1 << 62, "both below 2^32")
+        most := ~usize(0) / 8
+        assert(total_bytes(most, 8) == u64(most) * 8, "the most that fit")
+        # A 32-bit count has no product that wraps in 64 bits.
+        if word() == 8:
+            assert(total_bytes(most + 1, 8) == ~u64(0), "2^64 bytes")
+            assert(total_bytes(most + 2, 8) == ~u64(0), "2^64 + 8 bytes")
+            assert(total_bytes(~usize(0), ~usize(0)) == ~u64(0), "the most of both")
 
     it("grow adds pages and gives the size before them"):
         if is_os_memory():

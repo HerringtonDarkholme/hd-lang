@@ -3178,3 +3178,5 @@ Append one row per mistake. Kind is `syntax`, `type`, `api` or `semantic`; Helpe
 | 2027-01-01 | REPL sessions on OS memory (#3384) | syntax | `data: u32? = …` for an annotated binding. | `missing-let` | Yes | `let data: u32? = …`. | Opus 5.6 |
 | 2027-01-01 | REPL sessions on OS memory (#3384) | types | `fn f(a: int) -> int`. | `unknown-type`: no type named `int` | Yes | `i32`. | Opus 5.6 |
 | 2027-01-01 | REPL sessions on OS memory (#3384) | syntax | `let mut y = 3` at a REPL prompt. | `mut-on-primitive` | Yes | `let y = 3`. | Opus 5.6 |
+| 2027-01-01 | command tests on Windows (#3384) | syntax | `r"\\?\"`, a raw string that ends in a backslash. | `unterminated-string` | partly | A plain string, `"\\\\?\\"`. | Opus 5.6 |
+| 2027-01-01 | command tests on Windows (#3384) | command | `hd test a.hd b.hd`. | `hd test` takes at most one FILE | Yes | One run for each file. | Opus 5.6 |

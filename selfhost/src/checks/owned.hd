@@ -1,0 +1,190 @@
+## The bodies that the ownership passes make: what a build verifies of them, what it
+## takes from the store, and what the inliner says that a copy of one costs.
+use pkg.cases.builds.{Made, Store}
+use pkg.cases.case.Build
+use pkg.checks.bench.{Bench, checkout, did, instructions, module, program, text, wasm}
+use pkg.driver.counts.Counts
+use pkg.driver.request.{
+    F_ARM_PRICES,
+    F_RELEASE_PROFILE,
+    F_VERIFY_HITS,
+    F_VERIFY_OWN,
+    F_VERIFY_STORED,
+}
+use pkg.types.wire.{Reader, reader}
+use std.cmp.max
+use std.testing.{assert, assert_equal}
+
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    [
+        ("an audit of the store shares its keys and verifies what it makes", audits),
+        (
+            "every body of std reads again as it was written, on one thread",
+            fn(bench): kept(bench, 1)
+        ),
+        ("every body of std reads again as it was written, on four", fn(bench): kept(bench, 4)),
+        ("a stored body that moves its parameter verifies", moved),
+        ("only a verifying build verifies elaborated bodies", verifies),
+        ("a body of std costs about what it emits", priced),
+    ]
+
+# How many bodies a run owned: each that the store had not, and those that have no
+# entry, which are glue and exclusive copies.
+fn owned(bench: &dyn Bench, made: &Made) -> u32:
+    bench.looked(made.run, "owned")._1 + did(made).uncached_owned
+
+fn audits(bench: &dyn Bench) -> void:
+    source := text(bench, "owned/cache-audit-policy.hd")
+    for checked in [false, true]:
+        of := fn(bench: &dyn Bench, label: string, audit: bool, store: string) -> Made:
+            files := module(source.replace("__LABEL__", label))
+            job := program(bench, &files, Build { checked }, Store.Own("$checked $store"))
+            job.with(F_VERIFY_OWN | (if audit: F_VERIFY_HITS else: 0)).made(bench)
+        first := of(bench, "first", true, "a")
+        assert(did(&first).elaborated_verified > 0)
+        # A changed root collects and links again. Its instances of std have the same
+        # keys with another audit.
+        trusted := of(bench, "second", false, "a")
+        let (taken, _) = bench.looked(trusted.run, "owned")
+        assert(taken > 0 && did(&trusted).units_reused > 0)
+        assert_equal(did(&trusted).elaborated_verified, owned(bench, &trusted))
+        # A checked build trusts them too (#3130, amended).
+        assert_equal(did(&trusted).stored_verified, 0, "checked $checked")
+        cold := of(bench, "second", true, "b")
+        assert(wasm(bench, &trusted) == wasm(bench, &cold), "checked $checked")
+        audited := of(bench, "third", true, "a")
+        let (taken, _) = bench.looked(audited.run, "owned")
+        assert(taken > 0)
+        assert_equal(did(&audited).stored_verified, taken)
+        assert_equal(did(&audited).elaborated_verified, owned(bench, &audited))
+
+fn benchmark(bench: &dyn Bench, name: string) -> string:
+    checkout(bench, "bench/programs/$name/main.hd")
+
+# Builds each of `programs` for both profiles, with a build that the store makes on
+# `threads`.
+fn all(
+    bench: &dyn Bench,
+    programs: &List[string],
+    store: &Store,
+    threads: u32,
+    flags: u32,
+) -> List[Made]:
+    let mut out: List[Made] = []
+    for profile in [0u32, F_RELEASE_PROFILE]:
+        for source in programs:
+            let mut job = program(bench, &module(*source), Build {}, store.clone())
+            job.on.threads = threads
+            out.push(job.with(flags | profile).made(bench))
+    out
+
+# A build counts what its passes do on any thread. Each body that the programs own is
+# verified once by the build that makes it and stored once for each profile. A build
+# over a store with only these checks, collects and links again and takes every body
+# from it, which reads into the tables of another run and writes the same bytes.
+fn stored(bench: &dyn Bench, programs: &List[string], threads: u32, flags: u32) -> u32:
+    cold := Store.Own("cold")
+    let mut made = 0u32
+    for run in &all(bench, programs, &cold, threads, flags):
+        made += owned(bench, run)
+        if flags & F_VERIFY_OWN != 0:
+            assert_equal(did(run).elaborated_verified, owned(bench, run))
+    warm := Store.Own("warm")
+    bench.copy(&cold, &warm, ["owned"])
+    let mut hits = 0u32
+    for run in &all(bench, programs, &warm, threads, flags | F_VERIFY_STORED):
+        let (taken, missed) = bench.looked(run.run, "owned")
+        assert_equal(missed, 0)
+        assert_equal(did(run).stored_verified, taken)
+        if flags & F_VERIFY_OWN != 0:
+            assert_equal(did(run).elaborated_verified, did(run).uncached_owned)
+        hits += taken
+    assert(hits > 0)
+    made
+
+# Programs over much of std: JSON and serde, maps, sorting, strings, closures, tasks
+# and trait values.
+fn kept(bench: &dyn Bench, threads: u32) -> void:
+    names := ["json", "integer-map-count", "task-pipeline", "string-builder", "plugins"]
+    programs := [for name in names => benchmark(bench, name)]
+    made := stored(bench, &programs, threads, F_VERIFY_OWN)
+    assert(made > 380, "$made bodies")
+
+# `List.into_iter`, and base64's decoding, which reaches it. A body that moves its
+# parameter before every way out keeps no flag that no drop reads (#2860).
+fn moved(bench: &dyn Bench) -> void:
+    programs := [for name in ["list-into-iter", "base64-decode"] => text(bench, "owned/$name.hd")]
+    _ := stored(bench, &programs, 4, 0)
+
+# The profile selects checked arithmetic, not a checked build.
+fn verifies(bench: &dyn Bench) -> void:
+    files := module(text(bench, "owned/list-into-iter.hd"))
+    for (at, (checked, flags)) in (
+        [(false, 0u32), (false, F_VERIFY_OWN), (true, 0)].iter()
+            .enumerate()
+    ):
+        for profile in [0u32, F_RELEASE_PROFILE]:
+            job := program(bench, &files, Build { checked }, Store.Own("$at $profile"))
+            made := job.with(flags | profile).made(bench)
+            bodies := owned(bench, &made)
+            assert(bodies > 0)
+            wanted := if checked || flags != 0: bodies else: 0
+            assert_equal(did(&made).elaborated_verified, wanted, "$at $profile")
+
+# At least 85% of the bodies are priced within 2x of the instructions that a release
+# build emits for them, and 93% within 3x, with the geometric mean of price over
+# emitted between 0.8 and 1.35: a price does not see what the low-level form reuses,
+# folds or joins. The rest are bodies that the optimizer folds once their arguments are
+# known (a table of constants, a generic body's type tests), which a static price
+# cannot see, or that copy a value in memory whose counts the release fast paths write
+# in place.
+fn priced(bench: &dyn Bench) -> void:
+    let mut seen: Map[string, f64] = {}
+    for name in ["json", "integer-map-count", "string-builder", "plugins", "regex-scan"]:
+        files := module(benchmark(bench, name))
+        made := program(bench, &files, Build { release: true }, Store.OverStd(""))
+            .with(F_ARM_PRICES)
+            .made(bench)
+        # The name of a body that stands for one function.
+        let mut prices: Map[string, List[u64]] = {}
+        for (name, price) in &did(&made).prices:
+            prices.get_or_insert(name, []).push(price)
+        let mut sizes: Map[string, List[usize]] = {}
+        code := instructions(bench, &made)
+        for (at, name) in names(wasm(bench, &made)):
+            for body in code.get(&at):
+                sizes.get_or_insert(name, []).push(body.len())
+        for (name, of) in &prices:
+            # A generic item's instances share one name; a body's own sub-bodies are
+            # functions of their own.
+            one := sizes.get(name).filter(fn(all): all.len() == 1 && of.len() == 1)
+            for size in one.as_ref():
+                if name.starts_with("std/") && name.ends_with("#0") && (*size)[0] > 0:
+                    seen[*name] = f64(max(of[0], 1)) / f64((*size)[0])
+    let mut ratios = [for (_, ratio) in &seen => *ratio]
+    ratios.sort_by(fn(a, b): a.total_cmp(*b))
+    n := f64(ratios.len())
+    assert(n >= 200.0, "only $n std bodies priced")
+    within := fn(f: f64) -> f64:
+        f64(ratios.iter().filter(fn(r): *r <= f && *r >= 1.0 / f).count()) / n
+    let mut sum = 0.0
+    for ratio in &ratios:
+        sum += ratio.ln()
+    mean := (sum / n).exp()
+    assert(within(2.0) >= 0.85, "${within(2.0)} within 2x")
+    assert(within(3.0) >= 0.93, "${within(3.0)} within 3x")
+    assert(mean >= 0.8 && mean <= 1.35, "geomean $mean")
+
+# The functions of a module, as the section that a release keeps names them.
+fn names(wasm: List[u8]) -> List[(u32, string)]:
+    let mut r = reader(wasm)
+    text := fn(r: &mut Reader) -> string: string::from_utf8_lossy(r.raw(usize(r.small())))
+    r.skip(8)
+    while !r.at_end():
+        custom := r.u8() == 0
+        size := usize(r.small())
+        end := r.pos() + size
+        if custom && text(&mut r) == "hd.names":
+            return [for _ in 0..r.small() => (u32(r.small()), text(&mut r))]
+        r.seek(end)
+    panic("a release names no function")

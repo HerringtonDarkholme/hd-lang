@@ -1,10 +1,10 @@
 # test: StringBuilder reserve checks the current byte length plus additional
-# fixture-target: wasm32
 # Spec std-text.builder.reserve-local and flow.panic.heap-exhausted.
+use std.num.Integer
 use std.text.StringBuilder
 
 pub fn main() -> void $ Console:
     builder := StringBuilder::new()
     builder.push("x")
-    builder.reserve(0xffffffff) # panic: heap-exhausted
+    builder.reserve(usize::max_value()) # panic: heap-exhausted
     println(builder.build())

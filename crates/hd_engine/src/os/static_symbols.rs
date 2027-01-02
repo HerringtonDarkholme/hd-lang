@@ -87,6 +87,7 @@ mod tests {
     fn declared() -> Vec<String> {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std/rt");
         let mut names = Vec::new();
+        // cost: one read of each file of `lib/std/rt`, in this test alone.
         for file in std::fs::read_dir(folder).unwrap() {
             let path = file.unwrap().path();
             if path.extension().is_none_or(|e| e != "hd") {

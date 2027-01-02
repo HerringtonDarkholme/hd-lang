@@ -7,7 +7,7 @@
 ## (`src/library.hd`); no binary is checked in.
 use pkg.durable.held
 use pkg.library.{build, file, hash, target}
-use pkg.{UNTRIED, Place, exits, native, place, prints, program, tested, unix}
+use pkg.{Place, exits, native, place, prints, program, tested}
 use std.encoding.json.{Json, encode_pretty, parse}
 use std.fs.{FsRead, FsWrite, read_bytes, read_text, rename, stat, write_bytes, write_text}
 use std.host.{Env, Sys}
@@ -68,10 +68,10 @@ fn serve_probe!(at: &Place) -> void $ Env + FsRead + FsWrite + Process + Sys:
 it("binds every row of the value table and destroys at the close", timeout=10minutes):
     at := probe!("round-trip")
     serve_probe!(&at)
-    ran := at.hd!(["run"])
-    exits(&ran, 0)
+    narrow := at.hd!(["run", "--target", "wasm32"])
+    exits(&narrow, 0)
     assert_equal(
-        (ran.stdout, ran.stderr),
+        (narrow.stdout, narrow.stderr),
         (
             "ints -123343511\nfloats 11236.0\nhalf 0.75 flag false true\n"
             + "narrow -7 wide 18446744073709551614\ntext 506\nsum 256\n"
@@ -81,7 +81,14 @@ it("binds every row of the value table and destroys at the close", timeout=10min
     )
     # The same module prebuilt, on a named engine.
     prebuilt := at.hd!(["build/debug/probe_app.wasm", "--engine", "native"])
-    assert_equal(prebuilt.stdout, ran.stdout, prebuilt.stderr)
+    assert_equal(prebuilt.stdout, narrow.stdout, prebuilt.stderr)
+    # The `native` engine runs a program for `native`, whose `usize` is the
+    # machine's, as in a Wasm64 module, where C's `size_t` is a list's element
+    # (`cli.target.select`).
+    sizes := narrow.stdout + "sizes 5000000003 2 4 10000000000\n"
+    ran := at.hd!(["run", "--engine", "native"])
+    exits(&ran, 0)
+    assert_equal((ran.stdout, ran.stderr), (sizes, narrow.stderr))
     # A standalone executable resolves and binds its C provider library directly.
     exits(&at.hd!(["build", "--release", "--engine", "native"]), 0)
     exe_name := if $.use(Sys).os().is_ok_and(fn(os): os == "windows"):
@@ -91,9 +98,6 @@ it("binds every row of the value table and destroys at the close", timeout=10min
     assert(at.has!("build/release/$exe_name"), "missing standalone build/release/$exe_name")
     standalone := at.through!("${at.root.join("build/release/$exe_name")}", []).run!().unwrap()
     exits(&standalone, 0)
-    # Its `usize` is the machine's, as in a Wasm64 module, where C's `size_t` is a
-    # list's element (`cli.target.select`).
-    sizes := ran.stdout + "sizes 5000000003 2 4 10000000000\n"
     assert_equal((standalone.stdout, standalone.stderr), (sizes, ran.stderr))
     # Moving the package moves its C provider library: rebuilding must detect
     # the changed path in `StandaloneConfig.config_key`, repack, and run from
@@ -148,7 +152,7 @@ it("runs background work on another thread", timeout=10minutes):
         ],
     )
     serve_probe!(&at)
-    ran := at.hd!(["run"])
+    ran := at.hd!(["run", "--engine", "native"])
     exits(&ran, 0)
     # A worker is another instance of the module, which links the provider's
     # imports the same way (`std-remote.workers.host`). No thread instance
@@ -156,7 +160,7 @@ it("runs background work on another thread", timeout=10minutes):
     assert_equal(
         (ran.stdout, ran.stderr),
         (
-            "narrow -7\non another thread: true\ntext 506\nsum 256\nsizes 0 1\n42\n",
+            "narrow -7\non another thread: true\ntext 506\nsum 256\nsizes 5000000003 2\n42\n",
             "probe destroyed\n",
         ),
     )
@@ -164,9 +168,11 @@ it("runs background work on another thread", timeout=10minutes):
     # the provider reads the string and the list, and writes the `usize`s,
     # through 64-bit addresses and lengths.
     wide := at.hd!(["run", "--target", "wasm64"])
+    assert_equal((wide.stdout, wide.stderr), (ran.stdout, ran.stderr))
+    narrow := at.hd!(["run", "--target", "wasm32"])
     assert_equal(
-        (wide.stdout, wide.stderr),
-        (ran.stdout.replace("sizes 0 1", "sizes 5000000003 2"), "probe destroyed\n"),
+        (narrow.stdout, narrow.stderr),
+        (ran.stdout.replace("sizes 5000000003 2", "sizes 0 1"), ran.stderr),
     )
 
 # `hd install` copies the C library into the installation and records its
@@ -178,7 +184,7 @@ it("runs background work on another thread", timeout=10minutes):
 it("binds the copied library of an installed command", timeout=10minutes):
     package := probe!("package")
     serve_probe!(&package)
-    want := package.hd!(["run"]).stdout
+    want := package.hd!(["run", "--target", "wasm32"]).stdout
     home := place!("home", [])
     let (source, away) = (package.root, home.root.join("away"))
     store := home.root.join("store")
@@ -342,7 +348,6 @@ it("cancels a read in a race and runs its abort slot once", timeout=10minutes):
 # finished call from the journal, and refuses a run whose pinned provider is
 # not the one the package now selects.
 it("journals a provider's calls in a durable run and pins it", timeout=10minutes):
-    unix(UNTRIED)
     at := package!(
         "durable",
         [

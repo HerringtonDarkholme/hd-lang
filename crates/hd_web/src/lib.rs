@@ -10,11 +10,12 @@
 
 use std::sync::Arc;
 
-use hd_base::diag::quote;
+use hd_base::json::quote;
 use hd_base::wire::{Reader, Writer};
 use hd_cache::MemoryStore;
+use hd_driver::command::StdPackage;
 use hd_driver::{Counters, Host, StandardLibrary, WasmTarget, host, toolchains_for};
-use hd_project::{MemorySources, SourceEntry, SourceSet};
+use hd_project::SourceSet;
 
 // Owner decision 2026-10-12 (`crates/hd_web/DESIGN.md` §6, Q1): the wasm exports
 // carry `#[unsafe(no_mangle)]`. This module is the only exception to the
@@ -53,15 +54,15 @@ pub struct Response {
     pub json: String,
     /// The programs one after another; empty when the compile produced none.
     pub wasm: Vec<u8>,
-    /// What the request did: tasks, store hits/misses, and checked modules.
+    /// What the request did: tasks and store hits/misses.
     pub counters: Counters,
+    pub modules_checked: Vec<String>,
 }
 
 /// One playground worker's state.
 pub struct Session {
     std: StandardLibrary,
-    std_listed: Vec<SourceEntry>,
-    std_pkg_wire: Arc<[u8]>,
+    std_package: StdPackage,
     store: MemoryStore,
     /// Opaque REPL session state owned by `selfhost/src/lsp/web_session.hd`.
     repl_state: Option<Arc<[u8]>>,
@@ -77,12 +78,10 @@ impl Session {
     /// Creates a worker session backed by `std` and an empty in-memory store.
     #[must_use]
     pub fn new(std: StandardLibrary) -> Session {
-        let std_listed = std.list();
-        let std_pkg_wire = encode_std_pkg_wire(&std_listed, std.identity().is_some());
+        let std_package = StdPackage::new(&std, std.hash);
         Session {
             std,
-            std_listed,
-            std_pkg_wire,
+            std_package,
             store: MemoryStore::default(),
             repl_state: None,
             repl_deltas: Vec::new(),
@@ -147,11 +146,10 @@ impl Session {
 
     fn run_raw_web(&self, kind: u8, payload: &[u8]) -> host::RawDriverOut {
         let tc = toolchains_for(WasmTarget::Wasm32, self.std.hash);
-        let none = MemorySources::default();
-        let host = Host::serial(&self.std, &none, &self.store);
+        let host = Host::serial(&self.std, &self.store);
         let empty: Arc<[u8]> = Arc::from(&[][..]);
         let mut extra = Vec::with_capacity(3 + self.repl_deltas.len());
-        extra.push(Arc::clone(&self.std_pkg_wire));
+        extra.push(Arc::clone(&self.std_package.wire));
         extra.push(
             self.repl_state
                 .as_ref()
@@ -165,12 +163,11 @@ impl Session {
         for d in &self.repl_deltas {
             extra.push(Arc::clone(d));
         }
-        let std_id = self.std.identity();
         host::run_raw(
             &host,
             tc,
             vec![&self.std as &dyn SourceSet],
-            vec![self.std_listed.clone()],
+            vec![self.std_package.listed.clone()],
             &extra,
             |ids| {
                 let mut w = Writer::default();
@@ -179,7 +176,7 @@ impl Session {
                 w.hash(tc.bodies);
                 w.hash(tc.program);
                 w.hash(self.std.hash);
-                match std_id {
+                match self.std_package.id {
                     Some(id) => {
                         w.u8(1);
                         w.hash(id);
@@ -203,7 +200,7 @@ impl Session {
         )
     }
 
-    fn finish_wire(&mut self, mut out: host::RawDriverOut) -> Response {
+    fn finish_wire(&mut self, out: host::RawDriverOut) -> Response {
         if let Some(why) = raw_error(&self.std, &out) {
             return refused(&why, out.counters);
         }
@@ -264,12 +261,12 @@ impl Session {
             },
             _ => return refused("the web stage result does not read", out.counters),
         }
-        out.counters.modules_checked = checked;
         Response {
             status,
             json,
             wasm,
             counters: out.counters,
+            modules_checked: checked,
         }
     }
 
@@ -294,10 +291,7 @@ fn raw_error(std: &StandardLibrary, out: &host::RawDriverOut) -> Option<String> 
     if let Some(why) = &out.changed {
         return Some(why.clone());
     }
-    if let Some((_, bug)) = &out.stage_stop {
-        return Some(bug.what.clone());
-    }
-    None
+    out.bug.as_ref().map(|bug| bug.what.clone())
 }
 
 fn refused(reason: &str, counters: Counters) -> Response {
@@ -306,27 +300,6 @@ fn refused(reason: &str, counters: Counters) -> Response {
         json: format!("{{\"error\":{}}}", quote(reason)),
         wasm: Vec::new(),
         counters,
+        modules_checked: Vec::new(),
     }
-}
-
-/// Pre-encodes the `std` package entry for `DriverReq::open_packages_wire` once
-/// per `Session`, matching `hd_driver`'s `write_packages`.
-fn encode_std_pkg_wire(listed: &[SourceEntry], has_identity: bool) -> Arc<[u8]> {
-    let mut w = Writer::default();
-    w.str("std");
-    w.str("std");
-    w.u8(0);
-    w.u32(0);
-    w.u32(0);
-    w.u32(0);
-    w.len_of(listed);
-    for e in listed {
-        w.str(&e.path);
-    }
-    for e in listed {
-        w.hash(e.stamp);
-    }
-    w.u8(u8::from(has_identity));
-    w.u8(0);
-    Arc::from(w.bytes)
 }

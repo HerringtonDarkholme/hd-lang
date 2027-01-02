@@ -39,6 +39,7 @@ std/arena/a-top-level-arena-outlives-a-programs-thread.hd	runtime	accept	std/are
 std/cli/typed-records/cli-positional-after-rest.hd	runtime	panic	std/cli.md#r-std-cli.positional.rest-last
 std/cli/typed-records/cli-short-duplicate.hd	runtime	panic	std/cli.md#r-std-cli.short.duplicates
 std/cli/typed-records/cli-short-positional-conflict.hd	runtime	panic	std/cli.md#r-std-cli.positional.value-short-conflict
+std/collections/list-methods/a-drain-in-a-live-cycle-keeps-its-values-through-collections.hd	runtime	accept	std/collections.md#r-std-collections.list.drain
 std/json/typed-json/json-internal-tagged-newtype-payload-fails-at-its-call.hd	runtime	accept	std/json.md#r-std-json.derive.internal.payload-object-error
 std/json/typed-json/json-internal-tagged-non-object-payload.hd	runtime	accept	std/json.md#r-std-json.derive.internal.payload-object-error
 std/console/custom-providers/println-line-error.hd	runtime	panic	std/console.md#r-std-console.println.error-category
@@ -88,6 +89,8 @@ lang/types/transparent-aliases-and-newtypes/a-newtype-call-with-two-arguments.hd
 lang/names/name-categories/a-struct-called-with-an-unknown-argument.hd	type	reject	lang/03-names-and-scopes.md#r-names.type-as-value
 lang/traits/dynamic-trait-values/host-drive-slot-method-values.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.bound.reference-dispatch
 lang/control-flow/using-bindings/host-drive-slot-shielded-await.hd	runtime	accept	lang/06-control-flow.md#r-flow.using.async.suite-suspends
+std/sync/arc/an-arc-in-a-live-cycle-keeps-its-count-through-collections.hd	runtime	accept	std/sync.md#r-std-sync.arc.clone
+std/thread/a-handle-in-a-live-cycle-stays-joinable-through-collections.hd	runtime	accept	std/thread.md#r-std-thread.join
 std/time/clock/host-driver-turns.hd	runtime	accept	std/time.md#clock
 std/time/duration-nanoseconds.hd	runtime	accept	std/time.md#r-std-time.duration.nanosecond-storage
 std/http/read-once-bodies/http-body-read-once.hd	runtime	accept	std/http.md#read-once-bodies
@@ -3455,6 +3458,7 @@ std/path/paths/path-newtype.hd	type	accept	std/path.md#paths
 std/random/random-source/random-trait.hd	type	accept	std/random.md#random-source
 std/text/string-methods/string-lines.hd	runtime	accept	std/text.md#r-std-text.string.lines
 std/text/string-methods/string-repeat.hd	runtime	accept	std/text.md#r-std-text.string.repeat
+std/text/string-methods/string-repeat-past-the-address-space.hd	runtime	panic	std/text.md#r-std-text.string.repeat
 std/collections/list-methods/list-window-views.hd	runtime	accept	std/collections.md#r-std-collections.list.chunks.views
 std/collections/list-methods/a-change-to-a-list-while-its-windows-live-conflicts.hd	type	reject	std/collections.md#r-std-collections.list.window-borrow
 std/collections/list-methods/a-change-to-a-list-while-its-exact-chunks-live-conflicts.hd	type	reject	std/collections.md#r-std-collections.list.chunks-exact
@@ -6827,6 +6831,7 @@ lang/references/reference-types/generic-pointer-impl-rejects-local-caller.hd	typ
 lang/references/reference-types/local-impl-rejects-counted-caller.hd	type	reject	lang/13-values-and-references.md#r-ref.type.kind-impl
 std/collections/list-methods/list-capacity-page-overflow.hd	runtime	panic	std/collections.md#r-std-collections.list.with-capacity
 std/collections/list-methods/list-reserve-overflow.hd	runtime	panic	std/collections.md#r-std-collections.list.reserve
+std/collections/list-methods/list-capacity-wraps-to-a-small-product.hd	runtime	panic	std/collections.md#r-std-collections.list.with-capacity
 std/collections/list-methods/list-reserve-zero-sized-overflow.hd	runtime	panic	std/collections.md#r-std-collections.list.reserve
 std/collections/uniqlist/uniq-list-capacity-byte-overflow.hd	runtime	panic	std/collections.md#r-std-collections.list.reserve-overflow
 std/text/joining-and-building/string-builder-reserve-overflow.hd	runtime	panic	std/text.md#r-std-text.builder.reserve-local
@@ -6840,6 +6845,7 @@ std/collections/set/set-drain-keeps-receiver-borrow.hd	type	reject	std/collectio
 std/collections/set/set-drain-alias-conflict.hd	runtime	panic	std/collections.md#r-std-collections.set.drain.borrowed
 std/collections/heap/heap-reserve-overflow.hd	runtime	panic	std/collections.md#r-std-collections.heap.reserve
 std/collections/deque/deque-capacity.hd	runtime	accept	std/collections.md#r-std-collections.deque.with-capacity
+std/collections/deque/deque-capacity-wraps-to-a-small-product.hd	runtime	panic	std/collections.md#r-std-collections.deque.with-capacity
 std/collections/heap/heap-capacity.hd	runtime	accept	std/collections.md#r-std-collections.heap.with-capacity
 std/collections/list-methods/list-capacity.hd	runtime	accept	std/collections.md#r-std-collections.list.capacity
 std/collections/list-methods/list-shrink-to-fit.hd	runtime	accept	std/collections.md#r-std-collections.list.shrink-to-fit

@@ -26,7 +26,7 @@ says.
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), its test cases and what each of its entry points needs of the host (`selfhost/src/check/starts.hd`), the module's flow (what its statements and functions read and call), `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, the jobs of several modules, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
-| `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`hd_driver::ide`) |
+| `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`selfhost/src/ide`) |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | empty, per source set and unit-row content (`rows_claim_key`): its presence says a run published those unit rows | a set's last `UnitIface` or `HeaderCheck` | `UnitGraph` |
 | `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows: the unit's interface (§4.11), its anchored diagnostics, private and loop names, module uses, its transitive hash and value units (§5.3) and read list, then its header findings and use diagnostics (`hdr_key`); per directory of packages, what each file holds; per job of a command, its answer (§5.5), but for a program, which is a `link` entry; per job about a build's modules, its answer and the hash of each read (`hd_driver::modules`) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
@@ -36,7 +36,7 @@ says.
 | `effects` | in a release build, what a call of one instance does as the inliner reads it, the digest of what each callee does, and what was read of the program (`selfhost/src/program/effects.hd`). Keyed as the instance's owned form is, so an edit that leaves what a body does leaves its callers' entries | the search that finds a summary, when it ends | the same |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (`docs/compiler/wasm.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`selfhost/src/program/declared.hd`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
 | `linked` | keyed by the run and the program (its package and what is built of it), not by content; the next link checks hashes, and replaces the entry when they are others. In a release build, one an instance: what the link made of its unit, step by step, each with a hash of what the step read. In a dev build of 1,024 functions or more, two: the hash of each unit of the last link from units, and what that link settled, with its module, which a later link patches (`docs/compiler/wasm.md` §23.45) | `Link`, for the units its passes ran on; a dev `Link` from units | the next `Link` of the program |
-| `collected` | the last collection of one program (`selfhost/src/program/coordinator.hd`), in sections: the instances whose bodies it asked for; each question it asked, in order, with a hash of the answer without syntax nodes; the program it gave. Keyed by the run, the program and the job that starts the collection, not by content: a build asks the questions again and compares, and replaces the entry when an answer is another | `Collect`, after collecting | the next `Collect` of the program |
+| `collected` | the last collection of one program (`selfhost/src/program/coordinator.hd`), in sections: the instances whose bodies it asked for; each question it asked, in order, with a hash of the answer without syntax nodes, and of an answer that names a package's section the deep hashes of the declarations it asked for, so an added function no body names keeps the entry; the program it gave. Keyed by the run, the program and the job that starts the collection, not by content: a build asks the questions again and compares, and replaces the entry when an answer is another | `Collect`, after collecting | the next `Collect` of the program |
 | `deep` | the row of a type at each eighth level of a type's nesting, which the bodies of `owned` entries name by its hash. Keyed by its content. A body whose rows are not all there is a miss | the optimizer's instances, as they write bodies | the readers of `owned` |
 | `clpack` | the engine's machine code of every function of one program, by the engine's key, keyed by what names the program over its edits and the engine's compilation settings; a private entry (mode 0600, read only when the reader owns it alone) | `hd_host::code_cache`, after a compile that compiled a function | the next compile of the same program for `native`, edited or not |
 
@@ -944,14 +944,11 @@ It works as follows.
   by a hash that the part starts with. When another run has put its own part
   in that slot, the rows that were there are made again. The driver keeps the
   bytes of the rows and never moves them through the stage.
-- **Texts on demand.** Module texts are read on first use
-  (`hd_driver::Texts`): by a check that misses its entry, a parse whose
-  `parse` entry misses, a module that may opt in to a user derivation
-  template, a file whose skim holds a fence (`hd test`'s doc tests). The
-  output keeps the same cells and reads a text the run never read
-  through `SourceSet::detach`, for a diagnostic's position, a panic's
-  line (the position pool tells modules apart by their skims' hashes)
-  or a missing capability's row.
+- **Texts on demand.** Module texts are read on first use (`Texts` in
+  `crates/hd_driver/src/texts.rs`), once a run: by a check that misses its
+  entry, a parse whose `parse` entry misses, a module that may opt in to a user
+  derivation template, a file whose skim holds a fence (`hd test`'s doc tests),
+  and a diagnostic's position.
 - **New and deleted files.** The listing finds them: a new path has no
   row and is read; a deleted one is not listed, and its row is dropped.
   A renamed unit is new paths. Directory modification times would

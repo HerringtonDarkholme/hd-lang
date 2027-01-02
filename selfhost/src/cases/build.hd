@@ -1,14 +1,13 @@
-## What the suite says of a program that it builds: the data that the views
-## read. `hd_testkit::stages::answers` writes the same fields, but for the
-## reports, which it sends as the compiler has them ([`joined`]).
+## What the views read of a program that the suite builds ([`pkg.cases.builds`]).
 use pkg.cases.case.{Build, Program}
 use pkg.cases.dump.Dump
 use pkg.diag.record.{Place as Placed, Report as Record}
 use pkg.resolve.diag.Diag
+use pkg.resolve.src.Span as Bytes
 use std.encoding.{Deserialize, Serialize}
 
 ## What a program is built for.
-@derive(Eq, Debug, Serialize)
+@derive(Clone, Eq, Debug)
 pub enum Goal:
     ## Every function that the case declares, with where each instruction comes
     ## from, the layouts of its structs, and its bodies as the ownership passes
@@ -30,7 +29,7 @@ pub enum Goal:
     Tests
 
 ## A build, but for what is long: its code and its bodies.
-@derive(Deserialize)
+@derive(Clone)
 pub struct Built:
     ## In content order.
     pub reports: List[Report] = []
@@ -53,8 +52,6 @@ pub struct Built:
 ##
 ## Cost: O(their text).
 pub fn joined(reports: List[Record], rows: List[Diag], files: &List[string]) -> List[Report]:
-    if reports.len() != rows.len():
-        panic("${reports.len()} reports have ${rows.len()} rows")
     [for (report, row) in reports.into_iter().zip(rows) => join(report, row, files)]
 
 fn join(report: Record, row: Diag, files: &List[string]) -> Report:
@@ -92,7 +89,7 @@ fn at_place(place: Placed) -> At:
     At { file: place.file, line: number(place.line), column: number(place.column) }
 
 ## A diagnostic.
-@derive(Deserialize)
+@derive(Clone)
 pub struct Report:
     pub severity: string
     pub code: string?
@@ -103,13 +100,13 @@ pub struct Report:
     pub fixes: List[Fix]
 
 ## Another place that a diagnostic names.
-@derive(Deserialize)
+@derive(Clone)
 pub struct Label:
     pub message: string
     pub at: At
     pub span: Span
 
-@derive(Deserialize)
+@derive(Clone)
 pub struct Fix:
     pub title: string
     ## Whether `hd check --fix` tries it.
@@ -117,26 +114,26 @@ pub struct Fix:
     pub edits: List[Edit]
 
 ## The bytes of `span` become `text`.
-@derive(Deserialize)
+@derive(Clone)
 pub struct Edit:
     pub span: Span
     pub text: string
 
 ## Where a report says that it is. One that no source causes has no file.
-@derive(Deserialize)
+@derive(Clone)
 pub struct At:
     pub file: string? = .None
     pub line: usize? = .None
     pub column: usize? = .None
 
 ## The bytes `lo..hi` of a file.
-@derive(Deserialize)
+@derive(Clone)
 pub struct Span:
     pub file: string
     pub lo: usize
     pub hi: usize
 
-@derive(Deserialize)
+@derive(Clone)
 pub struct Function:
     pub index: u32
     pub name: string
@@ -146,7 +143,7 @@ pub struct Function:
     pub type_args: List[string] = []
 
 ## The memory of a struct that the case declares.
-@derive(Deserialize)
+@derive(Clone)
 pub struct Layout:
     ## The struct's path.
     pub item: string
@@ -157,7 +154,7 @@ pub struct Layout:
     ## Its fields, and those inside each.
     pub fields: List[Field]
 
-@derive(Deserialize)
+@derive(Clone)
 pub struct Field:
     pub path: string
     pub ty: string
@@ -165,7 +162,7 @@ pub struct Field:
     pub place: Place
 
 ## What a value takes in memory, and what lies in it.
-@derive(Deserialize)
+@derive(Clone)
 pub struct Place:
     pub size: u32
     pub align: u32
@@ -176,7 +173,7 @@ pub struct Place:
 
 ## The scalar of `bytes` bytes at `offset` holds only `start..=end`, which
 ## wraps.
-@derive(Deserialize)
+@derive(Clone)
 pub struct Niche:
     pub offset: u32
     pub bytes: u8
@@ -184,7 +181,6 @@ pub struct Niche:
     pub end: u64
 
 ## A function whose body a view asks for.
-@derive(Serialize)
 pub struct Asked:
     ## Its place in the build's functions.
     pub place: usize
@@ -194,7 +190,7 @@ pub struct Asked:
 
 ## The code of a build's module, whose printer writes functions, locals and
 ## types by their numbers.
-@derive(Deserialize)
+@derive(Clone)
 pub struct Module:
     ## The printed lines before the first body: the types, imports, tables,
     ## memories and globals.
@@ -205,7 +201,7 @@ pub struct Module:
     ## The functions asked for, in that order.
     pub codes: List[Code]
 
-@derive(Deserialize)
+@derive(Clone)
 pub struct Code:
     ## The line of its locals past the parameters, if it has any.
     pub own_locals: string
@@ -225,14 +221,14 @@ pub struct Code:
     pub own: string
 
 ## What static data holds.
-@derive(Deserialize)
+@derive(Clone)
 pub enum Static:
     Bytes(bytes: List[u8])
     Named(name: string)
     ## A vtable, by the function of each slot.
     Vtable(slots: List[u32])
 
-@derive(Deserialize)
+@derive(Clone)
 pub struct Count:
     ## `retain`, `release` or `free`.
     pub action: string
@@ -243,7 +239,7 @@ pub struct Count:
     pub span: (usize, usize)?
 
 ## A test case.
-@derive(Deserialize)
+@derive(Clone)
 pub struct Test:
     ## `it`, `it_each`, `it_prop` or `it_prop_with`.
     pub kind: string

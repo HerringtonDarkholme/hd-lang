@@ -1,7 +1,7 @@
 //! Tests for Phase 2 native OS-memory primitives in `hd_engine`:
 //! 1. Multi-threaded `os_wait_u32` + `os_notify` on heap-allocated `AtomicU32`
 //!    (mismatch, wake-all, error handling).
-//! 2. Faults, which std's `on_trap` (`lib/std/rt/trap.hd`) gives their trap.
+//! 2. Faults, each with the trap that the module's `hd.trap` gives it.
 //! 3. Compact `VmCtx` + `Rodata` 64-bit pointer fixups + hardware-enforced
 //!    `Protect::ReadOnly` execution with ZERO `Heap`.
 #![allow(unsafe_code)]
@@ -15,7 +15,7 @@ use std::time::Duration;
 use hd_engine::vmctx;
 use hd_engine::{
     Engine, Fixup, FixupTarget, FuncType, GlobalType, Instance, Module, Mutability, NativeExport,
-    NativeModuleSpec, Rodata, Store, Trap, Val, ValType, os_notify, os_wait_u32,
+    NativeModuleSpec, Rodata, Store, Trap, Val, ValType, WasmBacktrace, os_notify, os_wait_u32,
 };
 
 // ---------------------------------------------------------------------------
@@ -145,8 +145,27 @@ fn rodata_patches_sixty_four_bit_fixups_and_rejects_oob() {
 //    hardware traps (`ud2` / `udf`)
 // ---------------------------------------------------------------------------
 
+/// The module's `hd.trap`, which its code jumps to. What std's says of each fault is
+/// tested with it (`lib/std/rt/trap.hd`): this reads each word that the engine gives,
+/// on the stack that the engine runs it on.
+extern "C" fn on_trap(_callee: usize, buffer: *mut [u128; 7]) {
+    // SAFETY: the engine's buffer has the arguments, and then the result.
+    let words = unsafe { &mut *buffer };
+    let [kind, address, low, high, offset, rows, count] = words.map(|word| word as usize);
+    // SAFETY: the rows are the table of the module that stopped, which is loaded.
+    let rows = unsafe { std::slice::from_raw_parts(rows as *const [u32; 2], count) };
+    let named = rows.iter().find(|row| row[0] as usize == offset);
+    words[0] = match kind {
+        0 => named.map_or(Trap::UnreachableCodeReached as u128, |row| row[1].into()),
+        2 if !(low..high).contains(&address) => Trap::MemoryOutOfBounds as u128,
+        2 | 3 => Trap::StackOverflow as u128,
+        // No code here divides.
+        _ => u128::MAX,
+    };
+}
+
 #[cfg(target_arch = "aarch64")]
-fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
+fn build_native_test_code() -> (Vec<u8>, [u32; 7], Vec<(u32, u8)>) {
     fn emit(buf: &mut Vec<u8>, words: &[u32]) -> u32 {
         let start = u32::try_from(buf.len()).unwrap();
         for w in words {
@@ -184,6 +203,23 @@ fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
     let f_trap_unreg = emit(&mut code, &[0x0000_0108]); // udf
     // 4: noop() -> ()
     let f_ret = emit(&mut code, &[0xD65F_03C0]);
+    // 5: deep() -> ()
+    let f_deep = emit(
+        &mut code,
+        &[
+            0xA9BF_7BFD, // stp x29, x30, [sp, #-16]!
+            0x97FF_FFFF, // bl deep
+        ],
+    );
+    // 6: `on_trap`
+    let f_on_trap = emit(
+        &mut code,
+        &[
+            0x5800_0050, // ldr x16, #8
+            0xD61F_0200, // br x16
+        ],
+    );
+    code.extend((on_trap as *const () as u64).to_le_bytes());
     (
         code,
         [
@@ -192,13 +228,15 @@ fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
             f_trap_div,
             f_trap_unreg,
             f_ret,
+            f_deep,
+            f_on_trap,
         ],
         vec![(f_trap_div, Trap::IntegerDivisionByZero as u8)],
     )
 }
 
 #[cfg(target_arch = "x86_64")]
-fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
+fn build_native_test_code() -> (Vec<u8>, [u32; 7], Vec<(u32, u8)>) {
     fn emit(buf: &mut Vec<u8>, bytes: &[u8]) -> u32 {
         let start = u32::try_from(buf.len()).unwrap();
         buf.extend(bytes);
@@ -238,6 +276,20 @@ fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
     // 4: noop() -> () (placeholder so 5-element array matches arm64 helper)
     let f_noop = emit(&mut code, &[0xC3]);
 
+    // 5: deep() -> ()
+    let f_deep = emit(
+        &mut code,
+        &[
+            0x53, // push rbx
+            0xE8, 0xFA, 0xFF, 0xFF, 0xFF, // call deep
+        ],
+    );
+
+    // 6: `on_trap`
+    let f_on_trap = emit(&mut code, &[0x48, 0xB8]); // mov rax, on_trap
+    code.extend((on_trap as *const () as u64).to_le_bytes());
+    code.extend([0xFF, 0xE0]); // jmp rax
+
     (
         code,
         [
@@ -246,6 +298,8 @@ fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
             f_trap_div,
             f_trap_unreg,
             f_noop,
+            f_deep,
+            f_on_trap,
         ],
         vec![(f_trap_div, Trap::IntegerDivisionByZero as u8)],
     )
@@ -253,7 +307,7 @@ fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
 
 #[test]
 fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
-    let engine = linked_engine();
+    let engine = Engine::default();
     let (code, offsets, traps) = build_native_test_code();
     let mut rodata_bytes = vec![0u8; 40];
     let sentinel: u64 = 0xDEAD_BEEF_CAFE_BABE;
@@ -278,6 +332,23 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
         (2, FuncType::new(&engine, [], [])),
         (3, FuncType::new(&engine, [], [])),
         (4, FuncType::new(&engine, [], [])),
+        (5, FuncType::new(&engine, [], [])),
+        (
+            6,
+            FuncType::new(
+                &engine,
+                [
+                    ValType::I32,
+                    ValType::I64,
+                    ValType::I64,
+                    ValType::I64,
+                    ValType::I32,
+                    ValType::I64,
+                    ValType::I64,
+                ],
+                [ValType::I32],
+            ),
+        ),
     ];
     let exports = vec![
         ("read_rodata".into(), NativeExport::Func(0)),
@@ -285,6 +356,8 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
         ("trap_div_zero".into(), NativeExport::Func(2)),
         ("fn3".into(), NativeExport::Func(3)),
         ("fn4".into(), NativeExport::Func(4)),
+        ("deep".into(), NativeExport::Func(5)),
+        ("hd.trap".into(), NativeExport::Func(6)),
         ("counter".into(), NativeExport::Global(0)),
     ];
     let text = u32::try_from(code.len()).unwrap();
@@ -311,20 +384,7 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
     let module = unsafe { Module::from_native(&engine, spec) }.expect("native module");
     assert!(module.vmctx_layout().is_some());
 
-    let mut store = Store::new(&engine, NativeCapture::default());
-    // A program in the store has the `on_trap` that the engine asks.
-    let program = Module::new(
-        &engine,
-        compile_hd_native(
-            "pub fn main() -> void:\n    pass\n",
-            hd_driver::BuildProfile::Release,
-            hd_driver::OptLevel::Optimized,
-        ),
-    )
-    .expect("a program");
-    capturing(&engine)
-        .instantiate(&mut store, &program)
-        .expect("the program's instance");
+    let mut store = Store::new(&engine, ());
     let instance = Instance::new(&mut store, &module, &[]).expect("native instantiate");
 
     // 1. Verify compact VmCtx, Reply slots, Global slot, and Rodata base.
@@ -381,377 +441,18 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
         err.downcast_ref::<Trap>(),
         Some(&Trap::UnreachableCodeReached)
     );
+
+    // 6. And a stack that is full, each time.
+    let deep = instance
+        .get_typed_func::<(), ()>(&mut store, "deep")
+        .expect("deep");
+    for _ in 0..3 {
+        let err = deep.call(&mut store, ()).expect_err("the stack ends");
+        assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::StackOverflow));
+        let trace = err.downcast_ref::<WasmBacktrace>().expect("a trace");
+        assert_eq!(trace.frames()[0].func_index(), 5);
+    }
+
     // The store runs on.
     assert_eq!(read_rodata.call(&mut store, ()).expect("call"), sentinel);
-}
-
-// ---------------------------------------------------------------------------
-// 4. Live end-to-end compilation & execution of real hd programs with
-//    `WasmTarget::Native` (`hdp2` + `VmCtx` + `Rodata`, ZERO Heap)
-// ---------------------------------------------------------------------------
-
-#[derive(Default)]
-struct NativeCapture {
-    stdout: Vec<u8>,
-    stderr: Vec<u8>,
-    reply: Vec<u8>,
-    panicked: bool,
-}
-
-fn linked_engine() -> Engine {
-    let mut config = hd_engine::Config::new();
-    config.linked(true);
-    Engine::new(&config).expect("linked native engine")
-}
-
-fn compile_hd_native(
-    source: &str,
-    build_profile: hd_driver::BuildProfile,
-    level: hd_driver::OptLevel,
-) -> Vec<u8> {
-    let mut sources = hd_project::MemorySources::default();
-    sources.insert("main.hd", source);
-    let store = hd_testkit::warm_std_store();
-    let host = hd_testkit::serial_host(&sources, &store);
-    let out = hd_driver::build_packages(
-        &host,
-        "native_e2e",
-        &hd_driver::Packages {
-            wasm_target: hd_driver::WasmTarget::Native,
-            target: hd_driver::EngineTarget::Native,
-            build_profile,
-            level,
-            ..hd_driver::Packages::default()
-        },
-        &hd_driver::Goal::Program {
-            entry: "main".into(),
-        },
-    );
-    assert!(
-        !out.diags.has_errors(),
-        "hd compilation failed:\n{}",
-        out.render()
-    );
-    out.wasm.expect("native hdp2 module bytes")
-}
-
-fn run_compiled_native(
-    engine: &Engine,
-    module: &Module,
-) -> (NativeCapture, Result<(), hd_engine::Error>) {
-    assert!(
-        module.vmctx_layout().is_some(),
-        "compiled native module must use compact VmCtx (no linear memory)"
-    );
-    assert!(
-        !module
-            .exports()
-            .any(|e| e.name() == "hd.x" || e.name() == "hd.heap"),
-        "native module must not export Wasm linear memories"
-    );
-
-    let linker = capturing(engine);
-    let mut store = Store::new(engine, NativeCapture::default());
-    let instance = linker
-        .instantiate(&mut store, module)
-        .expect("native instantiate");
-    assert!(instance.vmctx_ptr(&store).is_some(), "instance uses VmCtx");
-    assert!(
-        instance.rodata_base(&store).is_some(),
-        "instance maps .rodata"
-    );
-
-    let result = (|| -> Result<(), hd_engine::Error> {
-        if let Some(init) = instance.get_func(&mut store, "hd.init") {
-            let init = init.typed::<(), ()>(&store)?;
-            init.call(&mut store, ())?;
-        }
-        let poll = instance.get_typed_func::<i32, i32>(&mut store, "hd.poll")?;
-        let status = poll.call(&mut store, 0)?;
-        assert_eq!(status, 0, "hd.poll should complete synchronously");
-        if let Some(teardown) = instance.get_func(&mut store, "hd.teardown") {
-            let teardown = teardown.typed::<(), ()>(&store)?;
-            teardown.call(&mut store, ())?;
-        }
-        Ok(())
-    })();
-    (store.into_data(), result)
-}
-
-/// The host functions of a program that prints.
-fn capturing(engine: &Engine) -> hd_engine::Linker<NativeCapture> {
-    let mut linker: hd_engine::Linker<NativeCapture> = hd_engine::Linker::new(engine);
-    let str_io_ty = FuncType::new(engine, [ValType::I64, ValType::I64], []);
-    for (module_name, fn_name) in [
-        ("hd:rt", "stdout"),
-        ("hd:Console", "write"),
-        ("hd:Console", "writeln"),
-        ("hd:Console", "write_sync"),
-        ("hd:Console", "write_line_sync"),
-    ] {
-        linker
-            .func_new(
-                module_name,
-                fn_name,
-                str_io_ty.clone(),
-                move |mut caller, params, _results| {
-                    let ptr = usize::try_from(params[0].i64().unwrap_or(0).cast_unsigned())?;
-                    let len = usize::try_from(params[1].i64().unwrap_or(0).cast_unsigned())?;
-                    if len > 0 {
-                        // SAFETY: native guest passes a live 64-bit OS pointer and byte length.
-                        let slice = unsafe { std::slice::from_raw_parts(ptr as *const u8, len) };
-                        caller.data_mut().stdout.extend_from_slice(slice);
-                    }
-                    // `hd:Console::write_sync` decodes `Result[void, IoError]`
-                    // from the host reply buffer (`0` = `.Ok(())`).
-                    if module_name == "hd:Console" {
-                        caller.data_mut().reply.clear();
-                        caller.data_mut().reply.push(0);
-                        let ptr = caller.data_mut().reply.as_mut_ptr();
-                        caller.set_reply(ptr, 1)?;
-                    }
-                    Ok(())
-                },
-            )
-            .expect("stdout import");
-    }
-    linker
-        .func_new(
-            "hd:rt",
-            "stderr",
-            str_io_ty,
-            |mut caller, params, _results| {
-                let ptr = usize::try_from(params[0].i64().unwrap_or(0).cast_unsigned())?;
-                let len = usize::try_from(params[1].i64().unwrap_or(0).cast_unsigned())?;
-                if len > 0 {
-                    // SAFETY: native guest passes a live 64-bit OS pointer and byte length.
-                    let slice = unsafe { std::slice::from_raw_parts(ptr as *const u8, len) };
-                    caller.data_mut().stderr.extend_from_slice(slice);
-                }
-                Ok(())
-            },
-        )
-        .expect("stderr import");
-    linker
-        .func_new(
-            "hd:rt",
-            "panic",
-            FuncType::new(engine, [], []),
-            |mut caller, _params, _results| {
-                caller.data_mut().panicked = true;
-                Ok(())
-            },
-        )
-        .expect("panic import");
-    // A limit that is not `*` leaves each call to the host's provider.
-    linker
-        .func_new(
-            "hd:prim",
-            "host_scope",
-            FuncType::new(engine, [ValType::I64, ValType::I64], []),
-            |mut caller, _params, _results| {
-                caller.data_mut().reply.clear();
-                let ptr = caller.data_mut().reply.as_mut_ptr();
-                caller.set_reply(ptr, 0)
-            },
-        )
-        .expect("host_scope import");
-    linker
-}
-
-#[test]
-fn compiled_hd_program_runs_live_on_native_vmctx_and_roundtrips_hdengin8() {
-    let source = r#"
-trait Named:
-    fn label(&self) -> string
-
-trait Speak < Named:
-    fn tag(&self) -> string
-    fn score(&self) -> i64
-
-struct Dog:
-    name: string
-    bonus: i64
-
-struct Cat:
-    name: string
-    lives: i64
-
-impl Named for Dog:
-    fn label(&self) -> string:
-        self.name
-
-impl Speak for Dog:
-    fn tag(&self) -> string:
-        "dog:" + self.name
-
-    fn score(&self) -> i64:
-        self.bonus * 2
-
-impl Named for Cat:
-    fn label(&self) -> string:
-        self.name
-
-impl Speak for Cat:
-    fn tag(&self) -> string:
-        "cat:" + self.name
-
-    fn score(&self) -> i64:
-        self.lives * 10
-
-let visits: i64 = 10
-
-fn describe_named(n: &dyn Named) -> string:
-    n.label()
-
-fn sum_slot(n: i64) -> i64:
-    let mut acc: i64 = 0
-    for i in 0i64..n:
-        acc += i
-    acc
-
-fn apply_closure(xs: &List[i64], bias: i64) -> i64:
-    let f = fn(x: i64) -> i64: x + bias
-    let mut total: i64 = 0
-    for x in xs:
-        total += f(*x)
-    total
-
-pub fn main() -> void $ Console:
-    # 1. Mutable top-level binding (exercises writable static slot in Rodata RW tail)
-    visits += 5
-
-    # 2. Structs, List growth (slabs + large blocks + huge >1 MiB direct os_alloc + RC drops)
-    let mut nums: List[i64] = []
-    for i in 0i64..2000:
-        nums.push(i)
-    let sum = apply_closure(&nums, 1)
-
-    let mut huge: List[i64] = List::with_capacity(200_000)
-    for i in 0i64..200_000:
-        huge.push(i)
-    let huge_last = huge[199_999]
-
-    # 3. Vtables + parent vtable upcast (64-bit Rodata fixups) + dyn dispatch + strings
-    let d: *dyn Speak = box(Dog { name: "rex", bonus: 21 })
-    let c: *dyn Speak = box(Cat { name: "nyx", lives: 9 })
-    let speakers: List[*dyn Speak] = [d, c]
-    let mut tags = ""
-    let mut names = ""
-    let mut total_score: i64 = 0
-    for s in &speakers:
-        tags = tags + s.tag() + ";"
-        let sp: &dyn Speak = *s
-        names = names + describe_named(sp) + ","
-        total_score += s.score()
-
-    # 4. Stack slots + loop
-    let slot_sum = sum_slot(101)
-    println("v=$visits sum=$sum huge=$huge_last score=$total_score slot=$slot_sum names=$names tags=$tags")
-"#;
-
-    let engine = linked_engine();
-
-    for (profile, level) in [
-        (hd_driver::BuildProfile::Checked, hd_driver::OptLevel::Dev),
-        (
-            hd_driver::BuildProfile::Release,
-            hd_driver::OptLevel::Optimized,
-        ),
-    ] {
-        let wasm = compile_hd_native(source, profile, level);
-        let module = Module::new(&engine, &wasm).expect("compile hdp2 to native machine code");
-        let (cap, res) = run_compiled_native(&engine, &module);
-        res.unwrap_or_else(|err| {
-            panic!(
-                "live native run ({profile:?}) failed: {err}\nstderr: {}",
-                String::from_utf8_lossy(&cap.stderr)
-            )
-        });
-        assert!(!cap.panicked);
-        let stdout = String::from_utf8_lossy(&cap.stdout);
-        // sum(0..2000) = 1999000, + 2000*1 = 2001000
-        // score = 21*2 + 9*10 = 132
-        // sum(0..101) = 5050
-        assert_eq!(
-            stdout,
-            "v=15 sum=2001000 huge=199999 score=132 slot=5050 names=rex,nyx, tags=dog:rex;cat:nyx;\n",
-            "profile {profile:?}"
-        );
-
-        // Verify `hdengin8` serialize -> deserialize round-trip preserves
-        // `VmCtxLayout`, `.rodata` + fixups, and live execution!
-        let serialized = module.serialize().expect("serialize compiled hdp2 module");
-        // SAFETY: `serialized` was just produced by `Module::serialize` on this engine.
-        let reloaded =
-            unsafe { Module::deserialize(&engine, &serialized) }.expect("deserialize hdp2 module");
-        let (cap2, res2) = run_compiled_native(&engine, &reloaded);
-        res2.expect("deserialized native module runs");
-        assert_eq!(String::from_utf8_lossy(&cap2.stdout), stdout);
-    }
-}
-
-#[test]
-fn compiled_hd_program_traps_cleanly_on_native_vmctx() {
-    let source = r#"
-pub fn main() -> void $ Console:
-    panic("native boom")
-"#;
-    let engine = linked_engine();
-    let wasm = compile_hd_native(
-        source,
-        hd_driver::BuildProfile::Checked,
-        hd_driver::OptLevel::Dev,
-    );
-    let module = Module::new(&engine, &wasm).expect("compile panic hdp2");
-    let (cap, res) = run_compiled_native(&engine, &module);
-    let err = res.expect_err("panic must trap");
-    assert_eq!(
-        err.downcast_ref::<Trap>(),
-        Some(&Trap::UnreachableCodeReached),
-        "unexpected error: {err:?}; stderr: {}",
-        String::from_utf8_lossy(&cap.stderr)
-    );
-    assert!(cap.panicked);
-    assert!(
-        String::from_utf8_lossy(&cap.stderr).contains("native boom"),
-        "stderr: {}",
-        String::from_utf8_lossy(&cap.stderr)
-    );
-}
-
-#[test]
-fn a_native_program_whose_stack_is_full_stops_each_time() {
-    let source = r#"
-fn deep(n: i64) -> i64:
-    if n == 0: 0 else: 1 + deep(n + 1)
-
-pub fn main() -> void $ Console:
-    println("${deep(1)}")
-"#;
-    let engine = linked_engine();
-    let wasm = compile_hd_native(
-        source,
-        hd_driver::BuildProfile::Checked,
-        hd_driver::OptLevel::Dev,
-    );
-    let module = Module::new(&engine, &wasm).expect("compile hdp2");
-    let mut store = Store::new(&engine, NativeCapture::default());
-    let instance = capturing(&engine)
-        .instantiate(&mut store, &module)
-        .expect("native instantiate");
-    let poll = instance
-        .get_typed_func::<i32, i32>(&mut store, "hd.poll")
-        .expect("hd.poll");
-    for _ in 0..3 {
-        let err = poll.call(&mut store, 0).expect_err("the stack ends");
-        assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::StackOverflow));
-        // The frames are those of the stack that was full, which the reading of the
-        // fault did not write over.
-        let trace = err.downcast_ref::<hd_engine::WasmBacktrace>();
-        let frames = trace.expect("a trace").frames();
-        assert!(frames.len() > 2, "{} frames", frames.len());
-        let func = frames[1].func_index();
-        assert!(frames[1..4].iter().all(|frame| frame.func_index() == func));
-    }
 }

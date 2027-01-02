@@ -1,0 +1,13 @@
+use pkg.counts.add
+
+type Four[T] = List[List[List[List[T]]]]
+
+fn deep(rows: &Four[Four[Four[i64]]]) -> usize:
+    rows.len()
+
+pub fn main() -> void $ Console:
+    println("${deep(&[])}")
+    let mut words: Map[string, i64] = {}
+    for word in "a b a".split(" "):
+        add(&mut words, word)
+    println("${words.len()}")

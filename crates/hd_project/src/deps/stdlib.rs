@@ -206,10 +206,6 @@ impl SourceSet for StdSources {
         let skim = &self.0.files[index].skim_bytes;
         (kind_of(skim) == Kind::Source).then(|| &self.0.manifest[skim.clone()])
     }
-
-    fn detach(&self) -> Option<Arc<dyn SourceSet + Send>> {
-        Some(Arc::new(self.clone()))
-    }
 }
 
 #[cfg(test)]

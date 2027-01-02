@@ -1,0 +1,33 @@
+# test: a collection that looks at a live ring of boxes lets go of no thread handle that the ring holds
+# Spec std/thread: std-thread.join. Spec lang/10: module.rt.drop.trace.
+# expect-stdout: 7
+use std.thread.{Handle, Scope, scope}
+
+struct Node:
+    next: (*mut Node)? = .None
+    handle: Handle[List[i32]]?
+
+struct Link:
+    next: (*mut Link)? = .None
+
+# Enough dropped rings that the collector runs.
+fn rings(rounds: i32) -> void:
+    for _ in 0..rounds:
+        knot := box(Link {})
+        other := box(Link { next: .Some(knot) })
+        knot.next = .Some(other)
+
+pub fn main() -> void $ Console:
+    total := scope(fn(s: &mut Scope) -> i32:
+        a := box(Node { handle: .Some(s.spawn(fn() -> List[i32]: [3, 4])) })
+        b := box(Node { next: .Some(a), handle: .None })
+        a.next = .Some(b)
+        for _ in 0..3:
+            # A release that leaves a count makes a candidate.
+            let mut held: List[*mut Node] = [a, b]
+            held.clear()
+            rings(20000)
+        a.next = .None
+        a.handle.take().unwrap().join().into_iter().sum()
+    )
+    println(total)

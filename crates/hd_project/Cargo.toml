@@ -6,11 +6,10 @@ license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "Source discovery, modules, the package graph, the packages that `hd` loaded, and std on disk (hd compiler internals, no stable API; install `hd-lang`)"
+description = "The source sets that a build reads, and std on disk or in a bundle (hd compiler internals, no stable API; install `hd-lang`)"
 
 [dependencies]
 hd_base = { workspace = true }
-serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 hd_testkit = { path = "../hd_testkit" }

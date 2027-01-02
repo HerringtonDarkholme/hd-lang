@@ -1,0 +1,901 @@
+## The driver's answers to the program `hd` (#3384): a job is a request of
+## [`pkg.driver.request`], behind what the host adds to it, and runs in
+## `driver_stage.hd` on the host of every stage. Modules stay in the host, which
+## an answer names by their blobs, so no Wasm passes through `hd.wasm`.
+##
+## An answer is 0 and the reports of a run that gives nothing else
+## ([`failure`]), or 1 and what its kind of job gives:
+##
+## | job | answer |
+## | --- | --- |
+## | `CMD_CHECK_ROLE` | what a check of `hd check`, `hd lint` or `hd doc` found |
+## | `CMD_BUILD_MODULE` | the module of a program, and the lines of its panics |
+## | `CMD_CHECK_PKG` | the reports of a package, and its C tables |
+## | `CMD_HOST_OWNERS` | the host traits that the packages declare |
+## | `CMD_TEST_PROGRAM` | a test program, its modules and its cases |
+## | `CMD_IDE_ANALYZE` | what the front stage says about a name |
+## | `CMD_REPL_BUILD` | the module of a REPL's input, and what it leaves |
+## | `CMD_FILE_FLAGS` | what each file of a package holds |
+## | `CMD_TEST_PROGRAMS` | the test programs that a package's files are |
+## | `CMD_RUN` | all that the run made, for the compiler's own tests |
+##
+## Cost: a step for each module of the run; a run without a report settles
+## nothing, and the rows of a module are read when a line of it is wanted.
+use pkg.diag.frames.placed_wasm
+use pkg.diag.record.{Report, read_reports, write_reports}
+use pkg.diag.rows.write_rows
+use pkg.driver.counts.counts
+use pkg.driver.done.{
+    Done,
+    PlannedCase,
+    bug,
+    found_rows,
+    goal_words,
+    put_opt_str,
+    put_strs,
+    read_opt_str,
+    rechunk,
+    reports,
+    settle,
+    test_plan,
+}
+use pkg.driver.host.DriverHost
+use pkg.driver.request.{
+    CMD_BUILD_MODULE,
+    CMD_CHECK_PKG,
+    CMD_CHECK_ROLE,
+    CMD_FILE_FLAGS,
+    CMD_HOST_OWNERS,
+    CMD_IDE_ANALYZE,
+    CMD_REPL_BUILD,
+    CMD_RUN,
+    CMD_TEST_PROGRAM,
+    CMD_TEST_PROGRAMS,
+    F_APPEND_STD,
+    F_CHECKED,
+    F_COMPUTE_CLASSES,
+    F_C_TABLES,
+    F_EMBED_POSITIONS,
+    F_HAS_GRANTS,
+    F_HAS_QUERY,
+    F_LINTS,
+    F_MAP_INSTRUCTIONS,
+    F_METADATA_ONLY,
+    F_NATIVE_TARGET,
+    F_OPTIMIZED,
+    F_RELEASE_PROFILE,
+    F_REPORT,
+    F_STD_AS_ROOT,
+    F_TRACE_ON,
+    F_VERIFY_OWN,
+    Probe,
+    REQ_GOAL_FIXTURE,
+    REQ_GOAL_PROGRAM,
+    REQ_GOAL_REPL_INPUT,
+    REQ_GOAL_SCENARIO,
+    REQ_GOAL_TESTS,
+    fallback_set_id,
+    pipeline_key,
+}
+use pkg.driver.run.{DriverReq, SetInfo, Toolchains, run_request}
+use pkg.front.done.{CHECK_FRAMES, FrontDone, FrontWant, read_front_done}
+use pkg.hash.xxh3.Hash128
+use pkg.host.Compiler
+use pkg.modules.job.{FLAGS, TESTS, of_modules}
+use pkg.modules.listing.read_packages
+use pkg.modules.paths.package_ident
+use pkg.modules.skims.skim_key
+use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.collections.Set
+
+struct ParsedCmd:
+    mode: u8
+    req: DriverReq
+    source_dir: string
+    want_texts: bool
+    want_links: bool
+    test_file: string?
+    docs: List[string]
+    # The packages alone, as [`pkg.modules.listing`] reads them.
+    packages: List[u8]
+    embed_positions: bool
+    compute_classes: bool
+    label: string
+
+## The answer to a job of `driver_stage.hd` (`CMD`); empty after an abort, which
+## the host reports.
+pub fn run_cmd(compiler: *mut dyn Compiler, job: List[u8]) -> List[u8]:
+    host := DriverHost { compiler }
+    let .Some(cmd) = read_cmd(&host, job) else:
+        host.abort("UnitGraph", "the request to the driver does not read")
+        return []
+    if cmd.mode == CMD_FILE_FLAGS || cmd.mode == CMD_TEST_PROGRAMS:
+        return of_files(&host, &cmd)
+    traced := (cmd.req.flags & F_TRACE_ON) != 0
+    package_task := traced && (cmd.req.flags & F_METADATA_ONLY) == 0
+    if package_task:
+        host.task_begin("PackageResult", "PackageResult")
+    want := front_want_for(&cmd)
+    ran := run_request(compiler, &cmd.req, want=want)
+    if traced:
+        host.span_begin("records")
+        host.span_end()
+    if package_task:
+        _ := host.task_end()
+    let .Some(mut done) = ran else:
+        return []
+    if traced:
+        emit_trace_counters(&host, &done)
+    if cmd.mode == CMD_RUN:
+        if cmd.req.flags & F_REPORT != 0:
+            add_places(&host, &cmd, &mut done, sites=.Some(cmd.label))
+        if cmd.embed_positions:
+            add_places(&host, &cmd, &mut done, sites=.None)
+        return finish_run(&host, &done)
+    let .Some(front) = done.take_front(&host, want) else:
+        return []
+    answer(&host, &cmd, &front, &done).unwrap_or([])
+
+# What the run `done` gives for the kind of job that `cmd` is.
+fn answer(host: &DriverHost, cmd: &ParsedCmd, front: &FrontDone, done: &Done) -> List[u8]?:
+    if cmd.mode == CMD_IDE_ANALYZE:
+        return .Some(finish_ide(front))
+    let mut found = reports(host, front, done.stop.as_ref())
+    if !front.ungranted_bytes.is_empty():
+        found.extend(read_reports(&mut reader(front.ungranted_bytes.clone())))
+    builds := cmd.mode == CMD_BUILD_MODULE || cmd.mode == CMD_REPL_BUILD
+    if builds && found.is_empty() && done.wasm_blobs.is_empty():
+        found.extend(settle(host, front, &[bug("link", "it gives no module")])._1)
+    failed := found.iter().any(fn(r): r.is_error())
+    match cmd.mode:
+        mode if mode == CMD_CHECK_ROLE => .Some(finish_check_role(host, cmd, front, &found, failed))
+        mode if mode == CMD_TEST_PROGRAM =>
+            finish_test_program(host, cmd, front, done, &found, failed)
+        _ if failed =>
+            done.free(host, &[])
+            .Some(failure(&found))
+        mode if mode == CMD_BUILD_MODULE =>
+            .Some(finish_build_module(host, cmd, front, done, &found))
+        mode if mode == CMD_CHECK_PKG =>
+            let mut w = answered(&found)
+            put_c_tables(&mut w, cmd, front)
+            .Some(w.bytes)
+        mode if mode == CMD_HOST_OWNERS =>
+            let mut w = answered(&found)
+            w.blob(&front.host_owners)
+            .Some(w.bytes)
+        mode if mode == CMD_REPL_BUILD => .Some(finish_repl_build(host, done, &found))
+        mode =>
+            host.abort("UnitGraph", "the driver has no job $mode")
+            .None
+
+## The answer of a run that gives reports and nothing else, as
+## `failure` of `crates/hd_command/src/asked.rs` also writes it.
+pub fn failure(reports: &List[Report]) -> List[u8]:
+    let mut w = writer()
+    w.u8(0)
+    write_reports(&mut w, reports)
+    w.bytes
+
+# An answer that starts with its reports.
+fn answered(reports: &List[Report]) -> Writer:
+    let mut w = writer()
+    w.u8(1)
+    write_reports(&mut w, reports)
+    w
+
+fn put_c_tables(w: &mut Writer, cmd: &ParsedCmd, front: &FrontDone) -> void:
+    wanted := cmd.req.flags & F_C_TABLES != 0
+    w.u8(if wanted: 1 else: 0)
+    if wanted:
+        w.blob(&front.host_owners)
+
+# The jobs about the files of one package, which build nothing
+# ([`pkg.modules.job`]). Cost: a read of the record of its skims, and of each
+# file that the record does not have.
+fn of_files(host: &DriverHost, cmd: &ParsedCmd) -> List[u8]:
+    compiler := host.compiler
+    let mut w = writer()
+    w.u8(if cmd.mode == CMD_TEST_PROGRAMS: TESTS else: FLAGS)
+    w.raw(&cmd.packages)
+    if cmd.mode == CMD_TEST_PROGRAMS:
+        put_opt_str(&mut w, cmd.test_file)
+        put_strs(&mut w, &cmd.docs)
+        w.u8(if cmd.test_file.is_none(): 1 else: 0)
+    let (packages, _) = read_packages(&mut reader(cmd.packages.clone()))
+    files := [for package in &packages => package.files.clone()].into_iter().next().unwrap_or([])
+    set := cmd.req.sets.first().and_then(fn(set): set.id)
+    toolchain := cmd.req.toolchains.front
+    let (found, records) = of_modules(w.bytes, fn(request):
+        host := DriverHost { compiler }
+        let (what, of) = request.split_once(" ").unwrap_or((request, ""))
+        if what == "text":
+            at := of.parse::[usize]().unwrap_or(files.len())
+            return files.get(at).map_or([], fn(path): host.src_read_path(0, path))
+        let (_, slot) = of.split_once(" ").unwrap_or((of, ""))
+        set.and_then(fn(id): host.cache_get_place_inline(skim_key(toolchain, id, slot)))
+            .unwrap_or([])
+    )
+    for id in set:
+        for (slot, bytes) in &records:
+            host.cache_put_place_inline(skim_key(toolchain, id, slot), bytes)
+    [1, found...]
+
+fn front_want_for(cmd: &ParsedCmd) -> FrontWant:
+    if cmd.mode == CMD_IDE_ANALYZE:
+        return FrontWant { modules: true, editor: true }
+    if cmd.mode == CMD_CHECK_ROLE:
+        return FrontWant {
+            diags: true,
+            lints: cmd.req.flags & F_LINTS != 0,
+            modules: true,
+            uses: cmd.req.check_roots.is_some(),
+            shown_roots: true,
+            ungranted: true,
+            doc_exports: cmd.want_links,
+            modules_checked: true,
+        }
+    if cmd.mode == CMD_BUILD_MODULE:
+        need_pos := cmd.embed_positions
+        return FrontWant {
+            diags: true,
+            modules: true,
+            positions: need_pos,
+            shown_roots: true,
+            check_frames: need_pos,
+            ungranted: true,
+            host_owners: cmd.req.flags & F_C_TABLES != 0,
+        }
+    if cmd.mode == CMD_CHECK_PKG:
+        return FrontWant {
+            diags: true,
+            modules: true,
+            shown_roots: true,
+            ungranted: true,
+            host_owners: cmd.req.flags & F_C_TABLES != 0,
+        }
+    if cmd.mode == CMD_HOST_OWNERS:
+        return FrontWant { diags: true, modules: true, shown_roots: true, host_owners: true }
+    if cmd.mode == CMD_TEST_PROGRAM:
+        need_pos := cmd.embed_positions || cmd.compute_classes
+        return FrontWant {
+            diags: true,
+            modules: true,
+            uses: cmd.test_file.is_none(),
+            positions: need_pos,
+            shown_roots: true,
+            check_frames: need_pos,
+            ungranted: true,
+            case_needs: true,
+            test_plan: true,
+        }
+    # CMD_REPL_BUILD
+    FrontWant { diags: true, modules: true, shown_roots: true }
+
+# ---- Mode finishers ----
+
+# Gives each module of a run the lines of its panics, or with `sites` those of the
+# counts that it reports.
+fn add_places(host: &DriverHost, cmd: &ParsedCmd, done: &mut Done, sites: string?) -> void:
+    want := FrontWant { modules: true, positions: true, check_frames: true }
+    let .Some(front) = read_front_done(host.blob_read(done.front_blob), want) else:
+        return
+    rows := rows_of(cmd, &front)
+    for blob in &mut done.wasm_blobs:
+        let (section, _) = place(
+            host,
+            cmd,
+            rows,
+            &[],
+            *blob,
+            lines=true,
+            origins=false,
+            sites=sites,
+        )
+        if !section.is_empty():
+            let mut wasm = host.blob_read(*blob)
+            wasm.extend(section)
+            *blob = host.blob_put(&wasm)
+
+# All of a run, which keeps its blobs: what it found as its reports and as the
+# rows of them in the same order, the files that a row is in, by their places among
+# the modules, and the run itself ([`Done.write`]).
+fn finish_run(host: &DriverHost, done: &Done) -> List[u8]:
+    want := FrontWant { diags: true, modules: true, shown_roots: true }
+    let .Some(front) = read_front_done(host.blob_read(done.front_blob), want) else:
+        host.abort("UnitGraph", "the front coordinator's result does not read")
+        return []
+    rows := found_rows(&front, done.stop.as_ref())
+    let (order, found) = settle(host, &front, &rows)
+    let mut w = answered(&found)
+    write_rows(&[for k in &order => rows[*k].clone()], &mut w)
+    # The edits of a fix are of the file of its row.
+    let mut named: Set[usize] = Set::new()
+    for row in &rows:
+        named.insert(row.span.file)
+    files := [for file in 0..front.modules.len() if named.contains(&file) => file]
+    w.len(files.len())
+    for file in files:
+        w.u32(u32(file))
+        w.blob(&host.src_read_mod(file))
+    w.raw(&done.write())
+    w.bytes
+
+fn finish_ide(front: &FrontDone) -> List[u8]:
+    let mut w = writer()
+    w.u8(1)
+    w.blob(front.editor.as_ref().unwrap_or(&[]))
+    w.len(front.modules.len())
+    for m in &front.modules:
+        w.str(m.path)
+        w.str(m.shown)
+    w.bytes
+
+fn finish_check_role(
+    host: &DriverHost,
+    cmd: &ParsedCmd,
+    front: &FrontDone,
+    reports: &List[Report],
+    failed: bool,
+) -> List[u8]:
+    let mut w = answered(reports)
+    put_strs(&mut w, &front.modules_checked)
+    w.len(front.modules.len())
+    for m in &front.modules:
+        w.str(m.shown)
+    if cmd.req.check_roots.is_some():
+        w.len(front.modules.len())
+        for m in &front.modules:
+            w.len(m.uses.len())
+            for u in &m.uses:
+                w.u32(*u)
+    else:
+        w.len(0)
+    # Lint findings: settled order + spans + settled reports (only when !failed).
+    if !failed && !front.lints.is_empty():
+        let (order, lint_reports) = settle(host, front, &front.lints)
+        w.len(order.len())
+        for idx in &order:
+            span := &front.lints[*idx].span
+            w.u32(u32(span.file))
+            w.u32(span.lo)
+            w.u32(span.hi)
+        write_reports(&mut w, &lint_reports)
+    else:
+        w.len(0)
+        write_reports(&mut w, &[])
+    # Own files mentioning `lint-allow:` (read lazily via `OP_SRC_READ`).
+    if cmd.want_texts && !failed:
+        let mut texts: List[(u32, List[u8])] = []
+        for (m, info) in front.modules.iter().enumerate():
+            if info.package != 0:
+                continue
+            raw := host.src_read_mod(m)
+            if string::from_utf8_lossy(raw.clone()).contains("lint-allow:"):
+                texts.push((u32(m), raw))
+        w.len(texts.len())
+        for (at, raw) in &texts:
+            w.u32(at)
+            w.blob(raw)
+    else:
+        w.len(0)
+    links := cmd.want_links && !failed
+    w.u8(if links: 1 else: 0)
+    if links:
+        write_exported(host, front, &mut w)
+    w.bytes
+
+fn write_exported(host: &DriverHost, front: &FrontDone, w: &mut Writer) -> void:
+    put_strs(w, &front.doc_pages)
+    w.len(front.doc_scopes.len())
+    for (module, names) in &front.doc_scopes:
+        w.str(module)
+        w.raw(names)
+    let mut ifaces: List[(string, u32)] = []
+    for (u, iface) in front.ifaces.iter().enumerate():
+        for ih in iface.as_ref():
+            if u < front.units.len():
+                ifaces.push((front.units[u]._0, ih.blobs.get(0).unwrap_or(0)))
+    w.len(ifaces.len())
+    let mut r = reader(host.blob_get_batch(&[for (_, bid) in &ifaces if bid != 0 => bid]))
+    for (unit, bid) in &ifaces:
+        w.str(unit)
+        w.blob(&(if bid != 0: r.blob() else: []))
+
+# The blob of the section of a module's lines, which only the host adds to it.
+fn finish_build_module(
+    host: &DriverHost,
+    cmd: &ParsedCmd,
+    front: &FrontDone,
+    done: &Done,
+    reports: &List[Report],
+) -> List[u8]:
+    wasm := done.wasm_blobs[0]
+    let mut lines: u32 = 0
+    if cmd.embed_positions:
+        traced := (cmd.req.flags & F_TRACE_ON) != 0
+        if traced:
+            host.span_begin("positions section")
+        let (section, _) = place(
+            host,
+            cmd,
+            rows_of(cmd, front),
+            &[],
+            wasm,
+            lines=true,
+            origins=false,
+        )
+        lines = host.blob_put(&section)
+        if traced:
+            host.span_end()
+    let mut names: List[(u32, string)] = []
+    if done.origins_blob != 0 && (cmd.req.flags & F_MAP_INSTRUCTIONS != 0):
+        names = origin_names(host.blob_read(done.origins_blob))
+    done.free(host, &[wasm])
+    let mut w = writer()
+    w.u8(1)
+    w.u32(wasm)
+    w.u32(lines)
+    w.len(names.len())
+    for (index, name) in &names:
+        w.u32(index)
+        w.str(name)
+    put_c_tables(&mut w, cmd, front)
+    write_reports(&mut w, reports)
+    w.bytes
+
+fn finish_test_program(
+    host: &DriverHost,
+    cmd: &ParsedCmd,
+    front: &FrontDone,
+    done: &Done,
+    reports: &List[Report],
+    failed: bool,
+) -> List[u8]?:
+    planned := test_plan(&front.test_plan_blob, &front.modules)
+    if planned.is_none():
+        host.abort("UnitGraph", "the plan of the test cases does not read")
+    let mut plan = planned?
+    if !done.chunk_cases.is_empty():
+        plan = rechunk(&plan, &done.chunk_cases)
+
+    wasms := if failed || done.wasm_blobs.is_empty(): [0u32] else: done.wasm_blobs.clone()
+    done.free(host, &wasms)
+
+    origins := cmd.compute_classes && plan.iter().any(fn(c): c.kind.starts_with("it_prop"))
+    bodies := if origins || cmd.embed_positions: [for c in &plan => (c.body(), c.name)] else: []
+
+    placed := origins || cmd.embed_positions
+    rows := if placed: rows_of(cmd, front) else: box({})
+
+    # What `push_built` of `crates/hd_command/src/test_cmd.rs` keeps.
+    let mut w = writer()
+    w.u8(1)
+    w.len(wasms.len())
+    for wasm in &wasms:
+        w.u32(*wasm)
+        if *wasm == 0 || !placed:
+            w.u32(0)
+            w.str("")
+            continue
+        let (section, classes) = place(
+            host,
+            cmd,
+            rows,
+            &bodies,
+            *wasm,
+            lines=cmd.embed_positions,
+            origins=origins,
+        )
+        w.u32(if cmd.embed_positions: host.blob_put(&section) else: 0)
+        w.str(classes)
+    put_compiled(&mut w, cmd, front, &plan, reports)
+    .Some(w.bytes)
+
+# What `read_compiled_push` of [`pkg.command.test_jobs`] reads.
+fn put_compiled(
+    w: &mut Writer,
+    cmd: &ParsedCmd,
+    front: &FrontDone,
+    plan: &List[PlannedCase],
+    reports: &List[Report],
+) -> void:
+    write_reports(w, reports)
+    w.hash(cmd.req.toolchains.program)
+    w.hash(
+        pipeline_key(
+            cmd.req.flags & F_NATIVE_TARGET != 0,
+            cmd.req.flags & F_OPTIMIZED != 0,
+            false,
+            false,
+            cmd.req.flags & F_VERIFY_OWN != 0,
+        ),
+    )
+    w.len(front.modules.len())
+    for m in &front.modules:
+        w.str(m.shown)
+        w.hash(m.source)
+    if cmd.test_file.is_none():
+        w.len(front.modules.len())
+        for m in &front.modules:
+            w.len(m.uses.len())
+            for u in &m.uses:
+                w.u32(*u)
+    else:
+        w.len(0)
+    w.len(plan.len())
+    for c in plan:
+        w.u32(c.program)
+        for text in [c.file, c.name, c.kind]:
+            w.str(text)
+        w.u32(c.line)
+        put_opt_str(w, c.ignore)
+        put_opt_str(w, c.expect_panic)
+        w.u8(if c.run.is_some(): 1 else: 0)
+        for (test, init) in c.run:
+            w.u32(test)
+            w.u32(init)
+    w.len(front.case_needs.len())
+    for (m, names) in &front.case_needs:
+        w.str(front.modules.get(usize(m)).map_or("", fn(info): info.shown))
+        put_strs(w, names)
+
+fn finish_repl_build(host: &DriverHost, done: &Done, reports: &List[Report]) -> List[u8]:
+    wasm := done.wasm_blobs[0]
+    done.free(host, &[wasm, done.delta_blob])
+    let mut w = writer()
+    w.u8(1)
+    w.u32(wasm)
+    w.u32(done.delta_blob)
+    write_reports(&mut w, reports)
+    w.bytes
+
+# ---- Request decoding ----
+
+fn read_cmd(host: &DriverHost, job: List[u8]) -> ParsedCmd?:
+    let mut r = reader(job)
+    std_pkg_blob := r.u32()
+    std_has_id := r.u8() != 0
+    let std_id: Hash128? = if std_has_id: .Some(r.hash()) else: .None
+    delta_ids := [for _ in 0..r.count() => r.u32()]
+    force_positions := r.u8() != 0
+    host_workers := r.u32()
+    tc_front := r.hash()
+    tc_bodies := r.hash()
+    tc_program := r.hash()
+    std_hash := r.hash()
+
+    mode := r.u8()
+    package := r.str()
+    goal_kind := r.u8()
+    let mut entry = ""
+    let mut test_modules: List[string]? = .None
+    let mut test_filter: string? = .None
+    let mut test_link = true
+    let mut repl_input: u32 = 0
+    let mut repl_from: u32? = .None
+    let mut repl_failed: List[u32] = []
+    let mut repl_text: string? = .None
+    if goal_kind == REQ_GOAL_PROGRAM || goal_kind == REQ_GOAL_SCENARIO:
+        entry = r.str()
+    else if goal_kind == REQ_GOAL_TESTS:
+        if r.u8() != 0:
+            test_modules = .Some([for _ in 0..r.count() => r.str()])
+        test_filter = read_opt_str(&mut r)
+        test_link = r.u8() != 0
+    else if goal_kind == REQ_GOAL_REPL_INPUT:
+        repl_input = r.u32()
+        if r.u8() != 0:
+            repl_from = .Some(r.u32())
+        repl_failed = [for _ in 0..r.count() => r.u32()]
+        repl_text = read_opt_str(&mut r)
+    let mut flags = r.u32()
+    if force_positions:
+        flags |= F_EMBED_POSITIONS
+    raw_workers := r.u32()
+    max_workers := if raw_workers == 0: host_workers else: raw_workers
+    features_native := [r.u8() != 0, r.u8() != 0, r.u8() != 0]
+    features_bits := [for f in &features_native => if *f: 1u8 else: 0u8]
+
+    n_pkgs := r.count()
+    let mut pkg_idents: List[string] = List::with_capacity(n_pkgs + 1)
+    let mut sets: List[SetInfo] = List::with_capacity(n_pkgs + 1)
+    for _ in 0..n_pkgs:
+        pkg_idents.push(r.str())
+        let id: Hash128? = if r.u8() != 0: .Some(r.hash()) else: .None
+        fallback_id := r.hash()
+        fetched := r.u8() != 0
+        partial := r.u8() != 0
+        sets.push(SetInfo { id, fallback_id, fetched, partial })
+    pkgs_wire := r.blob()
+    hosts_wire := r.blob()
+
+    let check_roots: List[string]? = if r.u8() != 0:
+        .Some([for _ in 0..r.count() => r.str()])
+    else:
+        .None
+    let query: (u8, u32, string)? = if flags & F_HAS_QUERY != 0:
+        .Some((r.u8(), r.u32(), r.str()))
+    else:
+        .None
+    let test_chunks: (u64, u64)? = if r.u8() != 0: .Some((r.u64(), r.u64())) else: .None
+    let mut grants: List[List[string]] = []
+    if flags & F_HAS_GRANTS != 0:
+        for _ in 0..2:
+            grants.push([for _ in 0..r.count() => r.str()])
+    source_dir := r.str()
+    want_texts := r.u8() != 0
+    want_links := r.u8() != 0
+    test_file := read_opt_str(&mut r)
+    docs := [for _ in 0..r.count() => r.str()]
+    std_host := r.blob()
+    probe := if r.u8() != 0: read_probe(&mut r) else: Probe {}
+    if !r.ok() || !r.at_end():
+        return .None
+
+    let mut listed = writer()
+    listed.len(n_pkgs)
+    listed.raw(&pkgs_wire)
+
+    # Splice `std` from `BlobArena` when requested (`F_STD_AS_ROOT` / `F_APPEND_STD`).
+    let mut open_w = writer()
+    if flags & F_STD_AS_ROOT != 0:
+        std_wire := host.blob_read(std_pkg_blob)
+        open_w.u32(1)
+        open_w.raw(&std_wire)
+        open_w.raw(&std_host)
+        pkg_idents = ["std"]
+        sets = [SetInfo { id: std_id, fallback_id: fallback_set_id("std") }]
+    else if flags & F_APPEND_STD != 0:
+        std_wire := host.blob_read(std_pkg_blob)
+        open_w.len(n_pkgs + 1)
+        open_w.raw(&pkgs_wire)
+        open_w.raw(&std_wire)
+        open_w.raw(&hosts_wire)
+        open_w.u8(0)
+        pkg_idents.push("std")
+        sets.push(SetInfo { id: std_id, fallback_id: fallback_set_id("std") })
+    else:
+        open_w.raw(&listed.bytes)
+        open_w.raw(&hosts_wire)
+
+    fixture := goal_kind == REQ_GOAL_FIXTURE
+    goal_debug := goal_words(
+        goal_kind,
+        entry=entry,
+        modules=if fixture: .Some(&probe.fixture_modules) else: test_modules.as_ref(),
+        filter=test_filter,
+        link=test_link,
+        input=repl_input,
+        hold=probe.hold,
+    )?
+    profile_name := if flags & F_RELEASE_PROFILE != 0: "Release" else: "Checked"
+    chunks_name := match test_chunks:
+        .Some((page, relink)) => "Some(ChunkPrice { page: $page, relink: $relink })"
+        .None => "None"
+    checked := flags & F_CHECKED != 0
+    about_goal_desc := "$goal_debug $profile_name $chunks_name $checked ${flags & F_REPORT != 0}"
+    pkg_name := if flags & F_STD_AS_ROOT != 0: "std" else: package
+
+    embed_positions := (flags & F_EMBED_POSITIONS) != 0
+    compute_classes := (flags & F_COMPUTE_CLASSES) != 0
+    req := DriverReq {
+        toolchains: Toolchains { front: tc_front, bodies: tc_bodies, program: tc_program },
+        std_hash,
+        package: pkg_name,
+        package_ident: package_ident(pkg_name),
+        pkg_idents,
+        goal_kind,
+        goal_debug,
+        about_goal_desc,
+        entry,
+        test_modules,
+        test_filter,
+        test_link,
+        scenario_hold: probe.hold,
+        fixture_modules: probe.fixture_modules,
+        repl_input,
+        repl_from,
+        repl_failed,
+        repl_text,
+        flags: flags & ~(F_EMBED_POSITIONS | F_COMPUTE_CLASSES | F_APPEND_STD | F_STD_AS_ROOT),
+        forget_reads: probe.forget_reads,
+        relinks: probe.relinks,
+        max_workers,
+        order: if probe.order_seed.is_some(): 2 else: 1,
+        order_seed: probe.order_seed.unwrap_or(0),
+        features_native,
+        features_bits,
+        open_packages_wire: open_w.bytes,
+        sets,
+        profile: probe.profile,
+        body_fuel: probe.body_fuel,
+        check_roots,
+        query,
+        render_tir: probe.render_tir,
+        test_chunks,
+        grants,
+        session_deltas: delta_ids,
+    }
+    .Some(
+        ParsedCmd {
+            mode,
+            req,
+            source_dir,
+            want_texts,
+            want_links,
+            test_file,
+            docs,
+            packages: listed.bytes,
+            embed_positions,
+            compute_classes,
+            label: probe.label,
+        },
+    )
+
+# As `put_probe` of [`pkg.driver.request`] writes it.
+fn read_probe(r: &mut Reader) -> Probe:
+    Probe {
+        profile: optional(r, fn(r): [for _ in 0..r.count() => r.str()]),
+        body_fuel: optional(r, fn(r): r.u64()),
+        order_seed: optional(r, fn(r): r.u64()),
+        fixture_modules: [for _ in 0..r.count() => r.str()],
+        hold: optional(r, fn(r): (r.str(), r.u8() != 0)),
+        render_tir: [for _ in 0..r.count() => r.str()],
+        forget_reads: u16(r.u32() & 0xFFFF),
+        label: r.str(),
+        relinks: r.u8() != 0,
+    }
+
+fn optional[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> T?:
+    if r.u8() == 0: .None else: .Some(read(r))
+
+## Emits the `"made"` trace events when `HD_TRACE` is active (zero work when untraced).
+fn emit_trace_counters(host: &DriverHost, done: &Done) -> void:
+    made := counts(done)
+    for (what, names) in [
+        ("unit", &made.units_emitted),
+        ("body", &made.bodies_owned),
+        ("instance", &made.instances_owned),
+        ("inlined", &made.bodies_inlined),
+        ("decoded", &made.inlined_decoded),
+        ("read", &made.owned_decoded),
+    ]:
+        for name in names:
+            host.trace_event(2, "made $what $name")
+    for (what, n) in [
+        ("units_reused", made.units_reused),
+        ("linked_functions", made.linked_functions),
+        ("link_bodies", made.link_bodies),
+        ("shims_emitted", made.shims_emitted),
+        ("bodies_decoded", u32(made.tir_decoded.len())),
+        ("tir_decoded", u32(made.tir_decoded.len())),
+        ("uncached_owned", made.uncached_owned),
+        ("batched_inlines", made.batched_inlines),
+        ("owned_serial_probes", made.owned_serial_probes),
+        ("collected_bodies", made.collected_bodies),
+        ("collected_again", made.collected_again),
+        ("decl_rows", made.decl_rows),
+    ]:
+        host.trace_event(2, "count $what $n")
+
+# The module in `blob` without its code and its data, the most of it.
+#
+# Cost: two requests for each section, and a copy of the custom ones.
+fn tables_of(host: &DriverHost, blob: u32) -> List[u8]:
+    let mut out = host.blob_read_slice(blob, 0, 8)
+    end := usize(host.blob_len(blob))
+    let mut at: usize = 8
+    while at < end:
+        # An id and a size of up to five bytes.
+        let mut head = reader(host.blob_read_slice(blob, at, if end - at < 6: end - at else: 6))
+        id := head.u8()
+        size := usize(head.small())
+        next := at + head.pos() + size
+        if id == 0:
+            out.extend(host.blob_read_slice(blob, at, next - at))
+        at = next
+    out
+
+# What a panic's line is made from, for each module by its path: its name, its
+# file, the blob of its frames and where its lines start.
+type Rows = Map[string, (string, string, u32, List[u8])]
+
+fn rows_of(cmd: &ParsedCmd, front: &FrontDone) -> *Rows:
+    let mut rows: Rows = {}
+    for (m, info) in front.modules.iter().enumerate():
+        if info.code_lines.is_empty() || rows.contains_key(&info.path):
+            continue
+        frames := match front.checks.get(m):
+            .Some(.Some(check)) => check.blobs.get(CHECK_FRAMES).unwrap_or(0)
+            _ => 0u32
+        if frames != 0:
+            file := display_file(cmd.source_dir, info.shown)
+            rows[info.path] = (info.printed, file, frames, info.code_lines.clone())
+    box(rows)
+
+# The lines of the panics of the module in the blob `wasm`, and the class of each of its
+# functions, as [`placed_wasm`] has them. `cases` has the path of the body and
+# the name of each test case.
+fn place(
+    host: &DriverHost,
+    cmd: &ParsedCmd,
+    rows: *Rows,
+    cases: &List[(string, string)],
+    wasm: u32,
+    lines: bool,
+    origins: bool,
+    sites: string? = .None,
+) -> (List[u8], string):
+    compiler := host.compiler
+    release := cmd.req.flags & F_RELEASE_PROFILE != 0
+    module := tables_of(host, wasm)
+    placed_wasm(module, release, cases, lines=lines, origins=origins, count_sites=sites, ask=fn(
+        request,
+    ):
+        asked := string::from_utf8_lossy(request.clone())
+        let .Some(path) = asked.strip_prefix("module ") else:
+            return []
+        let .Some((printed, file, frames, code_lines)) = rows.get(&path) else:
+            return []
+        let mut w = writer()
+        w.str(printed)
+        w.str(file)
+        w.blob(&DriverHost { compiler }.blob_read(frames))
+        w.raw(code_lines)
+        w.bytes
+    )
+
+fn display_file(source_dir: string, file: string) -> string:
+    if source_dir != "src":
+        for rest in file.strip_prefix("src/"):
+            return "$source_dir/$rest"
+    file
+
+# ---- Origins function-name extractor for `HD_WAT` ----
+
+fn origin_names(bytes: List[u8]) -> List[(u32, string)]:
+    let mut r = reader(bytes)
+    let mut out: List[(u32, string)] = []
+    for _ in 0..r.count():
+        idx := r.u32()
+        name := r.str()
+        if r.u8() == 1:
+            _ := r.str()
+        for _ in 0..r.count():
+            _ := r.str()
+        for _ in 0..r.count():
+            if r.u8() == 1:
+                _ := r.u32()
+        for _ in 0..r.count():
+            _ := r.u32()
+            if r.u8() == 1:
+                _ := r.u32()
+            _ := r.u8()
+            _ := r.str()
+            if r.u8() == 8:
+                _ := r.str()
+        for _ in 0..r.count():
+            _ := r.u32()
+            if r.u8() == 1:
+                _ := r.u32()
+        for _ in 0..r.count():
+            if r.u8() == 1:
+                _ := r.str()
+        for _ in 0..r.count():
+            _ := r.u32()
+            tag := r.u8()
+            if tag == 0:
+                r.skip_blob()
+            else if tag == 1:
+                _ := r.str()
+            else if tag == 2:
+                for _ in 0..r.count():
+                    _ := r.u32()
+        for _ in 0..r.count():
+            _ := r.u32()
+            _ := r.str()
+        if !r.ok():
+            return []
+        out.push((idx, name))
+    out

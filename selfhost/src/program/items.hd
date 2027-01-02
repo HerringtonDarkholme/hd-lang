@@ -39,21 +39,22 @@ use pkg.program.facts.{
     WALKS,
     no_intrinsic,
 }
-use pkg.program.intrinsics.lowering
+use pkg.program.intrinsics.{c_addresses, lowering}
 use pkg.program.reads.Reads
 use pkg.program.red_green.{R_BODY, row}
 use pkg.resolve.item.{
     ALLOC_FREE,
     ALLOC_FRESH,
     COLD,
-    INLINE_NEVER,
     CallAttrs,
     DERIVATION,
     DERIVED,
     FnSig,
     Generic,
+    INLINE_NEVER,
     Item,
     TypeAttrs,
+    c_function,
     is_template,
 }
 use pkg.types.intern.{HIDDEN, NONE, Paths}
@@ -351,6 +352,11 @@ pub fn item_facts(
                     key := paths.symbols.resolve(name)
                     out.intrinsic = .Some(key)
                     out.lowering = lowering(key)
+                    if c_function(key).is_some():
+                        match item.sig():
+                            .Some(sig) =>
+                                out.lowering = .Raw(c_addresses(&[for p in &sig.params => p._1]))
+                            .None => pass
                 .None => pass
             if call.builtin.is_some() && raw.flags & BODY == 0:
                 out.builtin = call.builtin

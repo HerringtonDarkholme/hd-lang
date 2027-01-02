@@ -20,7 +20,7 @@ them), and there is no document outline and there are no code actions.
 | --- | --- |
 | `selfhost/src/ide` | the answers: what a name refers to, where else it is named, what may be written at a place. It runs in the front stage, with the checked modules at hand |
 | `selfhost/src/lsp` | the protocol, the documents, what an editor shows, and the REPL's rules. They run in the program `hd` |
-| `crates/hd_driver/src/ide.rs` | which modules a question is about, and the entries that keep each module's names |
+| `selfhost/src/driver` | which modules a question is about |
 | `selfhost/src/command/lsp.hd` | `hd lsp`: standard input and output, and which project holds a file |
 | `selfhost/src/command/repl.hd` | `hd` on a terminal and `hd --repl`: where lines come from, and the session (`session.hd`, `prompt.hd`) |
 | `crates/hd_command/src/asked.rs` | the run of the driver that answers a question, and the files that it read |

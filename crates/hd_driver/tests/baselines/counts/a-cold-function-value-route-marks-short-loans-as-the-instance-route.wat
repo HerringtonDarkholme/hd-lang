@@ -143,9 +143,9 @@
                 local.get $t2
                 i32.const 8
                 i32.add
-                i32.const 728 ;; &"key"
+                i32.const 768 ;; &"key"
                 i32.const 3
-                i32.const 731 ;; &"payload"
+                i32.const 771 ;; &"payload"
                 i32.const 7
                 call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]"
                 local.get $t2
@@ -231,7 +231,7 @@
                 local.get $values'1
                 call $retain_known
                 local.get $values'1
-                i32.const 728 ;; &"key"
+                i32.const 768 ;; &"key"
                 i32.const 3
                 i32.const 11
                 call_indirect $table0 (param i32 i32 i32) (result i32)
@@ -286,7 +286,7 @@
                 i32.store $heap offset=40
                 local.get $t9
                 local.get $values'2
-                i32.const 728 ;; &"key"
+                i32.const 768 ;; &"key"
                 i32.const 3
                 i32.const 0
                 local.get $t9
@@ -2046,6 +2046,6 @@
   )
   (func $viewed (result i32)
     ;; 26 |     let source: (fn!(*Map[string, string], string) -> usize, usize) = (lookup_viewed, 1)
-    i32.const 688 ;; &vtable[lookup_viewed#adapter]
+    i32.const 728 ;; &vtable[lookup_viewed#adapter]
   )
 )

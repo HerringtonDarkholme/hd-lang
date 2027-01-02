@@ -380,7 +380,11 @@ pub fn module_given(
         &items,
         &mut e,
         errors,
-        errors || rows.count > 0 || parts.use_errors(src.file),
+        # What another width of `usize` would change is of this one alone.
+        errors
+        || rows.count > 0
+        || parts.use_errors(src.file)
+        || m.u.r.world.by_width.contains_key(&m.path),
         found,
     )
     sections[0] = rows_bytes(rows)

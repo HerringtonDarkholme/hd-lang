@@ -60,7 +60,7 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
     (`# @build: dev | checked | release | release checked`), and each
     view then shows every build's output under a `== @build: ...`
     header. A dev-profile test compiler always verifies the ownership
-    passes' output, as `Packages::verify_own` asks;
+    passes' output, as `F_VERIFY_OWN` asks;
   - add `std` to `@build` to compile the case as a std test module that
     may import internal runtime code;
   - `# @helpers: enc std/hash/hash_integer` prints the named runtime

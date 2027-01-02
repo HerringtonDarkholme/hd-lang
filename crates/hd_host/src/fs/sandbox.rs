@@ -649,11 +649,10 @@ impl Place {
             Place::Under {
                 dir, rel, target, ..
             } => {
-                let opened = match rel.parent().filter(|p| !p.as_os_str().is_empty()) {
-                    Some(parent) => dir.open_dir(parent)?,
-                    None => dir.try_clone()?,
-                };
-                opened.into_std_file().sync_all()?;
+                // The handle only names its directory (`O_PATH`): a sync needs one
+                // that reads it.
+                let parent = rel.parent().filter(|p| !p.as_os_str().is_empty());
+                dir.open(parent.unwrap_or(Path::new(".")))?.sync_all()?;
                 Ok(Some(holder(target)))
             }
             Place::Unreachable(error) => Err(again(error)),

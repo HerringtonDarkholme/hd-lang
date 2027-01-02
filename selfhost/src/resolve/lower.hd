@@ -19,7 +19,7 @@ use pkg.resolve.assoc.{
     clash_message,
     resolve_bindings,
 }
-use pkg.resolve.const_eval.const_argument
+use pkg.resolve.const_eval.{Width, const_argument}
 use pkg.resolve.heads.{ALIAS, BINDING, ENUM, FN, IMPL, NEWTYPE, STRUCT, TRAIT}
 use pkg.resolve.hints.numeric_type_hint
 use pkg.resolve.item.{AliasUse, Generic, ResultPath, STATIC_LIFETIME}
@@ -595,10 +595,13 @@ pub fn const_arg(l: &mut Lower, argument: usize, want: u8?) -> u32:
                 return POISON
     l.const_declared = .None
     read := l.u.const_read(l.module)
-    bits := l.u.r.world.usize_bits
+    let mut width = Width { bits: l.u.r.world.usize_bits }
     names := l.names
     src := l.src
-    match const_argument(l, names, src, argument, want, bits, read):
+    value := const_argument(l, names, src, argument, want, &mut width, read)
+    if width.decides:
+        l.u.r.world.by_width[l.module] = true
+    match value:
         .Ok(.Value(v)) => l.names.pool.intern_ty(&.Const(v))
         .Ok(.Param(owner, index)) =>
             # A bare parameter keeps its own declared type.

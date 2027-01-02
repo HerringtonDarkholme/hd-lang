@@ -14,11 +14,9 @@ fn twice[T < Display](t: T) -> i32:
 > app/main/twice
 >   release string (last use)
 >   release std.text.StringBuilder (last use)
->   release string (last use)
 > app/main/twice
 >   release string (last use)
 >   release std.text.StringBuilder (last use)
->   release string (last use)
     g := fn(n: i32): n + i32(s.len())
 >   retain counted reference (stored)
 >   retain counted reference (stored)
@@ -40,6 +38,5 @@ pub fn main() -> void $ Console:
     for i in 0..2:
         println(twice("abc".repeat(i + 1)))
 > app/main/main
->   release string (last use)
 >   release string (last use)
         println(twice(i))

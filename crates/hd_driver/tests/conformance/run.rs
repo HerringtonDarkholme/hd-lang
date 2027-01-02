@@ -1,6 +1,6 @@
 //! What the runner is asked to run, and what it answers.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 #[derive(Deserialize)]
 pub enum Work {
@@ -8,12 +8,12 @@ pub enum Work {
     Tests { cases: Vec<TestCase> },
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 pub struct TestCase {
+    /// The native engine alone asks it, for the rights that the case has.
+    #[cfg(feature = "native")]
     pub file: String,
     pub kind: String,
-    pub ignored: bool,
-    pub expect_panic: Option<String>,
     pub run: Option<(u32, u32)>,
 }
 

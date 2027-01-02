@@ -242,7 +242,6 @@ what the spec names as intrinsic or what only it can build.
 | `selfhost/src/low/{runtime,blocks,table,wasm}.hd` | the builder that `emit/rt` writes the runtime's functions with, which is that of ordinary functions (`low/build.hd`) and a unit's names; and the Wasm of any function of the low-level IR: blocks nested by dominance (Ramsey, ICFP 2022), a jump table for a switch that a table serves, and values left on the stack where one read takes them (LLVM's `WebAssemblyRegStackify`) |
 | `selfhost/src/emit/rt/{frame,state,task,waits,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
 | `selfhost/src/link/host.hd` + `crates/hd_driver/src/host/` | the link host over `DriverHost`: `BlobArena`, `CacheStore`, `OP_PAR_MAP` emit batches, and persistent `OP_POOL_*` workers |
-| `crates/hd_driver/src/wasm` | the module as the compiler sees it: its features, what a REPL session keeps of it, its origins and its count audit |
 | code generation | one lowering, `selfhost/src/low`; the engine that a command names selects QBE or Wasm after it |
 | conformance | both tiers build every case with the linear backend; `HD_CONFORMANCE_CHECKED=1` builds them in checked mode |
 | memory intrinsics: load, store, grow, copy, fill | the privileged std module `std.rt.memory`: plain hd declarations whose bodies are `@intrinsic` |
@@ -1743,7 +1742,7 @@ handles and runtime-profile traits, so programs that use `fs`, `process`,
 ### 23.24 Checked Builds
 
 Checked builds audit the backend's allocation and reference counting.
-`Packages::checked` selects it internally;
+`F_CHECKED` of `selfhost/src/driver/request.hd` selects it;
 `HD_CONFORMANCE_CHECKED=1` selects it in conformance runs. A normal build
 is unchanged.
 
@@ -1806,8 +1805,7 @@ is unchanged.
   runtime can reach it.
 - **The collector** (§23.28) runs after the teardown and before the
   audit, so a cycle the bindings held is freed first.
-- **Collected-cycle totals.** The CLI enables the `checked-report`
-  Cargo feature of the driver and backend. In checked builds only,
+- **Collected-cycle totals.** In checked builds that ask for the report,
   `CycleFree` calls `std.rt.checked_report.collected`, which increments a
   raw `u64` array by descriptor ID. `cycle.freeing_cycles()` distinguishes
   actual white-block frees from the initial zero-count sweep. The ordinary
@@ -1829,16 +1827,12 @@ is unchanged.
   on stderr when a drive ends. No kind names or formatting code enter the
   guest. Totals are cumulative within an instance; fresh instances start
   at zero. Invalid report metadata is ignored by both hosts.
-- **The feature boundary.** Without `checked-report`, compiler-side
-  descriptor aliases, metadata and report exports are absent. The web
-  embedding excludes both checked runtime source modules, since the
-  playground compiles only unchecked programs. Unchecked modules preserve
-  their existing descriptors and bytes even with the CLI feature enabled.
-  A checked build links the report only when it asks
-  (`Packages::report`: the conformance runner and the CLI's
-  checked builds do); one that does not, as the count budgets' `count_ops`,
-  emits the bytes a compiler without the feature emits, so CI takes every
-  tool from its one test build.
+- **Who asks.** A checked build links the report only when it asks for it
+  (`F_REPORT` of `selfhost/src/driver/request.hd`: the conformance runner and
+  the CLI's checked builds do). One that does not, as the count budgets'
+  `count_ops`, has no descriptor aliases, metadata or report exports, so CI
+  takes every tool from its one test build. An unchecked module has none
+  either.
 - **The sweep.** `HD_CONFORMANCE_CHECKED=1` builds every
   case of the conformance runner in checked mode, so each must pass with
   its counts audited.
@@ -2523,7 +2517,7 @@ store.
 ### 23.33 Instruction Origins For Development Views
 
 The backend keeps source attribution outside the instruction stream.
-With `Packages::instruction_origins`, a link gives the module bytes and an
+With `F_MAP_INSTRUCTIONS`, a link gives the module bytes and an
 off-band function map; else it gives the same bytes alone. Mapping adds no
 instruction, anchor or Wasm section. The existing call-only `hd.lines`
 anchors and panic reporting keep their behavior.
@@ -2718,7 +2712,9 @@ frame on the **local stack** instead.
 - **The local stack** shares the checked frame region and pointer of
   §23.29. A function reserves its slots at entry and restores the pointer
   at every exit (`enter` and `leave` of `low/wasm.hd`). Slot headers have zero counts;
-  page-table classification keeps references to frame storage uncounted.
+  page-table classification keeps references to frame storage uncounted:
+  the first thread's frames are below the heap, and every other thread's are
+  pages that `block_of` finds in no block (`alloc_frames`).
   A single-use aggregate initializer can write directly into its slot
   when the declaration does not release an older payload. A borrowed
   descriptor retains its own layout and initialization path.
@@ -3440,7 +3436,7 @@ REPL input also get each function's map and the session's new tables.
   it on the thread of the instance that takes it. The last step also runs
   the passes on final code (`last.hd`) on each function that the link does
   not lower afterwards; the link runs them on the others. The driver starts
-  the instances (`hd_driver::selfhost::Crew`), two a thread, so that a slow
+  the instances (`crates/hd_driver/src/host/pool.rs`), two a thread, so that a slow
   core leaves no thread idle for long. Tables that a rule makes are numbered in
   the order of their functions, so the bytes are the same with any number of
   parts. On one thread, in a small program and on the page, the instance

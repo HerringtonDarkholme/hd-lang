@@ -5,8 +5,8 @@
 //! `selfhost/src/bin/conformance_stage.hd`): it chooses the cases, reads their
 //! headers, judges what they do, compares the engines and writes the report.
 //! This process runs its jobs beside each other, an instance of the runner per
-//! case, and answers what each asks: the repository's files, a build of a
-//! program, and a run of a built one on Node (`conformance/node.rs`) or
+//! case, and answers what each asks: the repository's files, a run of the
+//! driver, and a run of a built program on Node (`conformance/node.rs`) or
 //! hd's own engine (`conformance/native.rs`).
 //!
 //! Every indexed case must pass, except a case listed in the root
@@ -32,27 +32,17 @@
 //! | `HD_CACHE` | keeps the native engine's machine code below it for a later run |
 //!
 //! Every build verifies the output of the ownership passes
-//! (`Packages::verify_own`), in a release build of the tests too, so a pass
-//! that leaves a body broken fails its case (#851).
+//! (`selfhost/src/conformance/builds.hd`), so a pass that leaves a body broken
+//! fails its case (#851).
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Instant;
 
-use hd_base::Hash128;
-use hd_base::diag::Severity;
-use hd_cache::{CacheStore, EntryKind};
-use hd_driver::sched::SerialOrder;
-use hd_driver::{
-    CacheVerification, Dependency, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output,
-    Packages, ScenarioHold, WasmTarget, build_packages,
-};
-use hd_project::{MemorySources, SourceSet};
 use hd_stages::testing::CONFORMANCE;
-use hd_testkit::SuiteStore;
 use hd_testkit::runner::{self, Answer};
+use hd_testkit::stages::{self, Drives, shared_store};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -60,7 +50,7 @@ use serde_json::{Value, json};
 mod node;
 #[path = "conformance/run.rs"]
 mod run;
-use run::{Ran, TestCase, Work};
+use run::{Ran, Work};
 
 #[cfg(feature = "native")]
 #[path = "conformance/code_cache.rs"]
@@ -69,95 +59,56 @@ mod code_cache;
 #[path = "conformance/native.rs"]
 mod native;
 
-/// What the runner asks beside files (`selfhost/src/conformance/suite.hd` says
-/// what each holds).
+/// What the runner asks (`selfhost/src/bin/conformance_stage.hd`), beside what
+/// every suite does.
 #[derive(Deserialize)]
+#[serde(untagged)]
 enum Ask {
-    Build { build: Box<Build> },
-    Run { run: Run },
+    Own(Own),
+    Driver(stages::Ask),
+}
+
+#[derive(Deserialize)]
+enum Own {
+    Run { wasm: (usize, u32), run: Run },
     Warm,
     Log { line: String },
     Clock,
     CodeCache,
-}
-
-type Files = Vec<(String, String)>;
-
-#[derive(Deserialize)]
-struct Build {
-    label: String,
-    package: String,
-    files: Files,
-    primary: String,
-    deps: Vec<(String, Files)>,
-    /// The host traits that the manifest of each declares.
-    declared: Vec<Option<hd_project::HostDeclarations>>,
-    profile: Option<Vec<String>>,
-    goal: Making,
-    engine: String,
-    target: String,
-    optimized: bool,
-    checked: bool,
-    threads: usize,
-    again: Option<usize>,
-    audit: bool,
-    verify_tir: bool,
-    timings: bool,
-}
-
-#[derive(Deserialize)]
-enum Making {
-    Check,
-    Program { entry: String },
-    Tests { module: String },
-    Scenario { entry: String, held: Option<Held> },
-}
-
-#[derive(Deserialize)]
-struct Held {
-    name: String,
-    active: bool,
+    Times { run: usize },
 }
 
 #[derive(Deserialize)]
 struct Run {
-    module: usize,
     engine: String,
     profile: Option<String>,
     work: Work,
 }
 
-/// What the builds of one run share.
-struct Suite {
-    store: SuiteStore,
-}
-
 /// What one job made so far.
-struct Job<'a> {
-    suite: &'a Suite,
+struct Job {
     started: Instant,
-    modules: Vec<Arc<[u8]>>,
+    drives: Drives<'static>,
 }
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-impl Job<'_> {
-    fn new(suite: &Suite) -> Job<'_> {
-        Job {
-            suite,
-            started: Instant::now(),
-            modules: Vec::new(),
-        }
-    }
-
-    fn answer(&mut self, ask: Ask) -> Answer {
-        let given = match ask {
-            Ask::Build { build } => runner::caught(|| self.build(&build))?,
-            Ask::Run { run } => {
+impl Job {
+    fn answer(&mut self, ask: Ask, rest: &[u8]) -> Answer {
+        let own = match ask {
+            Ask::Own(own) => own,
+            Ask::Driver(ask) => {
+                let native: stages::Native = |_, _| Err("no engine".into());
+                return runner::caught(|| self.drives.answer(native, ask, rest))?;
+            }
+        };
+        let given = match own {
+            Own::Run { wasm, run } => {
+                let wasm = self.drives.blob(wasm.0, wasm.1)?;
                 let started = Instant::now();
-                let ran = runner::caught(|| self.run(&run))??;
+                let ran = runner::caught(|| on_engine(&wasm, &run))??;
                 let mut wrote = u64::try_from(ran.stdout.len())
                     .expect("a length")
                     .to_le_bytes()
@@ -168,292 +119,36 @@ impl Job<'_> {
                     "status": ran.status,
                     "stdout": String::from_utf8_lossy(&ran.stdout),
                     "stderr": String::from_utf8_lossy(&ran.stderr),
-                    "digest": hex(hd_base::hash128(&wrote)),
+                    "digest": format!("{:032x}", hd_base::hash128(&wrote).0),
                     "seconds": started.elapsed().as_secs_f64(),
                 })
             }
-            Ask::Warm => {
+            Own::Warm => {
                 node::warm();
                 Value::Null
             }
-            Ask::Log { line } => {
+            Own::Log { line } => {
                 eprintln!("{line}");
                 Value::Null
             }
-            Ask::Clock => json!(self.started.elapsed().as_secs_f64()),
+            Own::Clock => json!(self.started.elapsed().as_secs_f64()),
             #[cfg(feature = "native")]
-            Ask::CodeCache => return Ok(Some(code_cache::line().into_bytes())),
+            Own::CodeCache => return Ok(Some(code_cache::line().into_bytes())),
             #[cfg(not(feature = "native"))]
-            Ask::CodeCache => Value::Null,
+            Own::CodeCache => Value::Null,
+            Own::Times { run } => json!(self.drives.counters(run)?.stage_ns),
         };
         Ok(Some(given.to_string().into_bytes()))
     }
-
-    fn run(&self, run: &Run) -> Result<Ran, String> {
-        let wasm = &self.modules[run.module];
-        match run.engine.as_str() {
-            "node" => node::run(wasm, run.profile.as_deref(), &run.work),
-            #[cfg(feature = "native")]
-            "native" => native::run(wasm, run.profile.as_deref(), &run.work),
-            other => Err(format!("this build of the tests has no engine {other}")),
-        }
-    }
-
-    /// Builds a program, and again when it is asked, and says what came of it.
-    fn build(&mut self, build: &Build) -> Value {
-        // A checked count report names each finding's case.
-        hd_driver::copy_report_label(&build.label);
-        let started = Instant::now();
-        let run = self.suite.store.run();
-        // The build again reads each entry that this one hits, and those that it
-        // makes. So it audits them all, and an audit here would be a second one.
-        let audit = build.audit && build.again.is_none();
-        let out = built(build, &run, build.threads, audit);
-        let seconds = started.elapsed().as_secs_f64();
-        if let Some(threads) = build.again {
-            let run = self.suite.store.run();
-            let again = built(build, &Again(&run), threads, build.audit);
-            alike(&out, &again, [build.threads, threads]);
-        }
-        let said = described(&out, seconds, out.wasm.as_ref().map(|_| self.modules.len()));
-        self.modules.extend(out.wasm.map(Arc::from));
-        said
-    }
 }
 
-fn hex(hash: Hash128) -> String {
-    format!("{:032x}", hash.0)
-}
-
-/// What a build gave, as the runner reads it (`Built` of
-/// `selfhost/src/conformance/suite.hd`).
-fn described(out: &Output, seconds: f64, module: Option<usize>) -> Value {
-    let diags = &out.diags;
-    let diagnostics: Vec<Value> = (diags.rows().zip(&out.reports))
-        .map(|(row, report)| {
-            json!({
-                "code": row.code,
-                "message": row.message,
-                "error": row.severity == Severity::Error,
-                "internal": report.code.is_none(),
-                "file": row.primary.file.get().and_then(|file| out.files.get(file.idx())),
-                "lo": row.primary.lo,
-            })
-        })
-        .collect();
-    let cases: Vec<TestCase> = out
-        .tests
-        .iter()
-        .map(|test| TestCase {
-            file: test.file.clone(),
-            kind: test.kind.clone(),
-            ignored: test.ignore.is_some(),
-            expect_panic: test.expect_panic.clone(),
-            run: test.run,
-        })
-        .collect();
-    json!({
-        "diagnostics": diagnostics,
-        "rendered": if diags.is_empty() { String::new() } else { out.render() },
-        "module": module.zip(out.wasm.as_deref()).map(|(number, wasm)| {
-            json!({ "number": number, "digest": hex(hd_base::hash128(wasm)) })
-        }),
-        "cases": cases,
-        "seconds": seconds,
-        "stages": out.counters.stage_ns,
-    })
-}
-
-/// A wall clock for the times of a build's stages.
-struct WallClock(Instant);
-
-impl hd_driver::Clock for WallClock {
-    fn now_ns(&self) -> u64 {
-        u64::try_from(self.0.elapsed().as_nanos()).unwrap_or(u64::MAX)
+fn on_engine(wasm: &[u8], run: &Run) -> Result<Ran, String> {
+    match run.engine.as_str() {
+        "node" => node::run(wasm, run.profile.as_deref(), &run.work),
+        #[cfg(feature = "native")]
+        "native" => native::run(wasm, run.profile.as_deref(), &run.work),
+        other => Err(format!("this build of the tests has no engine {other}")),
     }
-}
-
-fn sources(files: &Files, mut into: MemorySources) -> MemorySources {
-    for (path, text) in files {
-        into.insert(path, text);
-    }
-    into
-}
-
-/// One build of `build` on `store`, which makes each cache hit again and
-/// compares it when `audit`.
-fn built(build: &Build, store: &dyn CacheStore, threads: usize, audit: bool) -> Output {
-    let std = build.package == "std";
-    // Cases share one store and usually the same package and entry. The name
-    // keeps each program's packs for its own build again.
-    let own: Box<dyn SourceSet> = if std {
-        let files = build.files.iter();
-        Box::new(hd_testkit::std_with(
-            files.map(|(path, text)| (&path[..], &text[..])),
-        ))
-    } else {
-        Box::new(sources(&build.files, MemorySources::named(&build.label)))
-    };
-    let deps: Vec<(&String, MemorySources)> = build
-        .deps
-        .iter()
-        .map(|(name, files)| (name, sources(files, MemorySources::default())))
-        .collect();
-    let number = |i: usize| u16::try_from(i + 1).expect("packages");
-    let wall = WallClock(Instant::now());
-    let host = Host {
-        clock: if build.timings { &wall } else { &NoClock },
-        executor: if threads == 1 {
-            Executor::Serial(SerialOrder::Priority)
-        } else {
-            Executor::Pool(threads)
-        },
-        ..hd_testkit::serial_host(&*own, store)
-    };
-    let packages = Packages {
-        // A shipped library's manifest declares its host traits.
-        host_packages: (1..)
-            .zip(build.deps.iter().zip(&build.declared))
-            .filter(|(_, ((_, files), _))| files.iter().any(|(path, _)| path == "hd.toml"))
-            .map(|(package, ((name, _), declared))| hd_driver::HostPackage {
-                package,
-                identity: name.clone(),
-                versioned_source: None,
-                declarations: declared.clone(),
-                manifest: format!("dep.{name}/hd.toml"),
-            })
-            .collect(),
-        requires: deps
-            .iter()
-            .enumerate()
-            .map(|(i, (name, _))| ((*name).clone(), number(i)))
-            .collect(),
-        deps: deps
-            .iter()
-            .map(|(name, sources)| Dependency {
-                name: (*name).clone(),
-                identity: (*name).clone(),
-                sources,
-                requires: Vec::new(),
-                fetched: false,
-            })
-            .collect(),
-        profile: build.profile.clone(),
-        target: match build.engine.as_str() {
-            "native" => EngineTarget::Native,
-            _ => EngineTarget::V8,
-        },
-        wasm_target: WasmTarget::parse(&build.target).expect("the runner names a target"),
-        level: level(build.optimized),
-        checked: build.checked,
-        report: true,
-        verify_own: true,
-        cache_verification: if audit {
-            CacheVerification::Always
-        } else {
-            CacheVerification::TrustValidated
-        },
-        verify_tir: build.verify_tir,
-        // A file of std is a leaf of it, so the builds share the rest.
-        std_leaf: std.then_some(build.primary.as_str()),
-        ..Packages::default()
-    };
-    let goal = match &build.goal {
-        Making::Check => Goal::CheckTests,
-        Making::Program { entry } => Goal::Program {
-            entry: entry.clone(),
-        },
-        Making::Tests { module } => Goal::Tests {
-            modules: Some(vec![module.clone()]),
-            filter: None,
-            link: true,
-        },
-        Making::Scenario { entry, held } => Goal::Scenario {
-            entry: entry.clone(),
-            hold: held.as_ref().map(|held| ScenarioHold {
-                func: held.name.clone(),
-                active: held.active,
-            }),
-        },
-    };
-    build_packages(&host, &build.package, &packages, &goal)
-}
-
-fn level(optimized: bool) -> OptLevel {
-    if optimized {
-        OptLevel::Optimized
-    } else {
-        OptLevel::Dev
-    }
-}
-
-/// The suite's store for a build made again: it misses the program's linked
-/// module, so the build emits and links the program once more, and drops that
-/// write, so the first build's entry stays. Every other entry is the warm one
-/// that the first build and the suite's other cases wrote.
-struct Again<'a>(&'a dyn CacheStore);
-
-impl CacheStore for Again<'_> {
-    fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        (kind != EntryKind::Link)
-            .then(|| self.0.get(kind, key))
-            .flatten()
-    }
-    fn get_claimed(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        (kind != EntryKind::Link)
-            .then(|| self.0.get_claimed(kind, key))
-            .flatten()
-    }
-    fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
-        if kind != EntryKind::Link {
-            self.0.put(kind, key, bytes);
-        }
-    }
-    fn touch(&self, kind: EntryKind, key: &Hash128) {
-        self.0.touch(kind, key);
-    }
-    fn abandon(&self, kind: EntryKind, key: &Hash128) {
-        self.0.abandon(kind, key);
-    }
-    fn claims(&self, kind: EntryKind, key: &Hash128) -> bool {
-        kind != EntryKind::Link && self.0.claims(kind, key)
-    }
-}
-
-/// Panics unless two builds of one program made the same module: emission must
-/// not depend on the number of threads, the order in which goals end, or what
-/// the store has (#2479, #2485).
-fn alike(first: &Output, again: &Output, threads: [usize; 2]) {
-    let (a, b) = (first.wasm.as_deref(), again.wasm.as_deref());
-    // Without a module only the reports say that the second one's audit failed.
-    if a == b && (a.is_some() || first.render() == again.render()) {
-        return;
-    }
-    let detail = match (a, b) {
-        (None, None) => format!("they report {}\nand {}", first.render(), again.render()),
-        (Some(a), Some(b)) => {
-            let at = a.iter().zip(b).position(|(x, y)| x != y);
-            let at = at.unwrap_or(a.len().min(b.len()));
-            format!(
-                "{} and {} bytes, first differing at byte {at}",
-                a.len(),
-                b.len()
-            )
-        }
-        _ => format!(
-            "only {} made a module: {}",
-            if a.is_some() {
-                "the first"
-            } else {
-                "the second"
-            },
-            if a.is_some() { again } else { first }.render()
-        ),
-    };
-    panic!(
-        "determinism: the builds on {} threads (cold) and on {} (warm) differ: {detail}",
-        threads[0], threads[1]
-    );
 }
 
 /// The variables that the runner reads.
@@ -485,10 +180,13 @@ fn run(part: &Value) {
     let threads = runner::threads(8);
     let given = given(threads);
     let root = root();
-    let ask = |suite: &Suite, asked: &Value| {
-        let mut job = Job::new(suite);
+    let ask = |asked: &Value| {
+        let mut job = Job {
+            started: Instant::now(),
+            drives: Drives::default(),
+        };
         runner::job::<Value>(&CONFORMANCE, asked, &mut |request| {
-            runner::serve(&root, request, &mut |ask| job.answer(ask))
+            runner::serve(&root, request, &mut |ask, rest| job.answer(ask, rest))
         })
         .unwrap_or_else(|why| panic!("the conformance runner failed: {why}\n{asked:.300}"))
     };
@@ -496,16 +194,13 @@ fn run(part: &Value) {
         let answer: Result<Value, String> = serde_json::from_value(answer).expect("a result");
         answer.unwrap_or_else(|why| panic!("conformance harness error: {why}"))
     };
-    let suite = Suite {
-        store: hd_testkit::suite_store(),
-    };
     // A run of named cases starts from what the last ones stored, but for one
     // that compares its builds with those of an empty store.
     let set = |name: &str| std::env::var_os(name).is_some();
     let keeps = set("HD_CONFORMANCE_ONLY") && !set("HD_CONFORMANCE_DETERMINISM");
-    let _kept = (keeps && hd_testkit::may_keep()).then(|| suite.store.inner().keep());
+    let _kept = (keeps && hd_testkit::may_keep()).then(|| shared_store().inner().keep());
     let plan = json!({ "Plan": { "part": part, "given": given } });
-    let plan = result(ask(&suite, &plan));
+    let plan = result(ask(&plan));
     // The stack that `hd` gives its command thread, under which the compiler
     // takes a chain of `grammar.limit.chain`'s 10,000 links.
     let stack = hd_driver::sched::pool::WORKER_STACK;
@@ -520,16 +215,13 @@ fn run(part: &Value) {
     let order: Vec<usize> = Deserialize::deserialize(&plan["order"]).expect("the plan's order");
     let started = Instant::now();
     let ran = runner::beside(threads, Some(stack), &order, |i| {
-        ask(
-            &suite,
-            &json!({ "Run": { "item": items[i], "given": given } }),
-        )
+        ask(&json!({ "Run": { "item": items[i], "given": given } }))
     });
     let seconds = started.elapsed().as_secs_f64();
     let finish = json!({
         "Finish": { "part": part, "given": given, "plan": plan, "ran": ran, "seconds": seconds }
     });
-    let report: Report = serde_json::from_value(result(ask(&suite, &finish))).expect("a report");
+    let report: Report = serde_json::from_value(result(ask(&finish))).expect("a report");
     for note in &report.notes {
         println!("{note}");
     }

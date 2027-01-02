@@ -11,14 +11,14 @@ contract. §3.11 to §3.23 describe each structure.
 
 | Structure | Section | Code |
 | --- | --- | --- |
-| IDs and sentinels | §3.1 | `hd_base` |
+| IDs and sentinels | §3.1 | `NONE` in `selfhost/src/types/intern.hd` |
 | stable paths, path hashes | §3.2 | `Paths` in `selfhost/src/types/intern.hd` |
 | strings and symbols | §3.3 | `Symbols` in `selfhost/src/types/intern.hd` |
 | InternPool: types, rows, lists | §3.4, §3.9.2 | `selfhost/src/types/pool.hd` |
-| diagnostics and fix-its | §3.8 | `hd_base::diag::buf::DiagBuf` |
+| diagnostics and fix-its | §3.8 | `Diag` in `selfhost/src/resolve/diag.hd`, `Report` in `selfhost/src/diag/record.hd` |
 | tokens and line tables | §3.11 | `TokenBuf` in `selfhost/src/syntax/lexer.hd` |
 | layout cursor | §3.12 | `selfhost/src/syntax/layout.hd` |
-| green tree and its wire form | §3.13 | `selfhost/src/syntax/green.hd`; in the driver its bytes, `hd_base::syntax::columns::File` |
+| green tree and its wire form | §3.13 | `selfhost/src/syntax/green.hd`, `selfhost/src/syntax/columns.hd` |
 | file skim, item index | §3.14 | `selfhost/src/syntax/file_skim.hd`, `selfhost/src/modules/skims.hd`; `Parse.items` in `selfhost/src/syntax/parser.hd` |
 | name-resolution tables | §3.15 | `selfhost/src/resolve/scope.hd` |
 | unit interface and blob | §3.16 | `Records` in `selfhost/src/resolve/item.hd` |
@@ -32,11 +32,8 @@ contract. §3.11 to §3.23 describe each structure.
 
 ### 3.1 IDs And Their Scopes
 
-Every ID is a `u32` newtype made by `hd_base`'s `id!` macro, with
-`NONE = u32::MAX`, `get() -> Option<Self>`, `idx()`, `raw()` and
-`from_raw()`. IDs derive `Eq` and `Hash`, not `Ord`, and
-`StableHasher` takes none, so code that sorts by an ID or hashes one into a
-key does not compile.
+Every ID is a `u32`, and `NONE` is `0xFFFFFFFF`. An ID is never sorted by
+or hashed into a key: its stable form is.
 
 | ID | Scope | Indexes | Stable form at boundaries |
 | --- | --- | --- | --- |
@@ -228,11 +225,9 @@ is exact when a `--fix` mode may try it.
 
 No diagnostic names its root cause, since a poisoned type or name already stops a second report.
 
-**Structured `NotImplemented` carries an optional span.**
-`hd_base::unsupported::NotImplemented` has `span: Option<Span>`;
-`.at(span)` sets it only when none is set, so the innermost node that
-knows its position wins as the error unwinds, and the driver falls back
-to a sentinel span when no stage knew the position.
+**What a stage has no code for** is a diagnostic with the code `unsupported`,
+at the span that the stage knows, else at none (`unsupported` in
+`selfhost/src/driver/done.hd`).
 
 ### 3.9 Data-Oriented Encoding
 
@@ -348,12 +343,6 @@ The pool, the path table, the item index, the module scope, impl tables
 and TIR locals are columns indexed by an ID. A pass that reads one
 property reads one dense column. A record whose every access reads all
 its fields stays one struct.
-
-**The driver's building block**, in `hd_base`:
-
-- `AppendVec<T>`: a growable column whose items never move. Chunk `k`
-  holds `2^(k+10)` items; 22 chunks. A slot is a `OnceLock`, written once,
-  so readers take no lock; appends hold the column's lock.
 
 #### 3.9.5 Building: Scratch Buffer, Checkpoints, Truncation
 
@@ -502,7 +491,7 @@ alone. `selfhost/src/syntax/file_skim.hd` makes it and
 holds the hashes of the source, the API text, the template text, the code
 lines without plain comments (so a comment edit keeps it) and the
 documentation; the code lines, first and apart, since the driver reads them
-(`selfhost/src/driver/run.hd`, `crates/hd_driver/src/lib.rs`) and they grow with the text; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
+(`selfhost/src/driver/run.hd`) and they grow with the text; the `use` lines with their paths and shapes; the paths of a `tests:` block's uses, and flags such as whether the
 file may declare a host trait.
 
 **The item index** comes from the full parse (`Parse.items`): the
@@ -622,7 +611,7 @@ range; and `by_key`, the rows of each trait sorted by head key.
 The full encoding, instruction catalog and builder are in
 [§4.13.11](tir.md#41311-the-typed-ir-tir).
 
-**Layout.** `hd_driver::tir::Body`, one per body:
+**Layout.** `Body` of `selfhost/src/tir/body.hd`, one per body:
 
 | Column | Item | Read by |
 | --- | --- | --- |

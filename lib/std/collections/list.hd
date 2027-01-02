@@ -51,7 +51,7 @@ use std.ops.Index
 use std.ops.IndexMut
 use std.ops.IndexSet
 use std.ops.Range
-use std.rt.{Drop, unique}
+use std.rt.{Drop, marking, unique}
 use std.rt.{
     ByteBuffer,
     TextSink,
@@ -186,7 +186,7 @@ impl List[u8]:
         if capacity == 0:
             capacity = 4
         while capacity < minimum:
-            if capacity > 0x7fff0000:
+            if capacity > ~usize(0) / 2:
                 capacity = minimum
                 break
             capacity *= 2
@@ -1967,6 +1967,9 @@ impl[T, I < Iterable[T], 'a] ExactSizeIterator[T] for ListSplice[T, I, 'a]:
 # O(removed + replacement + tail).
 impl[T, I < Iterable[T], 'a] Drop for ListSplice[T, I, 'a]:
     fn drop(&mut self) -> void:
+        # A collector that only looks finds the unread range through the drain.
+        if marking():
+            return
         match self.drain.items:
             .Some(items) =>
                 if needs_drop::[T]():
@@ -2107,11 +2110,11 @@ impl[T, 'a] Drop for ListDrain[T, 'a]:
         match self.items:
             .Some(items) =>
                 if needs_drop::[T]():
-                    while self.at < self.end:
-                        _ := items.buffer.at(self.at).read()
-                        self.at += 1
-                else:
-                    self.at = self.end
+                    for index in self.at..self.end:
+                        _ := items.buffer.at(index).read()
+                if marking():
+                    return
+                self.at = self.end
                 if self.tail > 0:
                     copy_bytes(
                         items.buffer.at(items.len).address,
