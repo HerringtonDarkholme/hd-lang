@@ -205,7 +205,8 @@ tests:
         put("$at/kept", &[1])
         assert_equal(file.make_directory(&spot("$at/top"), 0o777), 0)
         let mut under = held("$at/top")
-        for k in 0..3000:
+        # Each call of macOS takes time for the depth, `rm`'s too.
+        for k in 0..(if platform() == LINUX: 3000 else: 800):
             name := "a-directory-$k"
             assert_equal(file.make_directory_in(&under, name, 0o777), 0)
             next := open_directory(.Some(under.number), &c_path(name)).unwrap()
@@ -221,6 +222,19 @@ tests:
         assert_equal(file.remove_tree(&spot("$at/top"), false), 0)
         assert_equal(file.remove_tree(&spot("$at/kept"), false), -file.ENOTDIR)
         assert_equal(file.remove_tree(&spot(at), false), 0)
+
+    # A level past the 32 that stay open is closed, and opened again on the way back.
+    it("removes trees around the depth where levels close"):
+        if !has_files():
+            return
+        for depth in 30..36:
+            at := folder("depth-$depth")
+            let mut under = held(at)
+            for _ in 0..depth:
+                assert_equal(file.make_directory_in(&under, "d", 0o777), 0)
+                under = open_directory(.Some(under.number), &c_path("d")).unwrap()
+            assert_equal(file.remove_tree(&spot(at), false), 0, "$depth")
+            assert_equal(kind(at), 0)
 
     it("removes a tree that is its own though it may not read it"):
         if !has_files():

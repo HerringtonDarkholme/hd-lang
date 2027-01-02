@@ -432,7 +432,7 @@ tests:
         beside := alloc(40000)
         assert_equal(block_of(beside + 39000), beside)
         scope(fn(s):
-            s.spawn(fn(): assert_equal(block_of(frames + 65536), 0)).join()
+            assert_equal(s.spawn(fn(): block_of(frames + 65536)).join(), 0)
             # Another thread's free goes on this heap's list, as a block's does.
             s.spawn(fn(): free_block(frames)).join()
         )

@@ -107,9 +107,9 @@ fn VirtualFree(address: usize, bytes: usize, kind: u32) -> i32:
     panic("extern")
 
 PROT_READ_WRITE := 3i32
-# `MAP_PRIVATE | MAP_ANONYMOUS`. Without `MAP_NORESERVE`, as glibc's malloc: Linux then
-# refuses a request for more than the machine has, which panics `heap-exhausted`, and
-# does not kill the process once the pages are written.
+# `MAP_PRIVATE | MAP_ANONYMOUS`. Without Linux's `MAP_NORESERVE`, as glibc's malloc: the
+# kernel then refuses a request for more than the machine has, which panics
+# `heap-exhausted`, and does not kill the process once the pages are written.
 LINUX_MAP := i32(0x22)
 MACOS_MAP := i32(0x1002)
 MAP_FAILED := ~usize(0)

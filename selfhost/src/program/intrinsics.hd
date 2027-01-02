@@ -4,6 +4,8 @@
 use pkg.inline.allocations.CallMemory
 use pkg.own.full_copy.sink.Action
 use pkg.program.facts.Lowering
+use pkg.types.pool.USIZE
+use std.cmp.min
 
 # These write nothing: a trait value's downcasts and type identity, which
 # compare its type; the reads and conversions of a string, a character or a
@@ -106,7 +108,8 @@ pub fn action_of(key: string, byte: bool) -> Action:
         _ => .Other
 
 tests:
-    use std.testing.assert
+    use pkg.types.pool.{I32, U64}
+    use std.testing.{assert, assert_equal}
 
     # The argument a call writes through, if any.
     fn written(key: string) -> u32?:
@@ -125,6 +128,12 @@ tests:
         assert(lends_all("mem_keep") && !reads_only("mem_keep"))
         # Each gives back what it is given in a form no table follows.
         assert(reads_only("ptr_mut") && !lends_all("ptr_mut") && !lends_all("thread_spawn"))
+
+    it("holds a C function to every parameter as wide as an address"):
+        address := u32(USIZE)
+        assert_equal(c_addresses(&[u32(I32), address, u32(U64), address]), 0b1010)
+        assert_equal(c_addresses(&List::filled(40, address)), 0xFFFF_FFFF)
+        assert_equal(c_addresses(&[]), 0)
 
 # These have code the compiler writes as an ordinary body at each instance.
 let WRITTEN_BODIES: List[string] = [
@@ -165,3 +174,13 @@ pub fn lowering(key: string) -> Lowering:
         _ if AT_ADDRESS.any(fn(p): key.starts_with(*p)) => .Raw(0b1)
         _ if WRITTEN_BODIES.contains(&key) => .Body
         _ => .Plain
+
+## The parameters, by bit, through which a C function may use memory: those as wide as
+## an address. Whatever owns the memory then outlives the call, as the owner of what a
+## raw load reads does. Nothing says which of them are only numbers, which is no harm.
+pub fn c_addresses(params: &List[u32]) -> u32:
+    let mask: u32 = 0
+    for k in 0..min(params.len(), 32):
+        if params[k] == u32(USIZE):
+            mask |= 1 << u32(k)
+    mask
