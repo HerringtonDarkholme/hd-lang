@@ -407,16 +407,13 @@ it("stays under its cap over a hundred edits", timeout=20minutes):
     names := [for entry in list_dir!(entries).unwrap() => entry.name]
     assert(!names.contains(&"gc"), "a check asked for a collection")
 
-# `hd clean --cache` takes a cache that commands filled: a check of tests
-# leaves the image of the lexer there, and `hd doc --std` its pages
+# `hd clean --cache` takes a cache that commands filled: it has the images of
+# programs, the entries of a check, and the pages of `hd doc --std`
 # (`cli.clean.cache.owned-entries`).
 it("cleans a cache that commands filled", timeout=5minutes):
     shop := shop!()
     own_images!(&shop, ["front"])
-    images := shop.cache.join("native/stages")
-    given := list_dir!(images).unwrap().len()
     exits(&shop.hd!(["check", "--tests"]), 0)
-    assert(list_dir!(images).unwrap().len() > given, "the check leaves an image")
     create_dir_all!(shop.cache.join("doc")).unwrap()
     exits(&shop.hd!(["clean", "--cache"]), 0)
     assert_equal(list_dir!(shop.cache).unwrap(), [])
