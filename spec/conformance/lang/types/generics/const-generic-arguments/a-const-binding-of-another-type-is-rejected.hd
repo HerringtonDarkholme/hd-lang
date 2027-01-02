@@ -1,0 +1,9 @@
+# test: a const binding has its written type in a const argument
+# Spec 04 Const Generic Arguments: types.generic.const.named.
+const WIDTH: u8 = 4
+
+struct Fixed[N < const usize]:
+    id: i32
+
+fn take(value: Fixed[WIDTH]) -> void: # diagnostic: type-mismatch
+    pass

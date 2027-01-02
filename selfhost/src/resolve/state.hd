@@ -31,16 +31,16 @@ use pkg.resolve.names.{MEMBER, Names}
 use pkg.resolve.overlap.HeadIndex
 use pkg.resolve.prelude.runtime_module
 use pkg.resolve.resolver.{Res, Resolver, Written}
-use pkg.resolve.scope.{ITEM, ModuleScope, POISON}
+use pkg.resolve.scope.{ITEM, MODULE as MODULE_BINDING, ModuleScope, POISON}
 use pkg.resolve.src.{Span, Src}
 use pkg.resolve.variance.Variances
 use pkg.resolve.world.{Iface, Implemented, Store, package_of, templates_by_trait}
 use pkg.structure.selfref.{Mutual, mutual}
-use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, EXPR_STMT, GENERIC_PARAMETER_LIST}
+use pkg.syntax.kind.{BINDING_EXPR, BINDING_PATTERN, GENERIC_PARAMETER_LIST, LET_STMT}
 use pkg.types.few.Few
 use pkg.types.impls.{HeadKey, MemberStep}
 use pkg.types.intern.{NONE, Symbols}
-use pkg.types.pool.{POISON as POISONED, PRIM_NAMES, is_local}
+use pkg.types.pool.{POISON as POISONED, PRIMS, PRIM_NAMES, is_local}
 
 ## Generic parameters, and lifetimes, one declaration has in scope
 ## (`types.limit.generic-params`), each kind counted apart. A parameter past
@@ -200,7 +200,7 @@ pub struct Unit:
     # What [`Unit.iface_unit`] said of each module.
     opened: Map[u32, string?] = {}
     # Each module's top-level bindings and what was read of them.
-    tops: Map[string, *Map[string, usize]] = {}
+    tops: Map[string, *Map[string, Constant]] = {}
     const_reads: Map[string, *mut ConstRead] = {}
     # Each module's enclosing parameters, built on its first local header.
     enclosing: Map[string, *Enclosing] = {}
@@ -934,7 +934,7 @@ impl Unit:
         self.r.export(self.store, module, name)
 
     ## The top-level bindings of module `module`, indexed once.
-    pub fn tops_of(&mut self, module: string, src: &Src) -> *Map[string, usize]:
+    pub fn tops_of(&mut self, module: string, src: &Src) -> *Map[string, Constant]:
         match self.tops.get(&module).copied():
             .Some(t) => t
             .None =>
@@ -1279,6 +1279,30 @@ impl Lower:
     pub fn import_hint(&self, name: string) -> ImportHint:
         if self.in_std(): ImportHint {} else: self.u.r.world.hint(name)
 
+    # The primitive type that the type `n` of the module's top level is, by its own
+    # name or that of an alias. None for an alias that is not lowered yet.
+    fn written_prim(&mut self, n: usize) -> u8?:
+        path := [for t in self.src.idents(n) => self.src.text(t)]
+        last := path.last()?
+        let def: u32? = .None
+        if path.len() == 1:
+            for p in 0..PRIMS:
+                if PRIM_NAMES[usize(p)] == last:
+                    return .Some(p)
+            def = self.scope_def(last)
+        else:
+            b := self.scope.lookup(path[0])?
+            if b.kind != MODULE_BINDING:
+                return .None
+            let module = self.scope.modules.get(usize(b.value))?
+            for name in path.slice(1, path.len() - 1):
+                module += "." + name
+            match self.u.export(module, last):
+                .Found(found, _) => def = .Some(found)
+                _ => pass
+        body := self.u.alias_body(def?)?.body
+        prim_of(self, body)
+
     ## The definition of the item `name` in the module's own scope.
     pub fn scope_def(&self, name: string) -> u32?:
         match self.scope.lookup(name):
@@ -1363,7 +1387,11 @@ impl ConstScope for Lower:
             if *p == name:
                 return .Type
         match self.u.tops_of(self.module, self.src).get(&name).copied():
-            .Some(init) => return .Binding(self.src, init)
+            .Some(known) =>
+                prim := match known.ty:
+                    .Some(t) => self.written_prim(t)
+                    .None => .None
+                return .Binding(self.src, known.init, prim)
             .None => pass
         let kind: u8? = .None
         if !top:
@@ -1384,12 +1412,27 @@ impl ConstScope for Lower:
             return .Untaken
         .Unknown
 
-## A module's top-level `:=` bindings, by name: the initializer's node.
+## The nodes of a named constant's value and of the type that a `const` writes.
+@derive(Clone)
+pub struct Constant:
+    pub init: usize
+    pub ty: usize?
+
+## A module's top-level `:=` and `const` bindings, by name.
 ## Cost: one pass over the root's statements (#1673).
-pub fn top_bindings(src: &Src) -> Map[string, usize]:
-    let mut out: Map[string, usize] = {}
+pub fn top_bindings(src: &Src) -> Map[string, Constant]:
+    let mut out: Map[string, Constant] = {}
     for stmt in &src.items:
-        if src.kind(*stmt) != EXPR_STMT:
+        if !src.is_fixed(*stmt):
+            continue
+        if src.kind(*stmt) == LET_STMT:
+            let (pattern, ty) = (src.child(*stmt, BINDING_PATTERN), src.type_child(*stmt))
+            let (.Some(pattern), .Some(_)) = (pattern, ty) else:
+                continue
+            let (.Some(name), .Some(init)) = (src.name(pattern), src.children(*stmt).last()) else:
+                continue
+            if !out.contains_key(&src.text(name)):
+                out[src.text(name)] = Constant { init, ty }
             continue
         let mut waiting: List[string] = []
         let node = src.first_child(*stmt)
@@ -1410,7 +1453,7 @@ pub fn top_bindings(src: &Src) -> Map[string, usize]:
             if src.kind(rhs) != BINDING_EXPR:
                 for name in &waiting:
                     if !out.contains_key(name):
-                        out[*name] = rhs
+                        out[*name] = Constant { init: rhs, ty: .None }
                 break
             node = .Some(rhs)
     out

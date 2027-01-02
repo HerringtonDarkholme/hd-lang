@@ -77,7 +77,7 @@ pub fn place_writable(ck: &mut Ck, p: &Spot, change: Change, at: usize) -> bool:
                 write_elsewhere(ck, def, at)
                 return false
             stmt := ck.m.tops.get(&name).copied()
-            short := own && earlier.unwrap_or(stmt.is_some_and(fn(s): ck.src.kind(s) != LET_STMT))
+            short := own && earlier.unwrap_or(stmt.is_some_and(fn(s): ck.src.is_fixed(s)))
             kind := if short && !is_call: Kind.Short else: .Let
             blocked(ck, name, kind, &change, at)
         .Deref(_, t) => read_only(ck, t, &change, at)

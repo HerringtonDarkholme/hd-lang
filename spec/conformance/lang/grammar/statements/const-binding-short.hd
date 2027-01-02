@@ -1,0 +1,3 @@
+# test: const before a short binding is an error
+# Spec 02 Statements: grammar.stmt.const.type.
+const LIMIT := 3 # diagnostic: missing-binding-type

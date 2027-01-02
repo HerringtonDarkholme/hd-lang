@@ -1,0 +1,15 @@
+# test: another module imports and reads public constants
+# Spec 10 Public Bindings: module.vis.pub.binding. The tree's src/limits.hd declares them.
+# fixture-package-tree: public-consts/src/main.hd
+use pkg.limits
+use pkg.limits.{MOST, NAMES}
+
+const TWICE: u32 = MOST * 2
+
+tests:
+    use std.testing.assert_equal
+
+    it("reads the constants"):
+        assert_equal(TWICE, 14)
+        assert_equal(&limits.NAMES, &["a", "b"])
+        assert_equal(NAMES.len(), 2)

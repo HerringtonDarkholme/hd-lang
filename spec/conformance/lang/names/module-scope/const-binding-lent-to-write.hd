@@ -1,0 +1,9 @@
+# test: a top-level const is not lent by &mut
+# Spec 03 Module Execution Scope: names.exec.access; 02 Statements: grammar.stmt.const.
+const SIZES: List[i32] = [1]
+
+fn add(to: &mut List[i32]) -> void:
+    to.push(2)
+
+fn grow() -> void:
+    add(&mut SIZES) # diagnostic: non-reassignable-binding

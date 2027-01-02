@@ -1,0 +1,3 @@
+# test: a public const writes its type
+# Spec 10 Public Bindings: module.vis.pub.binding.type.
+pub const ANSWER = 42 # diagnostic: missing-binding-type

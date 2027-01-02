@@ -183,7 +183,7 @@ See also: [Use Declarations](#use-declarations), [Public Uses And Visibility](10
 
 1. r[names.exec.scope] Top-level executable statements run in a separate module execution scope.
 2. r[names.exec.visible] Bindings created by those statements become visible to later top-level statements and to the bodies of functions declared after their binding point.
-3. r[names.exec.access] Those functions may read a top-level `:=` or `let` binding and may reassign a top-level `let` binding.
+3. r[names.exec.access] Those functions may read a top-level `:=`, `const` or `let` binding and may reassign a top-level `let` binding.
 4. r[names.exec.not-usable] Such bindings are not nameable by a `use` declaration.
 5. r[names.exec.not-before] Such bindings are not visible before their binding point, including from the body of a function declared earlier. Error: `binding-not-yet-visible`.
 6. r[names.exec.declarations] A top-level executable statement may refer to a named module declaration regardless of that declaration's textual position.
@@ -1071,7 +1071,7 @@ match status:
 
 1. r[names.unsupported.shadow-warning] hd-lang permits shadowing of outer local names; a style tool may warn about it, but that warning is not part of language semantics.
 2. r[names.unsupported.variant-use] hd-lang does not support direct uses of enum variants.
-3. r[names.unsupported.stored-value] Top-level stored values use ordinary `:=` and `let` bindings; there is no separate stored-value declaration form.
+3. r[names.unsupported.stored-value] A top-level stored value is a `:=`, `const` or `let` binding; there is no other form for one.
 
 ```hd complete
 enum Choice:

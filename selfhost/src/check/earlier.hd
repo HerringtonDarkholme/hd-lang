@@ -170,7 +170,7 @@ tests:
         for (name, def, ty) in made:
             rows.u32(tables.def(&names.paths, def))
             rows.u32(tables.ty(&names.pool, &names.paths, ty).unwrap())
-            short := m.src.kind(m.tops[&name]) != LET_STMT
+            short := m.src.is_fixed(m.tops[&name])
             rows.u8(
                 (if short: SHORT else: 0) | (if m.mutable_tops.contains(&name): MUTABLE else: 0)
             )

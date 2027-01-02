@@ -249,6 +249,11 @@ function contextualKeyword(word: string, line: string, start: number, end: numbe
   if (word === "using" || word === "using!") {
     return /^\s*$/.test(line.slice(0, start)) && /^\s+\p{ID_Start}/u.test(line.slice(end));
   }
+  if (word === "const") {
+    return (
+      /^\s*(?:pub\s+)?$/.test(line.slice(0, start)) && /^\s+[\p{ID_Start}_]/u.test(line.slice(end))
+    );
+  }
   if (PROVIDER_WORDS.has(word) && line.slice(0, start).endsWith("$.")) {
     return true;
   }
