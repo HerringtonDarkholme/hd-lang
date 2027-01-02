@@ -226,6 +226,8 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
         size_arg: .Const(0),
         place: .Const(0),
     }
+    # Each block has a count of its own, in their order.
+    site := f.site
     if has_slots && !os_memory:
         b.open(&mut *f)
     for k in 0..code.blocks.len():
@@ -233,7 +235,11 @@ pub fn direct(f: &mut Func, names: (usize, usize)) -> Result[void, string]:
         if k > 0:
             f.dead = b.labels[k] == NO_VALUE
             if !f.dead:
+                f.site = site + k
+                f.ran = f.count_of(f.site)
                 f.label(b.labels[k], f.ran)
+                if f.env.records:
+                    f.record()
         end := if k + 1 < code.blocks.len(): usize(code.blocks[k + 1]) else: code.op.len()
         # What of a block runs is all of it, but for what follows a trap.
         if f.env.counts && !f.dead:

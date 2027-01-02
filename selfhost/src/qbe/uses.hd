@@ -15,7 +15,7 @@
 ## Cost: one pass over the code of the module, for each thread that compiles.
 use std.cmp.min
 use pkg.low.program.FUNCTION
-use pkg.low.stored.weighed
+use pkg.low.stored.{cost as cost_of, restored, weighed}
 use pkg.qbe.instruction.{next, starts}
 use pkg.qbe.module.Module
 use pkg.qbe.wasm.Bytes
@@ -151,16 +151,16 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         let ran = module.count_of(site)
         started += ran
         let hot: u32 = if ran > 0.0: 1 else: 0
-        site += 1
         r.at = module.bodies[k].from
         end := module.bodies[k].to
         match module.bodies[k].names:
             .Some(names) =>
-                own := direct(&mut uses, &mut edges[k], k, imported, r, names)
+                let (own, blocks) = direct(&mut uses, &mut edges[k], k, module, r, names)
                 (uses[k].cost, uses[k].with) = (own + 1, own + 1)
-                uses[k].hot = if ran > 0.0: own + 1 else: 0
+                site += blocks
                 continue
             .None => pass
+        site += 1
         for _ in 0..r.index():
             _ := r.index()
             _ := r.u8()
@@ -254,18 +254,21 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
     Uses { uses, started, sites: site }
 
 # Notes what the function `k` calls by its names, whose rows are at `rows._0`,
-# `rows._1` many, and gives its cost. Its code is at `r`'s place.
+# `rows._1` many, and what of it ran, and gives its cost and how many blocks it has,
+# each of which has a count. Its code is at `r`'s place.
 fn direct(
     uses: &mut List[Use],
     edges: &mut List[u32],
     k: usize,
-    imported: usize,
+    module: &Module,
     r: &mut Bytes,
     rows: (usize, usize),
-) -> u32:
+) -> (u32, usize):
     let (at, count) = rows
+    imported := module.imported_functions
     _ := r.number()
-    let (sum, calls) = weighed(&r.bytes, r.at)
+    code := r.at
+    let (sum, calls, blocks) = weighed(&r.bytes, code)
     r.at = at
     let mut names: List[u32] = List::with_capacity(count)
     for _ in 0..count:
@@ -274,16 +277,34 @@ fn direct(
         called := kind == FUNCTION && function >= imported
         names.push(if called: u32(function - imported) else: NOBODY)
     let mut seen: List[u32] = List::filled(names.len(), 0)
-    for name in calls:
-        seen[usize(name)] += 1
-        callee := names[usize(name)]
+    for name in &calls:
+        seen[usize(*name)] += 1
+        callee := names[usize(*name)]
         if callee != NOBODY && usize(callee) != k:
             edges.push(callee)
+    # A call that never ran leaves its callee's code where it is.
+    if !module.counts.is_empty():
+        uses[k].hot = hot_of(&r.bytes, code, module, usize(uses[k].site), &mut seen)
     for (name, callee) in names.iter().enumerate():
         if *callee != NOBODY:
             of := &mut uses[usize(*callee)]
             of.caller = if of.caller == NOBODY && seen[name] == 1: u32(k) else: MORE
-    sum
+    (sum, blocks)
+
+# What of the function at `at` ran costs, whose blocks' counts are `module`'s from
+# `site` on. It sets `seen` of a name that a block calls which did not run.
+fn hot_of(bytes: &List[u8], at: usize, module: &Module, site: usize, seen: &mut List[u32]) -> u32:
+    f := restored(bytes, at)
+    let hot: u32 = if module.count_of(site) > 0.0: 1 else: 0
+    for b in 0..f.blocks.len():
+        ran := module.count_of(site + b) > 0.0
+        end := if b + 1 < f.blocks.len(): usize(f.blocks[b + 1]) else: f.op.len()
+        for i in usize(f.blocks[b])..end:
+            if ran:
+                hot += cost_of(f.op[i])
+            else if f.op[i] == .Call:
+                seen[usize(f.imm[i])] = MORE
+    hot
 
 impl Uses:
     ## Which of the module's counts is the function's first.

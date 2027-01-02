@@ -136,7 +136,7 @@ fn tys(out: &mut List[u8], all: &List[Ty]) -> void:
 
 # What an instruction costs in place of a call, as `pkg.qbe.uses` counts it for
 # Wasm's: nothing for one that only names a value or a block.
-fn cost(op: Op) -> u32:
+pub fn cost(op: Op) -> u32:
     match op:
         .Param => 0
         .Const => 0
@@ -264,10 +264,15 @@ impl['a] From['a]:
         [for _ in 0..self.small() => TYS[usize(self.u8())]]
 
 ## What the function that [`stored`] wrote at `at` of `bytes` costs in place of
-## a call, and the names of the functions that it calls and goes on after.
-pub fn weighed(bytes: &List[u8], at: usize) -> (u32, List[u32]):
+## a call, the names of the functions that it calls and goes on after, and how many
+## blocks it has.
+pub fn weighed(bytes: &List[u8], at: usize) -> (u32, List[u32], usize):
     let mut r = From { bytes, at }
-    r.weighed()
+    let (sum, calls) = r.weighed()
+    for _ in 0..3:
+        tys := usize(r.small())
+        r.at += tys
+    (sum, calls, usize(r.small()))
 
 ## The function that [`stored`] wrote at `at` of `bytes`.
 pub fn restored(bytes: &List[u8], at: usize) -> Func:
@@ -339,7 +344,7 @@ tests:
         assert_equal((&g.size, &g.known), (&f.size, &f.known))
         assert_equal((&g.blocks, &g.next), (&f.blocks, &f.next))
         # The call and the branch, and the load.
-        assert_equal(weighed(&bytes, 2), (5, [300]))
+        assert_equal(weighed(&bytes, 2), (5, [300], 3))
 
     it("a call that a function does not go on after is none that its body replaces"):
         let mut f = Func {}
@@ -347,7 +352,7 @@ tests:
         _ := f.add(.Call, .None, &[], imm=7)
         _ := f.add(.Call, .None, &[], imm=8)
         _ := f.add(.Stop, .None, &[])
-        assert_equal(weighed(&stored(&f), 0), (6, [7]))
+        assert_equal(weighed(&stored(&f), 0), (6, [7], 1))
 
     it("a cold call is none that its body replaces"):
         let mut f = Func {}
@@ -356,4 +361,4 @@ tests:
         c := f.add(.Call, .None, &[], imm=9)
         f.known[usize(c)] = COLD
         _ := f.add(.Return, .None, &[])
-        assert_equal(weighed(&stored(&f), 0), (6, [7]))
+        assert_equal(weighed(&stored(&f), 0), (6, [7], 1))
