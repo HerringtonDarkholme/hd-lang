@@ -1,4 +1,4 @@
-# @dump: stdout wat counts
+# @dump: stdout wat low counts
 # @build: dev | native release | native release checked | v8 release
 # expected: a change through `&mut` writes the list or map in place with
 # no guard. `saved` and `snapshot` are clones with buffers of their own,

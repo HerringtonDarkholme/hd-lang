@@ -1,0 +1,34 @@
+# @dump: low
+# @build: native release
+# @helper: std/collections.list/impl[T < Eq] List[T].index_of
+# Each loop only steps an index over bytes until one matches (#2921). In
+# front of it, while 16 bytes remain below its limits, a vector loop tests 16
+# at a time: one `i8x16.eq` for each byte that ends it. A match sets the index
+# there, and the loop runs on from that index, so its exits, values and panics
+# stay its own. No function here calls a scan helper.
+fn while_search(xs: &List[u8], n: usize) -> usize:
+    let i: usize = 0
+    while i < n && xs[i] != 10:
+        i += 1
+    i
+
+fn for_search(xs: &List[u8], a: usize, b: usize) -> usize?:
+    for i in a..b:
+        if xs[i] == 10:
+            return .Some(i)
+    .None
+
+fn std_search(xs: &List[u8], byte: u8) -> usize?:
+    xs.index_of(&byte)
+
+fn string_search(s: string, from: usize) -> usize:
+    let i = from
+    while i < s.len() && s[i] != 58:
+        i += 1
+    i
+
+fn set_search(xs: &List[u8]) -> usize:
+    let i: usize = 0
+    while i < xs.len() && xs[i] != 10 && xs[i] != 13 && xs[i] != 0:
+        i += 1
+    i

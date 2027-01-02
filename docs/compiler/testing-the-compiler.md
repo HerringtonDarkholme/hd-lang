@@ -158,7 +158,7 @@ The views keep their stage's evidence:
 - `own`: each body collection reads, as the ownership passes leave it
   (`docs/compiler/tir-v2.md`, "Where and when the passes run"): its
   instructions with their read modes and ownership statements, filtered
-  by each instruction's own syntax node (`Spans::node_span`), the
+  by each instruction's own syntax node, the
   locals they use, and the body's exit set. Built with `Goal::Fixture`,
   as `wat` is.
 - `wat`: normalized Wasm for the functions a case defines, emitted with
@@ -167,13 +167,17 @@ The views keep their stage's evidence:
   Functions, globals, static data, local names/field paths and signatures
   print by name; unrelated module numbering and labels are removed.
 - `low`: the low-level IR of the same functions, which the machine code
-  backend compiles (`selfhost/src/low/DESIGN.md`), so every build of the
-  case is `native`. A native build runs none of the Wasm that its `wat`
-  shows. Functions, static data, table slots and variables print by name,
-  each instruction once below its source line, and constants, parameters
-  and addresses where they are used. The text leaves out what the
-  backend's SSA form does too: the sets and gets of a variable with one
-  value, and blocks that only jump. What QBE does with it is not here.
+  backend compiles (`selfhost/src/low/DESIGN.md`). It shows the `native`
+  builds of a case and `wat` the others, as a native build runs no Wasm. A
+  case of both kinds dumps both views, and one with a build that no view
+  shows, or a view with no build, is an error. Functions, static data, table
+  slots, parameters and variables print by name, each instruction once below
+  its source line, and constants, parameters and addresses where they are
+  used. The text leaves out what the backend's SSA form does too: the sets
+  and gets of a variable with one value, and blocks that only jump. The QBE
+  stage still copies small functions into their callers, joins tests and
+  turns products into shifts after this view, so what it leaves is no proof
+  that machine code has it.
 - `counts`: surviving retain/release/free sites, with counted type/value
   labels; a `native` inline fast path and fallback are one static site.
 - `layout`: concrete struct fields, offsets, sizes/alignment, counted

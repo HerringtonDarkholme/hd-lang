@@ -18,22 +18,3 @@
     return_call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
   )
 )
-== @build: native release
-(module
-  (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 0 funcref))
-  (func $cwd (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32)
-    ;; 8 |     current_dir()
-    local.get $provider0
-    local.get $provider0.vtable
-    i32.load $heap
-    return_call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
-  )
-  (func $launcher (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32)
-    ;; 11 |     current_exe()
-    local.get $provider0
-    local.get $provider0.vtable
-    i32.load $heap offset=4
-    return_call_indirect $table0 (param i32) (result i32 i32 i32 i32 i32)
-  )
-)

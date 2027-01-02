@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native dev
 # expected: the nested call receives an i32 argument and the enclosing two-word string payload
 fn siblings() -> string:

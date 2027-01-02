@@ -13,7 +13,7 @@ use pkg.types.wire.{Reader, Writer, reader, writer}
 
 ## How a top-level binding is written and what it holds: with `:=`, with
 ## `let mut`, by a value and no statement (`module.init.constant`), stored by
-## others than its own statement, of a type that threads may not share
+## others than its own statement, of a value that threads may not share
 ## (`fn.crossing.global.send`), and in an instance's own storage, as the
 ## runtime's modules hold theirs (`fn.crossing.global.runtime`).
 pub let SHORT: u8 = 1
@@ -225,8 +225,29 @@ pub fn order(parts: &List[Flow]) -> Order:
     .Runs(out)
 
 let CROSSING: string = "crossing-top-level-binding"
-let ASSIGNED: string = "this crossing closure reaches a top-level `let` binding, directly or through a callee; another domain would change only its own copy, so bind it with `:=` or pass the value in"
-let NOT_SHARED: string = "this crossing closure reaches a top-level binding whose type is not `Send` and `Sync`, directly or through a callee; another thread must not share it"
+
+fn assigned(name: string) -> string:
+    "this crossing closure reaches the top-level `let` binding `$name`, directly or through a callee; another domain would change only its own copy, so bind it with `:=` or pass the value in"
+
+fn not_shared(name: string) -> string:
+    "this crossing closure reaches the top-level binding `$name`, directly or through a callee; another thread must not share it, for its type is not `Send` and `Sync` and its value is not written out in literals"
+
+# Why a body is bad: the bits of [`reached`]'s `bad`, and a binding that is,
+# one that a `let` binds if there is one.
+struct Why:
+    bits: u8 = 0
+    name: string = ""
+
+impl Why:
+    # Adds `other`, and says whether that is new.
+    fn add(&mut self, other: Why) -> bool:
+        bits := self.bits | other.bits
+        if bits == self.bits:
+            return false
+        if self.bits == 0 || self.bits & 1 == 0 && other.bits & 1 != 0:
+            self.name = other.name
+        self.bits = bits
+        true
 
 ## The crossing closures of the package's modules `parts` that reach a binding
 ## another domain may not use, themselves or through what they run: the module,
@@ -254,19 +275,23 @@ pub fn reached(parts: &List[Flow]) -> List[Told]:
     # it are one here: a module may dispatch on a trait of another.
     let mut number: Map[string, usize] = {}
     let mut callers: List[List[usize]] = []
-    let mut whys: List[u8] = []
+    let mut whys: List[Why] = []
     let mut node = fn(name: string) -> usize:
         next := callers.len()
         id := *number.get_or_insert(name, next)
         if id == next:
             callers.push([])
-            whys.push(0)
+            whys.push(Why {})
         id
-    of := fn(part: &Flow, does: &Does) -> u8:
-        [for r in &does.reads => bad.get(&part.names[usize(*r)]).copied().unwrap_or(0)].iter()
-            .fold(u8(0), fn(a, b): a | *b)
+    of := fn(part: &Flow, does: &Does) -> Why:
+        let mut why = Why {}
+        for r in &does.reads:
+            name := part.names[usize(*r)]
+            for bits in bad.get(&name).copied():
+                _ := why.add(Why { bits, name })
+        why
     let mut edges: List[(usize, usize)] = []
-    let mut found: List[(usize, u8)] = []
+    let mut found: List[(usize, Why)] = []
     for part in parts:
         for (name, does) in &part.fns:
             by := node(part.names[usize(name)])
@@ -282,28 +307,28 @@ pub fn reached(parts: &List[Flow]) -> List[Told]:
         callers[callee].push(by)
     let mut work: List[usize] = []
     for (v, why) in &found:
-        if whys[v] | why != whys[v]:
-            whys[v] = whys[v] | why
+        if whys[v].add(why):
             work.push(v)
     while true:
         let .Some(v) = work.pop() else:
             break
         for c in callers[v].clone():
-            if whys[c] | whys[v] != whys[c]:
-                whys[c] = whys[c] | whys[v]
+            why := whys[v]
+            if whys[c].add(why):
                 work.push(c)
     let mut out: List[Told] = []
     for (k, part) in parts.iter().enumerate():
         for (r, (send, does)) in part.roots.iter().enumerate():
-            let why = of(part, does)
+            let mut why = of(part, does)
             for list in [&does.calls, &does.dispatch]:
                 for c in list:
                     for v in number.get(&part.names[usize(*c)]).copied():
-                        why = why | whys[v]
-            if why & 1 != 0:
-                out.push(Told { part: k, place: r, code: CROSSING, message: ASSIGNED })
-            else if send && why != 0:
-                out.push(Told { part: k, place: r, code: CROSSING, message: NOT_SHARED })
+                        _ := why.add(whys[v])
+            name := why.name.split("/").last().unwrap_or("")
+            if why.bits & 1 != 0:
+                out.push(Told { part: k, place: r, code: CROSSING, message: assigned(name) })
+            else if send && why.bits != 0:
+                out.push(Told { part: k, place: r, code: CROSSING, message: not_shared(name) })
     out
 
 ## Writes `flow`.
@@ -473,16 +498,22 @@ tests:
             ),
         )
 
+    # The binding that a message names, and whether it is the one of a `let`.
+    fn said(message: string) -> string:
+        quoted := [for part in message.split("`") => part]
+        if quoted[1] == "let": "${quoted[3]} let" else: "${quoted[1]} shared"
+
     it("finds the closures that reach a binding of one domain (fn.crossing.global)"):
         for (parts, says) in [
-            (["let A mut\nroot A"], "0:0 let"),
+            (["let A mut\nroot A"], "0:0 A let"),
             (["let A\nroot A\nsend A"], ""),
             (["own A\nroot A\nsend A"], ""),
-            (["odd A\nroot A\nsend A"], "0:1 Send"),
-            (["let A mut\nfn f A", "fn g f\nroot g\nroot h"], "1:0 let"),
-            (["let A mut\nfn x.m A\nkey T.m x.m", "root !T.m"], "1:0 let"),
+            (["odd A\nroot A\nsend A"], "0:1 A shared"),
+            (["odd A\nlet B mut\nfn f A\nfn g f B\nsend g"], "0:0 B let"),
+            (["let A mut\nfn f A", "fn g f\nroot g\nroot h"], "1:0 A let"),
+            (["let A mut\nfn x.m A\nkey T.m x.m", "root !T.m"], "1:0 A let"),
         ]:
             got := [for t in reached(
                 &[for p in &parts => flow(*p)],
-            ) => "${t.part}:${t.place} ${t.message.split("`").nth(1).unwrap_or("")}"]
+            ) => "${t.part}:${t.place} ${said(t.message)}"]
             assert_equal(got.join(", "), says, reason=parts.join(" | "))

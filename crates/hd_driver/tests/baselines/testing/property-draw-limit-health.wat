@@ -328,28 +328,3 @@
     i32.const 0
   )
 )
-== @build: native release
-(module
-  (import "fixture" "impl Choices.bool" (func $"impl Choices.bool" (param i32) (result i32)))
-  (func $oversized (param $c i32) (result i32) (local $t0 i32)
-    ;; 8 |     for _ in 0..257:
-    loop
-      local.get $t0
-      i32.const 257
-      i32.lt_u
-      if
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
-    ;; 9 |         _ := c.bool()
-        local.get $c
-        call $"impl Choices.bool"
-        drop
-    ;; 8 |     for _ in 0..257:
-        br 1
-      end
-    end
-    i32.const 0
-  )
-)

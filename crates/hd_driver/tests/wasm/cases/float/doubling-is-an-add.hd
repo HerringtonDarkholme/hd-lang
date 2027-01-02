@@ -1,11 +1,12 @@
-# @dump: wat
+# @dump: wat low
 # @build: native release | v8 release
-# For `native`, a float times 2.0 is the float plus itself (#2934), as
-# LLVM's DAGCombiner rewrites it: f64 and f32, the constant on either side,
-# a value read from memory, and a multiply by a parameter that inlining and
-# constant propagation give 2.0. The V8 build keeps every multiply:
-# TurboFan rewrites it itself, and Liftoff runs the add slower. Each body
-# differs past the multiply, so identical functions do not fold into one.
+# A float times 2.0 is the float plus itself (#2934), as LLVM's
+# DAGCombiner rewrites it: f64 and f32, the constant on either side, a
+# value read from memory, and a multiply by a parameter that inlining and
+# constant propagation give 2.0. Each backend does it last, so both builds
+# keep every multiply here: V8's TurboFan, and QBE (`vendor/qbe/gvn.c`).
+# V8's Liftoff runs the add slower. Each body differs past the multiply, so
+# identical functions do not fold into one.
 use std.meta.inline
 
 struct Point:

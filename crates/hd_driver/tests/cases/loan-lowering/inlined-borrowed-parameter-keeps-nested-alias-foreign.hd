@@ -1,4 +1,4 @@
-# @dump: stdout wat
+# @dump: stdout wat low
 # @build: dev | checked | release | native release
 # expected: an inner borrowed parameter from an independent counted alias
 # stays foreign to the outer receiver, despite lexical inline nesting.

@@ -385,9 +385,6 @@ the optimizer stage and the code stage. To try an edit of one, run
   its verifier and the SIMD legalization run in the optimizer stage
   (`selfhost/src/program/job.hd`) in every build, native and web. The Rust
   they replaced is gone, so they have no feature.
-- **Tests** that parse without a run call `hd_testkit::file`, which asks the
-  front stage; one that only reads names calls `install_lexer` before what it
-  tests (`hd_stages/src/testing.rs`).
 - **The driver's tests with `--features native`**, as CI runs them, have the
   front, optimizer and code stages as machine code in process
   (`hd_driver::selfhost::embedded`), as `hd` does. Without the feature they

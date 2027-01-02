@@ -384,8 +384,8 @@ Every header rule runs in exactly one of three stages:
   scopes again for them (`uses U`, §4.13). Its key adds F's own API text
   and use roots, so a body-only use edit still reports. A module's
   `ModulePrep` builds its scope too and notes whether a use reported an
-  error, so its `Body` and `ModuleFinish` know the file has one without
-  waiting for `HeaderCheck`.
+  error, so its check knows that the file has one without waiting for
+  `HeaderCheck`.
   `re-export-loop` stays in stage A: it reads only F's own source. The
   same codes at a path in a header, such as `p.T`, are stage A's.
 - **Fuel.** Each item's stage-B goals share one fuel budget, as a body's

@@ -22,6 +22,7 @@ use pkg.check.joined.{CONSTANT, Does, Flow, MUTABLE, OWN, SHORT, UNSHARED, WRITT
 use pkg.check.late.{Facts, add_facts}
 use pkg.check.part.FUNCTION
 use pkg.check.remote.public_result
+use pkg.check.written_out.{bound_value, shared, written_out}
 use pkg.resolve.known.runtime_module
 use pkg.resolve.names.Names
 use pkg.resolve.src.Span
@@ -204,8 +205,6 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
             flags += CONSTANT
         if runtime_module(m.path):
             flags += OWN
-        else if !shared(m, ty):
-            flags += UNSHARED
         out.push(Binding { def, ty, stmt, flags })
     let mut written: Seen[u32] = Seen::new()
     for (k, (_, _, f)) in gathered.stmts.iter().enumerate():
@@ -215,18 +214,18 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
     for (_, f) in &gathered.bodies:
         for d in &f.writes:
             _ := written.insert(*d)
+    names := m.u.names
     for x in &mut out:
         if written.contains(&x.def):
             x.flags += WRITTEN
-    names := m.u.names
+        if x.flags & OWN == 0 && !shared(m, x.ty):
+            let known = false
+            for value in bound_value(m, gathered.stmts[x.stmt]._1):
+                known = written_out(m, value, x.ty)
+            if !known:
+                x.flags += UNSHARED
     out.sort_by_key(fn(x): (x.stmt, names.path(x.def)))
     (out, own)
-
-# Whether threads may share a binding of the type `t`: it is `Send` and
-# `Sync`.
-fn shared(m: *Module, t: u32) -> bool:
-    known := &m.u.names.known
-    [known.send, known.sync].all(fn(of: &u32): *of == NONE || m.bounds.choice(t, *of).is_some())
 
 # What `f` says of the package `package`, each once and without the bindings
 # `own`.
@@ -367,7 +366,7 @@ tests:
         read := summary_of(m, &bodies)
         line := fn(at: &Span) -> usize: source.slice(0, usize(at.lo)).split("\n").count()
         # `Send` is not declared here.
-        let mut out = [for b in &read.bindings => "bind ${names.path(b.def)} ${b.stmt} ${b.flags - UNSHARED}"]
+        let mut out = [for b in &read.bindings => "bind ${names.path(b.def)} ${b.stmt} ${b.flags & ~UNSHARED}"]
         flow := read_flow(&mut reader(read.flow.clone()))
         for (k, (_, does)) in flow.stmts.iter().enumerate():
             out.push("stmt ${line(&read.stmts[k])} ${part(&flow, does)}")
@@ -432,3 +431,37 @@ tests:
             [for line in summary(source) if line.contains("app/job") => line],
             ["bind app/job 0 1", "body app/g app/job |  | "],
         )
+
+    it("finds which values are written out (fn.crossing.global.written)"):
+        # Nothing is `Send` here, so each value is text or made of it.
+        let mut source = "enum E:\n    Plain\n    Named(string)\n\nstruct S:\n    a: string\n    b: string = \"\"\n\nfn f() -> string: \"\"\n\nlet kept = \"a\"\n\na := \"a\"\n\nlet b = \"b\"\n"
+        values := [
+            (true, "\"a\""),
+            (true, "(x0)"),
+            (true, "(\"a\", (\"b\", x0))"),
+            (true, "S { a: \"a\", b: x0 }"),
+            (true, "S { a, b: x0 }"),
+            (false, "S { a, b }"),
+            (true, "(E.Plain, E.Named(\"a\"))"),
+            (true, "E.Plain"),
+            (true, "E.Named(x0)"),
+            (false, "f()"),
+            # No `let` is read, be it assigned or not.
+            (false, "kept"),
+            (false, "(\"a\", f())"),
+            (false, "x2._0"),
+            (false, "S { a: \"a\" }"),
+            (false, "E.Named(f())"),
+        ]
+        for (k, (_, value)) in values.iter().enumerate():
+            source += "x$k := $value\n"
+        let (m, bodies) = module_after([], source)
+        for c in &bodies:
+            for d in &c.refusal.rows:
+                panic("${d.code} ${d.message}")
+        let mut found: Map[string, bool] = {}
+        read := summary_of(m, &bodies)
+        for b in &read.bindings:
+            found[m.u.names.path(b.def)] = b.flags & UNSHARED == 0
+        for (k, (written, value)) in values.iter().enumerate():
+            assert_equal(found.get(&"app/x$k").copied(), .Some(written), reason=value)

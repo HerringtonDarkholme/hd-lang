@@ -1,11 +1,12 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # Release: `get` only reads `self.cells[self.at]`, so it inlines into
 # `sum`'s loop and keeps the reference it is called through, a weakened
 # `&mut Tape`, as brainfuck's `execute` calls `Tape.get`. `name` reads
 # an element too and returns a counted `string`; `width`'s `tape` is a
 # local reference, which leads to no count, so it inlines as well.
-# `bump` writes `self.reads`: not a reader, it stays a call.
+# `bump` also adds to `self.reads`, a plain number, and is as small, so
+# `counted` has a copy of it too.
 struct Tape:
     at: usize = 0
     reads: usize = 0

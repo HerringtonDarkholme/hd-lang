@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: release | native release
 # expected: first-class Ordering values, opaque comparator calls and
 # unordered floating-point results retain their original representation.

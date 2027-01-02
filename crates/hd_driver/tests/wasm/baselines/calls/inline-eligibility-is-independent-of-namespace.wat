@@ -71,24 +71,6 @@
     call $outlined
   )
 )
-== @build: native release
-(module
-  (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
-  (func $decisions (param $x i32) (result i32 i32 i32 i32)
-    ;; 24 |     (ordinary(x), preferred(x), required(x), outlined(x))
-    local.get $x
-    i32.const 1
-    i32.xor
-    local.get $x
-    i32.const 2
-    i32.xor
-    local.get $x
-    i32.const 4
-    i32.xor
-    local.get $x
-    call $outlined
-  )
-)
 == @build: std dev
 (module
   (import "fixture" "ordinary" (func $ordinary (param i32) (result i32)))
@@ -144,24 +126,6 @@
   )
 )
 == @build: std release checked
-(module
-  (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
-  (func $decisions (param $x i32) (result i32 i32 i32 i32)
-    ;; 24 |     (ordinary(x), preferred(x), required(x), outlined(x))
-    local.get $x
-    i32.const 1
-    i32.xor
-    local.get $x
-    i32.const 2
-    i32.xor
-    local.get $x
-    i32.const 4
-    i32.xor
-    local.get $x
-    call $outlined
-  )
-)
-== @build: std native release
 (module
   (import "fixture" "outlined" (func $outlined (param i32) (result i32)))
   (func $decisions (param $x i32) (result i32 i32 i32 i32)

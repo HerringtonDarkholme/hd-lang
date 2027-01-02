@@ -517,31 +517,49 @@ impl Names:
 fn at_rank(texts: &List[string], rank: usize) -> string:
     texts.get(rank).or_else(fn(): texts.last()).unwrap_or("")
 
+## The names that the source has for the locals of one function.
+pub struct Sources:
+    # By number in the body as the ownership view has it, after instantiation
+    # renumbers them.
+    names: Map[string, string]
+
+impl Sources:
+    ## Those in `own`, the lines of a function's body.
+    pub fn of(own: string) -> Sources:
+        let mut names: Map[string, string] = {}
+        for line in own.lines():
+            for rest in line.trim().strip_prefix("local \$"):
+                for (k, rest) in rest.split_once(" "):
+                    name := rest.split_once(":").map(fn(parts): parts._0).unwrap_or(rest).trim()
+                    if !(name.is_empty() || name.starts_with("\$") || name.starts_with("_")):
+                        names[k] = name
+        Sources { names }
+
+    ## What `name`, which the compiler gave a local, reads as: `xs.len` for `$3.len`. None
+    ## for one that the source has no name for.
+    pub fn printed(&self, name: string) -> string?:
+        let .Some(local) = name.strip_prefix("\$") else:
+            return .Some(name)
+        match local.split_once("."):
+            .Some((k, part)) => .Some("${self.names.get(&k)?}.$part")
+            .None => self.names.get(&local).copied()
+
 # The names of one function's locals.
 struct Locals:
     known: List[string?]
-    # The names of the locals of the body as the ownership view has it, after
-    # instantiation renumbers them.
-    source: Map[string, string] = {}
+    source: Sources
     names: Names = Names {}
     temporaries: usize = 0
 
 impl Locals:
     fn of(one: &Excerpt) -> Locals:
-        let mut locals = Locals { known: one.code.locals.clone() }
-        for line in one.code.own.lines():
-            for rest in line.trim().strip_prefix("local \$"):
-                for (k, rest) in rest.split_once(" "):
-                    name := rest.split_once(":").map(fn(parts): parts._0).unwrap_or(rest).trim()
-                    if !(name.is_empty() || name.starts_with("\$") || name.starts_with("_")):
-                        locals.source[k] = name
-        locals
+        Locals { known: one.code.locals.clone(), source: Sources::of(one.code.own) }
 
     fn see(&mut self, at: u32) -> void:
         if self.names.known.contains_key(&at):
             return
         text := match self.known.get(usize(at)):
-            .Some(.Some(name)) => self.printed(name)
+            .Some(.Some(name)) => self.source.printed(name)
             _ => .None
         shown := match text:
             .Some(text) => text
@@ -549,13 +567,6 @@ impl Locals:
                 self.temporaries += 1
                 "t${self.temporaries - 1}"
         self.names.see(at, [shown])
-
-    fn printed(&self, name: string) -> string?:
-        let .Some(local) = name.strip_prefix("\$") else:
-            return .Some(name)
-        match local.split_once("."):
-            .Some((k, part)) => .Some("${self.source.get(&k)?}.$part")
-            .None => self.source.get(&local).copied()
 
 # What the view reads of the module's own lines.
 struct Header:
