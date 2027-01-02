@@ -4,38 +4,39 @@ function construct()
 b0:
   # 26 |     sink()
   return
-function impl Write for Sink.write(i32 $p0, i32 $p1, i32 $p2, i32 $p3) -> (i32, i32, i32)
+function impl Write for Sink.write(i64 $p0, i64 $p1, i64 $p2, i64 $p3) -> (i32, i64, i64)
 b0:
   # (no span)
-  set.i32 $v0, 0
-  set.i32 $v1, 0
-  set.i32 $v2, 0
+  set.i64 $v0, 0
+  set.i64 $v1, 0
+  set.i64 $v2, 0
   set.i32 $v3, 0
-  set.i32 $v0, $p1
-  set.i32 $v1, $p2
-  set.i32 $v2, $p3
+  set.i64 $v0, $p1
+  set.i64 $v1, $p2
+  set.i64 $v2, $p3
   set.i32 $v3, 1
   branch 1, b1, b2
 b1:
   # (no span)
-  %0 = get.i32 $v0
-  %1 = get.i32 $v1
-  %2 = get.i32 $v2
-  %3 = slot 12 align 8
-  store.i32 %3, %0
-  store.i32 %3 + 4, %1
-  store.i32 %3 + 8, %2
-  %4 = ref_of.i32 %3
+  %0 = get.i64 $v0
+  %1 = get.i64 $v1
+  %2 = get.i64 $v2
+  %3 = slot 24 align 8
+  store.i64 %3, %0
+  store.i64 %3 + 8, %1
+  store.i64 %3 + 16, %2
+  %4 = ref_of.i64 %3
   call release_value[List[u8]](%4)
-  set.i32 $v0, 0
-  set.i32 $v1, 0
-  set.i32 $v2, 0
+  set.i64 $v0, 0
+  set.i64 $v1, 0
+  set.i64 $v2, 0
   jump b2
 b2:
   # (no span)
   set.i32 $v3, 0
   return 11, 0, 0
-function impl Read for Empty.read(i32 $p0, i32 $p1) -> (i32, i32, i32, i32)
+function impl Read for Empty.read(i64 $p0, i64 $p1) -> (i32, i32, i64, i64, i64)
 b0:
   # (no span)
-  return 0, 1, 0, 0
+  %0 = narrow.i32 1
+  return 0, %0, 1, 0, 0

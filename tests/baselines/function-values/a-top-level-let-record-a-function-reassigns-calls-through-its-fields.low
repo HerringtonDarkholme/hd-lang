@@ -2,110 +2,124 @@
 function swap()
 b0:
   # 18 |     OPS = Ops { add: minus, neg: fn(x): x }
-  %0 = get.i32 @binding
-  %1 = get.i32 @binding.1
-  set.i32 @binding, &vtable[minus#adapter]
-  set.i32 @binding.1, &vtable[swap#1]
-  call release_value[Ops](%0, %1)
+  %0 = get.i64 @global680
+  %1 = get.i64 @global696
+  %2 = get.i64 @binding
+  %3 = get.i64 @binding.1
+  set.i64 @binding, %0
+  set.i64 @binding.1, %1
+  call release_value[Ops](%2, %3)
   return
 function minus(i64 $a, i64 $b) -> i64
 b0:
   # 13 |     a - b
   %0 = sub.i64 $a, $b
   return %0
-function swap#1(i32 $env, i64 $x, i32 $ctx) -> i64
+function swap#1(i64 $env, i64 $x, i64 $ctx) -> i64
 b0:
   # 18 |     OPS = Ops { add: minus, neg: fn(x): x }
   return $x
 function init.init()
 b0:
   # 15 | let OPS = Ops { add: plus, neg: fn(x): -x }
-  set.i32 @binding, &vtable[plus#adapter]
-  set.i32 @binding.1, &vtable[init.init#1]
+  %0 = get.i64 @global712
+  %1 = get.i64 @global728
+  set.i64 @binding, %0
+  set.i64 @binding.1, %1
   # (no span)
   return
 function run(i64 $a, i64 $b) -> i64
 b0:
   # 21 |     (OPS.neg)((OPS.add)(a, b))
-  %0 = get.i32 @binding.1
-  branch %0, b1, b3
+  %0 = get.i64 @binding.1
+  %1 = unequal.i64 %0, 0
+  branch %1, b1, b3
 b1:
-  %1 = load.i32 heap[%0] - 8
-  branch %1, b2, b3
+  %2 = ptr_of.ptr %0
+  %3 = load.i32 %2 - 8
+  branch %3, b2, b3
 b2:
-  %2 = add.i32 %1, 1
-  store.i32 heap[%0] - 8, %2
+  %4 = add.i32 %3, 1
+  store.i32 %2 - 8, %4
   jump b3
 b3:
-  %3 = get.i32 @binding
-  branch %3, b4, b6
+  %5 = get.i64 @binding
+  %6 = unequal.i64 %5, 0
+  branch %6, b4, b6
 b4:
-  %4 = load.i32 heap[%3] - 8
-  branch %4, b5, b6
+  %7 = ptr_of.ptr %5
+  %8 = load.i32 %7 - 8
+  branch %8, b5, b6
 b5:
-  %5 = add.i32 %4, 1
-  store.i32 heap[%3] - 8, %5
+  %9 = add.i32 %8, 1
+  store.i32 %7 - 8, %9
   jump b6
 b6:
-  %6 = load.i32 heap[%3]
-  %7 = call %6: (i32, i64, i64, i32) -> i64 (%3, $a, $b, 0)
-  branch %3, b7, b13
+  %10 = ptr_of.ptr %5
+  %11 = load.i32 %10
+  %12 = call %11: (i64, i64, i64, i64) -> i64 (%5, $a, $b, 0)
+  %13 = unequal.i64 %5, 0
+  branch %13, b7, b13
 b7:
-  %8 = load.i32 heap[%3] - 8
-  %9 = less_u.i32 1, %8
-  branch %9, b9, b8
+  %14 = ptr_of.ptr %5
+  %15 = load.i32 %14 - 8
+  %16 = less_u.i32 1, %15
+  branch %16, b9, b8
 b8:
-  %10 = get.i32 @tracing
-  %11 = or.i32 %8, %10
-  branch %11, b12, b13
+  %17 = get.i32 @tracing
+  %18 = or.i32 %15, %17
+  branch %18, b12, b13
 b9:
-  %12 = get.i32 @tracing
-  branch %12, b12, b10
+  %19 = get.i32 @tracing
+  branch %19, b12, b10
 b10:
-  %13 = load.i32 heap[%3] - 4
-  %14 = less_s.i32 %13, -1073741824
-  branch %14, b12, b11
+  %20 = load.i32 %14 - 4
+  %21 = less_s.i32 %20, -1073741824
+  branch %21, b12, b11
 b11:
-  %15 = sub.i32 %8, 1
-  store.i32 heap[%3] - 8, %15
+  %22 = sub.i32 %15, 1
+  store.i32 %14 - 8, %22
   jump b13
 b12:
-  call rt:release_known(%3)
+  call rt:release_known(%5)
   jump b13
 b13:
-  %16 = load.i32 heap[%0]
-  %17 = call %16: (i32, i64, i32) -> i64 (%0, %7, 0)
-  branch %0, b14, b20
+  %23 = ptr_of.ptr %0
+  %24 = load.i32 %23
+  %25 = call %24: (i64, i64, i64) -> i64 (%0, %12, 0)
+  %26 = unequal.i64 %0, 0
+  branch %26, b14, b20
 b14:
-  %18 = load.i32 heap[%0] - 8
-  %19 = less_u.i32 1, %18
-  branch %19, b16, b15
+  %27 = ptr_of.ptr %0
+  %28 = load.i32 %27 - 8
+  %29 = less_u.i32 1, %28
+  branch %29, b16, b15
 b15:
-  %20 = get.i32 @tracing
-  %21 = or.i32 %18, %20
-  branch %21, b19, b20
+  %30 = get.i32 @tracing
+  %31 = or.i32 %28, %30
+  branch %31, b19, b20
 b16:
-  %22 = get.i32 @tracing
-  branch %22, b19, b17
+  %32 = get.i32 @tracing
+  branch %32, b19, b17
 b17:
-  %23 = load.i32 heap[%0] - 4
-  %24 = less_s.i32 %23, -1073741824
-  branch %24, b19, b18
+  %33 = load.i32 %27 - 4
+  %34 = less_s.i32 %33, -1073741824
+  branch %34, b19, b18
 b18:
-  %25 = sub.i32 %18, 1
-  store.i32 heap[%0] - 8, %25
+  %35 = sub.i32 %28, 1
+  store.i32 %27 - 8, %35
   jump b20
 b19:
   call rt:release_known(%0)
   jump b20
 b20:
-  return %17
+  return %25
 function plus(i64 $a, i64 $b) -> i64
 b0:
   # 10 |     a + b
   %0 = add.i64 $a, $b
   return %0
-function init.init#1(i32 $env, i64 $x, i32 $ctx) -> i64
+function init.init#1(i64 $env, i64 $x, i64 $ctx) -> i64
 b0:
   # 15 | let OPS = Ops { add: plus, neg: fn(x): -x }
   %0 = sub.i64 0, $x

@@ -3,144 +3,153 @@
 # @helper std/rt.bytes/impl TextBuffer #2.truncate: inlined or removed by this build
 # @helper std/text/impl StringBuilder.clear: inlined or removed by this build
 # @helper std/text/impl StringBuilder.truncate: inlined or removed by this build
-function impl TextBuffer #2.pop(i32 $p0) -> i32
+function impl TextBuffer #2.pop(i64 $p0) -> i32
 b0:
   # (no span)
-  %0 = load.i32 heap[$p0] + 8
-  %1 = equal.i32 %0, 0
-  branch %1, b1, b2
+  %0 = ptr_of.ptr $p0
+  %1 = load.i64 %0 + 16
+  %2 = equal.i64 %1, 0
+  branch %2, b1, b2
 b1:
   # (no span)
   return 1114112
 b2:
   # (no span)
-  %2 = sub.i32 %0, 1
-  set.i32 $v0, %2
-  %3 = load.i32 heap[$p0]
+  %3 = sub.i64 %1, 1
+  set.i64 $v0, %3
+  %4 = ptr_of.ptr $p0
+  %5 = load.i64 %4
   jump b3
 b3:
   # (no span)
   poll
-  %4 = get.i32 $v0
-  %5 = less_u.i32 0, %4
-  branch %5, b4, b7
+  %6 = get.i64 $v0
+  %7 = less_u.i64 0, %6
+  branch %7, b4, b7
 b4:
   # (no span)
-  %6 = get.i32 $v0
-  %7 = add.i32 %3, %6
-  %8 = load8_u.i32 heap[%7]
-  %9 = less_u.i32 %8, 128
-  branch %9, b7, b5
+  %8 = get.i64 $v0
+  %9 = add.i64 %5, %8
+  %10 = ptr_of.ptr %9
+  %11 = load8_u.i32 %10
+  %12 = less_u.i32 %11, 128
+  branch %12, b7, b5
 b5:
   # (no span)
-  %10 = less_equal_u.i32 192, %8
-  branch %10, b7, b6
+  %13 = less_equal_u.i32 192, %11
+  branch %13, b7, b6
 b6:
   # (no span)
-  %11 = get.i32 $v0
-  %12 = sub.i32 %11, 1
-  set.i32 $v0, %12
+  %14 = get.i64 $v0
+  %15 = sub.i64 %14, 1
+  set.i64 $v0, %15
   jump b3
 b7:
   # (no span)
-  %13 = get.i32 $v0
-  %14 = add.i32 %3, %13
-  %15 = load8_u.i32 heap[%14]
-  set.i32 $v1, %15
-  %16 = less_equal_u.i32 192, %15
-  branch %16, b8, b14
+  %16 = get.i64 $v0
+  %17 = add.i64 %5, %16
+  %18 = ptr_of.ptr %17
+  %19 = load8_u.i32 %18
+  set.i32 $v1, %19
+  %20 = less_equal_u.i32 192, %19
+  branch %20, b8, b14
 b8:
   # (no span)
-  %17 = less_u.i32 %15, 224
-  branch %17, b9, b10
+  %21 = less_u.i32 %19, 224
+  branch %21, b9, b10
 b9:
   # (no span)
   set.i32 $v2, 31
   jump b11
 b10:
   # (no span)
-  %18 = less_u.i32 %15, 240
-  %19 = select.i32 %18, 15, 7
-  set.i32 $v2, %19
+  %22 = less_u.i32 %19, 240
+  %23 = select.i32 %22, 15, 7
+  set.i32 $v2, %23
   jump b11
 b11:
   # (no span)
-  %20 = get.i32 $v2
-  %21 = and.i32 %15, %20
-  set.i32 $v1, %21
-  %22 = get.i32 $v0
-  %23 = add.i32 %22, 1
-  set.i32 $v3, %23
+  %24 = get.i32 $v2
+  %25 = and.i32 %19, %24
+  set.i32 $v1, %25
+  %26 = get.i64 $v0
+  %27 = add.i64 %26, 1
+  set.i64 $v3, %27
   jump b12
 b12:
   # (no span)
   poll
-  %24 = get.i32 $v3
-  %25 = less_equal_u.i32 %0, %24
-  branch %25, b14, b13
+  %28 = get.i64 $v3
+  %29 = less_equal_u.i64 %1, %28
+  branch %29, b14, b13
 b13:
   # (no span)
-  %26 = get.i32 $v3
-  %27 = add.i32 %26, 1
-  set.i32 $v3, %27
-  %28 = get.i32 $v1
-  %29 = mul.i32 %28, 64
-  %30 = add.i32 %3, %26
-  %31 = load8_u.i32 heap[%30]
-  %32 = and.i32 %31, 63
-  %33 = add.i32 %29, %32
-  set.i32 $v1, %33
+  %30 = get.i64 $v3
+  %31 = add.i64 %30, 1
+  set.i64 $v3, %31
+  %32 = get.i32 $v1
+  %33 = mul.i32 %32, 64
+  %34 = add.i64 %5, %30
+  %35 = ptr_of.ptr %34
+  %36 = load8_u.i32 %35
+  %37 = and.i32 %36, 63
+  %38 = add.i32 %33, %37
+  set.i32 $v1, %38
   jump b12
 b14:
   # (no span)
-  %34 = get.i32 $v1
-  %35 = less_equal_u.i32 %34, 1114111
-  %36 = sub.i32 %34, 55296
-  %37 = less_u.i32 2047, %36
-  %38 = and.i32 %35, %37
-  %39 = select.i32 %38, %34, 1114112
-  %40 = unequal.i32 %39, 1114112
-  branch %40, b16, b15
+  %39 = get.i32 $v1
+  %40 = less_equal_u.i32 %39, 1114111
+  %41 = sub.i32 %39, 55296
+  %42 = less_u.i32 2047, %41
+  %43 = and.i32 %40, %42
+  %44 = select.i32 %43, %39, 1114112
+  %45 = unequal.i32 %44, 1114112
+  branch %45, b16, b15
 b15:
   # (no span)
   call rt:panic'1()
   stop
 b16:
   # (no span)
-  %41 = get.i32 $v0
-  store.i32 heap[$p0] + 8, %41
-  return %39
-function impl StringBuilder.insert(i32 $p0, i32 $p1, i32 $p2)
+  %46 = get.i64 $v0
+  %47 = ptr_of.ptr $p0
+  store.i64 %47 + 16, %46
+  return %44
+function impl StringBuilder.insert(i64 $p0, i64 $p1, i32 $p2)
 b0:
   # (no span)
   call impl TextBuffer #2.insert($p0, $p1, $p2)
   return
-function impl StringBuilder.pop(i32 $p0) -> i32
+function impl StringBuilder.pop(i64 $p0) -> i32
 b0:
   # (no span)
   %0 = call impl TextBuffer #2.pop($p0) !tail
   return %0
-function impl TextBuffer #2.insert(i32 $p0, i32 $p1, i32 $p2)
+function impl TextBuffer #2.insert(i64 $p0, i64 $p1, i32 $p2)
 b0:
   # (no span)
-  %0 = load.i32 heap[$p0] + 8
-  %1 = equal.i32 $p1, %0
-  branch %1, b7, b1
+  %0 = ptr_of.ptr $p0
+  %1 = load.i64 %0 + 16
+  %2 = equal.i64 $p1, %1
+  branch %2, b7, b1
 b1:
   # (no span)
-  %2 = less_u.i32 %0, $p1
-  branch %2, b6, b2
+  %3 = less_u.i64 %1, $p1
+  branch %3, b6, b2
 b2:
   # (no span)
-  %3 = load.i32 heap[$p0]
-  %4 = add.i32 %3, $p1
-  %5 = load8_u.i32 heap[%4]
-  %6 = less_u.i32 %5, 128
-  branch %6, b4, b3
+  %4 = ptr_of.ptr $p0
+  %5 = load.i64 %4
+  %6 = add.i64 %5, $p1
+  %7 = ptr_of.ptr %6
+  %8 = load8_u.i32 %7
+  %9 = less_u.i32 %8, 128
+  branch %9, b4, b3
 b3:
   # (no span)
-  %7 = less_equal_u.i32 192, %5
-  set.i32 $v0, %7
+  %10 = less_equal_u.i32 192, %8
+  set.i32 $v0, %10
   jump b5
 b4:
   # (no span)
@@ -148,175 +157,201 @@ b4:
   jump b5
 b5:
   # (no span)
-  %8 = get.i32 $v0
-  branch %8, b7, b6
+  %11 = get.i32 $v0
+  branch %11, b7, b6
 b6:
   # (no span)
   call rt:panic'2()
   stop
 b7:
   # (no span)
-  %9 = less_u.i32 $p2, 128
-  branch %9, b8, b9
+  %12 = less_u.i32 $p2, 128
+  branch %12, b8, b9
 b8:
   # (no span)
-  set.i32 $v1, 1
+  set.i64 $v1, 1
   jump b13
 b9:
   # (no span)
-  %10 = less_u.i32 $p2, 2048
-  branch %10, b10, b11
+  %13 = less_u.i32 $p2, 2048
+  branch %13, b10, b11
 b10:
   # (no span)
-  set.i32 $v2, 2
+  set.i64 $v2, 2
   jump b12
 b11:
   # (no span)
-  %11 = less_u.i32 $p2, 65536
-  %12 = select.i32 %11, 3, 4
-  set.i32 $v2, %12
+  %14 = less_u.i32 $p2, 65536
+  %15 = select.i64 %14, 3, 4
+  set.i64 $v2, %15
   jump b12
 b12:
   # (no span)
-  %13 = get.i32 $v2
-  set.i32 $v1, %13
+  %16 = get.i64 $v2
+  set.i64 $v1, %16
   jump b13
 b13:
   # (no span)
-  %14 = get.i32 $v1
-  %15 = load.i32 heap[$p0] + 4
-  %16 = load.i32 heap[$p0] + 8
-  %17 = sub.i32 %15, %16
-  %18 = less_u.i32 %17, %14
-  branch %18, b14, b15
+  %17 = get.i64 $v1
+  %18 = ptr_of.ptr $p0
+  %19 = load.i64 %18 + 8
+  %20 = ptr_of.ptr $p0
+  %21 = load.i64 %20 + 16
+  %22 = sub.i64 %19, %21
+  %23 = less_u.i64 %22, %17
+  branch %23, b14, b15
 b14:
   # (no span)
-  call impl TextBuffer #2.grow_bytes($p0, %14) !cold
+  call impl TextBuffer #2.grow_bytes($p0, %17) !cold
   jump b15
 b15:
   # (no span)
-  %19 = load.i32 heap[$p0] + 8
-  %20 = load.i32 heap[$p0]
-  %21 = add.i32 %20, %19
-  %22 = load.i32 heap[$p0]
-  %23 = add.i32 %22, $p1
-  %24 = add.i32 %23, %14
-  %25 = add.i32 %22, $p1
-  %26 = load.i32 heap[$p0] + 8
-  %27 = sub.i32 %26, $p1
-  %28 = widen_u.i64 %27
-  move heap[%24], heap[%25], %28
-  %29 = add.i32 %22, $p1
-  call write_char_sized($p2, %29)
-  %30 = load.i32 heap[$p0] + 8
-  %31 = add.i32 %30, %14
-  store.i32 heap[$p0] + 8, %31
+  %24 = ptr_of.ptr $p0
+  %25 = load.i64 %24 + 16
+  %26 = ptr_of.ptr $p0
+  %27 = load.i64 %26
+  %28 = add.i64 %27, %25
+  %29 = ptr_of.ptr $p0
+  %30 = load.i64 %29
+  %31 = add.i64 %30, $p1
+  %32 = add.i64 %31, %17
+  %33 = add.i64 %30, $p1
+  %34 = ptr_of.ptr $p0
+  %35 = load.i64 %34 + 16
+  %36 = sub.i64 %35, $p1
+  %37 = ptr_of.ptr %32
+  %38 = ptr_of.ptr %33
+  move %37, %38, %36
+  %39 = add.i64 %30, $p1
+  call write_char_sized($p2, %39)
+  %40 = ptr_of.ptr $p0
+  %41 = load.i64 %40 + 16
+  %42 = add.i64 %41, %17
+  %43 = ptr_of.ptr $p0
+  store.i64 %43 + 16, %42
   return
-function shorten(i32 $builder, i32 $length)
+function shorten(i64 $builder, i64 $length)
 b0:
   # 16 |     builder.truncate(length)
-  set.i32 $v0, 0
-  set.i32 $v1, 0
+  set.i64 $v0, 0
+  set.i64 $v1, 0
   set.i32 $v2, 0
-  %0 = sub.i32 $builder, 4
-  set.i32 $v0, %0
-  %1 = load.i32 heap[%0]
-  %2 = and.i32 %1, 4128768
-  %3 = unequal.i32 %2, 0
-  branch %3, b1, b2 !seldom
+  %0 = sub.i64 $builder, 4
+  set.i64 $v0, %0
+  %1 = ptr_of.ptr %0
+  %2 = load.i32 %1
+  %3 = and.i32 %2, 4128768
+  %4 = unequal.i32 %3, 0
+  branch %4, b1, b2 !seldom
 b1:
-  %4 = load.i32 heap[%0]
-  %5 = and.i32 %4, 2097152
-  %6 = get.i32 $v2
+  %5 = ptr_of.ptr %0
+  %6 = load.i32 %5
   %7 = and.i32 %6, 2097152
-  %8 = unequal.i32 %5, %7
-  branch %8, b19, b20 !seldom
+  %8 = get.i32 $v2
+  %9 = and.i32 %8, 2097152
+  %10 = unequal.i32 %7, %9
+  branch %10, b19, b20 !seldom
 b2:
-  %9 = get.i32 $v1
-  branch %9, b3, b4
+  %11 = get.i64 $v1
+  %12 = unequal.i64 %11, 0
+  branch %12, b3, b4
 b3:
-  %10 = get.i32 $v1
-  %11 = get.i32 $v2
-  %12 = sub.i32 %11, 2097152
-  set.i32 $v2, %12
-  %13 = load.i32 heap[%10]
-  %14 = sub.i32 %13, 2097152
-  store.i32 heap[%10], %14
+  %13 = get.i64 $v1
+  %14 = get.i32 $v2
+  %15 = sub.i32 %14, 2097152
+  set.i32 $v2, %15
+  %16 = ptr_of.ptr %13
+  %17 = load.i32 %16
+  %18 = sub.i32 %17, 2097152
+  %19 = ptr_of.ptr %13
+  store.i32 %19, %18
   jump b4
 b4:
-  %15 = get.i32 $v0
-  set.i32 $v1, %15
-  %16 = get.i32 $v2
-  %17 = add.i32 %16, 2097152
-  set.i32 $v2, %17
-  %18 = load.i32 heap[%15]
-  %19 = add.i32 %18, 2097152
-  store.i32 heap[%15], %19
-  %20 = sub.i32 $builder, 4
-  %21 = load.i32 heap[%20]
-  %22 = and.i32 %21, 2097152
-  %23 = and.i32 %17, 2097152
-  %24 = unequal.i32 %22, %23
-  branch %24, b21, b5 !seldom
+  %20 = get.i64 $v0
+  set.i64 $v1, %20
+  %21 = get.i32 $v2
+  %22 = add.i32 %21, 2097152
+  set.i32 $v2, %22
+  %23 = ptr_of.ptr %20
+  %24 = load.i32 %23
+  %25 = add.i32 %24, 2097152
+  %26 = ptr_of.ptr %20
+  store.i32 %26, %25
+  %27 = sub.i64 $builder, 4
+  %28 = ptr_of.ptr %27
+  %29 = load.i32 %28
+  %30 = and.i32 %29, 2097152
+  %31 = and.i32 %22, 2097152
+  %32 = unequal.i32 %30, %31
+  branch %32, b21, b5 !seldom
 b5:
-  %25 = load.i32 heap[$builder] + 8
-  %26 = less_equal_u.i32 %25, $length
-  branch %26, b16, b6
+  %33 = ptr_of.ptr $builder
+  %34 = load.i64 %33 + 16
+  %35 = less_equal_u.i64 %34, $length
+  branch %35, b16, b6
 b6:
-  %27 = equal.i32 $length, %25
-  branch %27, b14, b7
+  %36 = equal.i64 $length, %34
+  branch %36, b14, b7
 b7:
-  %28 = less_u.i32 %25, $length
-  branch %28, b13, b8
+  %37 = less_u.i64 %34, $length
+  branch %37, b13, b8
 b8:
-  %29 = sub.i32 $builder, 4
-  %30 = load.i32 heap[%29]
-  %31 = and.i32 %30, 2097152
-  %32 = get.i32 $v2
-  %33 = and.i32 %32, 2097152
-  %34 = unequal.i32 %31, %33
-  branch %34, b22, b9 !seldom
+  %38 = sub.i64 $builder, 4
+  %39 = ptr_of.ptr %38
+  %40 = load.i32 %39
+  %41 = and.i32 %40, 2097152
+  %42 = get.i32 $v2
+  %43 = and.i32 %42, 2097152
+  %44 = unequal.i32 %41, %43
+  branch %44, b22, b9 !seldom
 b9:
-  %35 = load.i32 heap[$builder]
-  %36 = add.i32 %35, $length
-  %byte = load8_u.i32 heap[%36]
-  %37 = less_u.i32 %byte, 128
-  branch %37, b11, b10
+  %45 = ptr_of.ptr $builder
+  %46 = load.i64 %45
+  %47 = add.i64 %46, $length
+  %48 = ptr_of.ptr %47
+  %byte = load8_u.i32 %48
+  %49 = less_u.i32 %byte, 128
+  branch %49, b11, b10
 b10:
-  %38 = less_equal_u.i32 192, %byte
-  set.i32 $v3, %38
+  %50 = less_equal_u.i32 192, %byte
+  set.i32 $v3, %50
   jump b12
 b11:
   set.i32 $v3, 1
   jump b12
 b12:
-  %39 = get.i32 $v3
-  branch %39, b14, b13
+  %51 = get.i32 $v3
+  branch %51, b14, b13
 b13:
   call rt:panic'3()
   stop
 b14:
-  %40 = sub.i32 $builder, 4
-  %41 = load.i32 heap[%40]
-  %42 = and.i32 %41, 4128768
-  %43 = get.i32 $v2
-  %44 = unequal.i32 %42, %43
-  branch %44, b23, b15 !seldom
+  %52 = sub.i64 $builder, 4
+  %53 = ptr_of.ptr %52
+  %54 = load.i32 %53
+  %55 = and.i32 %54, 4128768
+  %56 = get.i32 $v2
+  %57 = unequal.i32 %55, %56
+  branch %57, b23, b15 !seldom
 b15:
-  store.i32 heap[$builder] + 8, $length
+  %58 = ptr_of.ptr $builder
+  store.i64 %58 + 16, $length
   jump b16
 b16:
-  %45 = get.i32 $v1
-  branch %45, b17, b18
+  %59 = get.i64 $v1
+  %60 = unequal.i64 %59, 0
+  branch %60, b17, b18
 b17:
-  %46 = get.i32 $v1
-  %47 = get.i32 $v2
-  %48 = sub.i32 %47, 2097152
-  set.i32 $v2, %48
-  %49 = load.i32 heap[%46]
-  %50 = sub.i32 %49, 2097152
-  store.i32 heap[%46], %50
-  set.i32 $v1, 0
+  %61 = get.i64 $v1
+  %62 = get.i32 $v2
+  %63 = sub.i32 %62, 2097152
+  set.i32 $v2, %63
+  %64 = ptr_of.ptr %61
+  %65 = load.i32 %64
+  %66 = sub.i32 %65, 2097152
+  %67 = ptr_of.ptr %61
+  store.i32 %67, %66
+  set.i64 $v1, 0
   jump b18
 b18:
   return
