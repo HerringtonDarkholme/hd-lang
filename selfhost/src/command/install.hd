@@ -754,7 +754,7 @@ tests:
             [
                 "prebuilt $at",
                 "write 7 /tmp/hd-run-0/main.wasm",
-                "exec 7 shop(a,--release) node limits: FsRead:/work/data consent: Clock:1 site=/tmp/hd-run-0 0/0",
+                "node run /tmp/hd-run-0(a,--release)",
             ],
         )
 
@@ -768,7 +768,7 @@ tests:
             "native 7 /r/installed/${record.generation}/shop.native",
         )
         assert_equal(world.run!(launched, "/r shop --"), (0, "", ""))
-        assert(world.compiler.lines()[1].starts_with("exec 7 shop() native "))
+        assert(world.compiler.lines()[1].starts_with("exec 7 shop() limits:"))
         # An image of hd 0.0.16 asks to be installed again, which takes its place.
         let mut legacy = registry!(&world)
         let mut old_record = legacy.commands[&"shop"].clone()

@@ -643,7 +643,8 @@ pub enum RunEnd {
 ```
 
 `native` loads and instantiates the module in the process. Node runs the
-whole program in one child and writes the same run end to `end.json`.
+whole program in one child, whose host writes the status and the frames of a panic to
+`end.json`.
 `RunEnd::report` maps the result to a status and writes any pending
 diagnostic. The CLI resolves panic frames to source locations. A guest
 exit retains its meaning even when its code matches a host status.

@@ -28,8 +28,8 @@ macro_rules! functions {
     };
 }
 
-// Those of `@extern("c")` in `lib/std/rt/*.hd` that Linux has. The test below says
-// which one is missing.
+// Those of `@extern("c")` in `lib/std/rt/*.hd` and `selfhost/src/native/*.hd` that Linux
+// has. The test below says which one is missing.
 functions! {
     __errno_location
     __xpg_strerror_r
@@ -64,6 +64,7 @@ functions! {
     getpgrp
     getpid
     getrandom
+    getrlimit
     getsockname
     getsockopt
     if_nametoindex
@@ -78,6 +79,7 @@ functions! {
     openat
     pipe
     pipe2
+    poll
     posix_spawn
     posix_spawn_file_actions_addchdir_np
     posix_spawn_file_actions_adddup2
@@ -92,6 +94,7 @@ functions! {
     pread
     pthread_sigmask
     pwritev2
+    raise
     read
     readdir
     readlinkat
@@ -101,6 +104,7 @@ functions! {
     renameat
     send
     sendto
+    setrlimit
     setsockopt
     shutdown
     sigaddset
@@ -108,12 +112,12 @@ functions! {
     socket
     socketpair
     statx
-    tee
     strerror_r
     symlinkat
     syscall
     tcgetpgrp
     tcsetpgrp
+    tee
     unlinkat
     waitpid
     write
@@ -126,12 +130,12 @@ mod tests {
 
     use super::address;
 
-    /// The names that the files of `lib/std/rt` give to C's functions: the one in
+    /// The names that the files of `folder` give to C's functions: the one in
     /// `@extern("c", "name")`, or that of the declaration on the next line.
-    fn declared() -> Vec<String> {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std/rt");
+    fn declared(folder: &str) -> Vec<String> {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
         let mut names = Vec::new();
-        // cost: one read of each file of `lib/std/rt`, in this test alone.
+        // cost: one read of each file of the folder, in this test alone.
         for file in std::fs::read_dir(folder).unwrap() {
             let path = file.unwrap().path();
             if path.extension().is_none_or(|e| e != "hd") {
@@ -162,9 +166,10 @@ mod tests {
     /// A program would stop at the first call of one that is not in the list, and only
     /// where it is a static executable, which few tests run.
     #[test]
-    fn every_function_that_std_calls_on_linux_is_linked() {
+    fn every_function_that_std_and_hd_call_on_linux_is_linked() {
         let mut found = 0;
-        for name in declared() {
+        let names = ["../../lib/std/rt", "../../selfhost/src/native"].map(declared);
+        for name in names.concat() {
             let symbol = CString::new(name.as_str()).unwrap();
             if let Some(known) = crate::os::linux::symbol(&symbol) {
                 assert_eq!(address(&name), Some(known), "add `{name}` to the list");

@@ -21,8 +21,9 @@
 ## | `executable`, `pack` | a module, a path, and what the program is started with ([`executable`]) | nothing |
 ## | `prebuilt` | a path, and whether it is a native image | the sections of the module that say what it is ([`pkg.host_abi.module`]) and its number, or why the file cannot be read |
 ## | `paths` | paths | the real path of each, as far as it exists |
-## | `node` | a directory, where the files of the JavaScript host are put | what starts a process for it, whether signals reach it, and the oldest Node that it runs on |
-## | `exec` | a [`Start`] | nothing |
+## | `node` | nothing | the JavaScript host: what starts a process for it, whether signals reach it, the oldest Node that it runs on, the flags of Node, and its files ([`pkg.command.node`]) |
+## | `node run` | the directory of a program that [`pkg.command.node`] made ready, its arguments, and where it starts | how it ended, and the directory is gone |
+## | `exec` | a [`Start`], for the engine in this process | nothing |
 ## | `symbols` | nothing | the module that a profiler is to know ([`pkg.command.symbols`]) |
 ## | `ended` | nothing | how the program of `exec` ended ([`pkg.command.epilogue`]) |
 ## | `bytes` | a module | its bytes |
@@ -1157,12 +1158,9 @@ pub struct Start:
     ## What its `Args.program` returns.
     pub name: string
     pub args: List[string]
-    pub engine: Engine
     pub limits: Limits
     pub consent: Consent
     pub libraries: List[Library] = []
-    ## On Node, the directory that [`pkg.command.node.ready`] made.
-    pub site: string? = .None
     ## In milliseconds.
     pub time_limit: u64? = .None
     pub profile: string? = .None
@@ -1179,7 +1177,7 @@ pub fn put_libraries(w: &mut Writer, libraries: &List[Library]) -> void:
         for text in [l.module, l.name, l.package, l.triple, l.path]:
             w.str(text)
 
-fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
+pub fn put_texts(w: &mut Writer, texts: &List[string]) -> void:
     w.len(texts.len())
     for text in texts:
         w.str(*text)
@@ -1190,25 +1188,20 @@ pub fn setup_of(start: &Start) -> List[u8]:
     let mut setup = writer()
     setup.str(start.name)
     put_texts(&mut setup, &start.args)
-    put_engine(&mut setup, start.engine)
     start.limits.write(&mut setup)
     start.consent.write(&mut setup)
     setup.u8(if start.time_limit.is_some(): 1 else: 0)
     for limit in start.time_limit:
         setup.u64(limit)
     put_text(&mut setup, start.profile)
-    put_text(&mut setup, start.site)
     setup.u8(if start.json: 1 else: 0)
     setup.u64(start.errors)
     setup.u64(start.warnings)
     setup.bytes
 
-## What runs of a module in a job `exec` or `durable`: 0 Wasm on Node, 1 machine code in
-## this process, and 2 the same with checks of the time, which a run with a limit or a
-## profile needs.
+## What runs of a module in a job `exec` or `durable`: 1 its machine code, and 2 the same
+## with checks of the time, which a run with a limit or a profile needs.
 pub fn code_of(start: &Start) -> u8:
-    if start.engine == .Node:
-        return 0
     if start.time_limit.is_some() || start.profile.is_some(): 2 else: 1
 
 ## Has `start` run as the last thing of this command, which must end now.
@@ -1232,14 +1225,12 @@ pub fn resume_setup(config: &Config, time_limit: u64?, json: bool) -> List[u8]:
     let mut setup = writer()
     setup.str(config.program)
     put_texts(&mut setup, &config.args)
-    put_engine(&mut setup, .Native)
     put_limits(&mut setup, &config.limits)
     put_consent(&mut setup, &config.consent)
     effective := time_limit.or(config.time_limit_ms)
     setup.u8(if effective.is_some(): 1 else: 0)
     for limit in effective:
         setup.u64(limit)
-    put_text(&mut setup, .None)
     put_text(&mut setup, .None)
     setup.u8(if json: 1 else: 0)
     setup.u64(0)

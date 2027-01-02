@@ -288,8 +288,8 @@ program's: a thread asks it for the rows of a table, the next cases of a
 property, a snapshot's comparison and a directory, and the next `tested` job
 hands on the answers. That job looks for the next question for a moment before
 it sleeps, as one comes within microseconds of an answer. For Node the program writes it as JSON in a directory of
-the run, a job adds the modules there and starts one process, whose lines come
-back as they are. Either job returns at once. After it, each `tested` job waits for a result
+the run, adds the modules there and starts one process (`unified/node.hd`), whose
+lines come back as they are. Either job returns at once. After it, each `tested` job waits for a result
 and gives every result that is there, so a slow case holds back no line of
 those before it, and a thousand short ones take a few jobs and not a thousand.
 The program judges the results, prints them in order, keeps the records of
@@ -305,8 +305,12 @@ and pick the status. They resolve what the program may do
 (`command/limits.hd`): the package's table, the flags, and the real path of
 each path entry, which one job looks up for all. For Node they also write the
 directory of the run (`command/node.hd`): the module, the glue of its host
-traits and its configuration. The launcher then starts the engine, hands its
-signals on, and removes that directory. What Rust keeps is a job each: a module's compile, its
+traits and its configuration. It then starts Node (`native/child.hd`), hands its
+signals on, waits for its end, says that, and removes the directory. `hd` stays in memory
+meanwhile; most of that is its code, which the system can drop. Node dies with `hd`: on
+Linux by the parent's death signal, which `hd --owned` asks for before it becomes Node
+(`node/owned.rs`), and on macOS by a pipe that it watches. Windows needs a Job for
+that, so there Rust starts Node (`node/windows.rs`). What Rust keeps is a job each: a module's compile, its
 image, its write, a run on an engine, the C libraries that a module needs, the
 hash of a file, and a durable run's record. A module stays in Rust under a
 number from its compile to its run, so no program byte crosses twice. `hd install`

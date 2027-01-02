@@ -8,7 +8,7 @@
 ##
 ## Cost: a job's bytes once, and that of the run that it asks for. Std is read
 ## at the first job that compiles.
-use std.fs.{FsRead, FsWrite, canonicalize, read_bytes, write_bytes}
+use std.fs.{FsRead, FsWrite, canonicalize, create_dir_all, read_bytes, write_bytes}
 use std.host.{Env, Sys, current_exe}
 use std.meta.{Send, Sync}
 use std.collections.Set
@@ -66,6 +66,7 @@ use pkg.unified.executables.{Runtimes, needs_of, pack, publish, read_config, run
 use pkg.unified.host.Shared
 use pkg.unified.images.{Engine, Image, Name, engine}
 use pkg.unified.library.library
+use pkg.unified.node
 use pkg.unified.package_sources.{Package, Packages}
 use pkg.unified.repl_desk.{ReplDesk, open}
 use pkg.unified.sources.SourceSet
@@ -108,7 +109,6 @@ fn entry_write(text: string) -> void:
 let NO_SESSION: string = "the session ended"
 
 # What runs of a module ([`pkg.command.compile.code_of`]).
-let ON_NODE: u8 = 0
 let PLAIN: u8 = 1
 let TIMED: u8 = 2
 
@@ -136,6 +136,10 @@ pub struct Inside:
     engine: (*Engine)? = .None
     runtimes: (*Runtimes)? = .None
     tested: TestModules = TestModules::new()
+    # The process that runs the cases of a package, where they run on Node.
+    batch: (*mut node.Batch)? = .None
+    # The oldest Node that the host runs on, once a job has asked for the host.
+    oldest: string = ""
     # The toolchains of the entries that the command used.
     made: Set[Hash128] = Set::new()
     # Where the threads of a command ask for entries, and those of an editor.
@@ -242,6 +246,13 @@ impl Inside:
             "test keep" => .Some(self.test_keep!(r))
             "test classes" => .Some(self.tested.classes(r))
             "test frames" => .Some(self.test_frames!(r))
+            "test node" => .Some(self.test_node!(r))
+            "tested" =>
+                match self.batch:
+                    .Some(batch) => .Some(batch.told!())
+                    .None => .None
+            "node" => .Some(self.node_files!())
+            "node run" => .Some(self.node_run!(r))
             _ => .None
 
     fn about!(*mut self) -> Result[*About, string]:
@@ -596,20 +607,58 @@ impl Inside:
             return .Ok(())
         let mut w = job("module")
         w.u64(at)
-        if code == ON_NODE:
-            w.u8(0)
-            put_slice(&mut w, &module.wasm)
-        else:
-            w.u8(1)
-            self.image!(module, code == TIMED, .Own)?.write(&mut w)
+        self.image!(module, code == TIMED, .Own)?.write(&mut w)
         _ := self.outer.compile!(w.bytes)?
         .Ok(())
 
+    # The directory of a run on Node needs the host's files, which the program around this one
+    # has.
+    fn node_files!(*mut self) -> Result[List[u8], string] $ FsWrite:
+        files := self.outer.compile!(text_job("node", ""))?
+        self.oldest = reader(files.clone()).str()
+        let (program, root) = $.with(Env=self.env, Sys=self.sys):
+            (current_exe().ok().map(fn(path): "$path"), cache_root().ok())
+        # Beside the native images, as it is code too. Where it cannot be made, none is kept.
+        let kept: Path? = .None
+        for root in root:
+            code := root.join("native/node")
+            if create_dir_all!(code).is_ok():
+                kept = .Some(code)
+        .Ok(node.site(&files, program, kept))
+
+    # Node runs a program for as long as that likes, and this one has nothing more to do but to
+    # say how it ended: it keeps nothing meanwhile.
+    fn node_run!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ FsRead + FsWrite:
+        self.finish!()
+        self.modules = Kept::new()
+        self.packages = Packages::new()
+        self.std = .None
+        self.desk = .None
+        node.run!(self.outer, self.oldest, r)
+
+    # Starts the cases that [`pkg.command.node`] wrote in a directory, where the test programs
+    # go too.
+    fn test_node!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ FsWrite:
+        # The engine of a property, if one runs.
+        property := if r.u8() == 1: Option.Some(r.u64()) else: .None
+        site := r.str()
+        programs := [for _ in 0..r.count() => usize(r.u32())]
+        whole(r)?
+        put := fn!(name: string, wasm: &BlobSlice) -> Result[void, string]:
+            path := Path(site).join(name)
+            write_bytes!(path, wasm.to_list()).map_err(fn(why): "$path: $why")
+        for number in property:
+            put!("engine.wasm", &self.modules.get(number)?.wasm)?
+        package := self.tested.package()?
+        for (i, at) in programs.into_iter().enumerate():
+            wasm := package.built.get_ref(at).and_then(fn(built): built.wasm.as_ref())
+            put!("program-$i.wasm", wasm.ok_or("internal: a test program was not built")?)?
+        self.batch = node.batch!(self.outer, site, package.root)?
+        .Ok([])
+
     # Gives the host what `r`, a job that runs cases, starts with.
-    fn hand_tests!(*mut self, r: &mut Reader, code: u8) -> Result[void, string]:
+    fn hand_tests!(*mut self, r: &mut Reader) -> Result[void, string]:
         programs := [for _ in 0..r.count() => usize(r.u32())].into_iter().collect::[Set[usize]]()
-        for _ in 0..r.count():
-            self.hand!(r.u64(), code)?
         package := self.tested.package()?.clone()
         let mut of = stable("test-package")
         directory := package.root.to_utf8()
@@ -621,9 +670,6 @@ impl Inside:
         for (at, built) in package.built.iter().enumerate():
             match built.wasm.as_ref().filter(fn(_wasm): programs.contains(&at)):
                 .None => w.u8(0)
-                .Some(wasm) if code == ON_NODE =>
-                    w.u8(1)
-                    put_slice(&mut w, wasm)
                 .Some(wasm) =>
                     # The next one in its place has most of its functions.
                     let mut id = stable("test-chunk")
@@ -631,15 +677,15 @@ impl Inside:
                     id.str(built.file)
                     id.u64(u64(at))
                     module := Module { wasm: wasm.clone(), program: .Some(id.finish()) }
-                    w.u8(2)
-                    self.image!(module, code == TIMED, .Own)?.write(&mut w)
+                    w.u8(1)
+                    self.image!(module, true, .Own)?.write(&mut w)
             w.u8(if built.here: 1 else: 0)
         _ := self.outer.compile!(w.bytes)?
         .Ok(())
 
     # Has the host do `job`, which this program does not, with the modules that it names.
     fn forward!(*mut self, kind: string, asked: List[u8]) -> Result[List[u8], string] $ FsRead:
-        if !["exec", "bytes", "test run", "test node"].contains(&kind):
+        if !["exec", "bytes", "test run"].contains(&kind):
             return self.outer.compile!(asked)
         let mut r = reader(asked.clone())
         _ := r.str()
@@ -652,9 +698,8 @@ impl Inside:
                 module := self.modules.get(r.u64())?
                 if module.native.is_none():
                     return .Ok(module.wasm.to_list())
-            "test run" => self.hand_tests!(&mut r, TIMED)?
-            # "test node"
-            _ => self.hand_tests!(&mut r, ON_NODE)?
+            # "test run"
+            _ => self.hand_tests!(&mut r)?
         self.outer.compile!(asked)
 
     # Runs `asked` on other threads.

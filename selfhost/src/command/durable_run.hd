@@ -101,7 +101,7 @@ pub fn start!(
         providers: run.providers.clone(),
         program: start.name,
         profile: "default",
-        engine: start.engine.name(),
+        engine: "native",
         limits: start.limits.pinned(),
         consent: start.consent.pinned(),
         time_limit_ms: start.time_limit,

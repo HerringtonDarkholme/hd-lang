@@ -177,15 +177,16 @@ function supervise({
   });
 }
 
-// The externally tagged representation consumed by hd_run::RunEnd.
+// What `hd` reads of the end (`Record` of selfhost/src/unified/node.hd): the
+// status (cli.exit.program), and the frames of a panic, which it names.
 function runEnd({ panic, frames, cancelled, trapped, status }: RunResult) {
   if (panic) {
-    return { Panic: { ...panic, frames: frames ?? [], reported: true } };
+    return { status: 3, frames: frames ?? [] };
   }
   if (cancelled) {
-    return "Cancelled";
+    return { status: 130, frames: [] };
   }
-  return trapped ? "Stopped" : { Exit: status & 255 };
+  return { status: trapped ? 3 : status & 255, frames: [] };
 }
 
 if (isMainThread) {

@@ -191,7 +191,8 @@ The JS host is split, not forked:
   Pages cannot serve the cross-origin-isolation headers
   `SharedArrayBuffer` needs.
 - `host/node.ts` adds `Fs*`, `Process`, `Net`, `Http`, `Env`, `Sys` and
-  `ConsoleInput`; `hd_command/src/node.rs` embeds it.
+  `ConsoleInput`; `hd_command/src/node.rs` embeds it, and
+  `selfhost/src/unified/node.hd` starts it.
 - `host/web.ts` adds the playground's `Http`, a synchronous
   `XMLHttpRequest` limited to the page's own origin, `Workers` on a
   browser `Worker`, and `TestRunner.temp_dir`. The program runs in a dedicated worker, which

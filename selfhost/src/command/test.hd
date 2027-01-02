@@ -743,9 +743,8 @@ tests:
                     w.u8(1)
                 "pack" => units.push("${r.u64()} is a pack")
                 "test run" =>
-                    # What the run has of programs and other modules.
+                    # What the run has of programs.
                     _ := [for _ in 0..r.count() => r.u32()]
-                    _ := [for _ in 0..r.count() => r.u64()]
                     # Neither `--durable` nor a time limit.
                     _ := (r.u8(), r.u8())
                     # What the grants say of package host traits.
