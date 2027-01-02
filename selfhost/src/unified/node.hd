@@ -1,0 +1,285 @@
+## The runs on Node: of a program, which a command runs last, and of the cases of `hd test`.
+## [`pkg.command.node`] has written what Node reads of each, in a directory. This starts Node
+## there ([`pkg.native.child`]), hands it the signals, and says how it ended. On Windows the
+## program around this one starts it and waits for it, and the rest is the same.
+##
+## A program that ends by a signal that came to `hd` ends `hd` by the same one: nothing in it
+## waited for that (`cli.cancel.kill`).
+##
+## Cost: one process, and a step for each line that it writes of its test cases.
+use pkg.command.compile.{job, put_text, put_texts, read_text}
+use pkg.host.Launcher
+use pkg.native.child
+use pkg.native.child.Child
+use pkg.types.wire.{Reader, Writer, reader, writer}
+use std.collections.Set
+use std.encoding.Deserialize
+use std.encoding.json.decode
+use std.fs.{FsRead, FsWrite, read_bytes, read_text as text_of, stat}
+use std.mem.replace
+use std.path.Path
+
+## V8's stack for a program's Wasm on Node's main thread: 16 MiB, as the native engine's and a
+## worker thread's (`PROGRAM_STACK` of `host/run-support.ts`, #2396). V8 trusts the flag, so the
+## thread must be larger: Node gets it only where that is twice as large.
+let STACK: string = "--stack-size=16384"
+let TWICE: u64 = 32 << 20
+
+fn flags() -> List[string]:
+    # Windows has the size in the file of `node`.
+    if child.is_ours() && child.has_stack(TWICE): [STACK] else: []
+
+## The answer to a job `node`: what `files`, the launcher's, says and holds, and how `program`,
+## this `hd`, starts Node.
+pub fn site(files: &List[u8], program: string?) -> List[u8]:
+    let mut r = reader(files.clone())
+    let mut w = writer()
+    put_text(&mut w, program)
+    w.u8(if child.is_ours(): 1 else: 0)
+    w.str(r.str())
+    put_texts(&mut w, &flags())
+    w.raw(&r.rest())
+    w.bytes
+
+# What `run.js` writes of a program that ended by itself (`endFile` of `host/run.ts`).
+@derive(Deserialize)
+struct Record:
+    status: u8
+    # The trap of a panic.
+    frames: List[(u32, u32)]
+
+# How a program ended.
+struct Left:
+    status: u8 = 1
+    failure: string? = .None
+    frames: List[(u32, u32)] = []
+    # What `hd` ends by too.
+    signal: i32? = .None
+
+fn failed(why: string) -> Left:
+    Left { failure: .Some(why) }
+
+## The job `node run` ([`pkg.command.node.run`]), of a Node that must be `oldest` or later.
+pub fn run!(
+    outer: *mut dyn Launcher,
+    oldest: string,
+    r: &mut Reader,
+) -> Result[List[u8], string] $ FsRead + FsWrite:
+    site := r.str()
+    args := [for _ in 0..r.count() => r.str()]
+    here := read_text(r)
+    at := Path(site)
+    words := [
+        flags()...,
+        ["run.js", "main.wasm", "config.json"].map(fn(name): "${at.join(*name)}")...,
+        args...,
+    ]
+    got := if child.is_ours():
+        signals := relay!(outer, true)?
+        ours!(&words, here.unwrap_or(""), signals, site)
+    else:
+        outers!(outer, &words, here)
+    # A host that cannot exit, as a thread of it is blocked in a system call, kills its own
+    # process, so its status is none.
+    left := match recorded!(at.join("end.json")):
+        .Ok(.Some(record)) => Left { status: record.status, frames: record.frames }
+        .Ok(.None) =>
+            match got:
+                .Ok(left) => left
+                .Err((_, true)) => failed(no_node(oldest))
+                .Err((why, false)) => failed("node: $why")
+        .Err(why) => failed(why)
+    module := if left.frames.is_empty(): [] else: read_bytes!(at.join("main.wasm")).unwrap_or([])
+    if left.signal.is_some():
+        # Its children, which it had no time to end (`cli.cancel.kill.children`).
+        child.kill_groups(&live(&read_bytes!(at.join("groups.bin")).unwrap_or([])))
+    _ := $.use(FsWrite).remove_temp_dir!(at)
+    if child.is_ours():
+        _ := relay!(outer, false)?
+    for signal in left.signal:
+        child.end_by(signal)
+    let mut w = writer()
+    w.u8(left.status)
+    put_text(&mut w, left.failure)
+    w.len(left.frames.len())
+    for (function, offset) in left.frames:
+        w.u32(function)
+        w.u32(offset)
+    w.blob(&module)
+    .Ok(w.bytes)
+
+fn no_node(oldest: string) -> string:
+    "the Node engine cannot start: no `node` program is on PATH (No such file or directory (os error 2)); install Node.js $oldest or later"
+
+# Has the launcher hand the signals of this process on through a pipe, whose end to read this
+# gives, or end that.
+fn relay!(outer: *mut dyn Launcher, on: bool) -> Result[i32, string]:
+    let mut w = job("signals")
+    w.u8(if on: 1 else: 0)
+    let mut r = reader(outer.compile!(w.bytes)?)
+    .Ok(if on: i32(r.u32()) else: -1)
+
+fn ours!(
+    words: &List[string],
+    here: string,
+    signals: i32,
+    site: string,
+) -> Result[Left, (string, bool)]:
+    node := child.start(words, here, signals, "${Path(site).join("signals.bin")}", false)?
+    ended := child.ended(node).map_err(fn(why): (why, false))?
+    for why in ended.broken:
+        return .Ok(failed(why))
+    .Ok(
+        match (ended.code, ended.signal):
+            (.Some(code), _) => Left { status: u8(code) }
+            # The status that a shell reports of it, should it not end `hd`.
+            (_, .Some(signal)) if child.is_handed(signal) =>
+                Left { status: u8(128 + signal), signal: .Some(signal) }
+            _ => Left {}
+    )
+
+fn outers!(
+    outer: *mut dyn Launcher,
+    words: &List[string],
+    here: string?,
+) -> Result[Left, (string, bool)]:
+    let mut w = job("node run")
+    put_texts(&mut w, words)
+    put_text(&mut w, here)
+    let mut r = reader(outer.compile!(w.bytes).map_err(fn(why): (why, false))?)
+    # 1 if there is no Node.
+    if r.u8() == 1: .Err(("", true)) else: .Ok(Left { status: r.u8() })
+
+fn recorded!(path: Path) -> Result[Record?, string] $ FsRead:
+    if stat!(path).is_ok_and(fn(found): found.is_none()):
+        return .Ok(.None)
+    text := text_of!(path).map_err(fn(e): "$path: $e")?
+    decode::[Record](text).map(Option.Some).map_err(fn(e): "invalid Node run end: $e")
+
+# The process groups that `records` has as started and not as ended: four bytes each, below
+# zero once its leader was reaped (`host/child-groups.ts`). A last one that is cut short counts
+# for nothing.
+fn live(records: &List[u8]) -> List[i32]:
+    let mut live: Set[u32] = Set::new()
+    let mut r = reader(records.clone())
+    for _ in 0..records.len() / 4:
+        group := r.u32()
+        if group >> 31 == 0:
+            _ := live.insert(group)
+        else:
+            _ := live.remove(&(~group + 1))
+    live.iter().map(fn(group): i32(*group)).collect()
+
+## The process that runs the cases of a package.
+pub struct Batch:
+    outer: *mut dyn Launcher
+    node: *mut Child
+    # The line that is not whole yet.
+    rest: List[u8] = []
+    over: bool = false
+
+# The kinds of what a run says ([`pkg.command.test_run`]).
+let END: u8 = 0
+let FAILED: u8 = 2
+let LINE: u8 = 3
+let CLOSED: u8 = 4
+
+## Starts the cases that `batch.json` in the directory `site` names, in the package's
+## directory `root`; none where the program around this one runs them, which says then what
+## happens.
+pub fn batch!(outer: *mut dyn Launcher, site: string, root: string) -> Result[*mut Batch?, string]:
+    at := Path(site)
+    words := [flags()..., "${at.join("test.js")}", "--batch", "${at.join("batch.json")}"]
+    if !child.is_ours():
+        let mut w = job("node test")
+        put_texts(&mut w, &words)
+        w.str(root)
+        _ := outer.compile!(w.bytes)?
+        return .Ok(.None)
+    signals := relay!(outer, true)?
+    match child.start(&words, root, signals, "${at.join("signals.bin")}", true):
+        .Ok(node) => .Ok(.Some(box(Batch { outer, node })))
+        .Err((why, _)) =>
+            _ := relay!(outer, false)?
+            .Err("node: $why")
+
+impl Batch:
+    ## What happened since the last call, once something has, as the job `tested` says it.
+    pub fn told!(*mut self) -> Result[List[u8], string]:
+        if self.over:
+            return .Err("internal: no cases run")
+        let mut w = writer()
+        while w.bytes.is_empty():
+            match child.output(self.node):
+                .Ok(bytes) if !bytes.is_empty() =>
+                    for line in lines(&mut self.rest, bytes):
+                        put_line(&mut w, line)
+                .Ok(_) => self.close!(&mut w)?
+                .Err(why) =>
+                    child.stop(self.node)
+                    self.close!(&mut w)?
+                    w.bytes = []
+                    w.u8(FAILED)
+                    w.str("node: $why")
+                    w.u8(END)
+        .Ok(w.bytes)
+
+    # Waits for the process, which has nothing more to say.
+    fn close!(*mut self, w: &mut Writer) -> Result[void, string]:
+        self.over = true
+        ended := child.ended(self.node).map_err(fn(why): "node: $why")?
+        _ := relay!(self.outer, false)?
+        # A test that waits for no signal leaves it to end `hd` too (`cli.cancel.test`).
+        for signal in ended.signal:
+            if child.is_handed(signal):
+                child.end_by(signal)
+        if !self.rest.is_empty():
+            put_line(w, string::from_utf8_lossy(self.rest.clone()))
+        w.u8(CLOSED)
+        w.u8(if ended.code.is_some(): 1 else: 0)
+        for code in ended.code:
+            w.u64(u64(code))
+        w.str(
+            match (ended.code, ended.signal):
+                (.Some(code), _) => "exit status: $code"
+                (_, signal) => "signal: ${signal.unwrap_or(0)}"
+        )
+        w.str(ended.errors)
+        w.u8(END)
+        .Ok(())
+
+fn put_line(w: &mut Writer, line: string) -> void:
+    w.u8(LINE)
+    w.str(line)
+
+# The lines that `bytes` ends, of which the first begins with `rest`. What is left of `bytes`
+# is the next `rest`.
+#
+# Cost: each byte once, however many reads a line takes.
+fn lines(rest: &mut List[u8], bytes: List[u8]) -> List[string]:
+    let mut out: List[string] = []
+    let from: usize = 0
+    for (at, byte) in bytes.iter().enumerate():
+        if *byte == 10:
+            rest.extend(bytes.slice(from, at))
+            out.push(string::from_utf8_lossy(replace(&mut *rest, [])))
+            from = at + 1
+    rest.extend(bytes.slice(from, bytes.len()))
+    out
+
+tests:
+    it("a group lives from its record to the one of its end"):
+        let mut w = writer()
+        for group in [7u32, 9, 0xFFFF_FFF9, 11, 0xFFFF_FFF5, 7]:
+            w.u32(group)
+        # A number that came again is another group, and the last record is cut short.
+        w.raw(&[1, 2])
+        let mut live = live(&w.bytes)
+        live.sort()
+        assert_equal(live, [7, 9])
+
+    it("a line may come in any pieces"):
+        let mut rest: List[u8] = []
+        got := [for piece in ["a", "b\n", "\nc\nd", "", "e"] => lines(&mut rest, piece.to_utf8())]
+        assert_equal(got, [[], ["ab"], ["", "c"], [], []])
+        assert_equal(rest, "de".to_utf8())

@@ -4,7 +4,8 @@
 ##
 ## Cost: one step for each file, case and result, and one process for a run or
 ## for all the test programs of a package.
-use pkg.command.compile.{Module, Providers, asked, job, read_text, write}
+use pkg.command.compile.{Module, Providers, asked, job, put_text, put_texts, read_text, write}
+use pkg.command.epilogue.Ended as Left
 use pkg.command.limits.Limits
 use pkg.command.test_bodies.Ended
 use pkg.host.Launcher
@@ -12,18 +13,17 @@ use pkg.host_abi.javascript.javascript
 use std.collections.Set
 use std.encoding.{Deserialize, Serialize, rename_all, skip_none}
 use std.encoding.json.{Json, decode, encode}
-use std.fs.{FsWrite, TempDir, temp_dir, write_text}
+use std.fs.{FsWrite, TempDir, create_dir_all, temp_dir, write_text}
 use std.path.Path
 
-## The directory of a run, with the host's own files. The launcher adds
-## `signals.bin`, by which it hands on the signals that it hears, `groups.bin`,
-## where the host writes the process groups that it starts, and `end.json`, how
-## the program ended (`crates/hd_command/src/node.rs`).
+## The directory of a run, with the host's own files. Beside them come `signals.bin`, by
+## which `hd` hands on the signals that it hears, and of the host's `groups.bin`, the process
+## groups that it starts, and `end.json`, how the program ended ([`pkg.unified.node`]).
 pub struct Site:
     pub directory: TempDir
     ## The program that starts a process in a group of its own: this `hd`.
     pub launcher: string?
-    ## Whether the launcher hands signals on; Windows has none of them.
+    ## Whether `hd` hands signals on; Windows has none of them.
     signals: bool
     ## The oldest Node that the host runs on.
     pub oldest: string
@@ -32,20 +32,25 @@ pub struct Site:
 
 ## A directory with the host's files, which goes away with `Site.directory`.
 pub fn site!() -> Result[Site, string] $ FsWrite + Launcher:
-    directory := temp_dir!("hd-run-").map_err(fn(e): "$e")?
-    let mut w = job("node")
-    w.str("${directory.path}")
-    asked!(
-        w,
+    let (launcher, signals, oldest, flags, files) = asked!(
+        job("node"),
         fn(r):
-            Site {
-                directory,
-                launcher: read_text(r),
-                signals: r.u8() == 1,
-                oldest: r.str(),
-                flags: [for _ in 0..r.count() => r.str()],
-            }
-    )
+            (
+                read_text(r),
+                r.u8() == 1,
+                r.str(),
+                [for _ in 0..r.count() => r.str()],
+                [for _ in 0..r.count() => (r.str(), r.str())],
+            )
+    )?
+    directory := temp_dir!("hd-run-").map_err(fn(e): "$e")?
+    for (name, text) in files:
+        path := directory.path.join(name)
+        if name.contains("/"):
+            # ruled out: a name below the directory has a parent.
+            create_dir_all!(path.parent().unwrap()).map_err(fn(e): "$e")?
+        write_text!(path, text).map_err(fn(e): "$e")?
+    .Ok(Site { directory, launcher, signals, oldest, flags })
 
 impl Site:
     pub fn file(&self, name: string) -> string:
@@ -109,8 +114,7 @@ fn write_module!(site: &Site, module: &Module) -> Result[void, string] $ FsWrite
         write_text!(Path(site.file("main.host.mjs")), glue).map_err(fn(e): "$e")?
     .Ok(())
 
-## Makes the program `module` ready to run once this command has ended, and
-## gives its directory, which the launcher then removes.
+## Makes the program `module` ready for [`run`], and gives its directory.
 pub fn ready!(
     module: &Module,
     name: string,
@@ -131,6 +135,26 @@ pub fn ready!(
         },
     )?
     .Ok("${site.directory.keep()}")
+
+## Runs the program in the directory `site` with this process's streams, and with `args` as
+## its words, in the directory `here` if it has one: how it ended. The directory is gone
+## then. A program that ends by a signal that came to `hd` ends `hd` by the same
+## (`cli.cancel.kill`). What the command made has reached the disk before it starts.
+pub fn run!(site: string, args: &List[string], here: string?) -> Result[Left, string] $ Launcher:
+    let mut w = job("node run")
+    w.str(site)
+    put_texts(&mut w, args)
+    put_text(&mut w, here)
+    asked!(
+        w,
+        fn(r):
+            Left {
+                status: r.u8(),
+                failure: read_text(r),
+                trap: [for _ in 0..r.count() => (r.u32(), r.u32())],
+                module: r.blob(),
+            }
+    )
 
 ## A program that test cases may start by its name (`cli.test.process`).
 pub struct Started:

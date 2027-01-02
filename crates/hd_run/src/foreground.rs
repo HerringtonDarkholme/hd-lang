@@ -6,9 +6,7 @@ use std::fs::File;
 use std::io;
 
 use nix::sys::signal::{SigSet, SigmaskHow, Signal, pthread_sigmask};
-use rustix::process::{
-    Pid, getpgid, getpgrp, getppid, kill_process_group, test_kill_process_group,
-};
+use rustix::process::{Pid, getpgid, getppid, kill_process_group, test_kill_process_group};
 use rustix::termios::{tcgetpgrp, tcsetpgrp};
 
 /// Restores the terminal when an inherited child completes or is cancelled.
@@ -19,21 +17,13 @@ pub struct Foreground {
 }
 
 impl Foreground {
-    /// Gives a controlling terminal to `pid` only while this process owns it.
-    /// A non-interactive process has no controlling terminal and needs no handoff.
-    pub fn give_to(pid: u32) -> io::Result<Option<Self>> {
-        Self::from_group(pid, getpgrp())
-    }
-
-    /// A helper in its own group borrows foreground ownership from its parent.
+    /// A helper in its own group hands the terminal that its parent has in the foreground on
+    /// to its child `pid`. Without a controlling terminal there is nothing to hand on.
     pub fn from_parent(pid: u32) -> io::Result<Option<Self>> {
         let Some(parent) = getppid() else {
             return Ok(None);
         };
-        Self::from_group(pid, getpgid(Some(parent))?)
-    }
-
-    fn from_group(pid: u32, parent: Pid) -> io::Result<Option<Self>> {
+        let parent = getpgid(Some(parent))?;
         let Ok(terminal) = File::options().read(true).write(true).open("/dev/tty") else {
             return Ok(None);
         };
