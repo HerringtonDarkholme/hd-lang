@@ -575,6 +575,9 @@ pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
             w.u8(1)
             w.str("26.0.0")
             w.len(0)
+            # Where V8's code of the host is kept.
+            w.u8(1)
+            w.str("/cache/native/node")
             w.len(1)
             w.str("run.js")
             w.str("run")

@@ -13,7 +13,7 @@ use pkg.host_abi.javascript.javascript
 use std.collections.Set
 use std.encoding.{Deserialize, Serialize, rename_all, skip_none}
 use std.encoding.json.{Json, decode, encode}
-use std.fs.{FsWrite, TempDir, create_dir_all, temp_dir, write_text}
+use std.fs.{FsWrite, TempDir, create_dir_all, symlink, temp_dir, write_text}
 use std.path.Path
 
 ## The directory of a run, with the host's own files. Beside them come `signals.bin`, by
@@ -32,7 +32,7 @@ pub struct Site:
 
 ## A directory with the host's files, which goes away with `Site.directory`.
 pub fn site!() -> Result[Site, string] $ FsWrite + Launcher:
-    let (launcher, signals, oldest, flags, files) = asked!(
+    let (launcher, signals, oldest, flags, code, files) = asked!(
         job("node"),
         fn(r):
             (
@@ -40,6 +40,7 @@ pub fn site!() -> Result[Site, string] $ FsWrite + Launcher:
                 r.u8() == 1,
                 r.str(),
                 [for _ in 0..r.count() => r.str()],
+                read_text(r),
                 [for _ in 0..r.count() => (r.str(), r.str())],
             )
     )?
@@ -50,6 +51,9 @@ pub fn site!() -> Result[Site, string] $ FsWrite + Launcher:
             # ruled out: a name below the directory has a parent.
             create_dir_all!(path.parent().unwrap()).map_err(fn(e): "$e")?
         write_text!(path, text).map_err(fn(e): "$e")?
+    for code in code:
+        # Without it Node compiles the host again.
+        _ := symlink!(Path(code), directory.path.join("code"))
     .Ok(Site { directory, launcher, signals, oldest, flags })
 
 impl Site:

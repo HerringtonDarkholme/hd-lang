@@ -8,7 +8,7 @@
 ##
 ## Cost: a job's bytes once, and that of the run that it asks for. Std is read
 ## at the first job that compiles.
-use std.fs.{FsRead, FsWrite, canonicalize, read_bytes, write_bytes}
+use std.fs.{FsRead, FsWrite, canonicalize, create_dir_all, read_bytes, write_bytes}
 use std.host.{Env, Sys, current_exe}
 use std.meta.{Send, Sync}
 use std.collections.Set
@@ -613,12 +613,18 @@ impl Inside:
 
     # The directory of a run on Node needs the host's files, which the program around this one
     # has.
-    fn node_files!(*mut self) -> Result[List[u8], string]:
+    fn node_files!(*mut self) -> Result[List[u8], string] $ FsWrite:
         files := self.outer.compile!(text_job("node", ""))?
         self.oldest = reader(files.clone()).str()
-        program := $.with(Sys=self.sys):
-            current_exe().ok().map(fn(path): "$path")
-        .Ok(node.site(&files, program))
+        let (program, root) = $.with(Env=self.env, Sys=self.sys):
+            (current_exe().ok().map(fn(path): "$path"), cache_root().ok())
+        # Beside the native images, as it is code too. Where it cannot be made, none is kept.
+        let kept: Path? = .None
+        for root in root:
+            code := root.join("native/node")
+            if create_dir_all!(code).is_ok():
+                kept = .Some(code)
+        .Ok(node.site(&files, program, kept))
 
     # Node runs a program for as long as that likes, and this one has nothing more to do but to
     # say how it ended: it keeps nothing meanwhile.

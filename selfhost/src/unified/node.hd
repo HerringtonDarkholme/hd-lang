@@ -29,15 +29,21 @@ fn flags() -> List[string]:
     # Windows has the size in the file of `node`.
     if child.is_ours() && child.has_stack(TWICE): [STACK] else: []
 
+## The flags by which Node keeps V8's code of the host in the directory `site`
+## (`host/code-cache.ts`).
+pub fn first(site: &Path) -> List[string]:
+    ["--require", "${site.join("code-cache.js")}"]
+
 ## The answer to a job `node`: what `files`, the launcher's, says and holds, and how `program`,
-## this `hd`, starts Node.
-pub fn site(files: &List[u8], program: string?) -> List[u8]:
+## this `hd`, starts Node. V8's code of them is kept in the directory `code`.
+pub fn site(files: &List[u8], program: string?, code: Path?) -> List[u8]:
     let mut r = reader(files.clone())
     let mut w = writer()
     put_text(&mut w, program)
     w.u8(if child.is_ours(): 1 else: 0)
     w.str(r.str())
     put_texts(&mut w, &flags())
+    put_text(&mut w, if child.is_ours(): code.map(fn(code): "$code") else: .None)
     w.raw(&r.rest())
     w.bytes
 
@@ -71,6 +77,7 @@ pub fn run!(
     at := Path(site)
     words := [
         flags()...,
+        first(&at)...,
         ["run.js", "main.wasm", "config.json"].map(fn(name): "${at.join(*name)}")...,
         args...,
     ]
@@ -189,7 +196,13 @@ let CLOSED: u8 = 4
 ## happens.
 pub fn batch!(outer: *mut dyn Launcher, site: string, root: string) -> Result[*mut Batch?, string]:
     at := Path(site)
-    words := [flags()..., "${at.join("test.js")}", "--batch", "${at.join("batch.json")}"]
+    words := [
+        flags()...,
+        first(&at)...,
+        "${at.join("test.js")}",
+        "--batch",
+        "${at.join("batch.json")}",
+    ]
     if !child.is_ours():
         let mut w = job("node test")
         put_texts(&mut w, &words)
