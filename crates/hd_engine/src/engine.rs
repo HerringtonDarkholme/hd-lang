@@ -141,12 +141,11 @@ fn static_compatibility_hasher() -> DefaultHasher {
     static BASE: OnceLock<DefaultHasher> = OnceLock::new();
     BASE.get_or_init(|| {
         let mut hash = DefaultHasher::new();
-        // The code depends on the sources of the engine and of QBE, the host
-        // target, and the page alignment baked into serialized images.
+        // The code depends on the sources of the engine and of QBE and on the host
+        // target. It does not on the system's pages (`CODE_ALIGN`).
         env!("HD_ENGINE_SOURCES").hash(&mut hash);
         std::env::consts::ARCH.hash(&mut hash);
         std::env::consts::OS.hash(&mut hash);
-        crate::os::page_size().hash(&mut hash);
         hash
     })
     .clone()

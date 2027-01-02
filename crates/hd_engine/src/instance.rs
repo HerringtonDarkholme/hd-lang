@@ -688,10 +688,7 @@ impl Instance {
         let rodata = if let Some(shared) = core.shared_rodata.clone() {
             shared
         } else {
-            let functions = |func| inner.function_addr(func);
-            let mut rodata = inner
-                .rodata
-                .instantiate_with_rw(inner.rodata_rw_offset, functions)?;
+            let mut rodata = inner.map_rodata()?;
             rodata.segments = Arc::clone(&core.segments);
             Arc::new(rodata)
         };

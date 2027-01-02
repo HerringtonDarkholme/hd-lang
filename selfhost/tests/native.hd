@@ -96,7 +96,7 @@ fn image(module: &Arc[List[u8]], linked: bool, threads: usize, pack: Pack?) -> M
     asked := Native {
         module: module.clone(),
         linked,
-        target: Target { arm64: false, page: 4096 },
+        target: Target { arm64: false },
         compatibility: 12,
         threads,
     }
