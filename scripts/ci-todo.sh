@@ -32,7 +32,8 @@ jq -rn --arg event "$event" --rawfile scope "$scope" --slurpfile jobs "$jobs" '
   | ( wanted("checks"; $scheduled | not; green("^Checks"))
     + wanted("website"; $scheduled | not; green("^Website"))
     + wanted("tests"; $scheduled | not;
-        green("^Rust tests \\((?!driver |\\$)") and ($in["driver-tests"] == "false" or green("^Rust tests \\(driver ")))
+        green("^Rust tests \\((?!\\$)"))
+    + wanted("suites"; ($scheduled | not) and $in["driver-tests"] != "false"; green("^Compiler suites \\((?!\\$)"))
     + wanted("conformance"; ($scheduled | not) and $in.conformance != "false"; green("^Driver conformance \\((?!\\$)"))
     + wanted("package"; $in.packages == "true"; green("^Crate packages"))
     ) as $built

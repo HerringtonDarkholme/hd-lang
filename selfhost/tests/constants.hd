@@ -1,0 +1,100 @@
+## Numbers that two programs, or the compiler and std, each write: no import holds
+## them together. Each test reads the sources.
+##
+## Cost: one read of eight files.
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.testing.{assert, assert_equal}
+
+fn source!(name: string) -> string $ FsRead:
+    read_text!(Path(name)).expect("a source")
+
+fn number(text: string) -> u64?:
+    digits := text.replace("_", "")
+    match digits.strip_prefix("0x"):
+        .Some(hex) => u64::parse_radix(hex, 16).ok()
+        .None => digits.parse::[u64]().ok()
+
+# The constants of type `of` in `text`: their names and values.
+fn constants(text: string, of: string) -> List[(string, u64)]:
+    let mut out: List[(string, u64)] = []
+    for line in text.lines():
+        let .Some(rest) = line.strip_prefix("pub ").unwrap_or(line).strip_prefix("let ") else:
+            continue
+        let .Some((name, rest)) = rest.split_once(": $of = ") else:
+            continue
+        for value in number(rest):
+            out.push((name, value))
+    out
+
+fn value(of: &List[(string, u64)], name: string) -> u64:
+    of.iter().find(fn(row): row._0 == name).expect(name)._1
+
+# The prefixes of the names whose values tell them apart.
+let SPACES: List[(string, List[string])] = [
+    ("src/driver/slots.hd", ["SLOT_", "NS_"]),
+    (
+        "src/program/protocol.hd",
+        ["JOB_", "CODE_", "NS_", "KIND_", "WORK_", "GOAL_", "BUILD_", "STOP_", "SPAN_", "WHY_"],
+    ),
+    ("src/driver/protocol.hd", ["OP_", "GATHER_", "PIECE_"]),
+]
+
+it("no two constants of a protocol share a number"):
+    for (file, prefixes) in &SPACES:
+        rows := constants(source!(file), "u8")
+        for prefix in prefixes:
+            let mut seen: Map[u64, string] = {}
+            for (name, value) in &rows:
+                if name.starts_with(*prefix):
+                    assert(seen.insert(value, name).is_none(), reason="$file: $name is $value too")
+            assert(!seen.is_empty(), reason="$file has no $prefix")
+
+it("the coordinator writes a link as the linker and the emitter read it"):
+    written := constants(source!("src/program/protocol.hd"), "u32")
+    linker := constants(source!("src/link/program.hd"), "u32")
+    emitter := constants(source!("src/emit/request.hd"), "u32")
+    assert_equal(value(&written, "LINK_JOB_VERSION"), value(&linker, "VERSION"))
+    assert_equal(value(&written, "LINK_REQUEST_VERSION"), value(&emitter, "VERSION"))
+    for flag in ["OPEN", "TOOLS", "AUDITS", "INPUT", "NATIVE", "STORES", "COMPARES"]:
+        assert_equal(value(&written, "LINK_$flag"), value(&linker, flag), reason=flag)
+
+# The one line of the function that `text` declares as `start`.
+fn body(text: string, start: string) -> string:
+    let (_, rest) = text.split_once(start).expect(start)
+    rest.lines().nth(1).expect("a body").trim()
+
+# The range proofs bound a list's length by `pkg.layout.facts.room_bytes`, and std's
+# `room_bytes`, which `room` compares with, holds it to that.
+it("std lets a room have as many bytes as the range proofs say"):
+    memory := source!("../lib/std/rt/memory.hd")
+    spared := body(memory, "pub fn room_bytes(")
+        .strip_prefix("u64(~usize(0)) - ")
+        .and_then(number)
+        .expect("all but some bytes")
+    facts := source!("src/layout/facts.hd")
+    assert_equal(value(&constants(facts, "u64"), "ROOM_BYTES"), 0xFFFF_FFFF - spared)
+    wide := body(facts, "pub fn room_bytes(")
+        .strip_prefix("if usize_bits == 64: ")
+        .and_then(fn(rest): rest.split_once(" else: "))
+        .expect("a limit for 64 bits")
+    assert_equal(number(wide._0), .Some(0xFFFF_FFFF_FFFF_FFFF - spared))
+    let (_, room) = memory.split_once("pub fn room(").unwrap()
+    # No other number bounds it.
+    inside := room.lines().skip(1).take_while(fn(line): line.is_empty() || line.starts_with(" "))
+    tested := [for line in inside if line.trim().starts_with("if bytes > ") => line.trim()]
+    assert_equal(tested, ["if bytes > room_bytes():"])
+
+# The allocator's owner table has an entry for each page that a heap which threads
+# share may have, so `owner_entry` needs no check.
+it("std knows the most pages of the shared heap that the linker declares"):
+    pages := body(source!("../lib/std/rt/alloc.hd"), "fn shared_pages(")
+    declared := source!("src/link/write.hd")
+        .lines()
+        .find(fn(line): line.contains("What.Memory(7, "))
+        .expect("the shared heap")
+    # `Memory(flags, least, most)`, of Wasm64 and then of Wasm32.
+    let most: List[u64] = [for one in declared.split("Memory(").skip(1) => one.split_once(")")
+        .and_then(fn(one): number(one._0.split(", ").last().unwrap()))
+        .unwrap()]
+    assert_equal(pages, "if word() == 8: 0x${most[0]:x} else: 0x${most[1]:x}")

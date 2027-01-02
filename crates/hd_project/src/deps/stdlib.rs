@@ -233,7 +233,7 @@ mod tests {
                 ("b.hd", "missing"),
                 ("guide.md", "A guide."),
             ];
-            let bytes = hd_testkit::std_archive(&files, Some("0.0.1"));
+            let bytes = hd_testkit::builds::std_archive(&files, Some("0.0.1"));
             let hash = crate::std_bundle::decode_manifest(&bytes)
                 .expect("decode manifest")
                 .hash;

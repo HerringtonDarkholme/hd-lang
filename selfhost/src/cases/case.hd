@@ -81,8 +81,7 @@ pub struct Dependency:
     ## Each file's path in the package and its text.
     pub files: List[(string, string)] = []
 
-## A case's main module and what its header adds. `hd_testkit::stages`
-## has the same fields.
+## A case's main module and what its header adds.
 @derive(Debug, Serialize)
 pub struct Program:
     pub text: string = ""

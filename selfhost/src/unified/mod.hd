@@ -13,6 +13,7 @@ pub use self.{
     sources,
     stages,
     test_modules,
+    tir_view,
     wat,
     works,
 }

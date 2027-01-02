@@ -1,6 +1,6 @@
 ## Opaque stage-slot numbers, cross-stage `KvBoard` namespaces, and small
-## shared helpers used by `driver_stage`, `front_stage`, `opt_stage`,
-## `code_stage`, and `tir_view_stage` over one unified `DriverHost`
+## shared helpers used by `driver_stage`, `front_stage`, `opt_stage` and
+## `code_stage` over one unified `DriverHost`
 ## (`crates/hd_driver/src/host/`; #3384).
 ##
 ## `crates/hd_driver/src/host/` stays 100% domain-agnostic; `lib.rs` binds

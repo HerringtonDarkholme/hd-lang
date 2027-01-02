@@ -1,0 +1,69 @@
+## What the count gates of the checkout's tools ask of the benchmarks: their count
+## operations by reason, the modules whose count operations they run, and the count
+## sites that a run goes through.
+##
+## Cost: a job for each program, beside each other.
+use pkg.suites.asks.{json, read}
+use pkg.suites.cases.Job
+use pkg.suites.crew.Crew
+use pkg.testkit.benchmarks.Benchmark
+use std.console.{Console, eprintln, print, println}
+use std.path.Path
+use std.process.Process
+
+## Prints the operations that the benchmarks hold, by reason, and writes the files of
+## that into `folder` ([`pkg.cases.reasons`]). Says whether it could.
+pub fn reasons!(crew: *mut Crew, folder: string?) -> bool $ Console + Process:
+    told!(crew, [("", Job.Reasons(folder))])
+
+## Writes the module of each of `programs`, built to count its operations, into
+## `folder` by the number of its place, and prints a line with both.
+pub fn modules!(
+    crew: *mut Crew,
+    folder: string,
+    programs: List[string],
+) -> bool $ Console + Process:
+    let mut jobs: List[(string, Job)] = []
+    for (at, program) in programs.iter().enumerate():
+        let (parent, name) = placed(*program)
+        jobs.push((parent, .Count(name, *program, "$folder/$at.wasm")))
+    told!(crew, jobs)
+
+## Prints a line of JSON for each report that `programs` make of their count sites on
+## Node, or the benchmarks that are counted: each with what its full run takes.
+pub fn audit!(crew: *mut Crew, programs: List[string]) -> bool $ Console + Process:
+    known := match ask!(crew, [("", Job.Benchmarks)]).remove(0):
+        .Ok(bytes) => read::[Result[List[Benchmark]?, string]](bytes)
+        .Err(why) => .Err(why)
+    let known = match known:
+        .Ok(known) => known.unwrap_or([])
+        .Err(why) =>
+            eprintln("benchmarks: $why")
+            return false
+    chosen := if programs.is_empty(): [for of in &known if of.audit => of.hd] else: programs
+    let mut jobs: List[(string, Job)] = []
+    for program in chosen:
+        let (parent, name) = placed(program)
+        plain := program.strip_prefix("./").unwrap_or(program)
+        input := known.iter().find(fn(of): of.hd == plain).map(fn(of): of.clone())
+        jobs.push((parent, .Audit(name, program, input)))
+    told!(crew, jobs)
+
+# The folder of the file `path` and its name there.
+fn placed(path: string) -> (string, string):
+    path.rsplit_once("/").unwrap_or((".", path))
+
+fn ask!(crew: *mut Crew, jobs: List[(string, Job)]) -> List[Result[List[u8], string]] $ Process:
+    order := [for at in 0..jobs.len() => at]
+    crew.run!([for (folder, job) in jobs => (.Cases(folder), json(job))], order)
+
+# Prints what each of `jobs` gives, a `Result`, of a text, in their order.
+fn told!(crew: *mut Crew, jobs: List[(string, Job)]) -> bool $ Console + Process:
+    let good = true
+    for answer in ask!(crew, jobs):
+        match answer.and_then(fn(bytes): read::[Result[string, string]](bytes)):
+            .Ok(text) => print(text)
+            .Err(why) =>
+                eprintln(why)
+                good = false
+    good

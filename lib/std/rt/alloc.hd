@@ -878,8 +878,8 @@ fn owner_entry(at: usize, page_number: usize) -> usize:
 
 # The most pages a heap that threads share declares, 4 GiB on Wasm32 and
 # 16 GiB on Wasm64: `memory.grow` fails past them, so the owner table has
-# an entry for every page there can be. A test in `hd_driver` compares
-# them with the back end's.
+# an entry for every page there can be. `selfhost/tests/constants.hd`
+# compares them with the back end's.
 @inline(.Always)
 fn shared_pages() -> usize:
     if word() == 8: 0x40000 else: 0x10000

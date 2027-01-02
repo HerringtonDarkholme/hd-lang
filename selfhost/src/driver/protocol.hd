@@ -1,6 +1,6 @@
 ## Unified, domain-agnostic binary host protocol (`pkg.driver.protocol`),
-## mirrored verbatim in `crates/hd_driver/src/host/mod.rs` (`hd_driver::host::op`)
-## and verified in lockstep by `crates/hd_driver/tests/unit/front.rs`.
+## mirrored verbatim in `crates/hd_driver/src/host/mod.rs` (`hd_driver::host::op`).
+## `tests/constants.hd` holds that no two numbers are equal.
 ##
 ## Every request begins with a single opcode byte in `1..=31` or `>= 128`,
 ## keeping it disjoint from ASCII text commands (`0x20..=0x7F`, such as

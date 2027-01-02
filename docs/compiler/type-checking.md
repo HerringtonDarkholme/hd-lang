@@ -1555,7 +1555,7 @@ Each spec section maps to one checker module:
 | Test | What it checks |
 | --- | --- |
 | conformance typing fixtures (`spec/conformance`) | accept or reject and the `code:` of each diagnostic, through the portable command contract; failures listed in `KNOWN_FAILURES.tsv` |
-| driver tests (`crates/hd_driver/tests/all`) | one file per feature: diagnostics, and run results for programs that build |
+| stage cases (`crates/hd_driver/tests/cases`) | the `diagnostics`, `spans`, `tir` and `own` views of a feature's programs |
 | unit tests | the unifier's, the pool's and the solver's own `tests:` in `selfhost/src` |
 | determinism (`HD_CONFORMANCE_DETERMINISM`) | equal output across thread counts and orders |
 | TIR verifier | `pkg.check.give` verifies every body that the stage gives when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (docs/compiler/tir.md, invariants) |

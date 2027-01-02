@@ -117,6 +117,40 @@ impl Cache:
     pub fn on_disk(desk: Arc[Desk], owner: Hash128, keeps: bool) -> Cache:
         empty(.Some(desk), owner, keeps)
 
+    ## One in memory with the entries that this one has there, whose changes the
+    ## other never sees. Cost: a copy of each entry's key and a count of its
+    ## sections, not of their bytes.
+    pub fn copy(&self) -> Cache:
+        out := Cache::in_memory()
+        let (held, puts, toolchains) = self.entries.lock(fn(entries):
+            let mut all = entries.before.clone()
+            for (key, held) in &entries.now:
+                _ := all.insert(*key, held.clone())
+            (all, entries.puts, entries.toolchains.clone())
+        )
+        out.entries.lock(fn(entries) -> void:
+            entries.now = held.clone()
+            entries.puts = puts
+            entries.toolchains = toolchains.clone()
+        )
+        out
+
+    ## The entries in memory that were put after the put `after`, in their order:
+    ## the key of each, its toolchain and the number of its put.
+    ##
+    ## Cost: a look at each entry, and a sort of those that it gives.
+    pub fn made_since(&self, after: u64) -> List[(Key, Hash128, u64)]:
+        let mut made = self.entries.lock(fn(entries):
+            let mut made: List[(Key, Hash128, u64)] = []
+            for of in [&entries.before, &entries.now]:
+                for (key, held) in of:
+                    if held.put > after:
+                        made.push((*key, held.toolchain, held.put))
+            made
+        )
+        made.sort_by_key(fn(m): m._2)
+        made
+
     ## How many entries memory has.
     pub fn len(&self) -> usize:
         self.entries.lock(fn(entries): entries.now.len() + entries.before.len())

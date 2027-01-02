@@ -4,12 +4,11 @@
 ## Cost: a job's request and its answer are one list each, which nobody copies.
 use std.mem.take
 use pkg.driver.host.DriverHost
-use pkg.driver.protocol.READ_ALL
 use pkg.driver.cmd.run_cmd
 use pkg.driver.slots.{SLOT_CODE, SLOT_DRIVER, SLOT_FRONT, SLOT_OPT, SLOT_TIR_VIEW}
+use pkg.unified.tir_view.view
 use pkg.emit.emitter
 use pkg.front.stage.{Front, new_front}
-use pkg.hash.xxh3.Hash128
 use pkg.host.Compiler
 use pkg.unified.board.Config
 use pkg.link.host.link_chunk
@@ -17,13 +16,6 @@ use pkg.lint.run.analyze as lint_analyze
 use pkg.program.asker.Host as ProgramHost
 use pkg.program.job.{Stage as OptStage, new_stage as new_opt_stage}
 use pkg.program.protocol.{CODE_LINK, CODE_PART, CODE_TRACE, CODE_UNITS}
-use pkg.resolve.item.{Field, decode_into}
-use pkg.tir.render.{TYPE_BYTES, render_kept}
-use pkg.tir.wire.read_shared
-use pkg.types.intern.{ITEM, MODULE, NONE, PACKAGE, Paths}
-use pkg.types.pool.new_pool
-use pkg.types.show.within
-use pkg.types.wire.{DeepRows, deep, learn_rows, reader}
 use pkg.wasm_opt.parts.{Worker as WasmOptWorker, new_worker as new_wasm_opt_worker}
 
 ## How many slots there are.
@@ -147,7 +139,7 @@ impl LocalStages:
             return .Ok(ans)
         if slot == SLOT_TIR_VIEW:
             host := DriverHost { compiler: new_bridge(self.serve) }
-            return .Ok(render_tir_view(&host, payload).to_utf8())
+            return .Ok(view(&host, payload).to_utf8())
         .Err("stage slot $slot is not configured")
 
 fn run_code_job(inst: &CodeSlot, mut job: List[u8]) -> List[u8]:
@@ -166,125 +158,3 @@ fn run_code_job(inst: &CodeSlot, mut job: List[u8]) -> List[u8]:
         let mut worker = inst.worker
         return worker.run(job)
     []
-
-# ---- In-process `tir_view` stage (`SLOT_TIR_VIEW`) ----
-
-struct ViewDeepRows:
-    take_fn: fn(Hash128) -> List[u8]
-
-impl DeepRows for ViewDeepRows:
-    fn take(&mut self, hash: Hash128) -> List[u8]:
-        (self.take_fn)(hash)
-
-## Renders one checked/owned TIR body directly in-process (mirrors
-## `selfhost/src/bin/tir_view_stage.hd`).
-pub fn render_tir_view(host: &DriverHost, job: List[u8]) -> string:
-    let mut r = reader(job)
-    ns_deep := r.u8()
-    kind_deep := r.u8()
-    let mut sec_by_mod: Map[Hash128, u32] = {}
-    for _ in 0..r.count():
-        mh := r.hash()
-        bid := r.u32()
-        sec_by_mod[mh] = bid
-    body_blob := r.u32()
-    body_off := usize(r.u32())
-    body_len := r.u32()
-    has_deep_prefix := r.u8() != 0
-    kept := [for _ in 0..r.count() => (r.u32(), r.u32())]
-    if !r.ok():
-        return "no view of this body: malformed request\n"
-    raw_body := if body_len == READ_ALL:
-        host.blob_read(body_blob)
-    else:
-        host.blob_read_slice(body_blob, body_off, usize(body_len))
-    body_bytes := if has_deep_prefix:
-        raw_body
-    else:
-        let mut prefixed: List[u8] = [0u8, 0, 0, 0]
-        prefixed.extend(raw_body)
-        prefixed
-    host_copy := *host
-    let sec_cache: *mut Map[Hash128, List[u8]] = box({})
-    get_sec := fn(mh: Hash128) -> List[u8]:
-        match sec_cache.get(&mh):
-            .Some(b) => return b.clone()
-            .None => pass
-        let bytes = match sec_by_mod.get(&mh).copied():
-            .Some(bid) if bid != 0 => host_copy.blob_read(bid)
-            _ => []
-        sec_cache[mh] = bytes.clone()
-        bytes
-    get_deep := fn(h: Hash128) -> List[u8]:
-        if ns_deep == 0xFF:
-            return []
-        let mut hr = reader(host_copy.hkv_get(ns_deep, &[h]))
-        if !hr.at_end() && hr.u8() != 0:
-            return hr.blob()
-        match host_copy.cache_get_inline(kind_deep, h, false, count=false):
-            .Some(secs) if !secs.is_empty() => secs[0].clone()
-            _ => []
-    let mut pool = new_pool()
-    let mut paths = Paths::new()
-    let mut head = reader(body_bytes)
-    rows := box(deep(box(ViewDeepRows { take_fn: get_deep })))
-    learn_rows(rows, &mut head)
-    let .Some(body) = read_shared(head.raw(head.left()), rows, &mut pool, &mut paths) else:
-        return "no view of this body: body does not read\n"
-    std_root := paths.intern(NONE, PACKAGE, "std")
-    core := paths.intern(std_root, MODULE, "core")
-    option := paths.intern(core, ITEM, "Option")
-    let known: *mut Map[(u32, u32), (string, u32)?] = box({})
-    let mut declared: Map[u32, List[Field]] = {}
-    let from: u32 = 0
-    while true:
-        params := pool.params_from(from)
-            .filter(fn(param): paths.param_name(param._0, param._1).is_none())
-        from = pool.item_count()
-        let wanted: *mut List[(u32, u32)] = box([])
-        let mut types = within(&mut pool, &paths, option, TYPE_BYTES)
-        field := fn(t: u32, k: u32) -> (string, u32)?:
-            match known.get(&(t, k)):
-                .Some(f) => *f
-                .None =>
-                    wanted.push((t, k))
-                    .None
-        text := render_kept(&body, &mut types, field, &kept)
-        let mut new_keys: List[(u32, u32)] = []
-        for key in &*wanted:
-            if !known.contains_key(key):
-                known[*key] = .None
-                new_keys.push(*key)
-        let mut defs: List[u32] = []
-        for (t, _) in &new_keys:
-            for (def, _) in pool.adt(t):
-                if !declared.contains_key(&def):
-                    declared[def] = []
-                    defs.push(def)
-        for (owner, _) in &params:
-            if !declared.contains_key(&owner):
-                declared[owner] = []
-                defs.push(owner)
-        if new_keys.is_empty() && defs.is_empty():
-            return text
-        for def in &defs:
-            mod_node := paths.def_module(*def)
-            if mod_node == NONE:
-                continue
-            section := get_sec(paths.hash(mod_node))
-            if section.is_empty():
-                continue
-            let mut decoded = decode_into(&mut pool, &mut paths, section)
-                .expect("a section of items reads")
-            for item in decoded.records.item(*def):
-                match item.data:
-                    .Struct(fields, _) => declared[*def] = fields
-                    _ => pass
-        for (t, k) in &new_keys:
-            let .Some((def, args)) = pool.adt(t) else:
-                continue
-            for f in declared.get(&def).and_then(fn(fields): fields.get(usize(k))):
-                args := pool.list_items(args)
-                known[(t, k)] = .Some(
-                    (paths.symbols.resolve(f.name), pool.subst_owner(f.ty, def, &args)),
-                )

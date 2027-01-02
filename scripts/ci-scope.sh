@@ -10,16 +10,17 @@
 #   run           the Windows and macOS host jobs
 #   packages      the crate package job
 #   conformance   the twelve driver conformance shards
-#   driver-tests  the three driver Rust test shards
+#   driver-tests  the other suites of the compiler: its stage cases, the checks
+#                 of whole runs, the spec and doc examples and std's tests
 #
 # The driver scopes follow the crate graph, as Bazel's and Buck's
 # affected-target selection does: a change runs a job when it touches a
 # crate in the job's dependency closure, or a file outside the crates
-# that the job reads. The closure starts at hd_driver: its normal, build
-# and dev dependencies, then the normal and build dependencies of each
+# that the job reads. The suites are one hd program (scripts/hd-suites.sh), which
+# `hd` builds and whose native programs run on hd_host's engine, so the closure
+# starts at hd_driver and hd_host: the normal and build dependencies of each
 # crate reached, read from every crates/*/Cargo.toml at HEAD. The files
-# outside the crates are named below, from what the driver's tests read
-# today (include_str!, CARGO_MANIFEST_DIR joins, the examples inventory).
+# outside the crates are named below, from what the suites read today.
 # check-ci-scope-fixtures fails when a crate in the closure names a
 # repository path this list does not cover.
 #
@@ -56,12 +57,11 @@ else
   fi
 fi
 
-# The programs that every link of the driver runs, the lexer of short texts,
-# the columns of std, the program that reads each hd.toml, and the one that
-# writes the host bindings, as cargo embeds them: their lines of
-# selfhost/STAGES name each input, a file or a folder.
+# The sources of the compiler, which the suites link: the lines of its stages in
+# selfhost/STAGES name each input, a file or a folder. The suites' own folders are
+# below.
 stages=$(git show "$head:selfhost/STAGES" | awk '
-  $1 == "front:" || $1 == "syntax:" || $1 == "opt:" || $1 == "code:" || $1 == "lex:" || $1 == "std:" || $1 == "packages:" || $1 == "host_abi:" {
+  $1 == "driver:" || $1 == "front:" || $1 == "opt:" || $1 == "code:" || $1 == "std:" || $1 == "host_abi:" {
     for (i = 2; i <= NF && $i != "of"; i++) print "selfhost/" $i, "selfhost/" $i "/"
   }
 ' | tr '\n' ' ')
@@ -76,8 +76,8 @@ manifests=$(git ls-tree --name-only "$head" crates/ | sed 's|$|/Cargo.toml|')
   # Inputs outside the crates. A prefix ending in "/" names a tree.
   BEGIN {
     nfile = split(files, file, " ")
-    split("lib/ host/ vendor/ .cargo/ .github/ scripts/ci- scripts/build-stages.sh scripts/stage0.sh scripts/ship-host.ts selfhost/STAGES selfhost/STAGE0 " stages " Cargo.toml Cargo.lock rust-toolchain.toml KNOWN_FAILURES.tsv package.json .node-version", conformance_inputs, " ")
-    split("spec/ bench/ examples/ selfhost/ README.md website/guide/ website/tour/ docs/compiler/ docs/examples.tsv .agents/skills/hd-lang/ crates/hd_command/tests/cases/samples/", test_inputs, " ")
+    split("lib/ host/ vendor/ .cargo/ .github/ scripts/ci- scripts/build-stages.sh scripts/stage0.sh scripts/ship-host.ts scripts/hd-suites.sh selfhost/STAGES selfhost/STAGE0 selfhost/src/unified/ selfhost/src/suites/ selfhost/src/conformance/ selfhost/src/cases/ selfhost/src/checks/ selfhost/src/testkit/ " stages " Cargo.toml Cargo.lock rust-toolchain.toml KNOWN_FAILURES.tsv package.json .node-version", conformance_inputs, " ")
+    split("spec/ bench/ examples/ selfhost/ README.md website/guide/ website/tour/ docs/compiler/ docs/examples.tsv .agents/skills/hd-lang/ crates/hd_command/tests/cases/samples/ crates/hd_command/tests/command/programs/", test_inputs, " ")
     part = "manifest"; index_ = 0; remaining = -1
   }
   function covers(prefix, path) {
@@ -89,7 +89,9 @@ manifests=$(git ls-tree --name-only "$head" crates/ | sed 's|$|/Cargo.toml|')
   part == "manifest" && remaining < 0 && / missing$/ { index_++; next }
   part == "manifest" && remaining < 0 && $2 == "blob" {
     index_++; dir = file[index_]; sub(/\/Cargo\.toml$/, "", dir)
-    remaining = $3 + 1; section = ""; next
+    remaining = $3 + 1; section = ""
+    # Its folder names a crate too, as a dependency under another name does.
+    name = dir; sub(/^crates\//, "", name); package_dir[name] = dir; next
   }
   part == "manifest" && remaining >= 0 {
     remaining -= length($0) + 1
@@ -116,11 +118,14 @@ manifests=$(git ls-tree --name-only "$head" crates/ | sed 's|$|/Cargo.toml|')
   }
   function kind(header) { return header ~ /dev-dependencies/ ? "dev" : "normal" }
   function edge(from, k, to) { edges[from] = edges[from] " " k ":" to }
-  # A worklist over the manifests: hd_driver with its dev dependencies,
-  # then every crate reached with its normal and build dependencies.
+  # A worklist over the manifests: hd_driver, hd_host and every crate reached
+  # by normal and build dependencies.
   function close_graph(   stack, top, here, n, i, part_, k, to, target) {
-    if (!("hd_driver" in package_dir)) { print "ci-scope: no hd_driver manifest" > "/dev/stderr"; exit 2 }
-    top = 1; stack[1] = package_dir["hd_driver"]; root = stack[1]
+    top = split("hd_driver hd_host", stack, " ")
+    for (i = 1; i <= top; i++) {
+      if (!(stack[i] in package_dir)) { print "ci-scope: no " stack[i] " manifest" > "/dev/stderr"; exit 2 }
+      stack[i] = package_dir[stack[i]]
+    }
     while (top > 0) {
       here = stack[top]; top--
       if (here in closure) continue
@@ -129,7 +134,7 @@ manifests=$(git ls-tree --name-only "$head" crates/ | sed 's|$|/Cargo.toml|')
       for (i = 1; i <= n; i++) {
         k = substr(part_[i], 1, index(part_[i], ":") - 1)
         to = substr(part_[i], index(part_[i], ":") + 1)
-        if (k == "dev" && here != root) continue
+        if (k == "dev") continue
         if (!(to in package_dir)) continue
         target = package_dir[to]
         if (!(target in closure)) stack[++top] = target

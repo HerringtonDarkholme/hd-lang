@@ -95,20 +95,11 @@ module = "bin.durable_stage"
 name = "abi_model-stage"
 module = "bin.abi_model_stage"
 
-# Prints a body for the tests' `tir` and `own` views (`crates/hd_stages/src/testing.rs`).
+# Runs the suites of the compiler in this process: conformance, the stage cases
+# and the checks of whole runs (`scripts/hd-suites.sh`).
 [[executable]]
-name = "tir_view-stage"
-module = "bin.tir_view_stage"
-
-# Runs the stage cases of the crates' tests (`crates/hd_testkit/src/stages/cases.rs`).
-[[executable]]
-name = "cases-stage"
-module = "bin.cases_stage"
-
-# Runs the conformance suite (`crates/hd_driver/tests/conformance.rs`).
-[[executable]]
-name = "conformance-stage"
-module = "bin.conformance_stage"
+name = "suites"
+module = "bin.suites"
 
 # Not a stage: checks the ownership passes on generated programs.
 [[executable]]

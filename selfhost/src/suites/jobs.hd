@@ -1,0 +1,244 @@
+## The process that does the jobs of the suites ([`serve!`]): each on a thread of
+## its own, over one library. The first thread answers what the jobs ask.
+##
+## A job comes as a message ([`pkg.suites.frames`]), whose header is a [`Header`]
+## and which the job's JSON follows, and so does its answer.
+##
+## Cost: a thread per job, and one that sleeps per thing that a job asks.
+use pkg.cases.builds.Driver
+use pkg.cases.wanted.{For, Wanted, built}
+use pkg.hash.xxh3.xxh3_128
+use pkg.suites.asks.{Ask, Asks, json, read}
+use pkg.suites.cases
+use pkg.suites.conformance
+use pkg.suites.desk.{Answer, Asked, Desk, failed, given, serve as answers}
+use pkg.suites.engines.{Engines, Kind, engines, ran}
+use pkg.suites.frames.{Messages, framed}
+use pkg.suites.kit.answer
+use pkg.suites.library.{Library, Runs, library, std_files}
+use pkg.unified.cache.Cache
+use pkg.unified.sources.SourceSet
+use std.console.{Console, ConsoleInput, eprintln, stdin}
+use std.encoding.{Deserialize, Serialize}
+use std.fs.{
+    EntryKind,
+    FsError,
+    FsRead,
+    FsWrite,
+    create_dir_all,
+    list_dir,
+    read_bytes,
+    remove_file,
+    stat,
+    temp_dir,
+    write_atomic,
+    write_bytes,
+}
+use std.io.{Write, stdout}
+use std.path.Path
+use std.process.{Command, Process}
+use std.sync.{Arc, AsyncMutex}
+use std.task.{BlockOn, block_on, join, map_join}
+use std.thread.background
+use std.time.{Clock, Duration, Instant, elapsed, monotonic}
+
+## Which program does a job.
+@derive(Eq, Clone, Debug, Serialize, Deserialize)
+pub enum Suite:
+    ## [`pkg.suites.conformance`], in the checkout.
+    Conformance
+    ## [`pkg.suites.cases`], in this folder of the checkout.
+    Cases(folder: string)
+    ## [`pkg.suites.kit`].
+    Kit
+
+@derive(Serialize, Deserialize)
+pub struct Header:
+    pub id: u32
+    pub suite: Suite
+    pub length: usize
+
+@derive(Serialize, Deserialize)
+pub struct Reply:
+    pub id: u32
+    pub length: usize
+
+# Each folder of a run, and how it is started.
+pub struct Place:
+    ## The checkout.
+    pub root: Path
+    ## The program that is hd's own engine.
+    pub native: Path
+
+# What a program that reaches most of std uses beside what every program does.
+let WARM: string = "use std.archive\nuse std.bigint\nuse std.cli\nuse std.compress\nuse std.durable\nuse std.regex\nuse std.thread\nuse std.validate\n\npub fn main() -> void: pass\n"
+
+# The library of a process, whose store has std as a dev build and a check take
+# it, so that the first jobs do not each make it.
+fn warmed(files: SourceSet, threads: u32) -> Library:
+    empty := Arc::new(Cache::in_memory())
+    cold := Arc::new(library(files, Cache::in_memory(), empty))
+    runs := Runs::new(cold.clone(), threads)
+    for (build, goal) in [("dev", For.Program), ("dev tests", For.Check)]:
+        wanted := Wanted { files: [("main.hd", WARM)], build, goal }
+        _ := built(&runs, wanted).unwrap()
+    warm := Arc::new(cold.get().store.get().copy())
+    cold.get().started_from(warm)
+
+# The property engine's module.
+fn property(library: Arc[Library]) -> List[u8]:
+    runs := Runs::new(library, 1)
+    let (run, reports, wasm, _) = built(&runs, Wanted { build: "release", goal: .Engine }).unwrap()
+    for report in reports:
+        panic(report)
+    runs.blob(run, wasm).unwrap()
+
+## What the first thread of a run uses.
+pub type Capabilities = $ Clock + Console + FsRead + FsWrite + Process
+
+# What the first thread has.
+struct World:
+    place: Place
+    library: Arc[Library]
+    engines: *mut Engines
+
+# Does a job on a thread, which asks `desk`.
+fn work(suite: Suite, library: Arc[Library], desk: Arc[Desk], job: List[u8]) -> List[u8]:
+    asks := Asks { desk: desk.clone(), runs: box(Runs::new(library, 1)) }
+    done := match suite:
+        .Conformance => block_on(conformance::answer(asks, job))
+        .Cases(_) => block_on(cases::answer(asks, job))
+        .Kit => .Completed(answer(&asks, job))
+    desk.get().close()
+    match done:
+        .Completed(answer) => answer
+        _ => panic("nothing cancels a job")
+
+impl World:
+    fn done!(*mut self, suite: Suite, job: List[u8]) -> List[u8] $ Capabilities:
+        folder := match suite:
+            .Cases(folder) => self.place.root.join(folder)
+            _ => self.place.root
+        desk := Arc::new(Desk::new())
+        since := monotonic()
+        let (library, asked) = (self.library.clone(), desk.clone())
+        let (answer, _) = join!(
+            background(fn() -> List[u8]: work(suite, library, asked, job)),
+            answers(desk, fn!(asked: Asked) -> Answer: self.answer!(folder, since, asked))
+        )
+        answer
+
+    fn answer!(*mut self, folder: Path, since: Instant, asked: Asked) -> Answer $ Capabilities:
+        rest := asked.rest.get()
+        match read::[Ask](asked.line):
+            .Read(path) => found(read_bytes!(folder.join(path)))
+            .List(path) =>
+                match list_dir!(folder.join(path)):
+                    .Ok(entries) =>
+                        given(
+                            # A link to a folder is one.
+                            json([for e in &entries => (e.name, e.kind == EntryKind.Directory)]),
+                        )
+                    .Err(.NotFound(_)) => .Nothing
+                    .Err(why) => failed("$why")
+            .Write(path) =>
+                at := folder.join(path)
+                match put!(at, rest.clone()):
+                    .Ok(_) => given([])
+                    .Err(why) => failed("$why")
+            .Remove(path) =>
+                found(remove_file!(folder.join(path)).map(fn(_it): []))
+            .Execute(native, chosen, limit_ms) =>
+                limit := Duration.milliseconds(i64(limit_ms))
+                told(ran!(self.engines, native, chosen, limit, rest.clone()))
+            .Node(args, files) =>
+                match node!(self.place.root, args, files, rest):
+                    .Ok(bytes) => given(bytes)
+                    .Err(why) => failed(why)
+            .Run(run) => told(self.engines.done!(run, rest.clone()))
+            .Warm =>
+                self.engines.warm!(.Node)
+                given([])
+            .Log(line) =>
+                eprintln(line)
+                given([])
+            .Clock => given(json(elapsed(since).as_secs_f64()))
+            .CodeCache =>
+                let (reused, compiled) = self.engines.code
+                given("code cache: $reused functions reused, $compiled compiled".to_utf8())
+
+# What Node writes for `args`, with `files` of `bytes` in a folder of their own, which
+# `{}` stands for.
+fn node!(
+    root: Path,
+    args: List[string],
+    files: List[(string, usize)],
+    bytes: &List[u8],
+) -> Result[List[u8], string] $ FsWrite + Process:
+    using! folder = temp_dir!("hd-suites-").map_err(fn(why): "$why")?
+    let at: usize = 0
+    for (name, length) in files:
+        write_bytes!(folder.path.join(name), bytes.slice(at, at + length)).map_err(fn(why): "$why")?
+        at += length
+    command := Command::new("node")
+        .args([for arg in args => arg.replace("{}", "${folder.path}")])
+        .current_dir(root)
+    done := command.output_bytes!().map_err(fn(why): "node does not start: $why")?
+    if done.status != 0:
+        return .Err(string::from_utf8_lossy(done.stderr))
+    .Ok(done.stdout)
+
+fn put!(at: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite:
+    for folder in at.parent():
+        create_dir_all!(folder)?
+    write_bytes!(at, bytes)
+
+fn found(done: Result[List[u8], FsError]) -> Answer:
+    match done:
+        .Ok(bytes) => given(bytes)
+        .Err(.NotFound(_)) => .Nothing
+        .Err(why) => failed("$why")
+
+fn told[T < Serialize](done: Result[T, string]) -> Answer:
+    match done:
+        .Ok(value) => given(json(value))
+        .Err(why) => failed(why)
+
+## Does the jobs that come over standard input, `threads` of them beside each other,
+## until it ends.
+pub fn serve!(place: Place, exe: Path, threads: usize) -> void $ Capabilities + ConsoleInput:
+    kept := place.root.join("target/suites")
+    files := std_files!(place.root).unwrap()
+    library := Arc::new(background!(fn() -> Library: warmed(files, u32(threads))))
+
+    # The property engine is a file, which the engines read where a program has a
+    # property.
+    lent := library.clone()
+    module := background!(fn() -> List[u8]: property(lent))
+    at := kept.join("property-${xxh3_128(&module).hex()}.wasm")
+    if stat!(at).unwrap().is_none():
+        create_dir_all!(kept).unwrap()
+        write_atomic!(at, module).unwrap()
+
+    native := place.native
+    runs_on := engines(place.root, kept, at, native, exe)
+    world := box(World { place, library, engines: runs_on })
+    # One task reads at a time, and each writes a whole answer at once.
+    jobs := box(AsyncMutex::new(Messages::new(box(stdin()))))
+    out := stdout()
+    task := fn!(_n: usize) -> void:
+        while (job := jobs.lock!(next)).is_some():
+            let (header, body) = job.unwrap()
+            answer := world.done!(header.suite, body)
+            reply := Reply { id: header.id, length: answer.len() }
+            let mut bytes = framed(string::from_utf8_lossy(json(reply)))
+            bytes.extend(answer)
+            out.write!(bytes).unwrap()
+    _ := map_join!([for n in 0..threads => n], threads, task)
+
+fn next!(messages: &mut Messages) -> (Header, List[u8])?:
+    let .Some(text) = messages.header!().unwrap() else:
+        return .None
+    header := read::[Header](text.to_utf8())
+    job := messages.take!(header.length).unwrap()
+    .Some((header, job))

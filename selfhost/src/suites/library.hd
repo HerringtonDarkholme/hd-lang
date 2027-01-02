@@ -1,0 +1,241 @@
+## The compiler as the cases of a suite run it: std, the store that the runs
+## share, and the runs of one job, whose modules stay until it ends.
+##
+## Cost: a run is one request of [`pkg.unified`]. One with modules of std of its
+## own first hashes the names and the stamps of all of std's.
+use pkg.cache.key.{Key, Kind}
+use pkg.cache.keys.toolchain_key
+use pkg.cases.builds.{Drive, Driver, Store}
+use pkg.diag.record.{Report, error}
+use pkg.driver.cmd.failure
+use pkg.driver.run.Toolchains
+use pkg.hash.stable.stable
+use pkg.hash.xxh3.Hash128
+use pkg.syntax.file_skim.file_skim
+use pkg.syntax.lexer.lex
+use pkg.testkit.module_text.printed
+use pkg.types.wire.writer
+use pkg.unified.{Std, std_of}
+use pkg.unified.cache.Cache
+use pkg.unified.host.{Shared, new_shared, run_job}
+use pkg.unified.sources.{SourceSet, Sources, load_std_sources, overlay, source_file, source_set}
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.sync.Arc
+
+let ENTRY: string = "crates/hd_driver/src/rt_entry.hd"
+
+# The options that each toolchain's key names (`hd_driver::toolchains_for`).
+fn options(std: Hash128) -> string:
+    "a1=bounded;std=${std.hex()}"
+
+## What every job of a suite shares.
+@derive(Clone)
+pub struct Library:
+    std: Arc[Std]
+    ## The store of the runs that name no other.
+    pub store: Arc[Cache]
+    # The store that a job's own stores start from, as it was before the first
+    # job: what the program of `warm_std.hd` takes.
+    warm: Arc[Cache]
+
+## The sources of std below `root`, a checkout.
+pub fn std_files!(root: Path) -> Result[SourceSet, string] $ FsRead:
+    entry := read_text!(root.join(ENTRY)).map_err(fn(why): "$ENTRY: $why")?
+    load_std_sources!(root.join("lib/std"), entry)
+
+## The library over `files`, which holds what the parser finds in each of them.
+##
+## Cost: a parse of each file's declarations, once a process.
+pub fn library(mut files: SourceSet, store: Cache, warm: Arc[Cache]) -> Library:
+    for file in &mut files.files:
+        text := string::from_utf8_lossy(file.text.get().clone())
+        file.skim = .Some(file_skim(&lex(file.text.get().clone()), text))
+    hash := hash_of(&files, .None)
+    Library { std: Arc::new(std_of(files, hash)), store: Arc::new(store), warm }
+
+impl Library:
+    ## The same, where a job's own stores start from `warm`.
+    pub fn started_from(&self, warm: Arc[Cache]) -> Library:
+        Library { ...self.clone(), warm }
+
+# What the keys of std's entries hold: the name and the stamp of each of its
+# files but `leaf`, whose own entries alone depend on it.
+fn hash_of(files: &SourceSet, leaf: string?) -> Hash128:
+    let mut h = stable("std-sources")
+    for file in &files.files:
+        if leaf != .Some(file.name()):
+            h.str(file.name())
+            h.hash(file.stamp)
+    h.finish()
+
+## What [`Runs.blob`] takes for the run of a blob that the job brought
+## ([`Runs.given`]).
+pub let GIVEN: u32 = 4_294_967_295
+
+## The runs of one job. They share nothing with another job's but the library.
+pub struct Runs:
+    library: Arc[Library]
+    # How many threads a run has that does not say.
+    threads: u32
+    runs: *mut List[Arc[Shared]] = box([])
+    # How many entries of each kind each run found in its store, and how many it did
+    # not.
+    looks: *mut List[List[(usize, usize)]] = box([])
+    given: *mut List[List[u8]] = box([])
+    # The stores of this job alone, by their names.
+    own: *mut Map[Store, Own] = box({})
+
+struct Own:
+    cache: Arc[Cache]
+    # The number of the last put before the job's, and of the last one told of.
+    first: u64
+    told: u64
+
+impl Runs:
+    pub fn new(library: Arc[Library], threads: u32) -> Runs:
+        Runs { library, threads }
+
+    ## The runs of a job whose shared store no other job uses: what [`Runs.looked`]
+    ## tells of it is exact.
+    pub fn alone(&self) -> Runs:
+        library := self.library.get()
+        store := Arc::new(library.warm.get().copy())
+        Runs::new(Arc::new(Library { ...library.clone(), store }), self.threads)
+
+    ## The run and the blob of `bytes`, which no run of this job made.
+    pub fn given(&self, bytes: List[u8]) -> (u32, u32):
+        self.given.push(bytes)
+        (GIVEN, u32(self.given.len()))
+
+    ## The store `of`.
+    pub fn store(&self, of: &Store) -> Arc[Cache]:
+        library := self.library.get()
+        if of == Store.Shared:
+            return library.store.clone()
+        for own in self.own.get_ref(of):
+            return own.cache.clone()
+        made := match of:
+            .OverStd(_) => Arc::new(library.warm.get().copy())
+            _ => Arc::new(Cache::in_memory())
+        first := last_put(&made)
+        _ := self.own.insert(of.clone(), Own { cache: made.clone(), first, told: first })
+        made
+
+    ## The entries that runs put into the store `of` of this job, in their order.
+    pub fn made(&self, of: &Store) -> List[(Key, Hash128, u64)]:
+        cache := self.store(of)
+        cache.get().made_since(self.own[of].first)
+
+    ## Those since the last call.
+    pub fn news(&self, of: &Store) -> List[(Key, Hash128, u64)]:
+        cache := self.store(of)
+        news := cache.get().made_since(self.own[of].told)
+        self.own[of].told = last_put(&cache)
+        news
+
+    ## How many entries of `kind` the run `run` found in its store, and how many it
+    ## did not. Of a store that other jobs use, it has what they did meanwhile too.
+    pub fn looked(&self, run: u32, kind: Kind) -> (u32, u32):
+        let (hits, misses) = self.looks[usize(run)][usize(kind.number())]
+        (u32(hits), u32(misses))
+
+    ## The run of number `run`.
+    pub fn run(&self, run: u32) -> Result[Arc[Shared], string]:
+        self.runs.get_ref(usize(run)).map(fn(shared): shared.clone()).ok_or("no such run")
+
+impl Driver for Runs:
+    # An answer that is none says which stage has a bug.
+    fn drive(&self, on: Drive, job: List[u8]) -> Result[(u32, List[u8]), string]:
+        base := &self.library.get().std
+        std := if on.std.is_empty():
+            base.clone()
+        else:
+            set := base.get().set.get()
+            files := [for (path, text) in &on.std => source_file(path, text)]
+            edited := overlay(set, files)
+            hash := hash_of(&edited, on.leaf)
+            Arc::new(std_of(edited, hash))
+        let mut sets = [for files in &on.sets => Arc::new(
+            source_set([for (path, text) in files => source_file(path, text)]),
+        )]
+        sets.push(std.get().set.clone())
+
+        # An entry's key holds the compiler up to the stage that made it.
+        key := fn(stage: u8) -> Hash128:
+            compiler := if on.edited != 0 && on.edited <= stage: "edited" else: "suites"
+            toolchain_key(compiler, on.wasm_target, options(std.get().hash))
+        toolchains := Toolchains { front: key(1), bodies: key(2), program: key(3) }
+        threads := usize(if on.threads == 0: self.threads else: on.threads)
+        shared := new_shared(toolchains, self.store(&on.store), Sources::new(sets), threads)
+        blobs := &shared.get().root.get().blobs
+        wire := blobs.push_owned(std.get().wire.clone())
+        let mut deltas: List[u32] = []
+        for (run, blob) in &on.deltas:
+            deltas.push(blobs.push_owned(self.blob(run, blob)?))
+        let mut w = writer()
+        w.u32(wire)
+        identity := std.get().set.get().identity
+        w.u8(if identity.is_some(): 1 else: 0)
+        for id in identity:
+            w.hash(id)
+        w.len(deltas.len())
+        for id in deltas:
+            w.u32(id)
+        # No lines beyond what the job asks.
+        w.u8(0)
+        w.len(threads)
+        for key in [toolchains.front, toolchains.bodies, toolchains.program]:
+            w.hash(key)
+        w.hash(std.get().hash)
+        w.raw(&job)
+        store := self.store(&on.store)
+        before := store.get().counts()
+        answer := run_job(&shared, w.bytes)
+        self.looks.push(
+            [for (now, was) in store.get().counts().into_iter().zip(before) => (
+                now._0 - was._0,
+                now._1 - was._1,
+            )],
+        )
+        run := u32(self.runs.len())
+        self.runs.push(shared.clone())
+        for why in shared.get().stopped():
+            return .Ok((run, failure(&[bug(why.stage(), why.what())])))
+        .Ok(
+            (
+                run,
+                if answer.is_empty(): failure(&[bug("driver", "it gives no answer")]) else: answer
+            )
+        )
+
+    fn blob(&self, run: u32, blob: u32) -> Result[List[u8], string]:
+        if blob == 0:
+            return .Ok([])
+        if run == GIVEN:
+            return self.given.get(usize(blob) - 1).ok_or("no such blob")
+        self.run(run)?.get().root.get().blobs.read(blob)
+
+    fn printed(&self, run: u32, blob: u32, end: usize) -> Result[List[(u64, string)], string]:
+        printed(self.blob(run, blob)?, end)
+
+    fn std_text(&self, path: string) -> Result[string, string]:
+        self.library.get()
+            .std
+            .get()
+            .set
+            .get()
+            .find(path)
+            .map(fn(file): string::from_utf8_lossy(file.text.get().clone()))
+            .ok_or("no std module `$path`")
+
+fn last_put(cache: &Arc[Cache]) -> u64:
+    cache.get().made_since(0).last().map(fn(made): made._2).unwrap_or(0)
+
+fn bug(stage: string, what: string) -> Report:
+    Report {
+        ...error(
+            "internal-error: the compiler hit a bug in stage $stage ($what); please report it",
+        ),
+        code: .Some("unsupported"),
+    }

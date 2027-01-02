@@ -94,7 +94,8 @@ fn references(bench: &dyn Bench) -> void:
         entries := [for entry in bench.stored(&store) if entry.kind == "uses" => entry]
         assert_equal(entries.len(), width + 2)
         for entry in &entries:
-            assert(bench.entry(&store, "uses", entry.key).len() < 512)
+            sections := bench.entry(&store, "uses", entry.key)
+            assert([for s in &sections => s.len()].sum() < 512)
         # Another name takes each index.
         assert_equal(run(bench, &files, "total"), ((all, 0), []))
         # An edit that moves the names alone keeps the key of the check.

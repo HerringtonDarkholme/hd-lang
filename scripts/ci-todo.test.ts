@@ -15,6 +15,7 @@ const all = [
   "checks",
   "website",
   "tests",
+  "suites",
   "conformance",
   "package",
   "windows",
@@ -52,7 +53,7 @@ function run(changed: Record<string, string | null> = {}): Job[] {
     "Rust tests (cli, 0/2)",
     "Rust tests (cli, 1/2)",
     "Rust tests (workspace remainder)",
-    "Rust tests (driver stages)",
+    "Compiler suites (stages)",
     "Driver conformance (checked, 0/2)",
     "Driver conformance (checked, 1/2)",
     "Build host crates on windows-latest",
@@ -92,7 +93,7 @@ test("a job that passed in another run of the tree counts", posix, () => {
 });
 
 test("a family that was skipped or out of scope then is not green now", posix, () => {
-  const names = ["Driver conformance (", "Rust tests (driver", "Host tests on windows"];
+  const names = ["Driver conformance (", "Compiler suites (", "Host tests on windows"];
   const jobs = run().filter((job) => !names.some((name) => job.name.startsWith(name)));
   // What GitHub names a matrix that it skipped.
   jobs.push(
@@ -102,7 +103,7 @@ test("a family that was skipped or out of scope then is not green now", posix, (
     },
     { name: "Host tests on ${{ matrix.os }} (${{ matrix.shard }})", conclusion: "skipped" },
   );
-  assert.deepEqual(todo("push", everything, jobs), ["build", "tests", "conformance", "windows"]);
+  assert.deepEqual(todo("push", everything, jobs), ["build", "suites", "conformance", "windows"]);
   const noDriver = everything.replace("driver-tests=true", "driver-tests=false");
-  assert.ok(!todo("push", noDriver, jobs).includes("tests"));
+  assert.ok(!todo("push", noDriver, jobs).includes("suites"));
 });

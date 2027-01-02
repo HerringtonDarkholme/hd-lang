@@ -202,7 +202,7 @@ tests:
             files["cases/$name"] = text
         box(Fake { files })
 
-    # Runs the suite as `hd_testkit::stages` does, and gives its report.
+    # Runs the suite as `pkg.suites.cases` does, and gives its report.
     fn run!(suite: *mut Fake, bless: bool = false, only: string? = .None) -> string:
         $.with(Suite=suite):
             let mut ran: List[Ran] = []

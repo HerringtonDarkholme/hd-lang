@@ -688,7 +688,7 @@ resolver's tables. `goal scope` gives the names a module binds to the documentat
 - **Parallel.** An instance does one job at a time, and the run's threads
   work in one each. The result is the same at every `HD_JOBS`, since no
   answer depends on what is built by then or on which instance asks
-  (`crates/hd_driver/tests/front_stage.rs`).
+  (`selfhost/src/checks/order.hd`).
 - **Failure.** An instance that stops ends the run: no job starts after it
   in any instance, and the run reports one internal error, which names the
   unit or file it had.

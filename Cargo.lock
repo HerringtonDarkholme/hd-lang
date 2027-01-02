@@ -556,20 +556,10 @@ version = "0.0.17"
 dependencies = [
  "hd_base",
  "hd_cache",
- "hd_driver",
- "hd_host",
- "hd_host_abi",
  "hd_project",
- "hd_run",
  "hd_stages",
- "hd_stages_native",
  "hd_testkit",
  "rayon",
- "serde",
- "serde_json",
- "unicode-ident",
- "unicode-normalization",
- "wasmparser 0.261.0",
 ]
 
 [[package]]
@@ -581,7 +571,6 @@ dependencies = [
  "either",
  "errno",
  "hashbrown",
- "hd_driver",
  "hd_host_abi",
  "hd_project",
  "libc",
@@ -607,7 +596,6 @@ dependencies = [
  "getrandom 0.4.3",
  "hd_base",
  "hd_cache",
- "hd_driver",
  "hd_host",
  "hd_host_abi",
  "hd_native_engine",
@@ -625,6 +613,8 @@ dependencies = [
  "rayon",
  "rustix",
  "rustls",
+ "serde",
+ "serde_json",
  "sha2",
  "socket2",
  "tempfile",
@@ -666,8 +656,6 @@ dependencies = [
  "cc",
  "fxprof-processed-profile",
  "hd_base",
- "hd_driver",
- "hd_project",
  "hd_testkit",
  "libc",
  "rayon",
@@ -741,14 +729,13 @@ name = "hd_testkit"
 version = "0.0.0"
 dependencies = [
  "hd_base",
- "hd_cache",
- "hd_driver",
  "hd_features",
  "hd_project",
  "hd_stages",
  "serde",
  "serde_json",
- "wasmprinter",
+ "unicode-ident",
+ "unicode-normalization",
 ]
 
 [[package]]

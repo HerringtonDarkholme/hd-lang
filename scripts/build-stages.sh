@@ -76,7 +76,7 @@ build() {
       "target/stages/.$made" $(if [[ -f "$package.texts" ]]; then cat "$package.texts"; else echo "${module#"$root/"}"; fi))
     module="$out/.$made"
   fi
-  # Unchanged `.files` outputs keep their mtime so `hd_driver` and `hd_testkit`
+  # Unchanged `.files` outputs keep their mtime so `hd_stages`' and `hd_driver`'s
   # build scripts do not rerun on unrelated `selfhost/` edits.
   if [[ "$made" == *.files && -f "$out/$made" ]] && cmp -s "$module" "$out/$made"; then
     rm -f "$module"

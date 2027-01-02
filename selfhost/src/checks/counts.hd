@@ -1,0 +1,124 @@
+## The counts that a checked build reports, as a host reads them: the programs run
+## on Node and on hd's own engine, and a script of `selfhost/tests/checks` looks at
+## what they say.
+##
+## Cost: a few builds of a small program, and a process of Node for each script.
+use pkg.cases.wanted.Wanted
+use pkg.checks.bench.{Bench, checkout, module_of}
+use pkg.host_abi.module.said
+use pkg.host_abi.sections.{EXPORTS, sections_of}
+use pkg.link.probe.sections
+use pkg.types.wire.reader
+use std.testing.{assert, assert_equal}
+
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    [
+        ("a count pair ends at what may see the count", detector),
+        ("a count pair of a program has its source line", pairs),
+        ("another owner in a hot loop fails the count gate", gate),
+        ("only a build that is asked for the count report has it", asked),
+        ("a program's report names it and its count sites", named),
+    ]
+
+# A counter's place crosses to the host as an address.
+let TARGETS: List[string] = ["wasm32", "wasm64"]
+
+# The module of `text`, a module of std, which reports its counts.
+fn reporting(bench: &dyn Bench, text: string, build: string, wasm_target: string) -> List[u8]:
+    module_of(bench, Wanted { files: [("main.hd", text)], build, report: true, wasm_target })
+
+fn report(bench: &dyn Bench, wasm: List[u8], rest: List[string]) -> void:
+    script := "selfhost/tests/checks/count-report.ts"
+    _ := bench.node([script, "{}/main.wasm", rest...], [("main.wasm", wasm)]).unwrap()
+
+fn detector(bench: &dyn Bench) -> void:
+    text := bench.file("std_rt/count_pair_detector.hd")
+    for target in &TARGETS:
+        report(bench, reporting(bench, text, "std", *target), [])
+
+fn pairs(bench: &dyn Bench) -> void:
+    text := bench.file("std_rt/count_pair_emission.hd")
+    for target in &TARGETS:
+        wasm := reporting(bench, text, "std checked", *target)
+        report(bench, wasm.clone(), ["pairs"])
+        for wasm in [wasm, reporting(bench, text, "std checked native", *target)]:
+            on_native(bench, *target, wasm)
+
+# hd's own engine writes the number of each site and its count, and its host says
+# what it freed.
+fn on_native(bench: &dyn Bench, target: string, wasm: List[u8]) -> void:
+    let (run, blob) = bench.brought(wasm.clone())
+    let .Ended(exit, stdout, stderr) = bench.ran(run, blob, true, 60_000) else:
+        panic("$target: the program does not end")
+    said := string::from_utf8_lossy(stderr)
+    assert(exit == 0 && said.starts_with("cycles freed: "), "$target: $said")
+    sites := sites_of(&wasm)
+    let mut found: List[(string, u32, string, string)] = []
+    for line in string::from_utf8_lossy(stdout).lines():
+        let (site, count) = line.split_once(" ").expect("a site and its count")
+        let (function, at, why) = sites[&site.parse::[u32]().unwrap()]
+        if function.contains("/redundant") || function.contains("/needed_"):
+            found.push((function, at, why, count))
+    assert_equal(found, [("std/rt_tests.stage_case/redundant", 12, "source call", "3")], target)
+
+# The function, the line and the reason of each count site of `wasm`.
+fn sites_of(wasm: &List[u8]) -> Map[u32, (string, u32, string)]:
+    section := sections(wasm).into_iter().find(fn(s): s._0 == "hd.count.sites")
+    let mut r = reader(section.expect("a section of its sites")._1)
+    # Its version.
+    _ := r.u8()
+    let mut out: Map[u32, (string, u32, string)] = {}
+    while !r.at_end():
+        let (id, function, _) = (r.u32(), r.str(), r.str())
+        out[id] = (function, r.u32(), r.str())
+    assert(r.ok())
+    out
+
+fn gate(bench: &dyn Bench) -> void:
+    text := bench.file("cases/counts/operation-counter-loop.hd")
+    assert(text.contains("EXTRA := true"))
+    files := [for (name, text) in [
+        ("plain.wasm", text.replace("EXTRA := true", "EXTRA := false")),
+        ("extra.wasm", text),
+    ] => (name, module_of(bench, Wanted { files: [("main.hd", text)], build: "release checked" }))]
+    script := "selfhost/tests/checks/count-gate.ts"
+    _ := bench.node([script, "{}/plain.wasm", "{}/extra.wasm"], files).unwrap()
+
+# A checked build that does not ask for the report, the count budgets' build, holds
+# nothing of it, and asking changes nothing in a plain build (#2308).
+fn asked(bench: &dyn Bench) -> void:
+    text := checkout(bench, "bench/programs/closures/main.hd")
+    let mut made: List[List[u8]] = []
+    for (build, report) in [
+        ("release", false),
+        ("release", true),
+        ("release checked", false),
+        ("release checked", true),
+    ]:
+        made.push(module_of(bench, Wanted { files: [("main.hd", text)], build, report }))
+    assert(made[0] == made[1], "a plain build")
+    assert(!reports(&made[2]) && reports(&made[3]))
+
+fn reports(wasm: &List[u8]) -> bool:
+    exports := said(&sections_of(wasm, &[EXPORTS], &[]).unwrap()).unwrap().exports
+    (
+        exports.contains(&"hd.cycles.pointer")
+        || sections(wasm).iter().any(fn(s): s._0 == "hd.count.anchors")
+    )
+
+# `grow` of the probe runs twice and keeps a second owner of a counted string across
+# a push (#2765).
+fn named(bench: &dyn Bench) -> void:
+    wanted := Wanted {
+        files: [("main.hd", bench.file("std_rt/count_audit_probe.hd"))],
+        build: "checked",
+        report: true,
+        label: "probe.hd",
+    }
+    args := ["selfhost/tests/checks/count-audit.ts", "{}/main.wasm", "probe.hd", "null"]
+    said := bench.node(args, [("main.wasm", module_of(bench, wanted))]).unwrap()
+    assert(!said.is_empty())
+    for line in said.lines():
+        assert(line.starts_with("{\"program\":\"probe.hd\",\"sites\":["), line)
+    site := "{\"function\":\"app/main/grow\",\"file\":\"probe.hd\",\"line\":5,\"reason\":\"second owner\",\"count\":\"2\"}"
+    assert(said.contains(site), said)

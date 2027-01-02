@@ -92,10 +92,9 @@ pipeline, the checked runtime, default V8 and seed 0. The table records retains,
 releases, sole-owner tests and their sum, `total`. Counts use decimal strings to
 preserve u64 precision; aggregate totals and deltas keep arbitrary decimal precision.
 
-Build the native tool in dev mode, then measure:
+The compiler's suites program (`scripts/hd-suites.sh`) builds the modules:
 
 ```sh
-CARGO_BUILD_JOBS=2 cargo build -j2 -p hd_driver --example count_ops
 bash scripts/hd-tools.sh count-operations
 bash scripts/hd-tools.sh count-operations --base OLD/actual.json
 ```
@@ -103,7 +102,7 @@ bash scripts/hd-tools.sh count-operations --base OLD/actual.json
 `--base FILE` compares with an earlier run's `actual.json`; `--cost-ok REASON`
 accepts its increases. `--only bench/programs/map-count/main.hd` selects exact paths for a
 focused check. `--output DIR` selects scratch modules, `actual.json` and the
-Markdown summary; `--compiler FILE` selects a prebuilt `count_ops` example. Each
+Markdown summary; `--compiler FILE` selects a prebuilt suites program. Each
 child program has a 60-second limit and compilation has a ten-minute limit.
 Set `HD_TOOLS_TIME_LIMIT` above the launcher's ten-minute default for longer batches.
 

@@ -1,6 +1,5 @@
 ## Which cases a run takes and how it builds and runs them: the environment
-## variables `HD_CONFORMANCE_*` (`crates/hd_driver/tests/conformance.rs` lists
-## them).
+## variables `HD_CONFORMANCE_*`.
 use pkg.conformance.case.{Case, Phase}
 use pkg.conformance.headers.TARGETS
 use pkg.known_failures.Build as Traits

@@ -25,7 +25,7 @@ mod power_loss;
 mod time;
 
 pub(crate) fn build(source: &str) -> Vec<u8> {
-    hd_testkit::stages::program_wasm(source, "checked native").expect("a program")
+    hd_testkit::builds::program_wasm(source, "checked native").expect("a program")
 }
 
 /// What one run printed, and how it ended: the outcome, or the error
