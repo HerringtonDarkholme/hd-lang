@@ -236,10 +236,10 @@ fn wide(n: usize) -> List[(string, string)]:
 # modules of a package, all of whose tests passed.
 fn linked!(n: usize) -> u64 $ Env + FsRead + FsWrite + Process + TestRunner:
     shop := place!("wide$n", [("hd.toml", manifest("wide")), wide(n)...])
-    assert_equal(
-        summary!(&shop, ["--engine", "native"]),
-        "test result: ok. $n passed; 0 failed; 0 ignored\n",
-    )
+    # Counted too: what counts is another program, whose fingerprints are its own.
+    let (first, _) = counted!(&shop, ["test", "--engine", "native"])
+    exits(&first, 0)
+    assert_equal(first.stdout, "test result: ok. $n passed; 0 failed; 0 ignored\n")
     shop.write!([("src/m1.hd", shop.read!("src/m1.hd").replace("x + 1", "1 + x"))])
     let (ran, work) = counted!(&shop, ["test", "--engine", "native", "--affected"])
     exits(&ran, 0)

@@ -17,7 +17,6 @@ use pkg.host.Compiler
 use pkg.link.host.link_chunk
 use pkg.program.asker.Host
 use pkg.program.protocol.{CODE_LINK, CODE_PART, CODE_TRACE, CODE_UNITS}
-use pkg.types.wire.cursor_of
 use pkg.wasm_opt.parts.new_worker
 
 fn next(compiler: *mut dyn Compiler) -> List[u8]:
@@ -31,13 +30,6 @@ fn pop_u32_tail(job: &mut List[u8]) -> u32:
     b1 := job.pop().unwrap_or(0)
     b0 := job.pop().unwrap_or(0)
     u32(b0) | (u32(b1) << 8) | (u32(b2) << 16) | (u32(b3) << 24)
-
-fn units_body_count(job: &List[u8]) -> usize:
-    let mut c = cursor_of(job)
-    c.skip(4)
-    c.skip_blob(job)
-    c.skip(4)
-    c.count(job)
 
 pub fn main() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
@@ -57,7 +49,7 @@ pub fn main() -> void $ Compiler:
             units_asker.set_link_chunk(chunk_id)
             if traced:
                 host := DriverHost { compiler }
-                nb := units_body_count(&job)
+                nb := emitter.bodies_asked(&job)
                 host.span_begin("link: emit units of $nb bodies")
                 ans := emitter.answer(job, units_asker)
                 host.span_end()
