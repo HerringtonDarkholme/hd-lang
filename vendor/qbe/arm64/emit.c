@@ -1323,7 +1323,7 @@ arm64_pageoff_ls(Fn *fn, Ins *i, Ins *ls, Ins *end, uint64_t live_out, ArmPageof
 	else
 		a = access[ls->op];
 	/* words name no symbol, and hd's static data has the alignment that il.hd says */
-	if (a.sz > 1 && ((fn->context ? 8 : getalign(c->sym.id)) < (uint)a.sz
+	if (a.sz > 1 && ((fn->context ? 8 : symalign(c->sym.id)) < (uint)a.sz
 	|| ((uint64_t)c->bits.i & (a.sz-1))))
 		return 0;
 	val = store ? ls->arg[0] : ls->to;
@@ -1678,6 +1678,7 @@ arm64_emitfn(Fn *fn, FILE *out)
 		e->fn->lnk.align = 4;
 	emitfnlnk(e->fn->name, &e->fn->lnk, e->f);
 	framelayout(e);
+	arm64_notestores(fn, e->padding);
 	if (T.windows) {
 		winprologue(e);
 		goto Body;
@@ -1904,7 +1905,9 @@ Body:
 			}
 			ArmSlotPair pair;
 			if (i+1 < b->ins+b->nins && i+1 != cbz_ins && i+1 != flag_ins
-			&& arm64_slotpair(i, e->padding, &pair)) {
+			&& arm64_slotpair(i, e->padding, &pair)
+			&& (!pair.load || arm64_loadspair(FP, 4 * (int64_t)rsval(pair.slot),
+				KWIDE(pair.cls) ? 8 : 4))) {
 				char lo[8], hi[8];
 				assert(pair.offset == slot(pair.slot, e));
 				strcpy(lo, pair_rname(pair.lo, pair.cls));
@@ -1939,7 +1942,8 @@ Body:
 					int desc = (o1 >= mino && o1 <= maxo && o0 == o1 + step);
 					if (asc || desc) {
 						int64_t lo_off = desc ? o1 : o0;
-						if ((lo_off & (step - 1)) == 0) {
+						if ((lo_off & (step - 1)) == 0
+						&& arm64_loadspair(b0, lo_off, (int)step)) {
 							int r_lo = desc ? i1->to.val : i->to.val;
 							int r_hi = desc ? i->to.val : i1->to.val;
 							char r1[8], r2[8], rb[8];

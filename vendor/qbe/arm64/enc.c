@@ -1913,6 +1913,7 @@ arm64_encfn(Fn *fn)
 
 	objfnstart(fn);
 	framelayout(&e);
+	arm64_notestores(fn, e.padding);
 	live_map = arm64_compute_gpr_out(fn);
 	codeframe(e.frameless ? 0 : (uint)(e.frame + 16));
 	framed = !fn->late && !e.frameless;
@@ -2097,7 +2098,9 @@ arm64_encfn(Fn *fn)
 			/* Pair adjacent spill-slot loads/stores into ldp/stp */
 			ArmSlotPair pair;
 			if (i + 1 < &b->ins[b->nins] && i + 1 != cbz_ins && i + 1 != flag_ins
-			&& arm64_slotpair(i, e.padding, &pair)) {
+			&& arm64_slotpair(i, e.padding, &pair)
+			&& (!pair.load || arm64_loadspair(FP, 4 * (int64_t)rsval(pair.slot),
+				KWIDE(pair.cls) ? 8 : 4))) {
 				uint32_t rlo = pair.lo < 0 ? REG_ZR
 					: (KBASE(pair.cls) ? fpreg(pair.lo) : gpreg(pair.lo));
 				uint32_t rhi = pair.hi < 0 ? REG_ZR
@@ -2131,7 +2134,8 @@ arm64_encfn(Fn *fn)
 					int desc = (o1 >= mino && o1 <= maxo && o0 == o1 + step);
 					if (asc || desc) {
 						int64_t lo_off = desc ? o1 : o0;
-						if ((lo_off & (step - 1)) == 0) {
+						if ((lo_off & (step - 1)) == 0
+						&& arm64_loadspair(b0, lo_off, (int)step)) {
 							int r_lo = desc ? i1->to.val : i->to.val;
 							int r_hi = desc ? i->to.val : i1->to.val;
 							uint32_t u1 = KBASE(c0) ? fpreg(r_lo) : gpreg(r_lo);

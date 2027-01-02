@@ -2495,3 +2495,124 @@ arm64_slotpair(Ins *i, uint padding, ArmSlotPair *p)
 	};
 	return 1;
 }
+
+/* A store of this function: in which register its base is, and how far from it */
+typedef struct {
+	int64_t off;
+	int base;
+	uchar is; /* 0 for none here */
+} Stored;
+
+enum {
+	Salone = 1, /* one store wrote this place and nothing else */
+	Slow   = 2, /* STP wrote it, and the place after it */
+	Shigh  = 4, /* STP wrote it, and the place before it */
+};
+
+static THREAD Stored *stored;
+static THREAD uint storedn; /* a power of two, or 0 */
+
+static Stored *
+storedat(int base, int64_t off)
+{
+	uint h;
+
+	h = ((uint)off * 31 + (uint)base) * 2654435761u;
+	for (h=(h^h>>16)&(storedn-1); stored[h].is; h=(h+1)&(storedn-1))
+		if (stored[h].base == base && stored[h].off == off)
+			break;
+	return &stored[h];
+}
+
+static void
+notestore(int base, int64_t off, int is)
+{
+	Stored *s;
+
+	s = storedat(base, off);
+	s->base = base;
+	s->off = off;
+	s->is |= is;
+}
+
+/* the size of store i, or 0 if i is none that STP has */
+static int
+pairstore(Ins *i)
+{
+	switch (i->op) {
+	case Ostorew: case Ostores: return 4;
+	case Ostorel: case Ostored: return 8;
+	case Ostorev: return 16;
+	default: return 0;
+	}
+}
+
+/* Notes what the function writes, for arm64_loadspair(): any place of an object, and
+ * of its own frame what a loop writes.  O(I) */
+void
+arm64_notestores(Fn *fn, uint padding)
+{
+	Blk *b;
+	Ins *i, *end;
+	ArmSlotPair p;
+	int64_t o0, o1;
+	uint n;
+	int b0, b1, sz;
+
+	n = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			n += pairstore(i) || (i->op == Ocopy && rtype(i->to) == RSlot);
+	storedn = 0;
+	if (!n)
+		return;
+	for (storedn=8; storedn<2*n; storedn*=2)
+		;
+	stored = alloc(storedn * sizeof stored[0]);
+	for (b=fn->start; b; b=b->link) {
+		end = &b->ins[b->nins];
+		for (i=b->ins; i<end; i++) {
+			if ((i->op == Ocopy && rtype(i->to) == RSlot)
+			|| (pairstore(i) && rtype(i->arg[1]) == RSlot)) {
+				if (b->freq <= 1)
+					continue;
+				if (i+1 < end && arm64_slotpair(i, padding, &p) && !p.load) {
+					o0 = 4 * (int64_t)rsval(p.slot);
+					notestore(FP, o0, Slow);
+					notestore(FP, o0 + (KWIDE(p.cls) ? 8 : 4), Shigh);
+					i++;
+					continue;
+				}
+				o0 = rsval(i->op == Ocopy ? i->to : i->arg[1]);
+				notestore(FP, 4 * o0, Salone);
+				continue;
+			}
+			sz = pairstore(i);
+			if (!sz || !arm64_mem_base_off(i->arg[1], fn, &b0, &o0))
+				continue;
+			if (i+1 < end && i[1].op == i->op
+			&& arm64_mem_base_off(i[1].arg[1], fn, &b1, &o1) && b1 == b0
+			&& (o1 == o0 + sz || o0 == o1 + sz)) {
+				notestore(b0, o0 < o1 ? o0 : o1, Slow);
+				notestore(b0, o0 < o1 ? o1 : o0, Shigh);
+				i++;
+			} else
+				notestore(b0, o0, Salone);
+		}
+	}
+}
+
+/* Are two loads, of the places at off and after it, better one?  Not if this function
+ * writes one of them by itself: a processor gives what it stored just before to a load
+ * of the same bytes, but LDP asks for more, and may wait until the store is in the
+ * cache.  So is a field that a loop or each call counts up, next to one that stays.
+ * Two loads cost one instruction more.  GCC's -mavoid-store-forwarding does the same
+ * in a window of 20 instructions, and does not see what goes around a loop.  O(1) */
+int
+arm64_loadspair(int base, int64_t off, int size)
+{
+	if (!storedn)
+		return 1;
+	return !(storedat(base, off)->is & (Salone|Shigh))
+		&& !(storedat(base, off + size)->is & (Salone|Slow));
+}
