@@ -551,15 +551,7 @@ fn starts_of(
             # A session's later module may see earlier allocations below its own.
             .HeapFloor =>
                 start.changes = false
-                start.bits = if l.p.os_memory:
-                    constant_end(layout)
-                else if later:
-                    1
-                else:
-                    u64(m.heap_base & ~0xFFF)
-            .StaticData =>
-                start.changes = false
-                start.address = true
+                start.bits = if later: 1 else: u64(m.heap_base & ~0xFFF)
             .HeapTop => start.bits = u64(m.heap_base)
             .HeapEnd => start.bits = u64(m.pages) << 16
             .Stack => start.bits = u64(m.heap_base)
@@ -578,11 +570,6 @@ fn starts_of(
             _ => pass
         out.push(start)
     .Ok(out)
-
-# Where the static data ends that never changes, of a program with the system's memory. What
-# the program writes is elsewhere.
-fn constant_end(layout: &Layout) -> u64:
-    if layout.rw_offset != 0: u64(layout.rw_offset) else: u64(STATIC_BASE) + u64(layout.bytes.len())
 
 # What the module exports, and what it adds to its session.
 fn exported(

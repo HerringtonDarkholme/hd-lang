@@ -253,9 +253,22 @@ cmpswap(Ref arg[2], int op)
 	return rtype(arg[0]) == RCon;
 }
 
+/* Is r what a load gives to one instruction alone, which may read it itself? */
+static int
+isread(Ref r, Fn *fn)
+{
+	Tmp *t;
+
+	if (rtype(r) != RTmp || r.val < Tmp0)
+		return 0;
+	t = &fn->tmp[r.val];
+	return t->nuse == 1 && t->def && isload(t->def->op);
+}
+
 static void
 selcmp(Ref arg[2], int k, int swap, Fn *fn)
 {
+	Addr a;
 	Ref r;
 	Ins *icmp;
 
@@ -271,6 +284,17 @@ selcmp(Ref arg[2], int k, int swap, Fn *fn)
 		icmp->arg[1] = newtmp("isel", k, fn);
 		emit(Ocopy, k, icmp->arg[1], arg[0], R);
 		fixarg(&curi->arg[0], k, curi, fn);
+	} else if (k == Kl && noimm(arg[1], fn) && !isread(arg[0], fn)) {
+		/* read the constant from memory, which takes no register */
+		memset(&a, 0, sizeof a);
+		a.offset.type = CAddr;
+		a.offset.sym = (Sym){.type = SPool,
+			.id = stashbits(fn->con[arg[1].val].bits.i, 8)};
+		icmp->arg[0] = MEM(fn->nmem);
+		vgrow(&fn->mem, ++fn->nmem);
+		fn->mem[fn->nmem-1] = a;
+		fixarg(&icmp->arg[1], k, icmp, fn);
+		return;
 	}
 	fixarg(&icmp->arg[0], k, icmp, fn);
 	fixarg(&icmp->arg[1], k, icmp, fn);

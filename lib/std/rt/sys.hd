@@ -120,11 +120,33 @@ LEAST_PAGE := 4096usize
 LARGE_PAGE := 2_097_152usize
 LARGE := 16_777_216usize
 
-# Maps `bytes` of zeros where the system likes; 0 if it has no room.
+# No memory for objects lies below this address, 64 GiB. The engine maps a program's
+# static data below it where it can, so a count skips that by one comparison
+# (`pkg.low.counted` of the compiler, `os/mod.rs` of the engine).
+HEAP_START := u64(0x10_0000_0000)
+# Where a system looks first that is asked for a place above it. macOS has no free
+# place between 64 and 448 GiB on Apple silicon, and goes on from there. The smallest
+# space that Linux gives a process on arm64 ends at 512 GiB.
+ABOVE := u64(0x40_0000_0000)
+
+# Maps `bytes` of zeros where the system likes at or above [`HEAP_START`]; 0 if it has
+# no room. Linux gives the highest free place, and macOS the first from `ABOVE` on.
 fn mapped(bytes: usize) -> usize:
-    flags := if platform() == LINUX: LINUX_MAP else: MACOS_MAP
-    at := mmap(0, bytes, PROT_READ_WRITE, flags, -1, 0)
-    if at == MAP_FAILED: 0 else: at
+    system := platform()
+    flags := if system == LINUX: LINUX_MAP else: MACOS_MAP
+    at := mmap(if system == LINUX: 0 else: usize(ABOVE), bytes, PROT_READ_WRITE, flags, -1, 0)
+    if at == MAP_FAILED:
+        return 0
+    if u64(at) >= HEAP_START:
+        return at
+    _ := munmap(at, bytes)
+    above := mmap(usize(ABOVE), bytes, PROT_READ_WRITE, flags, -1, 0)
+    if above == MAP_FAILED:
+        return 0
+    if u64(above) >= HEAP_START:
+        return above
+    _ := munmap(above, bytes)
+    0
 
 # `MEM_ADDRESS_REQUIREMENTS`, then the `MEM_EXTENDED_PARAMETER` that names it.
 struct Aligned:
@@ -136,7 +158,10 @@ struct Aligned:
 
 # Windows gives an aligned place itself. Its own alignment, 64 KiB, is written 0.
 fn windows_alloc(bytes: usize, align: usize) -> usize:
-    let mut wants = Aligned { alignment: if align <= 65536: 0 else: u64(align) }
+    let mut wants = Aligned {
+        lowest: HEAP_START,
+        alignment: if align <= 65536: 0 else: u64(align),
+    }
     at := address_of(&wants)
     wants.requirements = u64(at)
     # This process; reserve and commit, to read and write.

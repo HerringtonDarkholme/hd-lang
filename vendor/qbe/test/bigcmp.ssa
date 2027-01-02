@@ -1,0 +1,88 @@
+# A comparison with a constant that no instruction holds.
+
+# a register is for the loop's other values: amd64 reads the constant at each test,
+# and arm64 tests the bits above
+export function w $below(l %p, l %n) {
+@start
+@loop
+	%i =l phi @start 0, @next %i1
+	%k =w phi @start 0, @next %k1
+	%o =l mul %i, 8
+	%a =l add %p, %o
+	%x =l loadl %a
+	%y =l add %x, %i
+	storel %y, %a
+	%c =w cultl %x, 68719476736
+	jnz %c, @yes, @next
+@yes
+	%k2 =w add %k, 1
+	jmp @next
+@next
+	%k1 =w phi @loop %k, @yes %k2
+	%i1 =l add %i, 1
+	%d =w cultl %i1, %n
+	jnz %d, @loop, @end
+@end
+	ret %k1
+}
+
+# the same with the constant first, and for a value
+export function w $from(l %x) {
+@start
+	%c =w culel 68719476736, %x
+	ret %c
+}
+
+# 2^31 has the sign's bit of a word
+export function w $word(w %x) {
+@start
+	%c =w cugew %x, 2147483648
+	jnz %c, @a, @b
+@a
+	ret 7
+@b
+	ret 9
+}
+
+# no power of two
+export function w $other(l %x) {
+@start
+	%c =w cultl %x, 68719476735
+	ret %c
+}
+
+# a word in memory is compared there
+export function w $same(l %p) {
+@start
+	%x =l loadl %p
+	%c =w ceql %x, 8317987319222330741
+	ret %c
+}
+
+# >>> driver
+# #include <assert.h>
+# extern unsigned below(unsigned long *, unsigned long), from(unsigned long);
+# extern unsigned word(unsigned), other(unsigned long), same(unsigned long *);
+# int main(void) {
+# 	unsigned long e = 1UL << 36, p[] = {0, e - 1, e, e + 1, -1UL, 5, 1UL << 63};
+# 	assert(below(p, 7) == 3 && p[1] == e && p[5] == 10);
+# 	assert(!from(e - 1) && from(e) && from(-1UL) && !from(0));
+# 	assert(word(0x7fffffff) == 9 && word(0x80000000) == 7 && word(-1) == 7);
+# 	assert(other(e - 2) && !other(e - 1) && !other(-1UL));
+# 	p[0] = 8317987319222330741;
+# 	assert(same(p) && !same(p + 1));
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# below 1 ^cmp .*\(%rip\)
+# below 0 ^movabs
+# same 1 ^cmp .*\(%rdi\)
+# <<<
+
+# >>> code arm64
+# below 1 ^tst .*#0xfffffff000000000
+# from 1 ^tst
+# word 1 ^(tst|tbnz|tbz|cmp)
+# <<<

@@ -422,7 +422,7 @@ fn outside(l: &Linker, s: &Settled, previous: (&Session)?) -> List[Outside]:
         let (module, name) = match places.get(global):
             .Some(place) => ("hd:session:${place._0}", place._1.clone())
             .None => ("hd:session", "data")
-        fixed := [Global.SessionData, .HeapFloor, .StaticData].contains(global)
+        fixed := [Global.SessionData, .HeapFloor].contains(global)
         what := What.Variable(global_class(global, l.p.memory64), !fixed)
         out.push(Outside { module, name, what })
     first := fn(name: string, what: What) -> Outside: Outside { module: "hd:session:0", name, what }

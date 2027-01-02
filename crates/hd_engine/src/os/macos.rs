@@ -75,6 +75,13 @@ impl Map {
         })
     }
 
+    /// The same below [`HEAP_START`](super::HEAP_START) if the system has a place
+    /// there: it gives the lowest free one, from 4 GiB on, to each mapping that asks
+    /// for none.
+    pub fn reserve_low(length: usize) -> Result<Map> {
+        Map::reserve(length)
+    }
+
     pub fn first(&self) -> *mut u8 {
         self.first
     }

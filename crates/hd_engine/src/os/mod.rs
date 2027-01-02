@@ -48,6 +48,16 @@ const PLATFORM: u32 = (if cfg!(target_os = "linux") {
     3
 }) | (if cfg!(target_arch = "x86_64") { 1 } else { 2 }) << 8;
 
+/// No object that is counted lies below this address (`lib/std/rt/sys.hd`), so code
+/// takes what does for static data by one comparison (`selfhost/src/low/counted.hd`).
+/// [`Map::reserve_low`], [`Map::from_bytes`] and [`Map::file_range`] take a place below
+/// it where the system has one. A count of static data above it is slower, and no less
+/// right.
+///
+/// Prior art: the range that .NET's write barrier compares with
+/// (`g_lowest_address`), and `mimalloc`, which asks for its memory from 2 TiB on.
+pub const HEAP_START: usize = 1 << 36;
+
 extern "C" fn hd_platform() -> u32 {
     PLATFORM
 }
@@ -188,4 +198,40 @@ pub(crate) fn copy_fn() -> u64 {
 /// Address of the bulk memory fill helper called by compiled code.
 pub(crate) fn fill_fn() -> u64 {
     crate::arch::fill_fn()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Code takes an address below `HEAP_START` for static data: the engine, std and the
+    /// compiler mean the same one.
+    #[test]
+    fn the_start_of_the_heap_is_one_number() {
+        let said = [
+            include_str!("../../../../lib/std/rt/sys.hd"),
+            include_str!("../../../../selfhost/src/low/counted.hd"),
+        ];
+        for text in said {
+            let line = (text.lines()).find_map(|line| line.strip_prefix("HEAP_START := "));
+            let (_, number) = line.and_then(|line| line.split_once("(0x")).unwrap();
+            let digits = number.trim_end_matches(')').replace('_', "");
+            assert_eq!(usize::from_str_radix(&digits, 16).unwrap(), HEAP_START);
+        }
+    }
+
+    /// Images lie below it, next to others.
+    #[test]
+    fn an_image_lies_below_the_heap() {
+        let maps: Vec<Map> = (0..64)
+            .map(|k| Map::from_bytes(&vec![k; 5000]).unwrap())
+            .collect();
+        for (k, map) in maps.iter().enumerate() {
+            assert!(map.first() as usize + map.length() <= HEAP_START);
+            // SAFETY: the mapping has 5,000 bytes.
+            assert_eq!(unsafe { *map.first().add(4999) } as usize, k);
+        }
+        let data = Map::reserve_low(1 << 20).unwrap();
+        assert!(data.first() as usize + data.length() <= HEAP_START);
+    }
 }

@@ -168,7 +168,7 @@ impl Shape {
         if length == 0 {
             return Ok(data);
         }
-        let map = Map::reserve(length)?;
+        let map = Map::reserve_low(length)?;
         map.open(0, length)?;
         data.base = (map.first() as u64).wrapping_sub(data.writable);
         // SAFETY: the mapping has as many bytes, to read and write, and nothing else

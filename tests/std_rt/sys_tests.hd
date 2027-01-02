@@ -57,6 +57,8 @@ tests:
             bytes := pages * PAGE
             at := os_alloc(bytes, align)
             assert(at != 0 && at & (align - 1) == 0)
+            # `HEAP_START`: what is below it is static data.
+            assert(at >> 36 != 0)
             for k in [at, at + bytes / 2, at + bytes - 8]:
                 assert_equal(load_u64(k), 0)
                 store_u64(k, u64(k))
