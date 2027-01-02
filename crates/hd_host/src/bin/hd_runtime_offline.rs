@@ -1,5 +1,5 @@
 //! The runtime stub (`hd-runtime-min-offline`, installed as `hd-runtime-offline`)
-//! of most programs: one without the network, a C library or a Wasm memory
+//! of most programs: one without the network or a C library
 //! (`selfhost/src/unified/executables.hd`).
 
 #[cfg(target_env = "musl")]

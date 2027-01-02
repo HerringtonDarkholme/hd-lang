@@ -5,8 +5,18 @@
 ## Cost: the load, what its files hold ([`pkg.command.contents`]), and what it
 ## found once to the compiler as JSON.
 use pkg.command.basis.Basis
-use pkg.command.compile.{Builds, DriverProgram, Subject, driver_program_of, owned, sets, single}
+use pkg.command.compile.{
+    Builds,
+    DriverProgram,
+    Module,
+    Subject,
+    driver_program_of,
+    owned,
+    sets,
+    single,
+}
 use pkg.command.contents.{content_hash, contents}
+use pkg.command.engine.{Choice as EngineChoice, default_target, for_module}
 use pkg.command.keep.{Kept, compiler, keep}
 use pkg.command.material.{Exported, Material, Source, Sources}
 use pkg.command.places.{cache_root, here}
@@ -42,6 +52,8 @@ pub struct Package:
     pub program: Program
     ## Where its packages are, for what provides their host traits.
     pub homes: List[Home] = []
+    ## Whether neither `--target` nor its manifest names a target.
+    pub free: bool = false
     ## The files of all that the command loaded.
     pub all: *List[Files] = box([])
 
@@ -72,6 +84,7 @@ impl Package:
             basis: self.basis.clone(),
             problems: self.program.problems.clone(),
             source: self.files.source_directory,
+            free: self.free,
         }
 
 # The files below the source root of the package that `key` names.
@@ -87,6 +100,28 @@ fn sources(key: string, version: string?, of: &Files) -> Sources:
             shown: root.display(*listed),
         }],
     }
+
+## `subject` for the engine that has to run `module`, which was made of it for the other
+## one: what provides its host traits is known once it is built, and chooses the engine
+## where nothing names that or a target (`cli.host.package.cli-choice`). None when
+## this is the one, or none runs it, which its start reports.
+##
+## Cost: for such a program one more build, which the cache has the next time.
+pub fn refitted!(
+    subject: &Subject,
+    module: &Module,
+    choice: EngineChoice,
+) -> Result[Subject?, string] $ Launcher:
+    let .Ok(engine) = for_module(choice, &module.contract, &module.tables) else:
+        return .Ok(.None)
+    if !subject.free || engine.in_process() == subject.program.native():
+        return .Ok(.None)
+    target := default_target(engine)
+    let mut other = subject.clone()
+    other.program.target = target
+    for basis in other.basis.as_mut():
+        basis.toolchain = compiler!()?.toolchain(target)
+    .Ok(.Some(other))
 
 ## The end of a command that needs a package and finds none
 ## (`cli.run.package-only`).
@@ -278,7 +313,7 @@ fn target_of(builds: &Builds, program: &Program) -> string:
     if (
         builds.target.is_none()
         && program.target.is_none()
-        && !builds.named_engine
+        && !builds.engine_stays
         && has_js_only_host(program)
     ):
         return "wasm32"
@@ -302,10 +337,13 @@ fn taken!(
     let mut loaded = loaded
     compiler := compiler!()?
     contents := contents!(&compiler, &loaded, started)?
+    let mut frees: List[bool] = []
     for program in &mut loaded.programs:
         match program:
-            .Ok(program) => program.target = .Some(target_of(builds, program))
-            .Err(_) => ()
+            .Ok(program) =>
+                frees.push(builds.target.is_none() && program.target.is_none())
+                program.target = .Some(target_of(builds, program))
+            .Err(_) => frees.push(false)
     reg_raw := sets!(builds, &loaded.files, &.Some(contents.hashes.clone()))?
     registered := [for ((id, ident, _), hashes) in reg_raw.into_iter().zip(&contents.hashes) => (
         id,
@@ -332,17 +370,11 @@ fn taken!(
                     hd: compiler.hd,
                     inputs: contents.inputs[i],
                     files: [for (file, hash) in own.files.iter().zip(hashes) => (*file, *hash)],
-                    hosted: program.host_packages.any(hosted),
                 },
             )
-        out.push(Package { driver, basis, files: own, program, homes, all })
+        free := frees[i]
+        out.push(Package { driver, basis, files: own, program, homes, free, all })
     .Ok(out)
-
-# Whether `package` has providers of its host traits.
-fn hosted(package: &HostPackage) -> bool:
-    let .Some(declared) = &package.declarations else:
-        return false
-    declared.providers.as_ref().is_some_and(fn(listed): !listed.is_empty())
 
 ## What a load needs, for a value that loads later.
 pub struct Means:

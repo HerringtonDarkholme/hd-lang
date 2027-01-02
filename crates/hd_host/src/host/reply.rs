@@ -2,7 +2,7 @@ use hd_engine::{Caller, Val, ValType};
 
 use super::Stop;
 use super::shared_copy;
-use super::state::{GuestMemory, Host};
+use super::state::Host;
 use crate::codec::{Enc, Wire, encode};
 
 /// Collects due handles without writing the guest's exchange buffer.
@@ -48,11 +48,8 @@ pub(crate) fn encode_batch(handles: &[u32]) -> hd_engine::Result<(i32, Vec<u8>)>
 
 /// Writes `bytes` for the guest to read.
 ///
-/// - In [`GuestMemory::Linear`] mode: writes at offset 0 of `hd.x`, growing
-///   the Wasm memory in 64 KiB pages to fit.
-/// - In [`GuestMemory::Native`] mode: writes into `Host::reply_buf` and
-///   publishes `(ptr, len)` to the instance's compact [`hd_engine::VmCtx`]
-///   (`REPLY_PTR` / `REPLY_LEN`), with zero `hd.x` page growth or cap.
+/// They are in `Host::reply_buf`, and the instance's compact [`hd_engine::VmCtx`]
+/// says where (`REPLY_PTR`, `REPLY_LEN`).
 ///
 /// Cost: O(bytes.len()).
 pub fn put_bytes(
@@ -60,33 +57,16 @@ pub fn put_bytes(
     bytes: &[u8],
 ) -> hd_engine::Result<i64> {
     let mut cx = caller.as_context_mut();
-    match cx.data().guest_memory {
-        GuestMemory::Native(instance) => {
-            let host = cx.data_mut();
-            host.reply_buf.clear();
-            host.reply_buf.extend_from_slice(bytes);
-            let ptr = host.reply_buf.as_mut_ptr();
-            let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-            instance
-                .set_reply(&mut cx, ptr, len)
-                .map_err(|e| Stop::Internal(format!("failed to publish native reply: {e}")))?;
-            Ok(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
-        }
-        GuestMemory::Linear => {
-            let Some(memory) = cx.data().memory else {
-                return Err(Stop::Contract("the module has no exchange buffer".into()).into());
-            };
-            let size = memory.data_size(&cx);
-            if bytes.len() > size {
-                let pages = (bytes.len() - size).div_ceil(65536) as u64;
-                if memory.grow(&mut cx, pages).is_err() {
-                    return Err(Stop::HeapExhausted.into());
-                }
-            }
-            memory.data_mut(&mut cx)[..bytes.len()].copy_from_slice(bytes);
-            Ok(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
-        }
-    }
+    let Some(instance) = cx.data().instance() else {
+        return Err(Stop::Contract("a reply before the program has an instance".into()).into());
+    };
+    let host = cx.data_mut();
+    host.reply_buf.clear();
+    host.reply_buf.extend_from_slice(bytes);
+    let ptr = host.reply_buf.as_mut_ptr();
+    let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    instance.set_reply(&mut cx, ptr, len);
+    Ok(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
 }
 
 /// Validates a direct 64-bit guest pointer range `(ptr, len)` before reading
@@ -157,71 +137,18 @@ pub fn write_native_bytes(ptr: usize, bytes: &[u8], atomic: bool) -> hd_engine::
     Ok(())
 }
 
-/// The `length` bytes of the guest heap at `start` for `store`'s [`Host`]:
-/// reads directly from 64-bit pointer `start` in [`GuestMemory::Native`] mode,
-/// or from `c_heap` (`Memory` / `SharedMemory`) in [`GuestMemory::Linear`]
-/// mode.
+/// The `length` bytes at the address `start` of the memory of `store`'s program, or
+/// `None` for an address that is none.
 pub fn guest_heap_bytes(
     store: impl hd_engine::AsContext<Data = Host>,
     start: usize,
     length: usize,
 ) -> Option<Vec<u8>> {
-    let cx = store.as_context();
-    let host = cx.data();
-    match host.guest_memory {
-        GuestMemory::Native(_) => read_native_bytes(start, length, host.is_multithreaded()).ok(),
-        GuestMemory::Linear => heap_bytes(&cx, host.c_heap.as_ref(), start, length),
-    }
+    read_native_bytes(start, length, store.as_context().data().is_multithreaded()).ok()
 }
 
-/// The `length` bytes of the guest heap at `start`, or `None` past its
-/// end. A program that starts threads has a shared heap.
-pub fn heap_bytes(
-    store: impl hd_engine::AsContext,
-    heap: Option<&hd_engine::Extern>,
-    start: usize,
-    length: usize,
-) -> Option<Vec<u8>> {
-    let end = start.checked_add(length)?;
-    match heap? {
-        hd_engine::Extern::Memory(memory) => {
-            memory.data(&store).get(start..end).map(<[u8]>::to_vec)
-        }
-        hd_engine::Extern::SharedMemory(memory) => shared_heap_bytes(memory, start, end),
-        _ => None,
-    }
-}
-
-/// A copy of the bytes `start..end` of the shared heap `memory`, or `None`
-/// past its end. The test runner reads a case's draw buffer through it
-/// (`std-testing.runner.buffer`). Cost: one load per word; a buffer is at
-/// most 16 KiB (`draw_bytes` in lib/std/testing.hd).
-#[allow(unsafe_code)]
-fn shared_heap_bytes(
-    memory: &hd_engine::SharedMemory,
-    start: usize,
-    end: usize,
-) -> Option<Vec<u8>> {
-    let cells = memory.data().get(start..end)?;
-    // SAFETY: the cells are bytes of the heap, which stays mapped while `memory` lives, and
-    // a relaxed atomic load is the access that the engine documents for
-    // `SharedMemory::data`, so the copy is sound even beside a guest store. No guest thread
-    // writes the draw buffer meanwhile, so the copy is the case's own: the buffer belongs to
-    // the case's `Choices`, which is not `Send`, so only the thread that made it writes it.
-    // The runner reads it (1) during that thread's own `Choices.show` host call
-    // (`TestExecutionShow`), or (2) once `hd_run::drive` returned before a `show`
-    // (`NativeBodyRunner::run_body`): the thread trapped or exited, which drops nothing, so
-    // no allocation reuses it.
-    Some(unsafe { shared_copy::load(std::cell::UnsafeCell::raw_get(cells.as_ptr()), cells.len()) })
-}
-
-/// Reads a host call's byte-slice argument starting at parameter index `at`.
-///
-/// - In [`GuestMemory::Linear`] mode: `params[at]` is `len` and the bytes lie
-///   at `0..len` in `hd.x`.
-/// - In [`GuestMemory::Native`] mode: `params[at]` is a 64-bit guest pointer
-///   `ptr` and `params[at + 1]` is `len`; bytes are read directly from
-///   `ptr..ptr + len` with zero `hd.x` copy-in.
+/// A host call's byte-slice argument: `params[at]` is its address, and
+/// `params[at + 1]` its length.
 ///
 /// Cost: O(len).
 pub fn bytes(
@@ -229,23 +156,9 @@ pub fn bytes(
     params: &[Val],
     at: usize,
 ) -> hd_engine::Result<Vec<u8>> {
-    match caller.data().guest_memory {
-        GuestMemory::Native(_) => {
-            let ptr = usize_arg(params, at)?;
-            let len = usize_arg(params, at + 1)?;
-            read_native_bytes(ptr, len, caller.data().is_multithreaded())
-        }
-        GuestMemory::Linear => {
-            let len = usize_arg(params, at)?;
-            let Some(memory) = caller.data().memory else {
-                return Err(Stop::Contract("the module has no exchange buffer".into()).into());
-            };
-            let data = memory.data(&*caller);
-            data.get(..len).map(<[u8]>::to_vec).ok_or_else(|| {
-                Stop::Contract("an argument length is past the exchange buffer".into()).into()
-            })
-        }
-    }
+    let ptr = usize_arg(params, at)?;
+    let len = usize_arg(params, at + 1)?;
+    read_native_bytes(ptr, len, caller.data().is_multithreaded())
 }
 
 pub fn text(caller: &mut Caller<'_, Host>, params: &[Val], at: usize) -> hd_engine::Result<String> {
@@ -346,14 +259,13 @@ pub(crate) fn int_arg(params: &[Val], i: usize) -> hd_engine::Result<i64> {
     }
 }
 
-/// Argument `i`, a wasm32 `usize` (an address, a length or a count), which
-/// crosses as an `i32`: its bits are the value, past 2 GiB too. Every host
-/// import reads one through this.
+/// Argument `i`, a `usize` (an address, a length or a count), or a count that
+/// crosses as an `i32`: its bits are the value. Every host import reads one
+/// through this.
 pub(crate) fn usize_arg(params: &[Val], i: usize) -> hd_engine::Result<usize> {
     match params.get(i) {
         Some(Val::I32(v)) => usize::try_from(v.cast_unsigned())
             .map_err(|_| Stop::Contract(format!("argument {i} does not fit a usize")).into()),
-        // A Wasm64 address (`types.usize.targets`).
         Some(Val::I64(v)) => usize::try_from(v.cast_unsigned())
             .map_err(|_| Stop::Contract(format!("argument {i} does not fit a usize")).into()),
         _ => Err(Stop::Contract(format!("argument {i} is not a usize")).into()),
@@ -385,13 +297,13 @@ pub(crate) fn handle(h: i64) -> i32 {
 mod tests {
     use super::*;
 
-    /// A wasm32 address past 2 GiB arrives as a negative `i32`; its bits
-    /// are the address, which `int_arg` would have sign-extended.
+    /// A count past 2 GiB in an `i32` is negative there; its bits are the
+    /// count, which `int_arg` would have sign-extended.
     #[test]
-    fn an_address_past_two_gib_reads_unsigned() {
-        let address: u32 = 0x81CC_A418;
-        let params = [Val::I32(address.cast_signed())];
-        assert_eq!(usize_arg(&params, 0).ok(), usize::try_from(address).ok());
+    fn a_count_past_two_gib_reads_unsigned() {
+        let count: u32 = 0x81CC_A418;
+        let params = [Val::I32(count.cast_signed())];
+        assert_eq!(usize_arg(&params, 0).ok(), usize::try_from(count).ok());
         assert!(int_arg(&params, 0).is_ok_and(|v| v < 0));
     }
 }

@@ -1825,7 +1825,7 @@ impl Coordinator:
         let mut file_blobs: List[u32] = List::with_capacity(chunks.len())
         let mut code_jobs: List[(List[u8], u32, u32)] = List::with_capacity(chunks.len())
         for (k, chunk) in chunks.iter_mut().enumerate():
-            flags := link_flags(&req, chunk.providers, this.settings.verify_hits)
+            flags := link_flags(&req, this.settings.verify_hits)
             stores := flags & LINK_STORES != 0
             needs_crew := pool_cap > 1 && optimizes() && (flags & LINK_NATIVE == 0)
             chunk_stores.push(stores)

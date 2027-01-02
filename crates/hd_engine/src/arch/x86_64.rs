@@ -8,7 +8,7 @@ use crate::code::{Module, Return, module_at};
 use crate::compile::meta::bad;
 use crate::switch::{Activation, Fault};
 use crate::trace::{At, Stack};
-use crate::{Error, Result, Trap};
+use crate::{Error, Result};
 
 /// The QBE target name for this CPU and OS.
 #[cfg(target_os = "windows")]
@@ -209,19 +209,9 @@ macro_rules! leave {
 }
 
 /// # Safety
-/// Only compiled code calls it, with the heap's address.
+/// Only compiled code calls it, with its `VmCtx`'s address.
 #[unsafe(naked)]
-pub unsafe extern "C" fn call_host(heap: *mut u8, number: u64, buffer: *mut u128) {
-    #[cfg(not(target_os = "windows"))]
-    naked_asm!("mov rdi, [rdi + {at}]", leave!(), at = const crate::layout::ACTIVATION, switch = sym switch);
-    #[cfg(target_os = "windows")]
-    naked_asm!("mov rcx, [rcx + {at}]", leave!(), at = const crate::layout::ACTIVATION, switch = sym switch);
-}
-
-/// # Safety
-/// Only native-pointer compiled code calls it, with its `VmCtx`'s address.
-#[unsafe(naked)]
-pub unsafe extern "C" fn call_host_native(vmctx: *mut u8, number: u64, buffer: *mut u128) {
+pub unsafe extern "C" fn call_host(vmctx: *mut u8, number: u64, buffer: *mut u128) {
     #[cfg(not(target_os = "windows"))]
     naked_asm!("mov rdi, [rdi]", leave!(), switch = sym switch);
     #[cfg(target_os = "windows")]
@@ -385,89 +375,4 @@ pub fn from_c(stack: &Stack, at: At) -> Option<At> {
         module_at(stack.read(place)?.wrapping_sub(1))?;
         returned(stack, place, at.fp)
     })
-}
-
-// ---------------------------------------------------------------------------
-// Hardware trap inspection
-// ---------------------------------------------------------------------------
-
-/// The trap that the instruction of a fault names, if it is no access of memory:
-/// `ud2` is an `unreachable`, and a division has a divisor of zero or a quotient
-/// that overflows.
-///
-/// # Safety
-/// The fault is of code that is still mapped.
-pub unsafe fn named_trap(fault: &Fault) -> u64 {
-    if fault.kind != crate::trap::DIVIDE {
-        return Trap::UnreachableCodeReached as u64;
-    }
-    // SAFETY: the caller's promise.
-    if unsafe { divides_by_zero(fault) } {
-        Trap::IntegerDivisionByZero as u64
-    } else {
-        Trap::IntegerOverflow as u64
-    }
-}
-
-/// Whether the divisor of an `idiv` or `div` that faulted is zero.
-///
-/// # Safety
-/// That of [`named_trap`].
-unsafe fn divides_by_zero(fault: &Fault) -> bool {
-    let reg = |n: u8| fault.registers[usize::from(n)].cast_signed() as i64;
-    let mut at = fault.pc as *const u8;
-    // SAFETY: an instruction's bytes and its operand are mapped, or it had
-    // not come to divide.
-    unsafe {
-        let mut next = || {
-            let byte = *at;
-            at = at.add(1);
-            byte
-        };
-        let mut byte = next();
-        let mut rex = 0;
-        if byte & 0xF0 == 0x40 {
-            rex = byte;
-            byte = next();
-        }
-        debug_assert_eq!(byte, 0xF7);
-        let wide = rex & 8 != 0;
-        let mode = next();
-        let base = mode & 7;
-        let value = if mode >> 6 == 3 {
-            reg(base | (rex & 1) << 3)
-        } else {
-            let mut address = 0;
-            let mut based = true;
-            if base == 4 {
-                let scaled = next();
-                let index = scaled >> 3 & 7 | (rex & 2) << 2;
-                if index != 4 {
-                    address += reg(index) << (scaled >> 6);
-                }
-                based = scaled & 7 != 5 || mode >> 6 != 0;
-                if based {
-                    address += reg(scaled & 7 | (rex & 1) << 3);
-                }
-            } else {
-                address += reg(base | (rex & 1) << 3);
-            }
-            address += match mode >> 6 {
-                0 if based => 0,
-                1 => i64::from(next().cast_signed()),
-                _ => i64::from(i32::from_le_bytes([next(), next(), next(), next()])),
-            };
-            let at = address as *const i64;
-            if wide {
-                at.read_unaligned()
-            } else {
-                at.cast::<u32>().read_unaligned().into()
-            }
-        };
-        if wide {
-            value == 0
-        } else {
-            value.cast_unsigned() as u32 == 0
-        }
-    }
 }

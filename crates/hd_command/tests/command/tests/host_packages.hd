@@ -162,7 +162,7 @@ fn chosen!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunn
     script := "\"provider.ts\""
     for (command, provider, links, checks, portable_code) in [
         ("run", script, true, true, true),
-        ("build", script, true, false, true),
+        ("build", script, false, false, true),
         ("run", script, false, false, true),
         ("run", "{ c = \"hd_server\" }", true, true, false),
     ]:
@@ -184,19 +184,26 @@ fn chosen!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunn
         modules := [for program in linked!(seen, given.at.cache, own_name(&given.at)) => program[
             0
         ].clone()]
+        # A program of a C library where the environment asks for Node is made for Node first.
+        again := if engine == "node" && !portable_code: 1 else: 0
+        let owned = 0
         for module in &modules:
             # What only `native` runs: a program in hd's low-level IR, and i64.mul_wide_u.
             let own = is_linked(module)
             each_op(module, fn(_k, op): own = own || op.code == 0xFC16)
-            assert_equal(own, !portable_code, "$command with $provider")
+            owned += if own: 1 else: 0
+        if portable_code:
+            assert_equal(owned, 0, "$command with $provider")
+        else:
+            assert_equal(owned < modules.len(), again == 1, "$command with $provider")
+            assert(owned > 0, "$command with $provider")
         assert_equal(!modules.is_empty(), links, "$command with $provider")
-        # `hd run` links for its own engine, and `hd build` for every engine, which is
-        # one program where Node is the command's.
+        # `hd run` links for the engine that the provider chooses, and `hd build` makes the
+        # same module.
         did := names!(trace)
-        again := command == "build" && engine == "native"
         made := did.filter(fn(name): name == "link: program").len()
         missed := did.filter(fn(name): name.starts_with("count miss")).join(", ")
-        assert_equal(made, if checks || again: 1 else: 0, "$command with $provider: $missed")
+        assert_equal(made, if checks: 1 + again else: 0, "$command with $provider: $missed")
         if portable.is_empty():
             portable = modules
         else if portable_code:

@@ -460,10 +460,11 @@ impl['a] Codec['a]:
         self.f.add(.Narrow, .Some(.I32), &[n])
 
     ## Reads a length, checked against the bytes left: each element takes one at
-    ## least.
-    fn read_length(&mut self) -> u32:
+    ## least, unless its `parts` are all empty.
+    fn read_length(&mut self, parts: List[&LTy] = []) -> u32:
         n := self.read_u32()
-        self.check_room(n)
+        if parts.is_empty() || parts.any(fn(t): !is_empty(*t)):
+            self.check_room(n)
         n
 
     fn check_room(&mut self, n: u32) -> void:
@@ -790,7 +791,7 @@ impl['a] Codec['a]:
     fn dec_seq(&mut self, q: &LSeq, to: u32?) -> List[u32]:
         b := recorded(&q.build)
         let (room_of, run_of_room, with_capacity, extend) = b.calls
-        n := self.read_length()
+        n := self.read_length(q.ty.as_ref().map(fn(t): [t]).unwrap_or([]))
         word := self.reference()
         start := self.ask_inst(
             room_of,
@@ -832,7 +833,7 @@ impl['a] Codec['a]:
     fn dec_table(&mut self, m: &LTable, to: u32?) -> List[u32]:
         b := recorded(&m.build)
         let (with_capacity, insert) = b.calls
-        n := self.read_length()
+        n := self.read_length([&m.key, &m.val])
         at := self.made_empty(n, with_capacity, &m.held)
         # An entry kept by address waits for its insert in the frame.
         key_room := stored(&m.key).map(fn(size): self.room(size))

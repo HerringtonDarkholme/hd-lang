@@ -62,8 +62,8 @@ impl Host:
     #
     # Cost: a look at each build of the case, of which it has a few.
     fn made(&mut self, goal: Goal, build: &Build, program: &Program) -> Result[*Kept, string]:
-        # Only the native engine takes functions that are not in Wasm.
-        goal := if goal == .Wasm && build.target != "native": Goal.Emit else: goal
+        # The build is the same, and only what the view reads of its code is more.
+        goal := if goal == .Wasm: Goal.Emit else: goal
         for kept in &self.builds:
             same := kept.goal == goal && kept.build == *build
             if same && kept.text == program.text && kept.files == program.files:

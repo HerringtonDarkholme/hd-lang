@@ -24,31 +24,23 @@ struct Talk {
     rodata: Option<std::sync::Arc<MappedRodata>>,
 }
 
-/// The image for `engine` of the module `wasm`, which hd's own link wrote for it or
-/// [`super::check`] took.
+/// The image for `engine` of `module`, which hd's own link wrote for it.
 ///
 /// cost: an instance, a copy of the module and one of the image beside the compile.
-pub fn image_of(engine: &Engine, wasm: &[u8], is_linked: bool) -> Result<Vec<u8>> {
+pub fn image_of(engine: &Engine, module: &[u8]) -> Result<Vec<u8>> {
     let Options {
         epochs,
         counts,
-        records,
         threads,
-        ..
     } = engine.0.config.options;
-    let choices = [
-        is_linked,
-        epochs,
-        counts,
-        records,
-        cfg!(target_arch = "aarch64"),
-    ];
+    // The bits are those of `selfhost/src/bin/image_stage.hd`.
+    let choices = [epochs, counts, cfg!(target_arch = "aarch64")];
     let choices = (choices.iter().rev()).fold(0, |all, choice| all << 1 | u8::from(*choice));
     let mut job = vec![choices];
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
     job.extend(u32::try_from(threads.min(cores))?.to_le_bytes());
     job.extend(engine.compatibility().to_le_bytes());
-    job.extend(wasm);
+    job.extend(module);
     let program = program()?;
     let talk = Talk {
         answer: job,
@@ -56,7 +48,7 @@ pub fn image_of(engine: &Engine, wasm: &[u8], is_linked: bool) -> Result<Vec<u8>
     };
     let mut store = Store::new(program.module().engine(), talk);
     let instance = program.instantiate(&mut store)?;
-    store.data_mut().rodata = instance.shared_rodata(&store);
+    store.data_mut().rodata = Some(instance.shared_rodata(&store));
     let ended = instance
         .get_typed_func::<(), ()>(&mut store, "hd.init")?
         .call(&mut store, ())
@@ -124,9 +116,8 @@ fn module(engine: &Engine) -> Result<Module> {
     Ok(module)
 }
 
-/// What the program said of itself: its program without the code, its places, and
-/// the words of its functions, in parts that threads share.
-type OwnWords = (&'static [u8], Vec<u32>, Vec<Vec<u32>>);
+/// What the program said of itself: its program without the code, and the words of its functions, in parts that threads share.
+type OwnWords = (&'static [u8], Vec<Vec<u32>>);
 
 /// cost: one pass over the program's files.
 pub fn own_words() -> Result<OwnWords> {
@@ -139,9 +130,8 @@ pub fn own_words() -> Result<OwnWords> {
         Some(part)
     };
     let program = next().ok_or_else(cut)?;
-    let places = small_words(next().ok_or_else(cut)?);
     let functions = std::iter::from_fn(next).map(small_words).collect();
-    Ok((program, places, functions))
+    Ok((program, functions))
 }
 
 /// The words in `bytes`, seven bits a byte, the low ones first.
@@ -160,9 +150,8 @@ fn small_words(bytes: &[u8]) -> Vec<u32> {
 }
 
 fn of_own_words(engine: &Engine) -> Result<Module> {
-    let (program, places, functions) = own_words()?;
-    let places = places.into_iter().map(u32::cast_signed).collect();
-    Module::of_words(engine, program, places, &functions)
+    let (program, functions) = own_words()?;
+    Module::of_words(engine, program, &functions)
 }
 
 /// The stack of each of its threads, whose passes do not recurse.
@@ -196,11 +185,9 @@ fn host(name: &str, mut caller: Caller<'_, Talk>, args: &[Val], results: &mut [V
         "ask" => {
             let request = lent(number(0), number(1));
             let talk = caller.data_mut();
-            if let [os_memory @ (0 | 1), count @ ..] = request
-                && let Some(count) = count.first_chunk()
-            {
+            if let Some(count) = request.first_chunk() {
                 let count = usize::try_from(u64::from_le_bytes(*count))?;
-                let place = crate::layout::beside(*os_memory == 1, count)
+                let place = crate::beside(count)
                     .ok_or_else(|| Error::msg("no place is left beside another module"))?;
                 talk.answer = place.to_le_bytes().to_vec();
             }
@@ -212,7 +199,7 @@ fn host(name: &str, mut caller: Caller<'_, Talk>, args: &[Val], results: &mut [V
             }
             talk.reply.push(left.to_le_bytes()[0]);
             let (at, length) = (talk.reply.as_mut_ptr(), talk.reply.len() as u64);
-            caller.set_reply(at, length)?;
+            caller.set_reply(at, length);
         }
         "answer" => {
             let answer = std::mem::take(&mut caller.data_mut().answer);

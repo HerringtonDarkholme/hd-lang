@@ -27,7 +27,7 @@ use pkg.command.testing.{put_file_flags, put_sections, read_seen_run, sections}
 use pkg.deps.program.{Files, Program as Loaded}
 use pkg.deps.runnable.Runnable
 use pkg.diag.record.{Edit, Fix, error}
-use pkg.driver.request.{CMD_TEST_PROGRAMS, F_NATIVE_TARGET, F_OPTIMIZED}
+use pkg.driver.request.{CMD_TEST_PROGRAMS, F_OPTIMIZED, target_name}
 use pkg.host_abi.schema.Contract
 use pkg.types.wire.{Reader, Writer, reader, writer}
 use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
@@ -288,7 +288,7 @@ fn ran!(
                     for only in cmd.test_modules.as_ref():
                         for module in only:
                             wanted.push("only $module")
-                    on := if (cmd.flags & F_NATIVE_TARGET) != 0: "native" else: "node"
+                    on := target_name(cmd.flags)
                     profile := if (cmd.flags & F_OPTIMIZED) != 0: "release" else: "debug"
                     built.push("$on $profile")
                     if !cmd.test_link:
@@ -451,10 +451,12 @@ it("another hd, and another compiler, makes its own plan"):
         assert_equal(ran!(made(), of=of, kept=kept).jobs.len(), 10)
 
 it("the programs of a run are for its engine and its profile"):
-    for (engine, on) in [(Engine.Node, "node"), (Engine.Native, "native")]:
+    for (engine, target) in [(Engine.Node, "wasm32"), (Engine.Native, "native")]:
         for (release, profile) in [(false, "debug"), (true, "release")]:
-            did := ran!(made(), engine=engine, release=release)
-            assert_equal(did.built, [for _ in 0..4 => "$on $profile"])
+            let mut of = unit()
+            of.driver.target = target
+            did := ran!(made(), of=of, engine=engine, release=release)
+            assert_equal(did.built, [for _ in 0..4 => "$target $profile"])
 
 # What the fingerprints of `plan` are made of.
 fn said(plan: &Plan) -> List[string]:

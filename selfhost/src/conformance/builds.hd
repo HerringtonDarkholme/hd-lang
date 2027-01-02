@@ -13,7 +13,6 @@ use pkg.driver.request.{
     F_APPEND_STD,
     F_CHECKED,
     F_HAS_HOSTS,
-    F_NATIVE_TARGET,
     F_OPTIMIZED,
     F_REPORT,
     F_STD_AS_ROOT,
@@ -46,19 +45,11 @@ fn request(build: &Build, threads: usize, audit: bool, again: bool) -> (Drive, C
         | flag(build.checked, F_CHECKED | F_REPORT)
         | flag(build.checked || build.verify_tir, F_VERIFY_TIR)
         | flag(audit, F_VERIFY_HITS)
-        | flag(build.engine == "native", F_NATIVE_TARGET)
         | flag(build.optimized, F_OPTIMIZED)
         | target_flags(build.target)
         | (if in_std: F_STD_AS_ROOT else: F_APPEND_STD)
     )
-    native := build.engine == "native"
-    let mut req = CmdReq {
-        mode: CMD_RUN,
-        package: build.package,
-        flags,
-        max_workers: 0,
-        features_native: [native, native, native],
-    }
+    let mut req = CmdReq { mode: CMD_RUN, package: build.package, flags, max_workers: 0 }
     let mut probe = Probe { profile: build.profile.clone(), label: build.label, relinks: again }
     match &build.goal:
         .Check => req.goal_kind = REQ_GOAL_CHECK_TESTS

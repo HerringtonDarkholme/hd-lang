@@ -217,12 +217,8 @@ the session. Nothing is saved across a page reload, and Clear ends the session
 ### 4.6 Size And Growth
 
 The record grows with the bytes the host delivers plus about 10 to 20
-bytes per event; a typical session is under 1 MB. On `native` it has no cap. A
-linked session in Wasm memory takes a checkpoint when a completed input takes
-what was recorded since the last one past 64 MiB (`CHECKPOINT_BOUND`,
-`hd_host/src/session.rs`): it captures the memories and numeric globals, and a
-restore loads that image and replays only the inputs after it. The record keeps
-every input, for a reload.
+bytes per event; a typical session is under 1 MB. It has no cap. The
+record keeps every input, for a reload.
 
 ## 5. Replay
 

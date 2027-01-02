@@ -423,7 +423,7 @@ fn reserve(n: usize) -> usize:
 >   %23 = Block - : ()
 >   %24 = Block - : ()
 >   %25 = Block - : ()
->   %26 = Coerce 4294836224:u64 [Identity -] : u64
+>   %26 = Coerce 18446744073709420544:u64 [Identity -] : u64
 >   %27 = Prim Gt [%17 %26] : bool
 >   %28 = Call std/rt.memory/panic_with[] ("heap-exhausted", "a buffer does not fit the heap") : never
 >   %29 = Block - : never
@@ -548,7 +548,7 @@ fn direct_room(h: &Header, n: usize) -> usize:
 >   %27 = Block - : ()
 >   %28 = Block - : ()
 >   %29 = Block - : ()
->   %30 = Coerce 4294836224:u64 [Identity -] : u64
+>   %30 = Coerce 18446744073709420544:u64 [Identity -] : u64
 >   %31 = Prim Gt [%21 %30] : bool
 >   %32 = Call std/rt.memory/panic_with[] ("heap-exhausted", "a buffer does not fit the heap") : never
 >   %33 = Block - : never

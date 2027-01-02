@@ -191,6 +191,7 @@ build/release/orders.native   # native; Node and --format wasm produce .wasm
 Release builds and installs for `native` produce `.native` artifacts of machine code that start without translating Wasm.
 Such an artifact runs only on `native`.
 Use `--format wasm` for portable output; dev and Node builds also use `.wasm`.
+`hd FILE.wasm` and `--target wasm32` or `--target wasm64` run on Node.
 Portable modules record their optimization level; older modules without that metadata use dev engine optimization.
 Run a native artifact with `hd FILE.native`; `hd run --release` reuses it while its inputs are unchanged.
 
@@ -407,7 +408,6 @@ the working directory. Release programs keep names. A `.native` from
 ```sh
 hd run --release --engine native --profile=cpu.json -- -n 'reduce range(1000000) as $i (0; . + $i)'
 hd src/main.hd --engine native --profile
-hd build/release/app.wasm --engine native --profile=cpu.json   # a --format wasm build
 ```
 
 Load the JSON into Firefox Profiler to inspect sampled stacks. Sampling

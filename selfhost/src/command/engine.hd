@@ -39,7 +39,7 @@ let NO_NATIVE: string = "this build of hd has no native engine"
 
 ## A command's engine, and whether `--engine` named it: only a named one is
 ## kept for a program that needs a package host trait
-## (`cli.host.package.native-cli-choice`).
+## (`cli.host.package.cli-choice`).
 @derive(Eq, Debug)
 pub struct Choice:
     pub engine: Engine
@@ -70,34 +70,41 @@ fn built_in(engine: Engine) -> Result[Engine, string] $ Launcher:
         return .Ok(engine)
     .Err(NO_NATIVE)
 
-## The engine that runs a program, by what provides its package host traits
-## (`cli.host.package.native-cli-choice`).
-@derive(Eq, Debug)
-pub struct ByHost:
-    ## It has none.
-    pub none: Engine
-    ## A C library provides each.
-    pub native: Engine
-    ## A JavaScript module provides one.
-    pub script: Engine
+## The choice of the engine for a program whose target is `target`
+## (`cli.target.runs-on`). Node runs what a Wasm target makes, also where the
+## environment or this build's default says `native`, and only an engine in this
+## process runs `native`. A `free` target is one that nothing names, so what
+## provides the program's host traits may still choose both ([`for_module`]).
+pub fn for_target(choice: Choice, target: string, free: bool = false) -> Result[Choice, string]:
+    native := target == "native"
+    if free:
+        return .Ok(choice)
+    if choice.engine.in_process() == native:
+        return .Ok(Choice { engine: choice.engine, named: true })
+    if native:
+        return .Err(
+            "target `native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
+        )
+    if choice.named:
+        return .Err(
+            "target `$target` runs on Node, and the native engine runs `native` alone; leave out `--engine native`, or pass `--target native`",
+        )
+    .Ok(Choice { engine: .Node, named: true })
 
-## The engines of a command that names none, whose own is `engine`.
-pub fn by_host(engine: Engine) -> ByHost $ Launcher:
-    # What loads C libraries is an engine in this process.
-    native := if engine.in_process():
-        engine
-    else if $.use(Launcher).target().is_some():
-        Engine.Native
-    else:
-        Engine.Node
-    ByHost { none: engine, native, script: .Node }
+## The target that `engine` runs, where nothing names one (`cli.target.select`).
+pub fn default_target(engine: Engine) -> string:
+    if engine.in_process(): "native" else: "wasm32"
+
+# The engine that loads C libraries, if this build has it.
+fn loading_c(engine: Engine) -> Engine $ Launcher:
+    if engine.in_process() || $.use(Launcher).target().is_some(): .Native else: .Node
 
 ## The engine that runs a module with the package host traits of `contract`, of
 ## which those with a table in `tables` have a C provider, decided once before
 ## the module loads (`cli.host.package.native-cli-startup`). A named engine is
 ## final. Else a module whose every such trait has a C provider runs on
 ## `native` if this build has it, and any other with one on Node
-## (`cli.host.package.native-cli-choice`).
+## (`cli.host.package.cli-choice`).
 ##
 ## Cost: one pass over the traits.
 pub fn for_module(
@@ -106,7 +113,6 @@ pub fn for_module(
     tables: &List[Table],
 ) -> Result[Engine, Report] $ Launcher:
     let bound: Set[string] = tables.iter().map(fn(t): t.module).collect()
-    engines := by_host(choice.engine)
     let engine = choice.engine
     for trait_ in &contract.interfaces:
         # A handle comes from a trait that has a provider.
@@ -115,13 +121,13 @@ pub fn for_module(
         covered := bound.contains(&trait_.module)
         if !choice.named:
             if !covered:
-                return .Ok(engines.script)
-            engine = engines.native
+                return .Ok(.Node)
+            engine = loading_c(choice.engine)
         else if engine.in_process() && !covered:
             return .Err(
                 coded(
                     "native-provider-missing",
-                    "no native provider registered for package host trait \"${trait_.identity.text()}\": it has no C provider, so `--engine ${engine.name()}` cannot run this program; another native provider needs a Rust program that embeds `hd_host`, and without `--engine`, `hd` runs it on Node",
+                    "no native provider registered for package host trait \"${trait_.identity.text()}\": it has no C provider, so `--engine ${engine.name()}` cannot run this program; another native provider needs a Rust program that embeds `hd_host`, and without `--engine` and a target, `hd` runs it on Node",
                 ),
             )
     .Ok(engine)

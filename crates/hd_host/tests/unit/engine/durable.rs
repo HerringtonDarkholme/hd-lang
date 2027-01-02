@@ -11,68 +11,31 @@ use hd_host::internals::Shared;
 use hd_host::{EngineConfig, HostIo, RunOptions, Wrapped};
 use hd_run::durable::{Pipe, Probe, Stage, op, tag};
 use hd_run::{Grants, HostSetup, Limits, Outcome};
-use wasm_encoder::{
-    CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
-    Instruction as I, MemorySection, MemoryType, Module as Wasm, TypeSection, ValType,
-};
+
+use crate::guest::{Do, Guest, Import, ValType};
 
 use super::journaled::{Kind, Run};
 
 /// Parameters every import of the walk takes: more than any import reads.
 const PARAMS: usize = 8;
 
-/// A module importing each of `imports` as a function of `PARAMS` `i32`s
-/// and `results`, whose `hd.init` calls each once with zeros.
+/// A program importing each of `imports` as a function of `PARAMS` `i32`s and
+/// `results`, whose `hd.init` calls each once with zeros.
 fn module(imports: &[(&str, String)], results: &[ValType]) -> Vec<u8> {
-    let mut types = TypeSection::new();
-    types
-        .ty()
-        .function(vec![ValType::I32; PARAMS], results.iter().copied());
-    types.ty().function([], []);
-    types.ty().function([ValType::I32], [ValType::I32]);
-    let mut section = ImportSection::new();
-    for (module, name) in imports {
-        section.import(module, name, EntityType::Function(0));
-    }
-    let base = u32::try_from(imports.len()).unwrap();
-    let mut functions = FunctionSection::new();
-    functions.function(1).function(2);
-    let mut memory = MemorySection::new();
-    memory.memory(MemoryType {
-        minimum: 1,
-        maximum: None,
-        memory64: false,
-        shared: false,
-        page_size_log2: None,
+    let params = [ValType::I32; PARAMS];
+    let imports: Vec<Import<'_>> = (imports.iter())
+        .map(|(module, name)| (*module, &name[..], &params[..], results))
+        .collect();
+    let calls = (0u32..).zip(&imports).flat_map(|(index, _)| {
+        let given = [Do::I32(0); PARAMS].into_iter().chain([Do::Call(index)]);
+        given.chain(results.iter().map(|_| Do::Drop))
     });
-    let mut exports = ExportSection::new();
-    exports.export("hd.x", ExportKind::Memory, 0);
-    exports.export("hd.heap", ExportKind::Memory, 0);
-    exports.export("hd.init", ExportKind::Func, base);
-    exports.export("hd.poll", ExportKind::Func, base + 1);
-    let mut init = Function::new([]);
-    for i in 0..base {
-        for _ in 0..PARAMS {
-            init.instruction(&I::I32Const(0));
-        }
-        init.instruction(&I::Call(i));
-        for _ in results {
-            init.instruction(&I::Drop);
-        }
+    Guest {
+        imports: &imports,
+        init: &calls.collect::<Vec<_>>(),
+        ..Guest::default()
     }
-    init.instruction(&I::End);
-    let mut poll = Function::new([]);
-    poll.instruction(&I::I32Const(0)).instruction(&I::End);
-    let mut code = CodeSection::new();
-    code.function(&init).function(&poll);
-    let mut wasm = Wasm::new();
-    wasm.section(&types)
-        .section(&section)
-        .section(&functions)
-        .section(&memory)
-        .section(&exports)
-        .section(&code);
-    wasm.finish()
+    .file()
 }
 
 type SeenCall = (String, String, u8, Option<u32>);

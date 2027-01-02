@@ -14,21 +14,22 @@ b2:
 b3:
   %1 = get.i64 $v0
   return %1
-function length(i32 $xs) -> i32
+function length(i64 $xs) -> i64
 b0:
   # 15 |         .Some(xs) => xs.len()
-  %0 = unequal.i32 $xs, 0
+  %0 = unequal.i64 $xs, 0
   branch %0, b2, b1
 b1:
   # 14 |     match xs:
-  set.i32 $v0, 0
+  set.i64 $v0, 0
   jump b3
 b2:
   # 15 |         .Some(xs) => xs.len()
-  %1 = load.i32 heap[$xs] + 8
+  %1 = ptr_of.ptr $xs
+  %2 = load.i64 %1 + 16
   # 14 |     match xs:
-  set.i32 $v0, %1
+  set.i64 $v0, %2
   jump b3
 b3:
-  %2 = get.i32 $v0
-  return %2
+  %3 = get.i64 $v0
+  return %3

@@ -20,7 +20,7 @@ const OLD_MAGICS: &[[u8; 8]] = &[*b"HDCWASM1", *b"HDNATIV1"];
 const TAIL: usize = 40;
 
 /// An open native image and the hd startup metadata that describes that same
-/// file. Cold debug/position sections (`hd.code.starts`, `hd.lines`,
+/// file. Cold debug/position sections (`hd.lines`,
 /// `hd.positions`, `hd.names`, `name`) stay on disk until
 /// [`Native::full_metadata`] is requested (on a panic trace or profile).
 /// Holding the file also lets a running installation survive replacement.
@@ -364,19 +364,13 @@ mod tests {
             "cold sections should stay on disk: {} B",
             native.metadata.len()
         );
-        let startup = crate::sections_of(&native.metadata, &[], &["hd.build", "hd.positions"])
-            .expect("startup sections");
-        assert_eq!(startup.len(), 1);
+        // The sections that `metadata` has, all custom.
+        let sections = |metadata: &[u8]| crate::imports::all_sections(metadata).map(|s| s.len());
+        assert_eq!(sections(&native.metadata), Ok(1));
 
         let full = native.full_metadata().expect("full metadata");
         assert_eq!(full.len(), wasm.len());
-        let all = crate::sections_of(
-            &full,
-            &[],
-            &["hd.build", "hd.positions", "hd.lines", "name"],
-        )
-        .expect("all sections");
-        assert_eq!(all.len(), 4);
+        assert_eq!(sections(&full), Ok(4));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

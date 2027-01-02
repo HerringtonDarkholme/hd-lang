@@ -13,14 +13,6 @@ use hd_run::{Grants, HostSetup, Limits, Outcome};
 
 use super::journaled::{Journal, Kind, Row, Run, ended, of, replaying};
 
-/// The engine of what hd links for it.
-fn linked() -> EngineConfig {
-    EngineConfig {
-        linked: true,
-        ..EngineConfig::default()
-    }
-}
-
 mod power_loss;
 mod time;
 
@@ -51,7 +43,13 @@ fn run_plain(wasm: &[u8]) -> String {
         args: vec![],
         program: "ordinary".into(),
     };
-    let end = hd_host::run_wasm(linked(), wasm, &setup, io, &RunOptions::default());
+    let end = hd_host::run_wasm(
+        EngineConfig::default(),
+        wasm,
+        &setup,
+        io,
+        &RunOptions::default(),
+    );
     assert!(end.is_ok(), "{}", String::from_utf8_lossy(&err.take()));
     String::from_utf8(out.take()).unwrap()
 }
@@ -113,7 +111,7 @@ fn run_in(
                 }
             });
         }
-        let end = hd_host::run_wasm(linked(), wasm, &setup, io, &options);
+        let end = hd_host::run_wasm(EngineConfig::default(), wasm, &setup, io, &options);
         ended.store(true, Ordering::Relaxed);
         end
     });

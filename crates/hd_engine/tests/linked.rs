@@ -1,82 +1,53 @@
-//! A program that hd's own link wrote, whose functions are in no Wasm, runs only
-//! where an engine takes what that link writes.
+//! A program that hd's own link wrote: what the engine takes of one, and what it refuses.
 
-use wasm_encoder::{CustomSection, ExportKind, ExportSection, Module};
+mod support;
+
+use support::{Parts, module, seven, words};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-type Parts = [Vec<u8>; 19];
 /// What a case makes of the parts.
 type Change<'a> = &'a dyn Fn(&mut Parts);
 
-fn words(words: &[u32]) -> Vec<u8> {
-    words.iter().flat_map(|word| word.to_le_bytes()).collect()
-}
-
-/// The parts of the program (`selfhost/src/low/program.hd`) of one function that
-/// gives 7 and that is exported as `run`.
-fn parts() -> Parts {
-    let mut parts = Parts::default();
-    // The result's type and the name.
-    parts[10] = b"\x7Frun".to_vec();
-    // That is the signature of the function 0, which the outside knows.
-    parts[0] = words(&[0, 0, 0, 1]);
-    parts[9] = words(&[1, 3, 0, 0]);
-    parts[14] = words(&[0, 0, 1, 1]);
-    parts[15] = words(&[0]);
-    // It has no bytes of the program's stack, costs nothing, calls none, and names
-    // nothing.
-    parts[18] = vec![0, 0, 0, 0, 1, 0, 0, 1, 1, 9, 7, 76, 32, 1];
-    parts[16] = words(&[0, 14, 0, 0]);
-    parts
-}
-
-fn program(parts: &Parts) -> Vec<u8> {
-    let mut out = b"hdp1".to_vec();
-    out.extend(u32::MAX.to_le_bytes());
-    out.extend(1u32.to_le_bytes());
-    for part in parts {
-        out.extend(
-            u32::try_from(part.len())
-                .expect("a small part")
-                .to_le_bytes(),
-        );
-    }
-    for part in parts {
-        out.extend(part);
-        out.resize(out.len().next_multiple_of(4), 0);
-    }
-    out
-}
-
-/// The file of a program (`selfhost/src/link/write.hd`).
-fn module(parts: &Parts) -> Vec<u8> {
-    let mut exports = ExportSection::new();
-    exports.export("run", ExportKind::Func, 0);
-    let mut module = Module::new();
-    module.section(&exports);
-    module.section(&CustomSection {
-        name: "hd.program".into(),
-        data: program(parts).into(),
-    });
-    module.finish()
-}
-
-#[test]
-fn only_an_engine_of_linked_modules_takes_a_linked_program() -> Result<()> {
-    let wasm = module(&parts());
-    let linked = hd_engine::Engine::new(hd_engine::Config::new().linked(true))?;
-    let plain = hd_engine::Engine::default();
-    let compiled = hd_engine::Module::new(&linked, &wasm)?;
-    let mut store = hd_engine::Store::new(&linked, ());
-    let instance = hd_engine::Linker::new(&linked).instantiate(&mut store, &compiled)?;
+fn run(engine: &hd_engine::Engine, compiled: &hd_engine::Module) -> Result<i32> {
+    let mut store = hd_engine::Store::new(engine, ());
+    let instance = hd_engine::Linker::new(engine).instantiate(&mut store, compiled)?;
     let run = instance.get_typed_func::<(), i32>(&mut store, "run")?;
-    assert_eq!(run.call(&mut store, ())?, 7);
-    let Err(why) = hd_engine::Module::new(&plain, &wasm) else {
-        panic!("such a file has no function");
+    Ok(run.call(&mut store, ())?)
+}
+
+/// A program in Wasm memory, and a module of Wasm functions, are V8's alone.
+#[test]
+fn the_engine_takes_only_a_program_of_os_memory() -> Result<()> {
+    let engine = hd_engine::Engine::default();
+    let compiled = hd_engine::Module::new(&engine, module(*b"hdp2", &seven()))?;
+    assert_eq!(run(&engine, &compiled)?, 7);
+    for wasm in [module(*b"hdp1", &seven()), b"\0asm\x01\0\0\0".to_vec()] {
+        assert!(hd_engine::Module::new(&engine, wasm).is_err());
+    }
+    Ok(())
+}
+
+/// An image that is mapped keeps its tables where they are and writes them back alike.
+#[test]
+fn an_image_from_a_file_is_the_one_from_bytes() -> Result<()> {
+    let engine = hd_engine::Engine::default();
+    let image = hd_engine::Module::new(&engine, module(*b"hdp2", &seven()))?.serialize()?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("seven.native");
+    std::fs::write(&path, &image)?;
+    // SAFETY: the bytes are the engine's own.
+    #[expect(unsafe_code, reason = "the engine's own bytes")]
+    let loaded = unsafe {
+        [
+            hd_engine::Module::deserialize(&engine, &image)?,
+            hd_engine::Module::deserialize_file(&engine, &path)?,
+        ]
     };
-    let why = why.to_string();
-    assert!(why.contains("unknown function 0"), "{why}");
+    for compiled in loaded {
+        assert_eq!(compiled.serialize()?, image);
+        assert_eq!(run(&engine, &compiled)?, 7);
+    }
     Ok(())
 }
 
@@ -87,20 +58,19 @@ fn a_table_that_only_typed_code_calls_through_is_full_and_the_programs_own() -> 
     const TABLES: usize = 2;
     const ELEMENTS: usize = 6;
     const ITEMS: usize = 7;
-    let engine = hd_engine::Engine::new(hd_engine::Config::new().linked(true))?;
+    let engine = hd_engine::Engine::default();
     let run = |change: Change| -> Result<i32> {
-        let mut parts = parts();
+        let mut parts = seven();
         // Two places, both of the function 0. The flags are those of a table that
         // has a most and that only typed code calls through.
         parts[TABLES] = words(&[1 | 8, 2, 0, 2, 0]);
         parts[ELEMENTS] = words(&[1 | 0x41 << 16, 0, 0, 0, 0, 2]);
         parts[ITEMS] = words(&[0, 1, 0, 1]);
         change(&mut parts);
-        let compiled = hd_engine::Module::new(&engine, module(&parts))?;
-        let mut store = hd_engine::Store::new(&engine, ());
-        let instance = hd_engine::Linker::new(&engine).instantiate(&mut store, &compiled)?;
-        let run = instance.get_typed_func::<(), i32>(&mut store, "run")?;
-        Ok(run.call(&mut store, ())?)
+        run(
+            &engine,
+            &hd_engine::Module::new(&engine, module(*b"hdp2", &parts))?,
+        )
     };
     assert_eq!(run(&|_| ())?, 7);
     // No function has a number, though code that never runs calls by one.
@@ -137,16 +107,8 @@ fn a_table_that_only_typed_code_calls_through_is_full_and_the_programs_own() -> 
             "{what}: {why}"
         );
     }
-    // Of another, and beside another program on its memory.
-    for (kind, part) in [(1, TABLES), (2, 3)] {
-        let imported = |parts: &mut Parts| {
-            parts[1] = words(&[1, 3, 1, 3, kind]);
-            if part != TABLES {
-                parts[part] = words(&[0, 1, 0, 0, 0]);
-            }
-        };
-        let why = run(&imported).expect_err("an import").to_string();
-        assert!(why.contains("not the program's own and full"), "{why}");
-    }
+    let of_another = |parts: &mut Parts| parts[1] = words(&[1, 3, 1, 3, 1]);
+    let why = run(&of_another).expect_err("an import").to_string();
+    assert!(why.contains("not the program's own and full"), "{why}");
     Ok(())
 }

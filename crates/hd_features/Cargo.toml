@@ -27,7 +27,6 @@ libc = { version = "0.2", features = ["extra_traits"] }
 memchr = "2"
 serde = { version = "1", features = ["alloc", "derive"] }
 tokio = { version = "1", features = ["io-util", "macros", "net", "process", "rt", "sync"] }
-wasmparser = { version = "0.261.0", default-features = false, features = ["features", "simd", "std", "validate"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "=0.31.3", default-features = false, features = ["fs", "ioctl", "poll", "signal", "term"] }

@@ -3,27 +3,27 @@ function h(i32 $a.x, i64 $a.y) -> i64
 b0:
   # 15 |     hash_of(a)
   %0 = slot 24 align 8
-  set.i32 $v0, 0
+  set.i64 $v0, 0
   %1 = slot 40 align 8
-  set.i32 $v1, 0
+  set.i64 $v1, 0
   store.i64 %0, 0
-  set.i32 $v0, 1
+  set.i64 $v0, 1
   store.i32 %0 + 16, $a.x
   store.i64 %0 + 8, $a.y
   store.i64 %1, 0
-  set.i32 $v1, 1
+  set.i64 $v1, 1
   store.i64 %1 + 8, 589684135938649225
   store.i64 %1 + 16, 0
   store.i64 %1 + 24, 0
-  store.i32 %1 + 32, 0
-  %2 = ref_of.i32 %0 + 8
-  %3 = ref_of.i32 %1 + 8
+  store.i64 %1 + 32, 0
+  %2 = ref_of.i64 %0 + 8
+  %3 = ref_of.i64 %1 + 8
   call derive Hash for P.hash[std.hash.DefaultHasher](%2, %3)
   %self.state.accumulator = load.i64 %1 + 8
   %self.state.low = load.i64 %1 + 16
   %self.state.high = load.i64 %1 + 24
-  %self.state.bits = load.i32 %1 + 32
-  %4 = equal.i32 %self.state.bits, 0
+  %self.state.bits = load.i64 %1 + 32
+  %4 = equal.i64 %self.state.bits, 0
   branch %4, b1, b2
 b1:
   set.i64 $v2, %self.state.accumulator
@@ -49,227 +49,243 @@ b2:
   jump b3
 b3:
   %10 = get.i64 $v2
-  set.i32 $v0, 0
+  set.i64 $v0, 0
   return %10
-function derive Hash for P.hash[std.hash.DefaultHasher](i32 $self, i32 $state)
+function derive Hash for P.hash[std.hash.DefaultHasher](i64 $self, i64 $state)
 b0:
   # (no span)
-  set.i32 $v0, 0
-  set.i32 $v1, 0
-  set.i32 $w, 0
-  set.i32 $w, $state
-  %0 = add.i32 $self, 8
-  set.i32 $v0, %0
-  set.i32 $v2, $state
-  %1 = load.i32 heap[%0]
-  %2 = widen_u.i64 %1
-  %3 = load.i64 heap[$state]
-  %4 = load.i64 heap[$state] + 8
-  %5 = load.i64 heap[$state] + 16
-  %6 = load.i32 heap[$state] + 24
-  set.i64 $v3, %4
-  set.i64 $v4, %5
-  set.i64 $v5, %3
-  %7 = add.i32 %6, 32
-  set.i32 $v6, %7
-  %8 = less_u.i32 %7, 128
-  branch %8, b1, b5
+  set.i64 $v0, 0
+  set.i64 $v1, 0
+  set.i64 $w, 0
+  set.i64 $w, $state
+  %0 = add.i64 $self, 8
+  set.i64 $v0, %0
+  set.i64 $v2, $state
+  %1 = ptr_of.ptr %0
+  %2 = load.i32 %1
+  %3 = widen_u.i64 %2
+  %4 = ptr_of.ptr $state
+  %5 = load.i64 %4
+  %6 = load.i64 %4 + 8
+  %7 = load.i64 %4 + 16
+  %8 = load.i64 %4 + 24
+  set.i64 $v3, %6
+  set.i64 $v4, %7
+  set.i64 $v5, %5
+  %9 = add.i64 %8, 32
+  set.i64 $v6, %9
+  %10 = less_u.i64 %9, 128
+  branch %10, b1, b5
 b1:
   # (no span)
-  %9 = less_u.i32 %6, 64
-  branch %9, b2, b4
+  %11 = less_u.i64 %8, 64
+  branch %11, b2, b4
 b2:
   # (no span)
-  %10 = get.i64 $v3
-  %11 = and.i32 %6, 63
-  %12 = shl.i64 %2, %11
-  %13 = or.i64 %10, %12
-  set.i64 $v3, %13
-  %14 = less_u.i32 64, %7
-  branch %14, b3, b9
+  %12 = get.i64 $v3
+  %13 = and.i64 %8, 63
+  %14 = narrow.i32 %13
+  %15 = shl.i64 %3, %14
+  %16 = or.i64 %12, %15
+  set.i64 $v3, %16
+  %17 = less_u.i64 64, %9
+  branch %17, b3, b9
 b3:
   # (no span)
-  %15 = get.i64 $v4
-  %16 = sub.i32 64, %6
-  %17 = and.i32 %16, 63
-  %18 = shr_u.i64 %2, %17
-  %19 = or.i64 %15, %18
-  set.i64 $v4, %19
+  %18 = get.i64 $v4
+  %19 = sub.i64 64, %8
+  %20 = and.i64 %19, 63
+  %21 = narrow.i32 %20
+  %22 = shr_u.i64 %3, %21
+  %23 = or.i64 %18, %22
+  set.i64 $v4, %23
   jump b9
 b4:
   # (no span)
-  %20 = get.i64 $v4
-  %21 = sub.i32 %6, 64
-  %22 = and.i32 %21, 63
-  %23 = shl.i64 %2, %22
-  %24 = or.i64 %20, %23
-  set.i64 $v4, %24
+  %24 = get.i64 $v4
+  %25 = sub.i64 %8, 64
+  %26 = and.i64 %25, 63
+  %27 = narrow.i32 %26
+  %28 = shl.i64 %3, %27
+  %29 = or.i64 %24, %28
+  set.i64 $v4, %29
   jump b9
 b5:
   # (no span)
-  %25 = get.i64 $v4
-  %26 = sub.i32 %6, 64
-  %27 = and.i32 %26, 63
-  %28 = shl.i64 %2, %27
-  %29 = or.i64 %25, %28
-  set.i64 $v4, %29
-  %30 = get.i64 $v3
-  %31 = get.i64 $v5
-  %32 = xor.i64 %30, %31
-  %33 = xor.i64 %29, -4563226453097033507
-  %34 = and.i64 %32, 4294967295
-  %35 = and.i64 %33, 4294967295
-  %36 = shr_u.i64 %32, 32
-  %37 = shr_u.i64 %33, 32
-  %38 = mul.i64 %34, %35
-  %39 = mul.i64 %34, %37
-  %40 = mul.i64 %36, %35
-  %41 = mul.i64 %36, %37
-  %42 = xor.i64 %40, %39
-  %43 = xor.i64 %41, %38
-  %44 = shr_u.i64 %42, 32
-  %45 = shl.i64 %42, 32
-  %46 = or.i64 %44, %45
-  %47 = xor.i64 %43, %46
-  set.i64 $v5, %47
-  %48 = sub.i32 %7, 128
-  set.i32 $v6, %48
-  %49 = equal.i32 %48, 0
-  branch %49, b6, b7
+  %30 = get.i64 $v4
+  %31 = sub.i64 %8, 64
+  %32 = and.i64 %31, 63
+  %33 = narrow.i32 %32
+  %34 = shl.i64 %3, %33
+  %35 = or.i64 %30, %34
+  set.i64 $v4, %35
+  %36 = get.i64 $v3
+  %37 = get.i64 $v5
+  %38 = xor.i64 %36, %37
+  %39 = xor.i64 %35, -4563226453097033507
+  %40 = and.i64 %38, 4294967295
+  %41 = and.i64 %39, 4294967295
+  %42 = shr_u.i64 %38, 32
+  %43 = shr_u.i64 %39, 32
+  %44 = mul.i64 %40, %41
+  %45 = mul.i64 %40, %43
+  %46 = mul.i64 %42, %41
+  %47 = mul.i64 %42, %43
+  %48 = xor.i64 %46, %45
+  %49 = xor.i64 %47, %44
+  %50 = shr_u.i64 %48, 32
+  %51 = shl.i64 %48, 32
+  %52 = or.i64 %50, %51
+  %53 = xor.i64 %49, %52
+  set.i64 $v5, %53
+  %54 = sub.i64 %9, 128
+  set.i64 $v6, %54
+  %55 = equal.i64 %54, 0
+  branch %55, b6, b7
 b6:
   # (no span)
   set.i64 $v7, 0
   jump b8
 b7:
   # (no span)
-  %50 = sub.i32 128, %6
-  %51 = and.i32 %50, 63
-  %52 = shr_u.i64 %2, %51
-  set.i64 $v7, %52
+  %56 = sub.i64 128, %8
+  %57 = and.i64 %56, 63
+  %58 = narrow.i32 %57
+  %59 = shr_u.i64 %3, %58
+  set.i64 $v7, %59
   jump b8
 b8:
   # (no span)
-  %53 = get.i64 $v7
-  set.i64 $v3, %53
+  %60 = get.i64 $v7
+  set.i64 $v3, %60
   set.i64 $v4, 0
   jump b9
 b9:
   # (no span)
-  %54 = get.i64 $v5
-  %55 = get.i64 $v3
-  %56 = get.i64 $v4
-  %57 = get.i32 $v6
-  store.i64 heap[$state], %54
-  store.i64 heap[$state] + 8, %55
-  store.i64 heap[$state] + 16, %56
-  store.i32 heap[$state] + 24, %57
-  set.i32 $v2, 0
-  set.i32 $v0, 0
-  set.i32 $v1, $self
-  %58 = get.i32 $w
-  set.i32 $v8, %58
-  %59 = load.i64 heap[$self]
-  %60 = load.i64 heap[%58]
-  %61 = load.i64 heap[%58] + 8
-  %62 = load.i64 heap[%58] + 16
-  %63 = load.i32 heap[%58] + 24
-  set.i64 $v9, %61
-  set.i64 $v10, %62
-  set.i64 $v11, %60
-  %64 = add.i32 %63, 64
-  set.i32 $v12, %64
-  %65 = less_u.i32 %64, 128
-  branch %65, b10, b14
+  %61 = get.i64 $v5
+  %62 = get.i64 $v3
+  %63 = get.i64 $v4
+  %64 = get.i64 $v6
+  %65 = ptr_of.ptr $state
+  store.i64 %65, %61
+  store.i64 %65 + 8, %62
+  store.i64 %65 + 16, %63
+  store.i64 %65 + 24, %64
+  set.i64 $v2, 0
+  set.i64 $v0, 0
+  set.i64 $v1, $self
+  %66 = get.i64 $w
+  set.i64 $v8, %66
+  %67 = ptr_of.ptr $self
+  %68 = load.i64 %67
+  %69 = ptr_of.ptr %66
+  %70 = load.i64 %69
+  %71 = load.i64 %69 + 8
+  %72 = load.i64 %69 + 16
+  %73 = load.i64 %69 + 24
+  set.i64 $v9, %71
+  set.i64 $v10, %72
+  set.i64 $v11, %70
+  %74 = add.i64 %73, 64
+  set.i64 $v12, %74
+  %75 = less_u.i64 %74, 128
+  branch %75, b10, b14
 b10:
   # (no span)
-  %66 = less_u.i32 %63, 64
-  branch %66, b11, b13
+  %76 = less_u.i64 %73, 64
+  branch %76, b11, b13
 b11:
   # (no span)
-  %67 = get.i64 $v9
-  %68 = and.i32 %63, 63
-  %69 = shl.i64 %59, %68
-  %70 = or.i64 %67, %69
-  set.i64 $v9, %70
-  %71 = less_u.i32 64, %64
-  branch %71, b12, b18
+  %77 = get.i64 $v9
+  %78 = and.i64 %73, 63
+  %79 = narrow.i32 %78
+  %80 = shl.i64 %68, %79
+  %81 = or.i64 %77, %80
+  set.i64 $v9, %81
+  %82 = less_u.i64 64, %74
+  branch %82, b12, b18
 b12:
   # (no span)
-  %72 = get.i64 $v10
-  %73 = sub.i32 64, %63
-  %74 = and.i32 %73, 63
-  %75 = shr_u.i64 %59, %74
-  %76 = or.i64 %72, %75
-  set.i64 $v10, %76
+  %83 = get.i64 $v10
+  %84 = sub.i64 64, %73
+  %85 = and.i64 %84, 63
+  %86 = narrow.i32 %85
+  %87 = shr_u.i64 %68, %86
+  %88 = or.i64 %83, %87
+  set.i64 $v10, %88
   jump b18
 b13:
   # (no span)
-  %77 = get.i64 $v10
-  %78 = sub.i32 %63, 64
-  %79 = and.i32 %78, 63
-  %80 = shl.i64 %59, %79
-  %81 = or.i64 %77, %80
-  set.i64 $v10, %81
+  %89 = get.i64 $v10
+  %90 = sub.i64 %73, 64
+  %91 = and.i64 %90, 63
+  %92 = narrow.i32 %91
+  %93 = shl.i64 %68, %92
+  %94 = or.i64 %89, %93
+  set.i64 $v10, %94
   jump b18
 b14:
   # (no span)
-  %82 = get.i64 $v10
-  %83 = sub.i32 %63, 64
-  %84 = and.i32 %83, 63
-  %85 = shl.i64 %59, %84
-  %86 = or.i64 %82, %85
-  set.i64 $v10, %86
-  %87 = get.i64 $v9
-  %88 = get.i64 $v11
-  %89 = xor.i64 %87, %88
-  %90 = xor.i64 %86, -4563226453097033507
-  %91 = and.i64 %89, 4294967295
-  %92 = and.i64 %90, 4294967295
-  %93 = shr_u.i64 %89, 32
-  %94 = shr_u.i64 %90, 32
-  %95 = mul.i64 %91, %92
-  %96 = mul.i64 %91, %94
-  %97 = mul.i64 %93, %92
-  %98 = mul.i64 %93, %94
-  %99 = xor.i64 %97, %96
-  %100 = xor.i64 %98, %95
-  %101 = shr_u.i64 %99, 32
-  %102 = shl.i64 %99, 32
-  %103 = or.i64 %101, %102
-  %104 = xor.i64 %100, %103
-  set.i64 $v11, %104
-  %105 = sub.i32 %64, 128
-  set.i32 $v12, %105
-  %106 = equal.i32 %105, 0
-  branch %106, b15, b16
+  %95 = get.i64 $v10
+  %96 = sub.i64 %73, 64
+  %97 = and.i64 %96, 63
+  %98 = narrow.i32 %97
+  %99 = shl.i64 %68, %98
+  %100 = or.i64 %95, %99
+  set.i64 $v10, %100
+  %101 = get.i64 $v9
+  %102 = get.i64 $v11
+  %103 = xor.i64 %101, %102
+  %104 = xor.i64 %100, -4563226453097033507
+  %105 = and.i64 %103, 4294967295
+  %106 = and.i64 %104, 4294967295
+  %107 = shr_u.i64 %103, 32
+  %108 = shr_u.i64 %104, 32
+  %109 = mul.i64 %105, %106
+  %110 = mul.i64 %105, %108
+  %111 = mul.i64 %107, %106
+  %112 = mul.i64 %107, %108
+  %113 = xor.i64 %111, %110
+  %114 = xor.i64 %112, %109
+  %115 = shr_u.i64 %113, 32
+  %116 = shl.i64 %113, 32
+  %117 = or.i64 %115, %116
+  %118 = xor.i64 %114, %117
+  set.i64 $v11, %118
+  %119 = sub.i64 %74, 128
+  set.i64 $v12, %119
+  %120 = equal.i64 %119, 0
+  branch %120, b15, b16
 b15:
   # (no span)
   set.i64 $v13, 0
   jump b17
 b16:
   # (no span)
-  %107 = sub.i32 128, %63
-  %108 = and.i32 %107, 63
-  %109 = shr_u.i64 %59, %108
-  set.i64 $v13, %109
+  %121 = sub.i64 128, %73
+  %122 = and.i64 %121, 63
+  %123 = narrow.i32 %122
+  %124 = shr_u.i64 %68, %123
+  set.i64 $v13, %124
   jump b17
 b17:
   # (no span)
-  %110 = get.i64 $v13
-  set.i64 $v9, %110
+  %125 = get.i64 $v13
+  set.i64 $v9, %125
   set.i64 $v10, 0
   jump b18
 b18:
   # (no span)
-  %111 = get.i64 $v11
-  %112 = get.i64 $v9
-  %113 = get.i64 $v10
-  %114 = get.i32 $v12
-  store.i64 heap[%58], %111
-  store.i64 heap[%58] + 8, %112
-  store.i64 heap[%58] + 16, %113
-  store.i32 heap[%58] + 24, %114
-  set.i32 $v8, 0
-  set.i32 $v1, 0
-  set.i32 $w, 0
+  %126 = get.i64 $v11
+  %127 = get.i64 $v9
+  %128 = get.i64 $v10
+  %129 = get.i64 $v12
+  %130 = ptr_of.ptr %66
+  store.i64 %130, %126
+  store.i64 %130 + 8, %127
+  store.i64 %130 + 16, %128
+  store.i64 %130 + 24, %129
+  set.i64 $v8, 0
+  set.i64 $v1, 0
+  set.i64 $w, 0
   return

@@ -39,7 +39,7 @@ use pkg.low.program.{
 }
 use pkg.low.show.{Known, Line, Name, show, ty}
 use pkg.low.func.{Func, Ty}
-use pkg.low.stored.opened
+use pkg.low.stored.restored
 use pkg.types.intern.NONE
 use std.text.StringBuilder
 
@@ -354,7 +354,7 @@ impl Linked:
     fn function(&self, k: usize) -> Func:
         row := CODE_ROW * k
         start := self.at.part(CODE)._0 + usize(self.codes[row])
-        opened(&self.bytes.slice(start, start + usize(self.codes[row + 1])))._0
+        restored(&self.bytes, start)
 
     fn text(&self, at: u32, size: u32) -> string:
         start := self.at.part(TEXT)._0 + usize(at)
@@ -386,7 +386,7 @@ tests:
     use pkg.cases.build.Function
     use pkg.cases.case.parse
     use pkg.low.program.{HELD, Making, making}
-    use pkg.low.stored.closed
+    use pkg.low.stored.stored
     use std.testing.{assert, assert_equal}
 
     # The Wasm file with the program `made` in its last section, below another.
@@ -405,7 +405,7 @@ tests:
 
     # Adds the function `f`, whose names are `refers`.
     fn add(to: &mut Making, f: &Func, refers: &List[u32]) -> void:
-        code := closed(f, 0)
+        code := stored(f)
         at := to.bytes(CODE, &code, 0, code.len())
         to.row(CODES, &[at, u32(code.len()), 0, u32(refers.len() / REFER_ROW)])
         to.row(REFERS, refers)

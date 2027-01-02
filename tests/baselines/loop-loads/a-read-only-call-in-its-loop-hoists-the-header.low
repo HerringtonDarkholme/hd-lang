@@ -5,36 +5,39 @@ b0:
   %0 = mul.i64 $s, 31
   %1 = add.i64 %0, $x
   return %1
-function fold(i32 $xs) -> i64
+function fold(i64 $xs) -> i64
 b0:
   # 14 |     let mut s: i64 = 0
   set.i64 $s, 0
   # 15 |     for i in 0..xs.len():
-  %self.end = load.i32 heap[$xs] + 8
-  set.i32 $v0, 0
-  %0 = load.i32 heap[$xs]
+  %0 = ptr_of.ptr $xs
+  %self.end = load.i64 %0 + 16
+  set.i64 $v0, 0
+  %1 = ptr_of.ptr $xs
+  %2 = load.i64 %1
   jump b1
 b1:
   poll
-  %1 = get.i32 $v0
-  %2 = less_equal_u.i32 %self.end, %1
-  branch %2, b3, b2
+  %3 = get.i64 $v0
+  %4 = less_equal_u.i64 %self.end, %3
+  branch %4, b3, b2
 b2:
-  %value = get.i32 $v0
-  %3 = add.i32 %value, 1
-  set.i32 $v0, %3
+  %value = get.i64 $v0
+  %5 = add.i64 %value, 1
+  set.i64 $v0, %5
   # 16 |         s = mix(s, xs[i])
-  %4 = get.i64 $s
-  %5 = less_equal_u.i32 %self.end, %value
-  %6 = mul.i32 %value, 8
-  %7 = add.i32 %0, %6
-  %8 = load.i64 heap[%7]
-  %9 = call mix(%4, %8) !cold
-  set.i64 $s, %9
+  %6 = get.i64 $s
+  %7 = less_equal_u.i64 %self.end, %value
+  %8 = mul.i64 %value, 8
+  %9 = add.i64 %2, %8
+  %10 = ptr_of.ptr %9
+  %11 = load.i64 %10
+  %12 = call mix(%6, %11) !cold
+  set.i64 $s, %12
   # 15 |     for i in 0..xs.len():
   jump b1
 b3:
   # 17 |     s
-  %10 = get.i64 $s
+  %13 = get.i64 $s
   # 14 |     let mut s: i64 = 0
-  return %10
+  return %13

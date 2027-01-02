@@ -1,8 +1,8 @@
 //! One REPL session on `native` and on Node: the JS host's session
-//! (`host/core.ts`, `createSession`) runs the same session programs with
-//! the same transcript.
+//! (`host/core.ts`, `createSession`) runs the same inputs with the same
+//! transcript.
 //!
-//! The session runs here first. Each input's session program, its text and
+//! The session runs here first. Each input's session program for Node, its text and
 //! transcript go to a scratch directory, where the hd `repl-parity` task checks
 //! them through the Node host adapter. It then rebuilds the Node session over its
 //! own journal: the rebuild makes no host call, prints nothing, leaves its journal
@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{repl, text, with_session};
+use super::{Linked, repl, text, with_session};
 use hd_run::Outcome;
 use hd_testkit::Scratch;
 
@@ -71,10 +71,13 @@ fn a_session_runs_and_replays_the_same_on_node() {
     let mut numbers = Vec::new();
     with_session(|session, io| {
         let mut repl = repl(session);
-        repl.engine = "dev";
+        // What the modules for Node hold for the next one.
+        let mut deltas = Vec::new();
         for input in INPUTS {
             let built = repl.build(input);
-            let (number, wasm) = (built.number, built.wasm.clone());
+            let number = built.number;
+            let Linked { wasm, delta } = repl.build_from("dev", (number, number), &deltas);
+            deltas.push(delta);
             let outcome = repl.run(built);
             write_input(
                 &dir,
@@ -86,7 +89,8 @@ fn a_session_runs_and_replays_the_same_on_node() {
             numbers.push(number);
         }
         let after = repl.build(AFTER);
-        let (number, wasm) = (after.number, after.wasm.clone());
+        let number = after.number;
+        let wasm = repl.build_from("dev", (number, number), &deltas).wasm;
         let outcome = repl.run(after);
         write_input(
             &dir,
@@ -99,9 +103,9 @@ fn a_session_runs_and_replays_the_same_on_node() {
         let last = *numbers.last().expect("inputs");
         // The rebuild's base: every input above in one linked module, and
         // what it holds for the input after it.
-        let base = repl.build_from((1, last), &[]);
+        let base = repl.build_from("dev", (1, last), &[]);
         write(&dir, "base.wasm", &base.wasm);
-        let next = repl.build_from((number, number), std::slice::from_ref(&base.delta));
+        let next = repl.build_from("dev", (number, number), std::slice::from_ref(&base.delta));
         write(&dir, "after-rebuilt.wasm", &next.wasm);
     });
     let inputs: Vec<String> = numbers.iter().map(u32::to_string).collect();

@@ -22,7 +22,8 @@
 # src/bin/image_stage.hd, the program that makes the image of a module, and
 # src/bin/image_files.hd writes image.files of it: what crates/hd_engine has QBE make the
 # first machine code of, as it can run no other program to make it. And it makes
-# src/bin/frames_stage.hd, frames.wasm, which executables hold for their panics.
+# src/bin/frames_stage.hd, frames.wasm, which executables hold for their panics, and those
+# that only tests in Rust run (src/bin/{host_abi,durable,abi_model}_stage.hd).
 #
 # Up to four stages build at once, and no more than HD_JOBS or the cores. Each
 # gets half of those as its threads: the end of a build runs on one. Unasked,
@@ -73,6 +74,8 @@ if [[ "$mode" == build ]]; then
   mkdir -p "$out"
 fi
 cd "$root/selfhost"
+# The programs that hd_native's run makes beside it.
+beside="frames host_abi durable abi_model"
 
 # record UNDER FILE...: each file after a line with its name, read below
 # UNDER. One process for all of them: one a file took ten seconds of an
@@ -130,22 +133,23 @@ build() {
   if [[ "$name" == hd_native ]]; then
     module="$out/.$made"
     local sources=("$package" "$root/lib/std" "$root/lib/rt_entry.hd") image="$out/.image"
-    local frames="$out/.frames.wasm"
-    local programs=(bin.hd_native "$module" bin.image_stage "$image.wasm" bin.frames_stage "$frames")
+    local programs=(bin.hd_native "$module" bin.image_stage "$image.wasm") program
+    for program in $beside; do programs+=("bin.${program}_stage" "$out/.$program.wasm"); done
     # Before the files are there that stage0 refuses.
-    (cd "$package" && "$hd" build --release --engine node --format wasm src/bin/image_files.hd)
+    (cd "$package" && "$hd" build --release --engine native src/bin/image_files.hd)
     if [[ -n "$given" ]] && with_given "$package"; then
       touch "$out/given/made"
     else
       [[ -z "$given" ]] ||
         echo "build-stages.sh: $given does not build hd_native, so stage0 does" >&2
-      # It needs more memory than 32 bits address.
+      # It needs more memory than 32 bits address. A stage0 whose `native` programs have
+      # OS memory needs neither the target nor the format, and refuses them.
       (cd "$package" && "$hd" build --release --engine native --target wasm64 --format wasm src/bin/bootstrap.hd)
       stand_aside "$package"
       "$hd" --engine native "$built/bootstrap.wasm" -- "${sources[@]}" 1 "${programs[@]}"
       rm -f "$out/given/made"
     fi
-    "$hd" --engine native "$built/image_files.wasm" -- "$image.files" "$image.wasm"
+    "$hd" --engine native "$built/image_files.native" -- "$image.files" "$image.wasm"
     # Most edits of the compiler change nothing that the engine's build reads.
     if [[ -f "$out/image.files" ]] && cmp -s "$image.files" "$out/image.files"; then
       rm -f "$image.files"
@@ -153,19 +157,21 @@ build() {
       mv "$image.files" "$out/image.files"
     fi
     rm -f "$image.wasm" "$out/hd-stages.manifest"
-    # A checkout of before this stage was part of hd_native takes the record for its own.
-    rm -f "$out/frames.inputs"
-    mv "$frames" "$out/frames.wasm"
+    for program in $beside; do
+      # A checkout of before this stage was part of hd_native takes the record for its own.
+      rm -f "$out/$program.inputs"
+      mv "$out/.$program.wasm" "$out/$program.wasm"
+    done
   # V8's build: a module for `native` may use wide arithmetic, which V8 lacks.
   elif [[ ! -f "$package.texts" ]]; then
     (cd "$package" && "$hd" build --release --engine node --format wasm "$entry")
     module="$built/$(basename "$entry" .hd).wasm"
   fi
   if [[ -f "$package/$files" ]]; then
-    (cd "$package" && "$hd" build --release --engine node --format wasm "$files")
+    (cd "$package" && "$hd" build --release --engine native "$files")
     # From the root, so each path is the one its reader looks for.
     # shellcheck disable=SC2046 # the paths are words
-    (cd "$root" && "$hd" --engine native "$built/$(basename "$files" .hd).wasm" -- \
+    (cd "$root" && "$hd" --engine native "$built/$(basename "$files" .hd).native" -- \
       "target/stages/.$made" $(if [[ -f "$package.texts" ]]; then cat "$package.texts"; else echo "${module#"$root/"}"; fi))
     module="$out/.$made"
   fi
@@ -199,10 +205,13 @@ while read -r name inputs; do
     manifest_files+="$name.wasm"$'\n'
   fi
   # hd_native's run makes these beside it.
-  beside=()
+  others=()
   if [[ "$name" == hd_native ]]; then
-    beside=("$out/image.files" "$out/frames.wasm")
-    manifest_files+=$'frames.wasm\n'
+    others=("$out/image.files")
+    for program in $beside; do
+      others+=("$out/$program.wasm")
+      manifest_files+="$program.wasm"$'\n'
+    done
   fi
   made="$name.wasm" texts=
   if [[ "$inputs" == *" src/bin/${name}_files.hd "* ]]; then made="$name.files"; fi
@@ -226,12 +235,12 @@ while read -r name inputs; do
   [[ -z "$texts" ]] || record "$root/" $texts >> "$record"
   for swap in $swaps; do printf '== %s\n' "$swap"; done >> "$record"
   if [[ "$mode" == check ]]; then
-    if ! there "$out/$made" "$out/$name.inputs" ${beside[@]+"${beside[@]}"} || ! cmp -s "$record" "$out/$name.inputs"; then
+    if ! there "$out/$made" "$out/$name.inputs" ${others[@]+"${others[@]}"} || ! cmp -s "$record" "$out/$name.inputs"; then
       old_stages+="$made"$'\n'
     fi
     continue
   fi
-  if there "$out/$made" ${beside[@]+"${beside[@]}"} &&
+  if there "$out/$made" ${others[@]+"${others[@]}"} &&
     [[ "$name" != hd_native || -n "$given" || ! -f "$out/given/made" ]] &&
     cmp -s "$record" "$out/$name.inputs"; then
     # Kept as it was, so its time does not change and cargo rebuilds nothing.
@@ -314,7 +323,7 @@ if [[ -n "$given" && ! -d "${given%/*}/lib/stages" ]] &&
     printf '%s' "$given" > "$out/given/of"
   fi
 fi
-export root out hd given cores HD_CACHE="$out/cache" HD_JOBS=$(((cores + 1) / 2)) HD_BOOTSTRAP=1
+export root out hd given cores beside HD_CACHE="$out/cache" HD_JOBS=$(((cores + 1) / 2)) HD_BOOTSTRAP=1
 export -f build stand_aside with_given
 # The largest first, so that none of them starts last and runs alone. When one
 # fails, the others still finish, and xargs gives the failure.
@@ -326,7 +335,7 @@ fi
 
 # Build the tiny manifest writer once (cached in target/stages/build/) and
 # atomically rename `hd-stages.manifest` last, after every `.wasm` is in place.
-manifest_bin="$out/build/stages_manifest.wasm"
+manifest_bin="$out/build/stages_manifest.native"
 manifest_rec="$(mktemp "$out/.stages_manifest-XXXXXX")"
 # shellcheck disable=SC2086 # fixed input list
 record "" STAGE0 $manifest_inputs > "$manifest_rec"
@@ -337,8 +346,8 @@ if [[ ! -f "$manifest_bin" ]] || ! cmp -s "$manifest_rec" "$out/build/stages_man
   # shellcheck disable=SC2086
   tar -cf - $manifest_inputs | tar -xf - -C "$manifest_pkg"
   awk '/^\[/ { skip = /^\[\[executable\]\]/ } !skip' hd.toml > "$manifest_pkg/hd.toml"
-  (cd "$manifest_pkg" && "$hd" build --release --engine node --format wasm src/bin/stages_manifest.hd)
-  mv "$manifest_pkg/build/release/files/stages_manifest.wasm" "$manifest_bin"
+  (cd "$manifest_pkg" && "$hd" build --release --engine native src/bin/stages_manifest.hd)
+  mv "$manifest_pkg/build/release/files/stages_manifest.native" "$manifest_bin"
   mv "$manifest_rec" "$out/build/stages_manifest.inputs"
 else
   rm -f "$manifest_rec"

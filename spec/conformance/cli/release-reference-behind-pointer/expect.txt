@@ -16,7 +16,7 @@ stderr: panic: borrow-conflict: a `alias.main.Holder` a live reference borrows w
 stderr:     src/main.hd:8 alias.main.replace_then_read
 stderr:     src/main.hd:18 alias.main.main
 run: hd build --engine native --release --format wasm
-run: hd --engine native build/release/alias.wasm
+run: hd build/release/alias.wasm
 exit: 3
 stderr: panic: borrow-conflict: a `alias.main.Holder` a live reference borrows was written through another `*T`
 stderr:     src/main.hd:8 alias.main.replace_then_read

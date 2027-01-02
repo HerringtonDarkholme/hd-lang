@@ -5,7 +5,7 @@ b0:
   # 31 |     equal(&left, &right)
   %0 = equal.i64 $left, $right
   return %0
-function forwarded(i32 $value) -> i32
+function forwarded(i64 $value) -> i64
 b0:
   # 41 |     value
   return $value
@@ -25,39 +25,41 @@ function callback_from_results(i64 $left, i64 $right) -> i32
 b0:
   # (no span)
   %0 = slot 16 align 8
-  set.i32 $v0, 0
+  set.i64 $v0, 0
   %1 = slot 16 align 8
-  set.i32 $v1, 0
-  set.i32 $right'2, 0
-  set.i32 $left'2, 0
+  set.i64 $v1, 0
+  set.i64 $right'2, 0
+  set.i64 $left'2, 0
   store.i64 %0, 0
-  set.i32 $v0, 1
+  set.i64 $v0, 1
   store.i64 %0 + 8, $left
   store.i64 %1, 0
-  set.i32 $v1, 1
+  set.i64 $v1, 1
   store.i64 %1 + 8, $right
   # 44 |     a := forwarded(&left)
-  %2 = ref_of.i32 %0 + 8
+  %2 = ref_of.i64 %0 + 8
   %3 = call forwarded(%2) !cold
-  set.i32 $a, %3
+  set.i64 $a, %3
   # 45 |     b := forwarded(&right)
-  %4 = ref_of.i32 %1 + 8
+  %4 = ref_of.i64 %1 + 8
   %5 = call forwarded(%4) !cold
-  set.i32 $b, %5
+  set.i64 $b, %5
   # 46 |     evaluate(fn(x: &i64, y: &i64) -> Ordering: x.cmp(y), a, b)
-  set.i32 $a, 0
-  set.i32 $b, 0
-  set.i32 $left'2, %3
-  set.i32 $right'2, %5
-  %6 = load.i64 heap[%3]
-  %7 = load.i64 heap[%5]
-  %8 = less_s.i64 %6, %7
+  set.i64 $a, 0
+  set.i64 $b, 0
+  set.i64 $left'2, %3
+  set.i64 $right'2, %5
+  %6 = ptr_of.ptr %3
+  %7 = load.i64 %6
+  %8 = ptr_of.ptr %5
+  %9 = load.i64 %8
+  %10 = less_s.i64 %7, %9
   # (no span)
-  set.i32 $right'2, 0
-  set.i32 $left'2, 0
-  set.i32 $v0, 0
-  set.i32 $v1, 0
-  return %8
+  set.i64 $right'2, 0
+  set.i64 $left'2, 0
+  set.i64 $v0, 0
+  set.i64 $v1, 0
+  return %10
 function integer_less(i64 $left, i64 $right) -> i32
 b0:
   # 26 |     match compare(&left, &right):

@@ -39,19 +39,17 @@ fn detector(bench: &dyn Bench) -> void:
 fn pairs(bench: &dyn Bench) -> void:
     text := bench.file("std_rt/count_pair_emission.hd")
     for target in &TARGETS:
-        wasm := reporting(bench, text, "std checked", *target)
-        report(bench, wasm.clone(), ["pairs"])
-        for wasm in [wasm, reporting(bench, text, "std checked native", *target)]:
-            on_native(bench, *target, wasm)
+        report(bench, reporting(bench, text, "std checked", *target), ["pairs"])
+    on_native(bench, reporting(bench, text, "std checked native", "native"))
 
 # hd's own engine writes the number of each site and its count, and its host says
 # what it freed.
-fn on_native(bench: &dyn Bench, target: string, wasm: List[u8]) -> void:
+fn on_native(bench: &dyn Bench, wasm: List[u8]) -> void:
     let (run, blob) = bench.brought(wasm.clone())
     let .Ended(exit, stdout, stderr) = bench.ran(run, blob, true, 60_000) else:
-        panic("$target: the program does not end")
+        panic("the program does not end")
     said := string::from_utf8_lossy(stderr)
-    assert(exit == 0 && said.starts_with("cycles freed: "), "$target: $said")
+    assert(exit == 0 && said.starts_with("cycles freed: "), said)
     sites := sites_of(&wasm)
     let mut found: List[(string, u32, string, string)] = []
     for line in string::from_utf8_lossy(stdout).lines():
@@ -59,7 +57,7 @@ fn on_native(bench: &dyn Bench, target: string, wasm: List[u8]) -> void:
         let (function, at, why) = sites[&site.parse::[u32]().unwrap()]
         if function.contains("/redundant") || function.contains("/needed_"):
             found.push((function, at, why, count))
-    assert_equal(found, [("std/rt_tests.stage_case/redundant", 12, "source call", "3")], target)
+    assert_equal(found, [("std/rt_tests.stage_case/redundant", 12, "source call", "3")])
 
 # The function, the line and the reason of each count site of `wasm`.
 fn sites_of(wasm: &List[u8]) -> Map[u32, (string, u32, string)]:

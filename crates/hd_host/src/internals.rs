@@ -79,8 +79,6 @@ pub use crate::engine::engine_config;
 pub use crate::precompiled::load_image;
 pub use crate::run::{PANICKED, Shared, caught};
 
-pub use crate::session::SessionRetention;
-
 /// `NativeSession`'s test hooks, which it keeps `pub(crate)`.
 pub trait SessionExt {
     /// What the session recorded: a text for each input, event and end.
@@ -88,19 +86,11 @@ pub trait SessionExt {
     /// # Errors
     /// The stage that keeps it failed.
     fn told(&self) -> std::io::Result<Vec<String>>;
-    /// Current retained code, instances and checkpoint storage.
-    ///
-    /// # Errors
-    /// The linked session no longer has its memory provider.
-    fn retention(&mut self) -> Result<SessionRetention, String>;
 }
 
 impl SessionExt for crate::NativeSession {
     fn told(&self) -> std::io::Result<Vec<String>> {
         crate::NativeSession::told(self)
-    }
-    fn retention(&mut self) -> Result<SessionRetention, String> {
-        crate::NativeSession::retention(self)
     }
 }
 pub mod abi {
@@ -151,7 +141,7 @@ pub mod host {
         pub use crate::runtime::reactor::Stream;
     }
     pub mod package {
-        pub use crate::host::package::{borrow_native, place_c_ptr_native};
+        pub use crate::host::package::{borrow, place_c_ptr_native};
     }
 }
 pub mod session {

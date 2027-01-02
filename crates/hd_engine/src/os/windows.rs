@@ -1,41 +1,30 @@
 //! Windows implementation of OS primitives: `VirtualAlloc2` placeholders and
-//! `MapViewOfFile3` mappings, `SEC_RESERVE` pagefile-backed shared memory,
-//! and a `WaitOnAddress`/`WakeByAddressSingle` wait table for atomic
-//! wait/notify.
+//! `WaitOnAddress`.
 #![allow(unsafe_code)]
 
-use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::fs::File;
 use std::io;
 use std::os::windows::fs::FileExt;
-use std::os::windows::io::AsRawHandle;
 use std::ptr::{null, null_mut};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::atomic::AtomicU32;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
-use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_TIMEOUT, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
-};
 use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExA,
 };
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEM_COMMIT, MEM_PRESERVE_PLACEHOLDER,
-    MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE, MEM_RESERVE_PLACEHOLDER,
-    MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, MapViewOfFile3, PAGE_EXECUTE_READ, PAGE_GUARD,
-    PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READONLY, PAGE_READWRITE, SEC_RESERVE,
-    UnmapViewOfFile, VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualProtect,
+    MEM_COMMIT, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE, MEM_RESERVE_PLACEHOLDER,
+    PAGE_EXECUTE_READ, PAGE_GUARD, PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READONLY,
+    PAGE_READWRITE, VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualProtect,
 };
 use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, INFINITE, WaitOnAddress, WakeByAddressAll, WakeByAddressSingle,
+    GetCurrentProcess, INFINITE, WaitOnAddress, WakeByAddressAll,
 };
 
 use super::Protect;
-use crate::memory::WaitResult;
 use crate::switch::Activation;
 use crate::{Error, Result};
 
@@ -90,16 +79,12 @@ pub fn symbol(name: &std::ffi::CStr) -> Option<usize> {
 enum RegionKind {
     Placeholder,
     Private,
-    View,
 }
 
 struct Region {
     offset: usize,
     length: usize,
     kind: RegionKind,
-    /// If this view maps a [`SharedBacking`], unregistering it on drop keeps
-    /// the backing's view list exact.
-    shared: Option<Arc<Mutex<SharedState>>>,
 }
 
 /// Address space that this process reserves, and frees when it goes.
@@ -140,7 +125,6 @@ impl Map {
                 offset: 0,
                 length,
                 kind: RegionKind::Placeholder,
-                shared: None,
             }]),
         })
     }
@@ -194,7 +178,7 @@ impl Map {
             }
             let c_start = start.max(region.offset);
             let c_end = end.min(r_end);
-            // SAFETY: `[c_start..c_end)` is inside a live private or view region of this `Map`.
+            // SAFETY: `[c_start..c_end)` is inside a live private region of this `Map`.
             let ptr = unsafe {
                 VirtualAlloc(
                     self.first.add(c_start).cast_const().cast(),
@@ -267,7 +251,6 @@ impl Map {
                 offset: 0,
                 length,
                 kind: RegionKind::Private,
-                shared: None,
             }]),
         })
     }
@@ -289,139 +272,6 @@ impl Map {
         Ok(())
     }
 
-    /// Splits a placeholder region if needed and replaces `[from..from + span)`
-    /// with a view of `mapping`.
-    fn map_section_view(
-        &self,
-        from: usize,
-        span: usize,
-        mapping: HANDLE,
-        shared: Option<Arc<Mutex<SharedState>>>,
-    ) -> Result<*mut u8> {
-        let gran = alloc_granularity();
-        assert!(
-            from.is_multiple_of(gran) && span.is_multiple_of(gran) && from + span <= self.length,
-            "a range past the mapping"
-        );
-        if span == 0 {
-            return Ok(self.first.wrapping_add(from));
-        }
-        let mut regions = self.regions.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut idx = regions
-            .iter()
-            .position(|r| r.offset <= from && from + span <= r.offset + r.length)
-            .ok_or_else(|| Error::msg("mapping range is not within a single placeholder"))?;
-        if regions[idx].kind != RegionKind::Placeholder {
-            return Err(Error::msg("mapping range is already in use"));
-        }
-        let r_start = regions[idx].offset;
-        let r_end = r_start + regions[idx].length;
-        let target_end = from + span;
-
-        if from > r_start {
-            // SAFETY: splitting an owned placeholder at `from` (64 KiB aligned).
-            let ok = unsafe {
-                VirtualFree(
-                    self.first.add(r_start).cast(),
-                    from - r_start,
-                    MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER,
-                )
-            };
-            if ok == 0 {
-                return Err(io::Error::last_os_error().into());
-            }
-            regions[idx].length = from - r_start;
-            idx += 1;
-            regions.insert(
-                idx,
-                Region {
-                    offset: from,
-                    length: r_end - from,
-                    kind: RegionKind::Placeholder,
-                    shared: None,
-                },
-            );
-        }
-
-        if target_end < r_end {
-            // SAFETY: splitting the remaining placeholder at `target_end` (64 KiB aligned).
-            let ok = unsafe {
-                VirtualFree(
-                    self.first.add(from).cast(),
-                    span,
-                    MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER,
-                )
-            };
-            if ok == 0 {
-                return Err(io::Error::last_os_error().into());
-            }
-            regions[idx].length = span;
-            regions.insert(
-                idx + 1,
-                Region {
-                    offset: target_end,
-                    length: r_end - target_end,
-                    kind: RegionKind::Placeholder,
-                    shared: None,
-                },
-            );
-        }
-
-        // SAFETY: `[from..from + span)` is an exact placeholder of size `span`.
-        let view = unsafe {
-            MapViewOfFile3(
-                mapping,
-                GetCurrentProcess(),
-                self.first.add(from).cast_const().cast(),
-                0,
-                span,
-                MEM_REPLACE_PLACEHOLDER,
-                PAGE_READWRITE,
-                null_mut(),
-                0,
-            )
-        };
-        if view.Value.is_null() {
-            return Err(io::Error::last_os_error().into());
-        }
-        regions[idx].kind = RegionKind::View;
-        regions[idx].shared = shared;
-        Ok(view.Value.cast())
-    }
-
-    /// A file's `length` bytes, which are all of it, for reads and writes.
-    pub fn shared(file: &File, length: usize) -> Result<Map> {
-        // SAFETY: `file` is open for reads and writes, and the mapping is as long
-        // as it is.
-        let mapping = unsafe {
-            CreateFileMappingW(file.as_raw_handle(), null(), PAGE_READWRITE, 0, 0, null())
-        };
-        if mapping.is_null() {
-            return Err(io::Error::last_os_error().into());
-        }
-        // At a place that the system picks: a view that replaces a placeholder
-        // must be as long as it, and one of a file ends with the file's last page.
-        // SAFETY: a new view of all of the mapping.
-        let view = unsafe { MapViewOfFile(mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, 0) };
-        let mapped = io::Error::last_os_error();
-        // SAFETY: `mapping` is a valid handle; the view holds its own reference.
-        unsafe { CloseHandle(mapping) };
-        if view.Value.is_null() {
-            return Err(mapped.into());
-        }
-        let length = length.next_multiple_of(page_size());
-        Ok(Map {
-            first: view.Value.cast(),
-            length,
-            regions: Mutex::new(vec![Region {
-                offset: 0,
-                length,
-                kind: RegionKind::View,
-                shared: None,
-            }]),
-        })
-    }
-
     /// Reads `length` bytes of `file` starting at `offset` into a committed mapping.
     pub fn file_range(file: &File, offset: u64, length: usize) -> Result<Map> {
         let alloc_len = length.max(1).next_multiple_of(page_size());
@@ -438,7 +288,6 @@ impl Map {
                 offset: 0,
                 length: alloc_len,
                 kind: RegionKind::Private,
-                shared: None,
             }]),
         };
         // SAFETY: `map.first` is uniquely owned and committed for `alloc_len >= length` bytes.
@@ -466,28 +315,8 @@ impl Drop for Map {
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner);
         for region in regions.drain(..) {
-            // SAFETY: each region belongs to this `Map` and is released with its
-            // matching Win32 API.
-            unsafe {
-                let ptr = self.first.add(region.offset);
-                match region.kind {
-                    RegionKind::Placeholder | RegionKind::Private => {
-                        VirtualFree(ptr.cast(), 0, MEM_RELEASE);
-                    }
-                    RegionKind::View => {
-                        if let Some(shared) = region.shared {
-                            let mut state = shared.lock().unwrap_or_else(PoisonError::into_inner);
-                            let addr = ptr as usize;
-                            if let Some(pos) = state.views.iter().position(|&v| v == addr) {
-                                state.views.swap_remove(pos);
-                            }
-                            UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: ptr.cast() });
-                        } else {
-                            UnmapViewOfFile(MEMORY_MAPPED_VIEW_ADDRESS { Value: ptr.cast() });
-                        }
-                    }
-                }
-            }
+            // SAFETY: each region belongs to this `Map`.
+            unsafe { VirtualFree(self.first.add(region.offset).cast(), 0, MEM_RELEASE) };
         }
     }
 }
@@ -548,165 +377,8 @@ pub fn reset_stack_guard(activation: &Activation) {
 }
 
 // ---------------------------------------------------------------------------
-// Shared memory backing (`CreateFileMappingW` with `SEC_RESERVE`)
+// Futex wait / wake (`WaitOnAddress`)
 // ---------------------------------------------------------------------------
-
-struct SharedState {
-    committed: usize,
-    views: Vec<usize>,
-}
-
-/// A pagefile-backed `SEC_RESERVE` section that multiple stores map at distinct
-/// addresses and commit lazily on grow.
-pub struct SharedBacking {
-    handle: HANDLE,
-    state: Arc<Mutex<SharedState>>,
-}
-
-// SAFETY: a Windows section handle is process-wide and thread-safe.
-unsafe impl Send for SharedBacking {}
-// SAFETY: mutable view and commit tracking is guarded by `Mutex`.
-unsafe impl Sync for SharedBacking {}
-
-impl SharedBacking {
-    pub fn new(max_bytes: usize) -> Result<SharedBacking> {
-        let handle = if max_bytes == 0 {
-            null_mut()
-        } else {
-            let hi = (max_bytes as u64 >> 32) as u32;
-            let lo = max_bytes as u32;
-            // SAFETY: creates an anonymous pagefile-backed reserved section.
-            let handle = unsafe {
-                CreateFileMappingW(
-                    INVALID_HANDLE_VALUE,
-                    null(),
-                    PAGE_READWRITE | SEC_RESERVE,
-                    hi,
-                    lo,
-                    null(),
-                )
-            };
-            if handle.is_null() {
-                return Err(io::Error::last_os_error().into());
-            }
-            handle
-        };
-        Ok(SharedBacking {
-            handle,
-            state: Arc::new(Mutex::new(SharedState {
-                committed: 0,
-                views: Vec::new(),
-            })),
-        })
-    }
-
-    pub fn map_into(&self, map: &Map, from: usize, length: usize) -> Result<()> {
-        if length == 0 {
-            return Ok(());
-        }
-        if self.handle.is_null() {
-            return Err(Error::msg("cannot map a zero-sized shared memory backing"));
-        }
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let base =
-            map.map_section_view(from, length, self.handle, Some(Arc::clone(&self.state)))?;
-        if state.committed > 0 {
-            // SAFETY: commits already-grown backing pages into this view's page tables.
-            let ptr = unsafe {
-                VirtualAlloc(
-                    base.cast_const().cast(),
-                    state.committed,
-                    MEM_COMMIT,
-                    PAGE_READWRITE,
-                )
-            };
-            if ptr.is_null() {
-                return Err(io::Error::last_os_error().into());
-            }
-        }
-        state.views.push(base as usize);
-        Ok(())
-    }
-
-    pub fn grow(&self, new_bytes: u64) -> Option<()> {
-        let new = usize::try_from(new_bytes).ok()?;
-        if self.handle.is_null() {
-            return (new == 0).then_some(());
-        }
-        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if new <= state.committed {
-            return Some(());
-        }
-        let old = state.committed;
-        let delta = new - old;
-        for &view in &state.views {
-            // SAFETY: `view` is a live mapped view of this section (unregistered
-            // under `self.state` before unmapping).
-            let ptr = unsafe {
-                VirtualAlloc(
-                    (view + old) as *const c_void,
-                    delta,
-                    MEM_COMMIT,
-                    PAGE_READWRITE,
-                )
-            };
-            if ptr.is_null() {
-                return None;
-            }
-        }
-        state.committed = new;
-        Some(())
-    }
-}
-
-impl Drop for SharedBacking {
-    fn drop(&mut self) {
-        if !self.handle.is_null() {
-            // SAFETY: `self.handle` is an owned section handle.
-            unsafe { CloseHandle(self.handle) };
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Futex wait / wake (`WaitOnAddress` + `WakeByAddressSingle`)
-// ---------------------------------------------------------------------------
-
-const BUCKETS: usize = 64;
-
-type WaitMap = hd_base::HashMap<usize, VecDeque<Arc<AtomicU32>>>;
-
-fn bucket_for(key: usize) -> &'static Mutex<WaitMap> {
-    static TABLE: OnceLock<[Mutex<WaitMap>; BUCKETS]> = OnceLock::new();
-    let table =
-        TABLE.get_or_init(|| std::array::from_fn(|_| Mutex::new(hd_base::HashMap::default())));
-    let hash = (key.wrapping_mul(0x9E37_79B9_7F4A_7C15_usize)) >> 58;
-    &table[hash & (BUCKETS - 1)]
-}
-
-/// Wakes up to `count` waiters on `word`.
-#[expect(clippy::unnecessary_wraps, reason = "matches linux::futex_wake")]
-pub fn futex_wake(word: &AtomicU32, count: u32) -> Result<u32> {
-    let key = std::ptr::from_ref(word) as usize;
-    let mut map = bucket_for(key)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    let mut woken = 0u32;
-    if let Some(queue) = map.get_mut(&key) {
-        while woken < count
-            && let Some(waiter) = queue.pop_front()
-        {
-            waiter.store(1, Ordering::Release);
-            // SAFETY: `waiter` is kept alive by this `Arc` across `WakeByAddressSingle`.
-            unsafe { WakeByAddressSingle(waiter.as_ptr().cast_const().cast()) };
-            woken += 1;
-        }
-        if queue.is_empty() {
-            map.remove(&key);
-        }
-    }
-    Ok(woken)
-}
 
 /// Waits while `*word == expected`, or for less.
 pub fn address_wait(word: &AtomicU32, expected: u32) {
@@ -725,85 +397,4 @@ pub fn address_wait(word: &AtomicU32, expected: u32) {
 pub fn address_wake(word: *const AtomicU32) {
     // SAFETY: the system only looks up the address.
     unsafe { WakeByAddressAll(word.cast()) };
-}
-
-/// Waits while `*word == expected`, for at most `timeout`.
-pub fn futex_wait(
-    word: &AtomicU32,
-    expected: u32,
-    timeout: Option<Duration>,
-) -> Result<WaitResult> {
-    let key = std::ptr::from_ref(word) as usize;
-    let deadline = timeout.and_then(|d| Instant::now().checked_add(d));
-    let state = {
-        let mut map = bucket_for(key)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if word.load(Ordering::SeqCst) != expected {
-            return Ok(WaitResult::Mismatch);
-        }
-        if timeout.is_some_and(|d| d.is_zero()) {
-            return Ok(WaitResult::TimedOut);
-        }
-        let state = Arc::new(AtomicU32::new(0));
-        map.entry(key).or_default().push_back(Arc::clone(&state));
-        state
-    };
-    let zero: u32 = 0;
-    loop {
-        if state.load(Ordering::Acquire) != 0 {
-            return Ok(WaitResult::Ok);
-        }
-        let timeout_ms = if let Some(end) = deadline {
-            let left = end.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                break;
-            }
-            let ms = left.as_millis().max(1);
-            u32::try_from(ms).unwrap_or(INFINITE - 1).min(INFINITE - 1)
-        } else {
-            INFINITE
-        };
-        // SAFETY: `state` and `zero` are live 4-byte aligned values.
-        let ok = unsafe {
-            WaitOnAddress(
-                state.as_ptr().cast_const().cast(),
-                (&raw const zero).cast(),
-                size_of::<u32>(),
-                timeout_ms,
-            )
-        };
-        if ok == 0 {
-            // SAFETY: `GetLastError` has no preconditions.
-            let err = unsafe { GetLastError() };
-            if err != ERROR_TIMEOUT {
-                let mut map = bucket_for(key)
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner);
-                if let Some(queue) = map.get_mut(&key)
-                    && let Some(pos) = queue.iter().position(|w| Arc::ptr_eq(w, &state))
-                {
-                    queue.remove(pos);
-                    if queue.is_empty() {
-                        map.remove(&key);
-                    }
-                }
-                return Err(io::Error::from_raw_os_error(err.cast_signed()).into());
-            }
-        }
-    }
-    let mut map = bucket_for(key)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if let Some(queue) = map.get_mut(&key)
-        && let Some(pos) = queue.iter().position(|w| Arc::ptr_eq(w, &state))
-    {
-        queue.remove(pos);
-        if queue.is_empty() {
-            map.remove(&key);
-        }
-        return Ok(WaitResult::TimedOut);
-    }
-    // Already popped by a concurrent wake.
-    Ok(WaitResult::Ok)
 }

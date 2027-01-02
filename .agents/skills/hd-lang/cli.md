@@ -240,14 +240,13 @@ Common categories: `explicit-panic` (a `panic(...)` call, a failed
 `hd run --release --engine native --profile[=FILE]` records guest stacks
 as Firefox profiler JSON with hd function names. Without a joined path it
 writes `profile.json` in the working directory. The same flag works with
-`hd FILE.hd` and portable `.wasm` modules. A `.native` from `hd build --release`
+`hd FILE.hd`. A `.wasm` file runs on Node, which takes no samples. A `.native` from `hd build --release`
 has no sampling checks, so it refuses `--profile` and `--time-limit` with status
 101; profile through `hd run --release` instead.
 
 ```sh
 hd run --release --engine native --profile=cpu.json -- -n 'reduce range(1000000) as $i (0; . + $i)'
 hd src/main.hd --engine native --profile
-hd build/release/app.wasm --engine native --profile=cpu.json   # a --format wasm build
 ```
 
 Open the JSON in Firefox Profiler to inspect sampled guest stacks.

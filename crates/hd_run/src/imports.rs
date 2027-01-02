@@ -1,7 +1,5 @@
-//! A module's import list (`cli.cap.total.needs`) and export names, read
-//! from its sections alone, so they hold alike for a program built from
-//! source and for a prebuilt module (`cli.cap.total.any-module`,
-//! `cli.wasm.not-hd.detect`).
+//! What a program for hd's own engine says beside its code: the names of its exports
+//! and its custom sections, in the frame of a Wasm module.
 
 /// A reader over a module's bytes.
 pub(crate) struct Bytes<'a> {
@@ -16,8 +14,7 @@ impl<'a> Bytes<'a> {
         Ok(v)
     }
 
-    /// An unsigned number, or the raw bits of the signed 33-bit heap type
-    /// skipped by `val_type`. Both fit the shared 64-bit unsigned reader.
+    /// An unsigned number.
     pub(crate) fn leb(&mut self) -> Result<u64, String> {
         let start = self.at;
         hd_base::leb::get(self.b, &mut self.at, 64).ok_or_else(|| {
@@ -44,23 +41,6 @@ impl<'a> Bytes<'a> {
     pub(crate) fn name(&mut self) -> Result<String, String> {
         self.name_slice().map(str::to_owned)
     }
-
-    /// A value type: one byte, or a reference type `(ref null? ht)`.
-    fn val_type(&mut self) -> Result<(), String> {
-        if matches!(self.byte()?, 0x63 | 0x64) {
-            self.leb()?;
-        }
-        Ok(())
-    }
-
-    fn limits(&mut self) -> Result<(), String> {
-        let flags = self.byte()?;
-        self.leb()?;
-        if flags & 1 != 0 {
-            self.leb()?;
-        }
-        Ok(())
-    }
 }
 
 /// A section of a Wasm module: its id, the module offset of its body, and
@@ -85,60 +65,6 @@ pub(crate) fn all_sections(wasm: &[u8]) -> Result<Vec<Section<'_>>, String> {
     Ok(out)
 }
 
-/// The body of each section of a Wasm module with id `want`, in order.
-fn sections(wasm: &[u8], want: u8) -> Result<Vec<&[u8]>, String> {
-    Ok(all_sections(wasm)?
-        .into_iter()
-        .filter(|s| s.0 == want)
-        .map(|s| s.2)
-        .collect())
-}
-
-/// Each import of a Wasm module, as (module, name), in order.
-pub fn module_imports(wasm: &[u8]) -> Result<Vec<(String, String)>, String> {
-    Ok(import_kinds(wasm)?
-        .into_iter()
-        .map(|(module, name, _)| (module, name))
-        .collect())
-}
-
-/// Each import of a Wasm module, as (module, name, kind), in order; kind 0
-/// is a function.
-pub(crate) fn import_kinds(wasm: &[u8]) -> Result<Vec<(String, String, u8)>, String> {
-    let mut out = Vec::new();
-    for body in sections(wasm, 2)? {
-        let mut r = Bytes { b: body, at: 0 };
-        for _ in 0..r.len()? {
-            let module = r.name()?;
-            let name = r.name()?;
-            let kind = r.byte()?;
-            match kind {
-                // A function: a type index.
-                0x00 => {
-                    r.leb()?;
-                }
-                // A tag: an attribute, then a type index.
-                0x04 => {
-                    r.byte()?;
-                    r.leb()?;
-                }
-                0x01 => {
-                    r.val_type()?;
-                    r.limits()?;
-                }
-                0x02 => r.limits()?,
-                0x03 => {
-                    r.val_type()?;
-                    r.byte()?;
-                }
-                k => return Err(format!("an import of unknown kind {k}")),
-            }
-            out.push((module, name, kind));
-        }
-    }
-    Ok(out)
-}
-
 /// Facts discovered in a single zero-allocation validation pass over startup
 /// metadata (`validate_startup_metadata`), letting callers skip absent custom
 /// section decoders (`hd.capabilities`, `hd.c`) at startup.
@@ -150,7 +76,7 @@ pub struct StartupSummary {
     pub has_c_tables: bool,
 }
 
-/// Validates Wasm framing, import entries, and export entries in one
+/// Validates the framing and the export entries in one
 /// zero-allocation pass, returning which optional startup sections and entry
 /// exports are present.
 ///
@@ -177,32 +103,6 @@ pub fn validate_startup_metadata(wasm: &[u8]) -> Result<StartupSummary, String> 
                     }
                 }
             }
-            2 => {
-                let mut ir = Bytes { b: body, at: 0 };
-                for _ in 0..ir.len()? {
-                    let _ = ir.name_slice()?;
-                    let _ = ir.name_slice()?;
-                    match ir.byte()? {
-                        0x00 => {
-                            ir.leb()?;
-                        }
-                        0x04 => {
-                            ir.byte()?;
-                            ir.leb()?;
-                        }
-                        0x01 => {
-                            ir.val_type()?;
-                            ir.limits()?;
-                        }
-                        0x02 => ir.limits()?,
-                        0x03 => {
-                            ir.val_type()?;
-                            ir.byte()?;
-                        }
-                        k => return Err(format!("an import of unknown kind {k}")),
-                    }
-                }
-            }
             7 => {
                 let mut er = Bytes { b: body, at: 0 };
                 for _ in 0..er.len()? {
@@ -221,55 +121,9 @@ pub fn validate_startup_metadata(wasm: &[u8]) -> Result<StartupSummary, String> 
     Ok(summary)
 }
 
-/// The sections of `wasm` with an id of `ids`, and its custom ones `named`,
-/// each its id and its body: what `selfhost/src/host_abi/sections.hd` reads.
-///
-/// cost: a step for each section, and the name of each custom one.
-pub fn sections_of<'a>(
-    wasm: &'a [u8],
-    ids: &[u8],
-    named: &[&str],
-) -> Result<Vec<(u8, &'a [u8])>, String> {
-    let is_named = |body| (Bytes { b: body, at: 0 }.name()).is_ok_and(|n| named.contains(&&*n));
-    Ok(all_sections(wasm)?
-        .into_iter()
-        .filter(|&(id, _, body)| ids.contains(&id) || (id == 0 && is_named(body)))
-        .map(|(id, _, body)| (id, body))
-        .collect())
-}
-
-/// The section with the offsets in the module of its function bodies, for a
-/// metadata projection, which has no code. Each offset is a delta from the one
-/// before.
-const CODE_STARTS: &str = "hd.code.starts";
-
 /// The section with how many of C's functions come before the imports
 /// (`selfhost/src/link/write.hd`).
 const C_FUNCTIONS: &str = "hd.c.functions";
-
-/// The section [`CODE_STARTS`] of the code section `body`, which is at `base`
-/// of its module. Only body headers are read; instructions are skipped in
-/// constant time.
-fn code_starts(base: usize, body: &[u8]) -> Result<Vec<u8>, String> {
-    let mut reader = Bytes { b: body, at: 0 };
-    let mut out = Vec::new();
-    hd_base::leb::put(&mut out, CODE_STARTS.len() as u64);
-    out.extend_from_slice(CODE_STARTS.as_bytes());
-    let count = reader.len()?;
-    hd_base::leb::put(&mut out, count as u64);
-    let mut previous = 0;
-    for _ in 0..count {
-        let size = reader.len()?;
-        let start = base + reader.at;
-        // Length-prefixed bodies have strictly increasing starts.
-        hd_base::leb::put(&mut out, (start - previous) as u64);
-        previous = start;
-        reader.at = (reader.at.checked_add(size))
-            .filter(|end| *end <= body.len())
-            .ok_or("a function body ends after the code section")?;
-    }
-    Ok(out)
-}
 
 /// The section with the program of a module for hd's own engine
 /// (`selfhost/src/link/write.hd`), which has no code section.
@@ -278,20 +132,13 @@ const PROGRAM: &str = "hd.program";
 /// Custom sections that are only needed on a panic trace or profile naming,
 /// never during normal module loading or startup. Placed after startup
 /// sections in native artifacts so startup reads only the first part.
-const COLD_SECTIONS: &[&str] = &[
-    C_FUNCTIONS,
-    CODE_STARTS,
-    "hd.lines",
-    "hd.positions",
-    "hd.names",
-    "name",
-];
+const COLD_SECTIONS: &[&str] = &[C_FUNCTIONS, "hd.lines", "hd.positions", "hd.names", "name"];
 
-/// The import/export descriptions and custom metadata of `wasm`, split into
-/// `(startup, cold)`. `startup` begins with the Wasm header and holds imports,
+/// The import and export descriptions and custom metadata of `wasm`, split into
+/// `(startup, cold)`. `startup` begins with the Wasm header and holds the imports,
 /// exports and non-debug custom sections; `cold` holds raw section bytes for
-/// panic positions and symbol tables (`hd.code.starts`, `hd.lines`,
-/// `hd.positions`, `hd.names`, `name`). Concatenating `startup` and `cold`
+/// panic positions and symbol tables (`hd.lines`, `hd.positions`, `hd.names`,
+/// `name`). Concatenating `startup` and `cold`
 /// yields the complete Wasm metadata projection.
 /// Cost: one section-header walk and copies of retained sections only.
 pub(crate) fn metadata_projection_parts(wasm: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
@@ -310,11 +157,6 @@ pub(crate) fn metadata_projection_parts(wasm: &[u8]) -> Result<(Vec<u8>, Vec<u8>
             } else if name != PROGRAM {
                 startup.extend_from_slice(&wasm[start..end]);
             }
-        } else if id == 10 {
-            let starts = code_starts(at, body)?;
-            cold.push(0);
-            hd_base::leb::put(&mut cold, starts.len() as u64);
-            cold.extend(starts);
         }
         start = end;
     }
@@ -323,96 +165,12 @@ pub(crate) fn metadata_projection_parts(wasm: &[u8]) -> Result<(Vec<u8>, Vec<u8>
 
 #[cfg(test)]
 mod tests {
-    use super::{metadata_projection_parts, module_imports, sections_of};
-
     #[test]
-    fn shared_integer_reader_keeps_heap_types_and_decode_errors() {
-        for bytes in [
-            &[0x64, 0x6e][..],
-            &[0x64, 0x81, 0x80, 0x80, 0x80, 0x00],
-            &[0x64, 0xff, 0xff, 0xff, 0xff, 0x0f],
-        ] {
-            let mut r = super::Bytes { b: bytes, at: 0 };
-            assert!(r.val_type().is_ok());
-            assert_eq!(r.at, bytes.len());
-        }
-        let mut r = super::Bytes { b: &[0x80], at: 0 };
-        assert_eq!(r.leb(), Err("the module ends early".to_owned()));
-        let mut r = super::Bytes {
-            b: &[0xff; 10],
-            at: 0,
-        };
-        assert_eq!(r.leb(), Err("a number is too long".to_owned()));
-        let mut bytes = vec![0xff; 9];
-        bytes.push(1);
-        let mut r = super::Bytes { b: &bytes, at: 0 };
-        assert_eq!(r.leb(), Ok(u64::MAX));
-    }
-
-    /// A module that imports `hd:Console.write_sync` (a function), a
-    /// memory and a global, by hand.
-    #[test]
-    fn reads_the_import_section() {
-        let mut m = b"\0asm\x01\0\0\0".to_vec();
-        // A custom section first, skipped.
-        m.extend([0, 3, 1, b'x', 9]);
-        let mut body = vec![3];
-        for (module, name, desc) in [
-            ("hd:Console", "write_sync", &[0u8, 0][..]),
-            ("env", "mem", &[2, 1, 1, 2][..]),
-            ("env", "g", &[3, 0x64, 0x6e, 0][..]),
-        ] {
-            body.push(u8::try_from(module.len()).expect("len"));
-            body.extend(module.bytes());
-            body.push(u8::try_from(name.len()).expect("len"));
-            body.extend(name.bytes());
-            body.extend(desc);
-        }
-        m.push(2);
-        m.push(u8::try_from(body.len()).expect("len"));
-        m.extend(body);
-        let imports = module_imports(&m).expect("imports");
-        assert_eq!(imports.len(), 3);
-        assert_eq!(imports[0].0, "hd:Console");
-        assert!(module_imports(b"not wasm").is_err());
-        // An export section with `hd.init`, a function.
-        let mut e = b"\0asm\x01\0\0\0".to_vec();
-        e.extend([7, 11, 1, 7]);
-        e.extend(b"hd.init");
-        e.extend([0, 0]);
-        // Those that are asked for.
-        let ids = |wasm, named| {
-            let sections = sections_of(wasm, &[2, 7], named).expect("sections");
-            sections.iter().map(|s| s.0).collect::<Vec<_>>()
-        };
-        assert_eq!(ids(&m, &[]), [2]);
-        assert_eq!(ids(&m, &["y", "x"]), [0, 2]);
-        assert_eq!(ids(&e, &["x"]), [7]);
-        assert!(sections_of(b"not wasm", &[], &[]).is_err());
-    }
-    /// A module without its code still says where each body was, and so does
-    /// a projection of it.
-    #[test]
-    fn a_projection_keeps_where_the_bodies_start() {
-        let mut m = b"\0asm\x01\0\0\0".to_vec();
-        m.extend([0, 3, 1, b'x', 9]);
-        // Two bodies of 200 bytes and one, at 18 and 219.
-        let mut code = vec![2, 0xc8, 1];
-        code.extend([0; 200]);
-        code.extend([1, 0]);
-        m.extend([10, 0xcd, 1]);
-        m.extend(&code);
-        let starts = [&[14][..], b"hd.code.starts", &[2, 19, 0xc9, 1]].concat();
-        let projection = |m: &[u8]| {
-            let (startup, cold) = metadata_projection_parts(m).expect("metadata");
-            [startup, cold].concat()
-        };
-        let projected = projection(&m);
-        assert!(projected.len() < 40);
-        let sections = sections_of(&projected, &[], &["x", super::CODE_STARTS]);
-        assert_eq!(sections, Ok(vec![(0, &[1, b'x', 9][..]), (0, &starts)]));
-        assert_eq!(projection(&projected), projected);
-        assert!(metadata_projection_parts(b"nope, no module").is_err());
+    fn a_number_that_ends_early_or_is_too_long_is_an_error() {
+        let read = |b: &[u8]| super::Bytes { b, at: 0 }.leb();
+        assert_eq!(read(&[0x80]), Err("the module ends early".to_owned()));
+        assert_eq!(read(&[0xff; 10]), Err("a number is too long".to_owned()));
+        assert_eq!(read(&[&[0xff; 9][..], &[1]].concat()), Ok(u64::MAX));
     }
 
     #[test]
@@ -425,15 +183,6 @@ mod tests {
             s
         };
         let mut m = b"\0asm\x01\0\0\0".to_vec();
-        // Import: hd:Console.write_sync (func 0).
-        let mut imp = vec![1, 10];
-        imp.extend(b"hd:Console");
-        imp.push(10);
-        imp.extend(b"write_sync");
-        imp.extend([0, 0]);
-        m.push(2);
-        m.push(u8::try_from(imp.len()).expect("len"));
-        m.extend(imp);
         // Exports: hd.init and hd.poll.
         let mut exp = vec![2, 7];
         exp.extend(b"hd.init");

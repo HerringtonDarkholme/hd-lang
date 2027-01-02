@@ -6,7 +6,7 @@ use pkg.emit.op
 use pkg.emit.op.mem
 use pkg.emit.sym.Sym
 use pkg.emit.unit.{CountOrigin, Func, Ins}
-use pkg.low.stored.opened
+use pkg.low.stored.restored
 use pkg.wasm_opt.facts.{Env, facts, stack}
 use pkg.wasm_opt.ins.{
     NONE,
@@ -170,7 +170,7 @@ impl Coded for Summary:
 fn does_nothing(f: &Func) -> bool:
     let .Some(.Low(packed)) = &f.packed else:
         return false
-    f.body.is_empty() && opened(packed)._0.op.all(fn(o): *o == .Return || *o == .Const)
+    f.body.is_empty() && restored(packed, 0).op.all(fn(o): *o == .Return || *o == .Const)
 
 ## The summary of `f`, which is an init if `is_init` says so, or a function whose
 ## counts stay plain calls ([`plain`]) if `keeps` does.
@@ -254,7 +254,7 @@ pub fn drop_quiet(f: &mut Func, free: &List[u32?]) -> bool:
 
 tests:
     use pkg.low.func.Func as Code
-    use pkg.low.stored.closed
+    use pkg.low.stored.stored
     use pkg.wasm_opt.case.{case, text}
 
     fn paired(body: string) -> string:
@@ -314,7 +314,7 @@ tests:
         if stores:
             _ := c.add(.SetNamed, .None, &[seven], imm=0)
         _ := c.add(.Return, .None, &[])
-        Func { body: if stores: [.GlobalSet(1)] else: [], packed: .Some(.Low(closed(&c, 0))) }
+        Func { body: if stores: [.GlobalSet(1)] else: [], packed: .Some(.Low(stored(&c))) }
 
     it("an init in the low-level IR with nothing but constants and its return is quiet"):
         assert(summary(false, true, &init(false)).eligible)

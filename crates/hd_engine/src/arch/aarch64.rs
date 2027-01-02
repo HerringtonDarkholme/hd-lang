@@ -8,7 +8,7 @@ use crate::code::{Module, Return, module_at};
 use crate::compile::meta::bad;
 use crate::switch::{Activation, Fault};
 use crate::trace::{At, Stack};
-use crate::{Error, Result, Trap};
+use crate::{Error, Result};
 
 /// The QBE target name for this CPU and OS.
 #[cfg(target_os = "macos")]
@@ -194,29 +194,10 @@ macro_rules! leave {
     };
 }
 
-const _: () = {
-    assert!(crate::layout::ACTIVATION < 0);
-    assert!((-crate::layout::ACTIVATION).trailing_zeros() >= 12);
-};
-const ACTIVATION_PAGES: i64 = (-crate::layout::ACTIVATION) >> 12;
-
 /// # Safety
-/// Only compiled code calls it, with the heap's address.
+/// Only compiled code calls it, with its `VmCtx`'s address.
 #[unsafe(naked)]
-pub unsafe extern "C" fn call_host(heap: *mut u8, number: u64, buffer: *mut u128) {
-    naked_asm!(
-        "sub x0, x0, #{pages}, lsl #12",
-        "ldr x0, [x0]",
-        leave!(),
-        pages = const ACTIVATION_PAGES,
-        switch = sym switch,
-    )
-}
-
-/// # Safety
-/// Only native-pointer compiled code calls it, with its `VmCtx`'s address.
-#[unsafe(naked)]
-pub unsafe extern "C" fn call_host_native(vmctx: *mut u8, number: u64, buffer: *mut u128) {
+pub unsafe extern "C" fn call_host(vmctx: *mut u8, number: u64, buffer: *mut u128) {
     naked_asm!("ldr x0, [x0]", leave!(), switch = sym switch)
 }
 
@@ -373,26 +354,5 @@ pub fn from_c(stack: &Stack, at: At) -> Option<At> {
             return None;
         }
         fp = next_fp;
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Hardware trap inspection
-// ---------------------------------------------------------------------------
-
-/// The trap that the instruction of a fault names, if it is no access of memory:
-/// `udf #0x100 + code` (`vendor/qbe/arm64/enc.c`).
-///
-/// # Safety
-/// The fault is of code that is still mapped.
-pub unsafe fn named_trap(fault: &Fault) -> u64 {
-    if !fault.pc.is_multiple_of(4) {
-        return Trap::UnreachableCodeReached as u64;
-    }
-    // SAFETY: the caller's promise, and the place is aligned.
-    let code = unsafe { (fault.pc as *const u32).read() };
-    match code.checked_sub(0x100) {
-        Some(code @ ..0x100) => code.into(),
-        _ => Trap::UnreachableCodeReached as u64,
     }
 }

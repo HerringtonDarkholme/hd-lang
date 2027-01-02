@@ -176,7 +176,7 @@ pub fn main!() -> void $ Console:
 >   %51 = Block - : ()
 >   %52 = Block - : ()
 >   %53 = Block - : ()
->   %54 = Coerce 16:usize [Identity -] : usize
+>   %54 = Coerce 24:usize [Identity -] : usize
 >   %55 = Call std/rt.alloc/alloc[] (%54) : usize
 >   %56 = Store [$17] %55 : ()
 >   %57 = Read copy [$17] : usize

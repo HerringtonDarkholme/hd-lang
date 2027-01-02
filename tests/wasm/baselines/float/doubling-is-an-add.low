@@ -39,9 +39,10 @@ b0:
   %0 = mul.f64 $x, 2.0
   %1 = add.f64 %0, 3.0
   return %1
-function field(i32 $p) -> f64
+function field(i64 $p) -> f64
 b0:
   # 28 |     p.x * 2.0
-  %0 = load.f64 heap[$p]
-  %1 = mul.f64 %0, 2.0
-  return %1
+  %0 = ptr_of.ptr $p
+  %1 = load.f64 %0
+  %2 = mul.f64 %1, 2.0
+  return %2

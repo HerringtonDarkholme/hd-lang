@@ -362,10 +362,10 @@ host-binding-event-handle	cli.host.package.generated,cli.host.package.completion
 host-binding-missing	cli.cap.table.required-package,cli.cap.table.required-flags,cli.cap.table.required-entry-message,cli.host.package.missing,cli.host.package.consent-preflight,cli.host.package.no-fallback
 host-binding-missing-file	cli.host.package.provider-containment
 host-binding-node	cli.host.package.entry,cli.host.package.provider-hosts,cli.host.package.manifest-consent,cli.host.package.no-flag-consent,cli.host.package.generated,cli.host.package.artifact-companion,cli.host.package.completion-forms
-host-binding-native-refused	cli.host.package.native-provider-missing,cli.host.package.native-cli-binds-c,cli.host.package.native-cli-named,cli.host.package.no-fallback,cli.host.package.provider-hosts,cli.cap.order.deny
-host-binding-default-node	cli.host.package.native-cli-choice,cli.host.package.native-cli-startup,cli.host.package.no-fallback,cli.engine.select,cli.cap.order.deny
-host-binding-native-companion	cli.host.package.native-artifact-companion,cli.host.package.artifact-companion
-host-binding-native-references	cli.host.package.generated,cli.host.package.provider-hosts,cli.host.package.native-artifact-companion
+host-binding-native-refused	cli.host.package.native-provider-missing,cli.host.package.native-cli-binds-c,cli.host.package.native-cli-named,cli.host.package.no-fallback,cli.host.package.provider-hosts,cli.cap.order.deny,cli.wasm.engine
+host-binding-default-node	cli.host.package.cli-choice,cli.host.package.native-cli-startup,cli.host.package.no-fallback,cli.engine.select,cli.cap.order.deny
+host-binding-native-companion	cli.host.package.companion-artifact,cli.host.package.artifact-companion
+host-binding-native-references	cli.host.package.generated,cli.host.package.provider-hosts,cli.host.package.companion-artifact
 host-binding-native-references-refused	cli.host.package.generated
 host-binding-outside-package	cli.host.package.provider-containment,cli.host.declaration.provider-relative
 host-binding-private-values	cli.host.package.value-conversion,cli.host.package.plain-provider,cli.host.package.generated-wrapper,cli.host.package.prebuilt-manifest
@@ -400,7 +400,7 @@ host-c-provider-engines	cli.host.declaration.kinds,cli.host.package.provider-hos
 host-c-span-arguments	cli.host.declaration.kinds,cli.host.package.provider-hosts,cli.host.c.header
 host-c-header	cli.host.c.header,cli.host.c.header-contents
 host-c-only-node-refused	cli.host.c.engine
-host-c-target-missing	cli.host.c.file,cli.host.c.library-missing,cli.host.package.native-cli-choice
+host-c-target-missing	cli.host.c.file,cli.host.c.library-missing,cli.host.package.cli-choice
 cap-required-main	cli.cap.table.required,cli.cap.table.required-unused,cli.cap.table.required-builtins,cli.cap.table.required-flags,cli.cap.table.required-entry-message,cli.cap.table.required-entry-fix,cli.check.fix.manifest.capabilities
 cap-required-inline	cli.cap.table.required,cli.cap.table.unused,cli.cap.value.false,cli.cap.table.required-entry-fix,cli.check.fix.manifest.capabilities
 cap-required-script	cli.cap.table.script,cli.cap.source.flags-only
@@ -426,7 +426,7 @@ lint-unbound-disposable-registered	cli.lint.unbound-disposable,cli.lint.unbound-
 lint-unselected-main	cli.exe.unselected-main.lint
 lint-unselected-main-prerequisites	cli.lint.prerequisites
 lint-lifetime-order	cli.lint.lifetime-order,cli.lint.default,cli.lint.levels
-release-reference-behind-pointer	cli.profile.release,cli.run.native-release,cli.build.artifact.portable
+release-reference-behind-pointer	cli.profile.release,cli.run.native-release,cli.build.artifact.wasm
 module-cycle-json-names-the-entry-edge	cli.package.whole,cli.check.default,cli.json.lines.build,cli.exit.hd-failure
 host-supertrait-drive	cli.host.package.entry,cli.host.package.generated,cli.host.package.completion-forms,cli.profile.pipeline.unobservable
 host-supertrait-diamond	cli.host.package.entry,cli.host.package.generated,cli.host.package.contract,cli.profile.pipeline.unobservable
@@ -476,10 +476,10 @@ fmt-let-else	cli.fmt.meaning,cli.fmt.idempotent
 fmt-parameter-markers	cli.fmt.width.fit,cli.fmt.meaning,cli.fmt.idempotent
 fmt-wrapped-headers	cli.fmt.meaning,cli.fmt.idempotent,cli.fmt.check,cli.fmt.chain.header,cli.fmt.pipe
 wasm-build-profile	cli.wasm.build-level,cli.wasm.legacy-level,cli.wasm.release-flag
-native-build-artifacts	cli.build.output.artifact,cli.build.output.file-artifact,cli.build.artifact.profile-directory,cli.build.artifact.native,cli.build.artifact.portable,cli.build.artifact.native-pipeline,cli.run.native-release,cli.native.run,cli.native.engine,cli.native.host,cli.native.standalone,cli.native.compatibility,cli.native.release-flag,cli.install.release-artifact
+native-build-artifacts	cli.build.output.artifact,cli.build.output.file-artifact,cli.build.artifact.profile-directory,cli.build.artifact.native,cli.build.artifact.wasm,cli.build.artifact.native-pipeline,cli.run.native-release,cli.native.run,cli.native.engine,cli.native.host,cli.native.standalone,cli.native.compatibility,cli.native.release-flag,cli.install.artifact,cli.wasm.engine,cli.wasm.engine.native,cli.build.artifact.target
 console-crlf	cli.test.process,cli.test.process.tasks,cli.engine.same-behavior
 deep-recursion	cli.file.run,cli.engine.same-behavior
-guest-profile	cli.sampling.run,cli.sampling.output,cli.sampling.names,cli.sampling.node,cli.sampling.arguments,cli.sampling.empty-path,cli.native.no-checks
+guest-profile	cli.sampling.run,cli.sampling.output,cli.sampling.function-names,cli.sampling.node,cli.sampling.arguments,cli.sampling.empty-path,cli.native.unchecked
 command-version	cli.command.version,cli.exit.hd-failure
 process-spawn	cli.host.default-profile.granted
 process-executable-lookup	cli.host.default-profile.granted
@@ -554,7 +554,7 @@ lint-unused-expression-quiet	cli.lint.unused-expression,cli.lint.unused-expressi
 property-consumes-list	cli.test.runner,cli.test.seed.flag
 exit-code-engine-parity	cli.file.run,cli.exit.program,cli.engine.same-behavior,cli.engine.flag.commands
 assertion-reasons-in-failure-reports	cli.test.report.panic,cli.test.report.frame,cli.test.report.filter,cli.json.test.result.fields-with-overruns,cli.json.test.message-overruns,cli.exit.test-failure
-widening-product-portable-host	cli.engine.build.target,cli.host.package.native-cli-choice
+widening-product-portable-host	cli.engine.build.artifact,cli.host.package.cli-choice
 lsp-formatting	cli.lsp.formatting,cli.lsp.documents,cli.lsp.lifecycle.capabilities,cli.lsp.position
 lsp-hover	cli.lsp.command,cli.lsp.transport.framing,cli.lsp.lifecycle.capabilities,cli.lsp.position,cli.lsp.documents,cli.lsp.project,cli.lsp.hover,cli.lsp.definition
 lsp-lifecycle	cli.lsp.lifecycle.initialize,cli.lsp.lifecycle.shutdown,cli.lsp.lifecycle.exit,cli.lsp.unknown,cli.lsp.transport.error,cli.lsp.position
@@ -566,5 +566,5 @@ lsp-call-single-file	cli.lsp.project,cli.lsp.hover,cli.lsp.definition
 lsp-completion	cli.lsp.completion,cli.lsp.documents,cli.lsp.lifecycle.capabilities
 lsp-references	cli.lsp.references,cli.lsp.documents,cli.lsp.lifecycle.capabilities
 entry-suspension-deadlock	cli.exit.program,cli.engine.select
-target-select	cli.target.flag.commands,cli.target.manifest,cli.target.select,cli.target.unknown,cli.target.engines
+target-select	cli.target.flag.commands,cli.target.manifest,cli.target.select,cli.target.unknown,cli.target.runs-on,cli.target.chooses-node,cli.target.engine-named
 target-manifest-invalid	cli.target.manifest.invalid

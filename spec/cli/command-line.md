@@ -35,7 +35,7 @@ says which program a command starts. Its diagnostic codes are in the
 | `hd` | opens the [REPL](#repl), or runs [standard input](#r-cli.stdin.program) when it is not a terminal |
 | `hd --repl [--engine NAME] FILE` | runs a [REPL session](#session-scripts) whose inputs are the lines of FILE, with no terminal |
 | `hd [--release] [--engine NAME] [--target NAME] FILE` | runs FILE as a [single file](#single-files), in the [build profile](#build-profiles) its flag selects, on the [engine](#engines) NAME, for the [build target](#wasm-targets) NAME |
-| `hd [--engine NAME] FILE.wasm` | runs a [prebuilt module](#prebuilt-modules) that `hd build` wrote |
+| `hd [--engine NAME] FILE.wasm` | runs a [prebuilt module](#prebuilt-modules) that `hd build` wrote, on Node |
 | `hd run [--release] [--engine NAME] [--target NAME]`, `hd run [--release] [--engine NAME] [--target NAME] NAME` | runs an [executable or a task](#running-a-package) of the package, in the [build profile](#build-profiles) its flag selects |
 | `hd --durable FILE`, `hd run --durable [NAME]`, `hd resume [ID]`, `hd resume --list`, `hd resume --cancel ID` | start, resume, list or cancel a [durable run](#durable-runs) |
 | `hd build [--release] [--engine NAME] [--target NAME]` | builds the [package](#building-and-checking), or one FILE, in that profile |
@@ -136,31 +136,33 @@ hd build/debug/greeter.wasm --cap Console=false   # refused before it starts: 10
 ```
 
 1. r[cli.wasm.run] When FILE's name ends in `.wasm`, `hd FILE` instantiates FILE as a module that [`hd build`](#r-cli.build.output.artifact) wrote, and runs it.
-2. r[cli.wasm.mode] Only the extension picks the mode: `hd FILE` for a FILE whose name ends in `.hd` runs a single-file program, by [`cli.file.run`](#r-cli.file.run).
-3. r[cli.wasm.host] The module runs under the [default profile](#host-capabilities), in the working directory of the `hd` command.
-4. r[cli.wasm.host.imports] `hd` binds each trait of the default profile that the module's import list names.
-5. r[cli.wasm.grant.package-context] A prebuilt module with package host capabilities uses the discovered app manifest and command flags for its grants.
-6. r[cli.wasm.grant.builtin-only] A prebuilt module without package host capabilities takes grants from command flags alone.
-7. r[cli.wasm.total-deny] The [total deny](#total-deny) refusal applies, with the module's needs read from its import list by [`cli.cap.total.needs`](#r-cli.cap.total.needs).
-8. r[cli.wasm.args] `hd FILE.wasm` passes the words after `--` to the module as its program arguments, by [`cli.args.pass`](#r-cli.args.pass).
-9. r[cli.wasm.status] Once the module starts, `hd FILE.wasm` exits with the program's own status, by [`cli.exit.program`](#r-cli.exit.program).
-10. r[cli.wasm.invalid] A FILE that is not a valid Wasm module is an error whose message names FILE. It exits with status 101, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure).
-11. r[cli.wasm.not-hd] A valid module that `hd build` did not write is an error, with status 101.
-12. r[cli.wasm.not-hd.detect] `hd` knows such a module by a missing entry export, or by an import of a host function that `hd` does not provide.
-13. r[cli.wasm.not-hd.message] The error's message names the missing export or the unknown import, and suggests rebuilding the module with `hd build`.
-14. r[cli.wasm.build-level] `hd build` records its optimization level in the module, and `hd FILE.wasm` uses that level.
-15. r[cli.wasm.legacy-level] A module without a recorded optimization level runs with the dev pipeline.
-16. r[cli.wasm.release-flag] `hd FILE.wasm` rejects `--release`, because the module determines its optimization level.
-17. r[cli.native.run] When FILE ends in `.native`, `hd FILE` loads and runs the native artifact without translating its Wasm program.
-18. r[cli.native.engine] A `.native` artifact runs only on the engine it was built for, [`native`](#r-cli.engine.native). Selecting another engine is an error that names the artifact's engine and suggests `--format wasm` for portable output.
-19. r[cli.native.host] Native artifacts use the same host imports, capability checks, arguments and exit-status protocol as prebuilt Wasm modules.
-20. r[cli.native.standalone] A native artifact contains its host and source-position metadata and requires no original source checkout to run.
-21. r[cli.native.compatibility] An unloadable native artifact, including an engine-version or CPU-target mismatch, fails with a rebuild error suggesting `hd build --release` or portable `--format wasm` output.
-22. r[cli.native.release-flag] `hd FILE.native` rejects `--release`, because the native artifact already determines its release behavior.
-23. r[cli.native.no-checks] A `.native` artifact that `hd build --release` wrote has no checks for a time limit or a profile's samples. `hd FILE.native` with `--time-limit` or `--profile` is then an error, with status 101, before the program starts. Its message says the image was built without the checks that `--time-limit` and `--profile` need. It suggests `hd run --release` from the package, or a `--format wasm` build.
+2. r[cli.wasm.engine] `hd FILE.wasm` runs the module on Node, also when `HD_ENGINE` or the default engine is [`native`](#r-cli.engine.native).
+3. r[cli.wasm.engine.native] `hd FILE.wasm` with `--engine native` is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure), and no program runs.
+4. r[cli.wasm.mode] Only the extension picks the mode: `hd FILE` for a FILE whose name ends in `.hd` runs a single-file program, by [`cli.file.run`](#r-cli.file.run).
+5. r[cli.wasm.host] The module runs under the [default profile](#host-capabilities), in the working directory of the `hd` command.
+6. r[cli.wasm.host.imports] `hd` binds each trait of the default profile that the module's import list names.
+7. r[cli.wasm.grant.package-context] A prebuilt module with package host capabilities uses the discovered app manifest and command flags for its grants.
+8. r[cli.wasm.grant.builtin-only] A prebuilt module without package host capabilities takes grants from command flags alone.
+9. r[cli.wasm.total-deny] The [total deny](#total-deny) refusal applies, with the module's needs read from its import list by [`cli.cap.total.needs`](#r-cli.cap.total.needs).
+10. r[cli.wasm.args] `hd FILE.wasm` passes the words after `--` to the module as its program arguments, by [`cli.args.pass`](#r-cli.args.pass).
+11. r[cli.wasm.status] Once the module starts, `hd FILE.wasm` exits with the program's own status, by [`cli.exit.program`](#r-cli.exit.program).
+12. r[cli.wasm.invalid] A FILE that is not a valid Wasm module is an error whose message names FILE. It exits with status 101, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure).
+13. r[cli.wasm.not-hd] A valid module that `hd build` did not write is an error, with status 101.
+14. r[cli.wasm.not-hd.detect] `hd` knows such a module by a missing entry export, or by an import of a host function that `hd` does not provide.
+15. r[cli.wasm.not-hd.message] The error's message names the missing export or the unknown import, and suggests rebuilding the module with `hd build`.
+16. r[cli.wasm.build-level] `hd build` records its optimization level in the module, and `hd FILE.wasm` uses that level.
+17. r[cli.wasm.legacy-level] A module without a recorded optimization level runs with the dev pipeline.
+18. r[cli.wasm.release-flag] `hd FILE.wasm` rejects `--release`, because the module determines its optimization level.
+19. r[cli.native.run] When FILE ends in `.native`, `hd FILE` loads and runs the native artifact without translating its Wasm program.
+20. r[cli.native.engine] A `.native` artifact runs only on the engine it was built for, [`native`](#r-cli.engine.native). Selecting another engine is an error that names the artifact's engine and suggests `--format wasm` for portable output.
+21. r[cli.native.host] Native artifacts use the same host imports, capability checks, arguments and exit-status protocol as prebuilt Wasm modules.
+22. r[cli.native.standalone] A native artifact contains its host and source-position metadata and requires no original source checkout to run.
+23. r[cli.native.compatibility] An unloadable native artifact, including an engine-version or CPU-target mismatch, fails with a rebuild error suggesting `hd build --release` or portable `--format wasm` output.
+24. r[cli.native.release-flag] `hd FILE.native` rejects `--release`, because the native artifact already determines its release behavior.
+25. r[cli.native.unchecked] A `.native` artifact that `hd build --release` wrote has no checks for a time limit or a profile's samples. `hd FILE.native` with `--time-limit` or `--profile` is then an error, with status 101, before the program starts. Its message says the image was built without the checks that `--time-limit` and `--profile` need. It suggests `hd run --release` from the package.
 
 > **Why.** Native output pays compilation cost at build or installation time.
-> Portable Wasm remains available for other engines and machines.
+> Portable Wasm remains available for Node and for other machines.
 
 > **Why.** Builtin-only modules need no package source or manifest.
 > A package provider needs the app's manifest consent and its SDK's provider map.
@@ -179,13 +181,12 @@ The engine [`native`](#r-cli.engine.native) can record guest stacks while a prog
 ```sh
 hd run --release --engine native --profile
 hd src/main.hd --engine native --profile=cpu.json
-hd build/release/app.wasm --engine native --profile=cpu.json
 ```
 
 1. r[cli.sampling.run] `hd run --profile[=FILE]` and `hd FILE --profile[=FILE]` record guest stack samples of a program on `native` in Firefox profiler JSON.
 2. r[cli.sampling.output] With no joined path, the output is `profile.json` in the working directory; `--profile=FILE` chooses FILE.
-3. r[cli.sampling.names] Profiles retain hd function names in dev, release, and portable Wasm programs, and in the native program `hd run --release --engine native --profile` builds. A `.native` that `hd build --release` wrote is not profiled, by [`cli.native.no-checks`](#r-cli.native.no-checks).
-4. r[cli.sampling.node] Selecting Node with `--profile` is an error that suggests `--engine native`, with status 101.
+3. r[cli.sampling.function-names] Profiles retain hd function names in dev and release programs. A `.native` that `hd build --release` wrote is not profiled, by [`cli.native.unchecked`](#r-cli.native.unchecked).
+4. r[cli.sampling.node] Running on Node with `--profile` is an error that suggests `--engine native`, with status 101.
 5. r[cli.sampling.arguments] `--profile` consumes no following word; arguments after `--` remain program arguments.
 6. r[cli.sampling.empty-path] `--profile=` is an error with status 101.
 
@@ -697,12 +698,13 @@ hd test src/billing.hd    # the tests of module billing
 15. r[cli.build.standalone.files-collision] A standalone release executable named `files` is refused because it collides with `build/release/files/`. Rename the executable, or pass `--format native` or `--format wasm`.
 16. r[cli.build.standalone.path-scopes] Relative filesystem grants baked into a standalone executable resolve against the source package directory at build time, as [`cli.install.path-scopes`](#r-cli.install.path-scopes) does. Copying or moving the executable keeps those resolved scopes.
 17. r[cli.build.standalone.host] A standalone executable cannot bundle package-owned JavaScript `@host` providers. `hd build` refuses them and suggests `--format wasm`, `--format native`, or a C provider. C-bound `@host` providers resolve their shared libraries at build time.
-18. r[cli.build.artifact.portable] A dev build, a Node build, or a build with `--format wasm` writes a portable `.wasm` module.
-19. r[cli.build.artifact.native-pipeline] Native release output is optimized for speed, with inlining, within the command's compiler-thread budget.
-20. r[cli.run.native-release] A release `hd run` on `native` reuses the built standalone executable or bare `.native` image when sources, manifest and settings match.
-21. r[cli.build.depth-error] `hd build`, `hd run`, `hd test`, and `hd FILE` report the one error that only building a program finds: the [instantiation limit](../lang/04-type-system.md#r-types.generic.instantiation-depth.error)'s `instantiation-too-deep`.
-22. r[cli.check.no-depth-error] `hd check` builds no program, so it does not report the instantiation limit. It does report a [generic call cycle](../lang/04-type-system.md#r-types.generic.polymorphic-recursion) that grows. A package that `hd check` accepts may still fail `hd build`.
-23. r[cli.build.facts-at-run-time] Checking or building a program evaluates no fact. A fact's panic is the runtime panic `fact-evaluation-failed` of the running program that reads it.
+18. r[cli.build.artifact.wasm] A dev build, a Node build, a build for a [Wasm target](#wasm-targets), or a build with `--format wasm` writes a portable `.wasm` module.
+19. r[cli.build.artifact.target] `--format native` with a Wasm target is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure). So is a build for the target `native` with `--format wasm`, or a dev build for it without `--format native`.
+20. r[cli.build.artifact.native-pipeline] Native release output is optimized for speed, with inlining, within the command's compiler-thread budget.
+21. r[cli.run.native-release] A release `hd run` on `native` reuses the built standalone executable or bare `.native` image when sources, manifest and settings match.
+22. r[cli.build.depth-error] `hd build`, `hd run`, `hd test`, and `hd FILE` report the one error that only building a program finds: the [instantiation limit](../lang/04-type-system.md#r-types.generic.instantiation-depth.error)'s `instantiation-too-deep`.
+23. r[cli.check.no-depth-error] `hd check` builds no program, so it does not report the instantiation limit. It does report a [generic call cycle](../lang/04-type-system.md#r-types.generic.polymorphic-recursion) that grows. A package that `hd check` accepts may still fail `hd build`.
+24. r[cli.build.facts-at-run-time] Checking or building a program evaluates no fact. A fact's panic is the runtime panic `fact-evaluation-failed` of the running program that reads it.
 
 ```sh
 hd check     # 0: checking compiles no instantiation
@@ -1120,16 +1122,16 @@ hd run --engine no-such-name  # a usage error: exits 101 and runs no program
 5. r[cli.engine.env-empty] An empty `HD_ENGINE` counts as unset.
 6. r[cli.engine.default.shipped] The released `hd` binary defaults to [`native`](#r-cli.engine.native), running programs and tests in process.
 7. r[cli.engine.default.development] Developer and test builds of `hd` default to Node.
-8. r[cli.engine.build.target] `hd build --engine NAME` builds for that engine; portable `.wasm` output runs on every engine, while `.native` output runs on that engine alone.
+8. r[cli.engine.build.artifact] `hd build --engine NAME` builds for that engine. Portable `.wasm` output runs on Node alone, and `.native` output on [`native`](#r-cli.engine.native) alone.
 9. r[cli.engine.same-behavior] A program's output, exit status, panic categories, and panic sites are the same on every engine, as [`cli.profile.pipeline.unobservable`](#r-cli.profile.pipeline.unobservable) says of pipelines.
 10. r[cli.engine.differences] Between engines, only what [`cli.profile.pipeline.limits`](#r-cli.profile.pipeline.limits) lists may differ.
 11. r[cli.engine.unknown] A NAME that the implementation does not offer is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure). That includes an engine that this build lacks.
 12. r[cli.engine.unknown.no-run] A command that rejects its engine name runs no program, and never falls back to another engine.
-13. r[cli.engine.native] The engine `native` is hd's own. It runs programs and tests in process.
+13. r[cli.engine.native] The engine `native` is hd's own. It runs programs and tests of the build target `native` in process.
 
 > **Note.** Without the flag, a module requiring a package host trait runs
 > on Node, by
-> [`cli.host.package.native-cli-choice`](#r-cli.host.package.native-cli-choice).
+> [`cli.host.package.cli-choice`](#r-cli.host.package.cli-choice).
 
 > **Why.** Engines differ in speed and in what they cost, not in what a
 > program means. So a user, CI, or an agent picks one by name, and a
@@ -1144,8 +1146,9 @@ Explicit **Wasm targets** (`wasm32` and `wasm64`) select Wasm linear-memory outp
 
 ```sh
 hd run                  # native: 64-bit usize, direct OS virtual memory
-hd run --target wasm32  # wasm32: 32-bit usize, at most 4 GiB linear memory
-hd run --target wasm64  # wasm64: 64-bit usize, 64-bit linear memory
+hd run --target wasm32  # wasm32, on Node: 32-bit usize, at most 4 GiB linear memory
+hd run --target wasm64  # wasm64, on Node: 64-bit usize, 64-bit linear memory
+hd run --target wasm32 --engine native  # a usage error: exits 101 and runs nothing
 hd build --target wasm9 # a usage error: exits 101 and builds nothing
 ```
 
@@ -1160,11 +1163,18 @@ target = "wasm64"   # the package builds for wasm64 unless --target names anothe
 4. r[cli.target.unknown] Any other NAME is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure), and the command builds and runs nothing.
 5. r[cli.target.manifest.invalid] A `[build] target` that is not `"native"`, `"wasm32"`, or `"wasm64"` is an error at its line. Error: `invalid-manifest`.
 6. r[cli.target.module] A module that `hd build` wrote keeps its target. `hd FILE.wasm` and `hd FILE.native` run it on its own target and take no `--target`.
-7. r[cli.target.engines] The `native` engine runs `native`, `wasm32`, and `wasm64`. Wasm-only engines such as `node` run `wasm32` and `wasm64` and refuse `native`. Only [`cli.profile.pipeline.limits`](#r-cli.profile.pipeline.limits) and the width of `usize` differ across targets that an engine runs, by [`cli.engine.same-behavior`](#r-cli.engine.same-behavior).
+7. r[cli.target.runs-on] The engine `native` runs the target `native` alone, and Node runs `wasm32` and `wasm64` alone.
+8. r[cli.target.chooses-node] A program whose target `--target` or the manifest names as a Wasm target runs on Node, also when `HD_ENGINE` or the default engine is `native`. This holds for `hd test` and a REPL session too.
+9. r[cli.target.engine-named] `--engine native` with such a program is a usage error, by [`cli.exit.hd-failure`](#r-cli.exit.hd-failure), and no program runs. So is the target `native` on Node.
+10. r[cli.target.differences] Only [`cli.profile.pipeline.limits`](#r-cli.profile.pipeline.limits) and the width of `usize` differ across targets, by [`cli.engine.same-behavior`](#r-cli.engine.same-behavior).
 
 > **Why.** Native builds use direct 64-bit OS pointers without linear-memory
 > ceilings or arena overhead. Explicit `--target wasm32` and `--target wasm64`
 > keep address width and Wasm output out of source, as Rust and Emscripten do.
+
+> **Why.** Node has the Wasm engine that browsers have, with the host that
+> such a module gets. A second one in `hd` would be another program's work, so
+> `cargo run` starts a Wasm program by a runner of its own as well.
 
 ### Code Generation
 
@@ -1218,42 +1228,44 @@ hd uninstall tool --root ./my-hd
 2. r[cli.install.resolve] SOURCE follows the path, repository and version-query forms of [dependency targets](#targets), without requiring a library.
 3. r[cli.install.executables] Installation builds every [executable](#executables) of the selected package.
 4. r[cli.install.no-executable] A source without a package manifest or without executables is an error.
-5. r[cli.install.release-artifact] Each installed executable uses the release artifact format selected by its engine and `--format wasm`, with a launcher through the current `hd` runtime.
-6. r[cli.install.no-execution] Installation runs no guest entry, test, package provider or installation hook.
-7. r[cli.install.root] The installation root is `--root DIR`, else `HD_INSTALL_ROOT`, else `.hd` in the user's home directory.
-8. r[cli.install.layout] Launchers live under `ROOT/bin`, and managed artifacts and installation records under `ROOT/installed`.
-9. r[cli.install.path-guidance] Installation prints PATH guidance without editing shell startup files.
-10. r[cli.install.launcher-runtime] Each launcher selects `hd` from PATH when invoked.
-11. r[cli.install.launcher-arguments] Each launcher forwards every argument unchanged as application data.
-12. r[cli.install.launcher-streams] Installed programs inherit the caller's standard input, standard output and standard error.
-13. r[cli.install.launcher-status] The installed command returns the program's exit status.
-14. r[cli.install.launcher-cwd] The installed program keeps the caller's working directory.
-15. r[cli.install.program-name] Its `Args.program` is its installed executable name.
-16. r[cli.install.no-checkout] The launcher and loader require no original source checkout at invocation.
-17. r[cli.install.names] Installed executable names must be portable flat filenames, distinct without ASCII case, other than `hd` and Windows device names.
-18. r[cli.install.list] `hd install --list` lists one row per installed executable, ordered by name.
-19. r[cli.install.list-fields] Each row contains name, canonical source identity and revision, separated by tabs.
-20. r[cli.install.owner] A local source's identity is its canonical directory; a remote source's identity is its canonical host path.
-21. r[cli.install.update] Reinstalling the same source updates its commands after every executable builds and validates successfully.
-22. r[cli.install.removed-executables] An update removes formerly installed commands that its source no longer declares.
-23. r[cli.install.collision] Installation refuses an unmanaged command or a command owned by a different source.
-24. r[cli.install.modified-launcher] Installation and removal refuse a managed launcher whose contents were replaced or modified.
-25. r[cli.install.failed-validation] Build, capability-check and collision failures preserve previously installed commands.
-26. r[cli.install.manifest-grants] Installed programs use the package's installation-time `[capabilities]` table, with no additional grant policy.
-27. r[cli.install.path-scopes] Relative filesystem grants resolve against the source package directory at installation.
-28. r[cli.install.show-grants] Installation and update display the package's capability table.
-29. r[cli.install.deny] Repeatable `--deny CAP` refuses that installation when the package table grants CAP.
-30. r[cli.install.deny-once] `--deny` is not stored and affects no later installation or invocation.
-31. r[cli.install.provider-unavailable] Installation of an executable whose package host trait has only a JavaScript provider is refused with a diagnostic naming that trait.
-32. r[cli.install.c-provider-copy] Installation copies each required package trait's committed or [verified downloaded C library](#release-assets) into `ROOT/installed`, recording its SHA256. A missing library refuses installation by [`cli.host.c.library-missing`](#r-cli.host.c.library-missing).
-33. r[cli.install.record-version] An installed loader validates its installation record format before guest initialization.
-34. r[cli.install.abi] It validates an explicit Wasm/runtime ABI revision before guest initialization.
-35. r[cli.install.hash] It validates the SHA256 of the artifact and of each copied C library before guest initialization.
-36. r[cli.install.incompatible] An incompatible ABI or target, or a hash mismatch, refuses execution and gives an explicit reinstall command.
-37. r[cli.install.no-implicit-rebuild] Invocation never fetches or rebuilds an incompatible installed program automatically.
-38. r[cli.uninstall.one] `hd uninstall NAME` removes one installed executable's managed launcher and record.
-39. r[cli.uninstall.payload] Removal reclaims payloads, C libraries included, that no installed executable still references.
-40. r[cli.uninstall.root] `hd uninstall` takes the same root selection as `hd install`.
+5. r[cli.install.artifact] Each installed executable uses the release artifact of its [build target](#wasm-targets), with a launcher through the current `hd` runtime. `--format wasm` installs for Node.
+6. r[cli.install.engine] An installed `.native` artifact runs on `native`, and an installed `.wasm` artifact runs on Node, whatever `HD_ENGINE` names.
+7. r[cli.install.wasm-c-provider] Installing a `.wasm` artifact whose package host trait has only a C provider is refused, by [`cli.host.c.engine`](#r-cli.host.c.engine). Error: `native-provider-missing`.
+8. r[cli.install.no-execution] Installation runs no guest entry, test, package provider or installation hook.
+9. r[cli.install.root] The installation root is `--root DIR`, else `HD_INSTALL_ROOT`, else `.hd` in the user's home directory.
+10. r[cli.install.layout] Launchers live under `ROOT/bin`, and managed artifacts and installation records under `ROOT/installed`.
+11. r[cli.install.path-guidance] Installation prints PATH guidance without editing shell startup files.
+12. r[cli.install.launcher-runtime] Each launcher selects `hd` from PATH when invoked.
+13. r[cli.install.launcher-arguments] Each launcher forwards every argument unchanged as application data.
+14. r[cli.install.launcher-streams] Installed programs inherit the caller's standard input, standard output and standard error.
+15. r[cli.install.launcher-status] The installed command returns the program's exit status.
+16. r[cli.install.launcher-cwd] The installed program keeps the caller's working directory.
+17. r[cli.install.program-name] Its `Args.program` is its installed executable name.
+18. r[cli.install.no-checkout] The launcher and loader require no original source checkout at invocation.
+19. r[cli.install.names] Installed executable names must be portable flat filenames, distinct without ASCII case, other than `hd` and Windows device names.
+20. r[cli.install.list] `hd install --list` lists one row per installed executable, ordered by name.
+21. r[cli.install.list-fields] Each row contains name, canonical source identity and revision, separated by tabs.
+22. r[cli.install.owner] A local source's identity is its canonical directory; a remote source's identity is its canonical host path.
+23. r[cli.install.update] Reinstalling the same source updates its commands after every executable builds and validates successfully.
+24. r[cli.install.removed-executables] An update removes formerly installed commands that its source no longer declares.
+25. r[cli.install.collision] Installation refuses an unmanaged command or a command owned by a different source.
+26. r[cli.install.modified-launcher] Installation and removal refuse a managed launcher whose contents were replaced or modified.
+27. r[cli.install.failed-validation] Build, capability-check and collision failures preserve previously installed commands.
+28. r[cli.install.manifest-grants] Installed programs use the package's installation-time `[capabilities]` table, with no additional grant policy.
+29. r[cli.install.path-scopes] Relative filesystem grants resolve against the source package directory at installation.
+30. r[cli.install.show-grants] Installation and update display the package's capability table.
+31. r[cli.install.deny] Repeatable `--deny CAP` refuses that installation when the package table grants CAP.
+32. r[cli.install.deny-once] `--deny` is not stored and affects no later installation or invocation.
+33. r[cli.install.provider-unavailable] Installation of an executable whose package host trait has only a JavaScript provider is refused with a diagnostic naming that trait.
+34. r[cli.install.c-provider-copy] Installation copies each required package trait's committed or [verified downloaded C library](#release-assets) into `ROOT/installed`, recording its SHA256. A missing library refuses installation by [`cli.host.c.library-missing`](#r-cli.host.c.library-missing).
+35. r[cli.install.record-version] An installed loader validates its installation record format before guest initialization.
+36. r[cli.install.abi] It validates an explicit Wasm/runtime ABI revision before guest initialization.
+37. r[cli.install.hash] It validates the SHA256 of the artifact and of each copied C library before guest initialization.
+38. r[cli.install.incompatible] An incompatible ABI or target, or a hash mismatch, refuses execution and gives an explicit reinstall command.
+39. r[cli.install.no-implicit-rebuild] Invocation never fetches or rebuilds an incompatible installed program automatically.
+40. r[cli.uninstall.one] `hd uninstall NAME` removes one installed executable's managed launcher and record.
+41. r[cli.uninstall.payload] Removal reclaims payloads, C libraries included, that no installed executable still references.
+42. r[cli.uninstall.root] `hd uninstall` takes the same root selection as `hd install`.
 
 > **Why.** A versioned record keeps compatibility checks separate from the
 > Wasm artifact. A C library is one file per target, so installation copies
@@ -1868,9 +1880,10 @@ exits with status 1, and the run stays as it was.
 1. r[cli.resume.refused] A resume is refused when no run has the id, or the run is running, finished or cancelled.
 2. r[cli.resume.refused.running] A refusal of a running run names the process that runs it.
 3. r[cli.resume.refused.identity] A resume is refused when this `hd` reads another journal format, serves another host ABI, or offers other engines, than the run needs.
-4. r[cli.resume.refused.damaged] A resume is refused when the run's kept files are damaged, or the kept module is not the one the run recorded.
-5. r[cli.resume.diverged] A program that makes another call than the record has at that point is refused there, with status 1. The record is kept unchanged.
-6. r[cli.resume.none] `hd resume` with no ID is refused when no run is stopped.
+4. r[cli.resume.refused.wasm] A resume is refused when the kept module is a Wasm module, which earlier versions of `hd` could start a durable run of.
+5. r[cli.resume.refused.damaged] A resume is refused when the run's kept files are damaged, or the kept module is not the one the run recorded.
+6. r[cli.resume.diverged] A program that makes another call than the record has at that point is refused there, with status 1. The record is kept unchanged.
+7. r[cli.resume.none] `hd resume` with no ID is refused when no run is stopped.
 
 ### Listing And Cancelling Runs
 
@@ -2886,34 +2899,33 @@ See also: [Package Host Traits](../lang/10-modules.md#package-host-traits).
 A native package provider is Rust code that an application embedding hd's engine registers for a package host trait:
 
 ```sh
-hd build --engine native
+hd build --engine native --format native
 ```
 
-1. r[cli.host.package.native-artifact-companion] `hd build --engine native` requiring package host bindings also writes generated `NAME.host.rs` beside its executable artifact.
+1. r[cli.host.package.companion-artifact] A `hd build` that writes a `.native` image requiring package host bindings also writes generated `NAME.host.rs` beside it.
 2. r[cli.host.package.native-generated] The Rust companion holds one provider trait per required host interface, its value codecs, and a provider registry. These are generated from the module's checked package host contract.
 3. r[cli.host.package.native-deterministic] Building the same module twice writes byte-identical Rust companion text.
-4. r[cli.host.package.native-portable-identity] Writing the Rust companion does not alter the portable Wasm module.
-5. r[cli.host.package.native-registration] An embedder passes its native providers, by value, in one registry when it instantiates the module.
-6. r[cli.host.package.native-library-or-cache] An implementation loads only declared C providers, from their package's committed target library or its [verified release-asset cache](#release-assets).
-7. r[cli.host.package.native-cli-binds-c] On `native`, `hd` binds C providers, and refuses a required trait that has neither a C provider nor an embedder's registration, by [`cli.host.package.native-provider-missing`](#r-cli.host.package.native-provider-missing). Its message says that another native provider needs a Rust program that embeds the native host.
-8. r[cli.host.package.native-cli-choice] For a module requiring package host traits, omit `--engine` to select the engine automatically. Then `hd run` and `hd FILE.wasm` run on [`native`](#r-cli.engine.native) when every required package host trait has a C provider, and on Node otherwise. `HD_ENGINE` and the default engine do not change this choice.
-9. r[cli.host.package.native-cli-startup] That choice is made from the module's package host contract before the module loads, and the run never changes engine afterwards, by [`cli.host.package.no-fallback`](#r-cli.host.package.no-fallback).
-10. r[cli.host.package.native-cli-named] `hd --engine native` still refuses a module with a required trait that no C provider serves, by [`cli.host.package.native-cli-binds-c`](#r-cli.host.package.native-cli-binds-c).
-11. r[cli.host.package.native-cli-no-node] When Node cannot be started, a run that chose it this way fails before the guest starts, with a message naming the Node engine.
-12. r[cli.host.package.native-two-keys] A native provider runs only when the app's root manifest consents to its trait and the embedder registered it.
-13. r[cli.host.package.native-reachable] Native startup requires a registered provider only for each root interface in the module's contract, not for every consented trait.
-14. r[cli.host.package.native-preflight] Native startup checks the contract, the registrations, consent, nominal identity, method schemas, suspension and codecs before it links the package imports or initializes the guest.
-15. r[cli.host.package.native-mismatch] A registered provider whose identity or schemas differ from the module's contract causes a startup refusal naming the trait.
-16. r[cli.host.package.native-completion-forms] A suspending native provider method returns a ready value or a pending call.
-17. r[cli.host.package.native-thread] A native provider stays on its instance's thread; only a pending call's completion sender may cross threads.
-18. r[cli.host.package.native-abort] Aborting a pending native call, or closing its instance, invokes the call's abort hook at most once and releases its captured values.
-19. r[cli.host.package.native-late-completion] A completion delivered after its call's abort or its instance's close is ignored and wakes no instance.
-20. r[cli.host.package.native-handle-release] Releasing the last hd reference to a returned native handle drops its Rust value without calling a provider method.
-21. r[cli.host.package.native-handle-check] A handle argument that its instance never issued, already released, or issued for another handle trait calls no provider method. Boundary failure: `host-contract`.
-22. r[cli.host.package.native-call-failure] A native codec failure or provider failure during a call is a host-contract failure. Boundary failure: `host-contract`.
-23. r[cli.host.package.pending-uncompleted] A package provider that does not complete a suspending call leaves the guest waiting on Node and `native`.
-24. r[cli.host.package.native-completion-dropped] Dropping a native pending call's completion sender without completing it does not complete the call.
-25. r[cli.host.package.native-source-names] Generated Rust type and parameter names derive from their source names, with Rust identifier escaping and disambiguation when needed.
+4. r[cli.host.package.native-registration] An embedder passes its native providers, by value, in one registry when it instantiates the module.
+5. r[cli.host.package.native-library-or-cache] An implementation loads only declared C providers, from their package's committed target library or its [verified release-asset cache](#release-assets).
+6. r[cli.host.package.native-cli-binds-c] On `native`, `hd` binds C providers, and refuses a required trait that has neither a C provider nor an embedder's registration, by [`cli.host.package.native-provider-missing`](#r-cli.host.package.native-provider-missing). Its message says that another native provider needs a Rust program that embeds the native host.
+7. r[cli.host.package.cli-choice] When neither `--engine` nor a build target is named, the providers of a program's package host traits select its engine. Then `hd run` builds for and runs on [`native`](#r-cli.engine.native) when every required package host trait has a C provider, and on Node otherwise. `HD_ENGINE` and the default engine do not change this choice.
+8. r[cli.host.package.native-cli-startup] That choice is made from the module's package host contract before the module loads, and the run never changes engine afterwards, by [`cli.host.package.no-fallback`](#r-cli.host.package.no-fallback).
+9. r[cli.host.package.native-cli-named] `hd --engine native` still refuses a module with a required trait that no C provider serves, by [`cli.host.package.native-cli-binds-c`](#r-cli.host.package.native-cli-binds-c).
+10. r[cli.host.package.native-cli-no-node] When Node cannot be started, a run that chose it this way fails before the guest starts, with a message naming the Node engine.
+11. r[cli.host.package.native-two-keys] A native provider runs only when the app's root manifest consents to its trait and the embedder registered it.
+12. r[cli.host.package.native-reachable] Native startup requires a registered provider only for each root interface in the module's contract, not for every consented trait.
+13. r[cli.host.package.native-preflight] Native startup checks the contract, the registrations, consent, nominal identity, method schemas, suspension and codecs before it links the package imports or initializes the guest.
+14. r[cli.host.package.native-mismatch] A registered provider whose identity or schemas differ from the module's contract causes a startup refusal naming the trait.
+15. r[cli.host.package.native-completion-forms] A suspending native provider method returns a ready value or a pending call.
+16. r[cli.host.package.native-thread] A native provider stays on its instance's thread; only a pending call's completion sender may cross threads.
+17. r[cli.host.package.native-abort] Aborting a pending native call, or closing its instance, invokes the call's abort hook at most once and releases its captured values.
+18. r[cli.host.package.native-late-completion] A completion delivered after its call's abort or its instance's close is ignored and wakes no instance.
+19. r[cli.host.package.native-handle-release] Releasing the last hd reference to a returned native handle drops its Rust value without calling a provider method.
+20. r[cli.host.package.native-handle-check] A handle argument that its instance never issued, already released, or issued for another handle trait calls no provider method. Boundary failure: `host-contract`.
+21. r[cli.host.package.native-call-failure] A native codec failure or provider failure during a call is a host-contract failure. Boundary failure: `host-contract`.
+22. r[cli.host.package.pending-uncompleted] A package provider that does not complete a suspending call leaves the guest waiting on Node and `native`.
+23. r[cli.host.package.native-completion-dropped] Dropping a native pending call's completion sender without completing it does not complete the call.
+24. r[cli.host.package.native-source-names] Generated Rust type and parameter names derive from their source names, with Rust identifier escaping and disambiguation when needed.
 
 > **Why.** A native provider is linked into the trusted embedder and keeps the
 > process's authority. Registration selects native code and grants the guest

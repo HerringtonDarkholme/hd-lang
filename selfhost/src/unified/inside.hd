@@ -683,11 +683,7 @@ impl Inside:
                     id.hash(root)
                     id.str(built.file)
                     id.u64(u64(at))
-                    module := Module {
-                        wasm: wasm.clone(),
-                        linked: true,
-                        program: .Some(id.finish()),
-                    }
+                    module := Module { wasm: wasm.clone(), program: .Some(id.finish()) }
                     w.u8(1)
                     self.put_image!(&mut w, module, true)?
             w.u8(if built.here: 1 else: 0)
@@ -775,7 +771,7 @@ impl Inside:
                 w.raw(
                     &desk.guest!(
                         &mut work,
-                        fn!(w, wasm): self.put_image!(w, Module { wasm, linked: true }, true)
+                        fn!(w, wasm): self.put_image!(w, Module { wasm }, true)
                     )?
                 )
             "durable" => self.durable!(&mut work, &mut w)?
@@ -795,8 +791,7 @@ impl Inside:
             w.u8(0)
             w.u64(at)
         else:
-            linked := r.u8() == 1
-            module := Module { wasm: BlobSlice::from_list(r.blob()), linked }
+            module := Module { wasm: BlobSlice::from_list(r.blob()) }
             w.u8(2)
             self.put_image!(w, module, code == TIMED)?
         w.raw(&r.rest())

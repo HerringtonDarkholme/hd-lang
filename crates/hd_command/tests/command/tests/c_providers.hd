@@ -63,32 +63,35 @@ fn serve_probe!(at: &Place) -> void $ Env + FsRead + FsWrite + Process + Sys:
 # result, a string's bytes, a list's elements, and `&mut` writes through a
 # list, a number and a `&f64`. With no `--engine`, a module whose every root
 # trait has a C provider runs on `native` (decision 7). `destroy` runs at the
-# close of a run that ends and of one that traps.
+# close of a run that ends and of one that traps. Node has no provider for a C-only
+# trait (`cli.host.c.engine`), so a module of a Wasm target is refused.
 it("binds every row of the value table and destroys at the close", timeout=10minutes):
     at := probe!("round-trip")
     serve_probe!(&at)
-    narrow := at.hd!(["run", "--target", "wasm32"])
-    exits(&narrow, 0)
+    # `usize` is the machine's, where C's `size_t` is a list's element.
+    sizes := "sizes 5000000003 2 4 10000000000\n"
+    ran := at.hd!(["run", "--engine", "native"])
+    exits(&ran, 0)
     assert_equal(
-        (narrow.stdout, narrow.stderr),
+        (ran.stdout, ran.stderr),
         (
             "ints -123343511\nfloats 11236.0\nhalf 0.75 flag false true\n"
             + "narrow -7 wide 18446744073709551614\n"
             + "low 18 61202 -4334 -16\ntext 506\nsum 256\n"
-            + "fill 1 2 3 kept 0 at 44\ncount 1 2\nmany 5024.0\n",
+            + "fill 1 2 3 kept 0 at 44\ncount 1 2\nmany 5024.0\n"
+            + sizes,
             "probe destroyed\n",
         ),
     )
-    # The same module prebuilt, on a named engine.
-    prebuilt := at.hd!(["build/debug/probe_app.wasm", "--engine", "native"])
-    assert_equal(prebuilt.stdout, narrow.stdout, prebuilt.stderr)
-    # The `native` engine runs a program for `native`, whose `usize` is the
-    # machine's, as in a Wasm64 module, where C's `size_t` is a list's element
-    # (`cli.target.select`).
-    sizes := narrow.stdout + "sizes 5000000003 2 4 10000000000\n"
-    ran := at.hd!(["run", "--engine", "native"])
-    exits(&ran, 0)
-    assert_equal((ran.stdout, ran.stderr), (sizes, narrow.stderr))
+    # The providers choose the engine, whichever `HD_ENGINE` names.
+    for engine in ["node", "native"]:
+        chosen := at.command!(["run"]).env("HD_ENGINE", engine).run!().unwrap()
+        assert_equal((chosen.stdout, chosen.stderr), (ran.stdout, ran.stderr), engine)
+    exits(&at.hd!(["build"]), 0)
+    for args in [["run", "--target", "wasm64"], ["build/debug/probe_app.wasm"]]:
+        refused := at.hd!(args)
+        assert_equal((refused.status, refused.stdout), (101, ""))
+        assert(refused.stderr.contains("native-provider-missing"), refused.stderr)
     # A standalone executable resolves and binds its C provider library directly.
     exits(&at.hd!(["build", "--release", "--engine", "native"]), 0)
     exe_name := if $.use(Sys).os().is_ok_and(fn(os): os == "windows"):
@@ -98,7 +101,7 @@ it("binds every row of the value table and destroys at the close", timeout=10min
     assert(at.has!("build/release/$exe_name"), "missing standalone build/release/$exe_name")
     standalone := at.through!("${at.root.join("build/release/$exe_name")}", []).run!().unwrap()
     exits(&standalone, 0)
-    assert_equal((standalone.stdout, standalone.stderr), (sizes, ran.stderr))
+    assert_equal((standalone.stdout, standalone.stderr), (ran.stdout, ran.stderr))
     # Moving the package moves its C provider library: rebuilding must detect
     # the changed path in `StandaloneConfig.config_key`, repack, and run from
     # the new location while the old path no longer exists.
@@ -108,7 +111,7 @@ it("binds every row of the value table and destroys at the close", timeout=10min
     exits(&moved.hd!(["build", "--release", "--engine", "native"]), 0)
     moved_ran := moved.through!("${moved.root.join("build/release/$exe_name")}", []).run!().unwrap()
     exits(&moved_ran, 0)
-    assert_equal((moved_ran.stdout, moved_ran.stderr), (sizes, ran.stderr))
+    assert_equal((moved_ran.stdout, moved_ran.stderr), (ran.stdout, ran.stderr))
     rename!(moved_root, at.root).unwrap()
     # On Linux the runtime without the network can be a static executable, which
     # opens no library: a program with one is refused it.
@@ -121,10 +124,6 @@ it("binds every row of the value table and destroys at the close", timeout=10min
             .unwrap()
         exits(&refused, 101)
         assert(refused.stderr.contains("has none of them"), refused.stderr)
-    # A Wasm64 module's addresses, lengths and `usize`s are 64-bit
-    # (`cli.target.engines`).
-    wide := at.hd!(["run", "--target", "wasm64"])
-    assert_equal(wide.stdout, sizes, wide.stderr)
     # A trap still closes the instance, and `destroy` runs.
     at.write!([("src/main.hd", at.read!("src/main.hd") + "    panic(\"boom\")\n")])
     trapped := at.hd!(["run"])
@@ -164,33 +163,30 @@ it("runs background work on another thread", timeout=10minutes):
             "probe destroyed\n",
         ),
     )
-    # The heap such a program shares with its threads is a Wasm64 one too, so
-    # the provider reads the string and the list, and writes the `usize`s,
-    # through 64-bit addresses and lengths.
-    wide := at.hd!(["run", "--target", "wasm64"])
-    assert_equal((wide.stdout, wide.stderr), (ran.stdout, ran.stderr))
-    narrow := at.hd!(["run", "--target", "wasm32"])
-    assert_equal(
-        (narrow.stdout, narrow.stderr),
-        (ran.stdout.replace("sizes 5000000003 2", "sizes 0 1"), ran.stderr),
-    )
 
 # `hd install` copies the C library into the installation and records its
 # SHA256 (`cli.install.c-provider-copy`). The installed command binds the copy
-# with no package directory left, from a portable and from a native artifact
-# (`cli.install.no-checkout`), and a reinstall reclaims the replaced copy
+# with no package directory left (`cli.install.no-checkout`), and a reinstall reclaims
+# the replaced copy
 # (`cli.uninstall.payload`). A tampered copy refuses before the guest starts,
 # naming the reinstall command (`cli.install.hash`).
 it("binds the copied library of an installed command", timeout=10minutes):
     package := probe!("package")
     serve_probe!(&package)
-    want := package.hd!(["run", "--target", "wasm32"]).stdout
+    want := package.hd!(["run"]).stdout
     home := place!("home", [])
     let (source, away) = (package.root, home.root.join("away"))
     store := home.root.join("store")
     let mut copies = []
-    for (how, format) in [(["--format", "wasm"], "wasm"), (["--engine", "native"], "native")]:
-        exits(&home.hd!(["install", "$source", "--root", "$store", how...]), 0)
+    # Node loads no library, so an installation for it is refused.
+    portable := home.hd!(["install", "$source", "--root", "$store", "--format", "wasm"])
+    exits(&portable, 101)
+    assert(portable.stderr.contains("native-provider-missing"), portable.stderr)
+    for byte in [1u8, 2]:
+        # Another library, which has to take the place of the first.
+        library := source.join("native/${target!()}").join(file("hd_probe"))
+        write_bytes!(library, [read_bytes!(library).unwrap()..., byte]).unwrap()
+        exits(&home.hd!(["install", "$source", "--root", "$store"]), 0)
         registry := parse(read_text!(store.join("installed/registry.json")).unwrap()).unwrap()
         text := fn(path: string) -> string:
             registry.pointer("/commands/probe_app/$path")
@@ -198,7 +194,7 @@ it("binds the copied library of an installed command", timeout=10minutes):
                 .expect("$path in $registry")
         assert_equal(
             (text("format"), text("c/0/library"), text("c/0/package")),
-            (format, "hd_probe", "probe_app"),
+            ("native", "hd_probe", "probe_app"),
         )
         copy := store.join("installed")
             .join(text("generation"))
@@ -210,9 +206,7 @@ it("binds the copied library of an installed command", timeout=10minutes):
         # The package, its library included, is gone at invocation.
         rename!(source, away).unwrap()
         ran := home.hd!(["--installed", "$store", "probe_app", "--"])
-        # The native artifact's `usize` has 64 bits (`cli.target.select`).
-        sizes := if format == "native": "sizes 5000000003 2 4 10000000000\n" else: ""
-        assert_equal((ran.status, ran.stdout, ran.stderr), (0, want + sizes, "probe destroyed\n"))
+        assert_equal((ran.status, ran.stdout, ran.stderr), (0, want, "probe destroyed\n"))
         rename!(away, source).unwrap()
     assert(stat!(copies[0]).unwrap().is_none(), "the replaced copy stays")
     write_bytes!(copies[1], [read_bytes!(copies[1]).unwrap()..., 0]).unwrap()
@@ -281,8 +275,6 @@ it("returns handles, and reaches the library from a test", timeout=10minutes):
     assert_equal(ran.stdout, "11 12 21\n")
     for line in ["cursor 12 destroyed", "cursor 21 destroyed", "store destroyed"]:
         assert(ran.stderr.contains(line), ran.stderr)
-    wide := at.hd!(["run", "walk", "--target", "wasm64"])
-    assert_equal(wide.stdout, "11 12 21\n", wide.stderr)
     test := at.hd!(["test", "--engine", "native"])
     exits(&test, 0)
     assert(test.stdout.contains("1 passed"), test.stdout)
@@ -327,18 +319,15 @@ it("cancels a read in a race and runs its abort slot once", timeout=10minutes):
             assert(ran.stderr.contains(part), ran.stderr)
         assert(!ran.stderr.contains("reader destroyed"), ran.stderr)
     build_reader!("Some(read)", "Some(abort)")
-    # On Wasm64 the slots' tokens, bytes and `usize`s are the same.
-    for target in ["wasm32", "wasm64"]:
-        ran := at.hd!(["run", "--target", target])
-        assert_equal(
-            (ran.status, ran.stdout, ran.stderr),
-            (
-                0,
-                "ok 2 [104, 105]\nerror 5\ntotal 400000000000 size 10\nerror -1\naborts 1 discarded 0\n",
-                "read aborted\nreader destroyed\n",
-            ),
-            target,
-        )
+    ran := at.hd!(["run"])
+    assert_equal(
+        (ran.status, ran.stdout, ran.stderr),
+        (
+            0,
+            "ok 2 [104, 105]\nerror 5\ntotal 400000000000 size 10\nerror -1\naborts 1 discarded 0\n",
+            "read aborted\nreader destroyed\n",
+        ),
+    )
 
 # A durable run binds a package's C provider and journals its calls, as std's
 # (`docs/compiler/durable-runs.md`, "Recording"). The run is a named executable

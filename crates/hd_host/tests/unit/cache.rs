@@ -4,23 +4,20 @@ mod tests {
     use hd_host::internals::ModuleExt;
     use hd_host::{EngineConfig, NativeEngine};
 
-    fn empty_module() -> Vec<u8> {
-        wasm_encoder::Module::new().finish()
-    }
+    use crate::guest::Guest;
 
-    fn other_module() -> Vec<u8> {
-        // Same shape, different bytes: import-free, so `load` accepts it.
-        let mut module = wasm_encoder::Module::new();
-        module.section(&wasm_encoder::CustomSection {
-            name: std::borrow::Cow::Borrowed("m29-probe"),
-            data: std::borrow::Cow::Borrowed(b"different".as_slice()),
-        });
-        module.finish()
+    /// A program of its own for each number.
+    fn numbered(n: u32) -> Vec<u8> {
+        Guest {
+            status: n.cast_signed(),
+            ..Guest::default()
+        }
+        .file()
     }
 
     #[test]
     fn identical_bytes_compile_once_across_wrappers() {
-        let bytes = empty_module();
+        let bytes = numbered(0);
         // Two separate wrappers, one shared engine: one compilation.
         let config = EngineConfig {
             compilation_jobs: 2,
@@ -32,30 +29,19 @@ mod tests {
         let b = second.load(&bytes).unwrap();
         assert!(Arc::ptr_eq(a.code(), b.code()));
         // Different bytes still compile separately.
-        let other = first.load(&other_module()).unwrap();
+        let other = first.load(&numbered(1)).unwrap();
         assert!(!Arc::ptr_eq(a.code(), other.code()));
     }
 
     #[test]
     fn distinct_configs_compile_separately() {
         // A different engine config must not alias the default's artifact.
-        let bytes = empty_module();
+        let bytes = numbered(0);
         let default_engine = NativeEngine::new(EngineConfig::default()).unwrap();
         let release_engine = NativeEngine::new(EngineConfig::run(None, false)).unwrap();
         let a = default_engine.load(&bytes).unwrap();
         let b = release_engine.load(&bytes).unwrap();
         assert!(!Arc::ptr_eq(a.code(), b.code()));
-    }
-
-    fn numbered_module(n: u32) -> Vec<u8> {
-        // Distinct import-free bytes per number.
-        let data = n.to_le_bytes();
-        let mut module = wasm_encoder::Module::new();
-        module.section(&wasm_encoder::CustomSection {
-            name: std::borrow::Cow::Borrowed("m31-probe"),
-            data: data.as_slice().into(),
-        });
-        module.finish()
     }
 
     #[test]
@@ -64,19 +50,19 @@ mod tests {
         let total = u32::try_from(hd_host::internals::cache::CAPACITY).unwrap() + EXTRA;
         let engine = NativeEngine::new(EngineConfig::default()).unwrap();
         // Fill past the bound with distinct modules, hitting each once.
-        let first = engine.load(&numbered_module(0)).unwrap();
+        let first = engine.load(&numbered(0)).unwrap();
         for n in 1..total {
-            engine.load(&numbered_module(n)).unwrap();
+            engine.load(&numbered(n)).unwrap();
         }
         // The oldest entry evicted: reloading recompiles.
-        let recompiled = engine.load(&numbered_module(0)).unwrap();
+        let recompiled = engine.load(&numbered(0)).unwrap();
         assert!(!Arc::ptr_eq(first.code(), recompiled.code()));
         // A recent entry still hits the shared compilation, twice in a row.
         let last = total - 1;
-        let kept = engine.load(&numbered_module(last)).unwrap();
+        let kept = engine.load(&numbered(last)).unwrap();
         assert!(Arc::ptr_eq(
             kept.code(),
-            engine.load(&numbered_module(last)).unwrap().code()
+            engine.load(&numbered(last)).unwrap().code()
         ));
     }
 }
