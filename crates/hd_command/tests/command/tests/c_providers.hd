@@ -86,7 +86,7 @@ it("binds every row of the value table and destroys at the close", timeout=10min
     # machine's, as in a Wasm64 module, where C's `size_t` is a list's element
     # (`cli.target.select`).
     sizes := narrow.stdout + "sizes 5000000003 2 4 10000000000\n"
-    ran := at.hd!(["run"])
+    ran := at.hd!(["run", "--engine", "native"])
     exits(&ran, 0)
     assert_equal((ran.stdout, ran.stderr), (sizes, narrow.stderr))
     # A standalone executable resolves and binds its C provider library directly.
@@ -152,7 +152,7 @@ it("runs background work on another thread", timeout=10minutes):
         ],
     )
     serve_probe!(&at)
-    ran := at.hd!(["run"])
+    ran := at.hd!(["run", "--engine", "native"])
     exits(&ran, 0)
     # A worker is another instance of the module, which links the provider's
     # imports the same way (`std-remote.workers.host`). No thread instance
