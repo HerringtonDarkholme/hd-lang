@@ -323,7 +323,7 @@ Before the first cargo command in a checkout, and after an edit of a listed
 source or of `lib/std`, run:
 
 ```sh
-bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website's too
+bash scripts/build-stages.sh
 ```
 
 - [`selfhost/STAGES`](../selfhost/STAGES) lists the stages and their sources.
@@ -348,7 +348,10 @@ bash scripts/build-stages.sh --hd   # what `hd` holds; without --hd, the website
   (`selfhost/src/unified/alone.hd`), and that compiles the program: 3 minutes and
   6 GB after an edit of a source of it. Its module is the same for every machine, and
   the same bytes as the program makes of itself on any number of threads. Go's
-  toolchain1 builds its toolchain2 so.
+  toolchain1 builds its toolchain2 so. With
+  `HD_STAGES_HD=target/release/hd`, the `hd` that cargo built before the edit
+  builds the bootstrap program instead, on all threads: 1.6 minutes, and the
+  same bytes.
 - The code in `selfhost/` and `tools/` must compile with that `hd`: it uses a
   new feature only after a release has it and the pin has moved. CI builds
   every stage with it on each push.
