@@ -1485,7 +1485,7 @@ fn symbolic[N < const usize](value: Fixed[i32, N + 1]) -> void:  # error: noncon
 1. r[types.generic.const.argument] A const generic argument is either a closed const expression or one bare const parameter allowed by [`types.generic.const.type-position`](#r-types.generic.const.type-position).
 2. r[types.generic.const.argument.kind] A type or trait name in a const argument slot is an error. Error: `generic-kind-mismatch`.
 3. r[types.generic.const.closed] A **closed const expression** is a literal, a named top-level constant, or an allowed scalar operator whose operands are recursively closed const expressions.
-4. r[types.generic.const.named] A top-level `:=` binding is a named top-level constant when its initializer is closed. Every referenced binding must recursively qualify too.
+4. r[types.generic.const.named] A top-level `:=` or `const` binding is a named top-level constant when its initializer is closed. Every referenced binding must recursively qualify too. A `const` has the type it writes, and its initializer is evaluated at that type.
 5. r[types.generic.const.named-cycle] A chain of named top-level constants may be of any length. A binding whose initializer reaches itself through such a chain is not closed, and the argument's diagnostic names that binding. Error: `nonconstant-generic-argument`.
 6. r[types.generic.const.named-scope] A named top-level constant's initializer reads the names of its module's top level. A const parameter, type parameter, or local at the argument does not change what a name in that initializer denotes.
 7. r[types.generic.const.operators] Allowed operators are built-in primitive unary and binary operators whose operands and result have allowed const types.

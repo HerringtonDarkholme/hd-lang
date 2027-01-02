@@ -117,7 +117,7 @@ b13:
 function rename(i32 $names)
 b0:
   # 9 |     names.fill("x")
-  call impl[T < Clone] List[T] #2.fill[string]($names, &"x", 1)
+  call impl[T < Clone] List[T] #2.fill[string]($names, &"x", 1) !tail
   return
 function clear(i32 $counts)
 b0:

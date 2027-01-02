@@ -21,7 +21,7 @@ use pkg.emit.encode.leb
 use pkg.emit.sym.DataAddr
 use pkg.emit.tables.{ROOT, TOOLCHAIN}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.link.spread.{Thing, spread}
+use pkg.link.spread.{Thing, spread_apart}
 use pkg.types.wire.writer
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE, PENDING}
 
@@ -95,6 +95,11 @@ pub struct Block:
     pub asked: u32
     ## Where it stands in the data.
     pub at: u32
+
+impl Block:
+    ## Whether it is a slot, as [`is_slot`] says of a symbol.
+    pub fn is_slot(&self) -> bool:
+        self.of._1 != 0 || (!self.filled && self.size > 0)
 
 # An immutable symbol's bytes in the laid-out data, and whether the module
 # needs them.
@@ -317,36 +322,13 @@ impl Data:
         d := self.data.get_ref(usize(at.data))?
         if d.slot.is_some() || at.offset != 0: .None else: .Some(d.bytes.clone())
 
-    # Which symbols come with those that the program writes: these, and what holds the
-    # address of one, for each instance has others.
-    #
-    # Cost: a step for each symbol and each address word.
+    # Which symbols come with those that the program writes ([`written_with`]).
     fn written(&self) -> List[bool]:
-        let mut written = [for d in &self.data => is_slot(d)]
-        # The symbols that hold an address of each: those of `k` are
-        # `holders[from[k]..from[k + 1]]`.
-        let mut from: List[usize] = List::filled(self.data.len() + 1, 0)
-        for d in &self.data:
-            for (_, target) in &d.pointers:
-                if target.data != ABSOLUTE:
-                    from[target.data] += 1
-        for k in 1..from.len():
-            from[k] += from[k - 1]
-        let mut holders: List[usize] = List::filled(from[self.data.len()], 0)
+        let mut holds: List[(u32, u32)] = []
         for k in 0..self.data.len():
             for (_, target) in &self.data[k].pointers:
-                if target.data != ABSOLUTE:
-                    from[target.data] -= 1
-                    holders[from[target.data]] = k
-        let mut work = [for k in 0..written.len() if written[k] => k]
-        while true:
-            let .Some(k) = work.pop() else:
-                break
-            for holder in holders.slice(from[k], from[k + 1]):
-                if !written[holder]:
-                    written[holder] = true
-                    work.push(holder)
-        written
+                holds.push((u32(k), target.data))
+        written_with([for d in &self.data => is_slot(d)], &holds)
 
     ## Places every symbol, by rank, then by alignment, largest first, so
     ## padding falls only where it drops, then by first request: an edit's data
@@ -378,7 +360,8 @@ impl Data:
             if !gone:
                 out.gap = out.zeros(gap, gap_align)
             if !rw.is_empty():
-                out.start_written()
+                _ := out.zeros(1, 1)
+                out.rw_offset = out.zeros(0, 16)
                 for k in &rw:
                     out.at[*k] = out.put(&self.data[*k])
             self.point(&order, &mut out)
@@ -399,49 +382,15 @@ impl Data:
     ## leaves them ([`spread`]).
     pub fn spread_out(&self, tables: List[Thing]) -> Layout:
         n := self.data.len()
-        if self.os_memory:
-            written := self.written()
-            let mut ro_ids: List[usize] = []
-            let mut rw_ids: List[usize] = []
-            for k in 0..n:
-                if written[k]:
-                    rw_ids.push(k)
-                else:
-                    ro_ids.push(k)
-            let mut things = [for k in &ro_ids => Thing {
-                key: self.key(&self.data[*k]),
-                size: self.data[*k].slot.unwrap_or(u32(self.data[*k].bytes.len())),
-                align: self.data[*k].align,
-            }]
-            ro_count := things.len()
-            things.extend(tables)
-            places := spread(&things)
-            let mut out = Layout { memory64: self.memory64, at: List::filled(n, NONE) }
-            let mut order: List[usize] = []
-            for k in &places.order:
-                out.reserve(places.at[*k])
-                if usize(*k) < ro_count:
-                    id := ro_ids[usize(*k)]
-                    order.push(id)
-                    out.at[id] = out.put(&self.data[id])
-                else:
-                    _ := out.zeros(things[*k].size, 1)
-            out.reserve(places.end)
-            out.tables = [for k in ro_count..things.len() => STATIC_BASE + places.at[k]]
-            if !rw_ids.is_empty():
-                out.start_written()
-                for id in &rw_ids:
-                    order.push(*id)
-                    out.at[*id] = out.put(&self.data[*id])
-            self.point(&order, &mut out)
-            return out
         let mut things = [for d in &self.data => Thing {
             key: self.key(d),
             size: d.slot.unwrap_or(u32(d.bytes.len())),
             align: d.align,
         }]
+        let mut writes = if self.os_memory: self.written() else: List::filled(n, false)
+        writes.extend(List::filled(tables.len(), false))
         things.extend(tables)
-        places := spread(&things)
+        let (places, apart) = spread_apart(&things, &writes, STATIC_BASE)
         let mut out = Layout { memory64: self.memory64, at: List::filled(n, NONE) }
         let mut order: List[usize] = []
         for k in &places.order:
@@ -453,6 +402,8 @@ impl Data:
                 _ := out.zeros(things[*k].size, 1)
         out.reserve(places.end)
         out.tables = [for k in n..things.len() => STATIC_BASE + places.at[k]]
+        if apart > 0:
+            out.rw_offset = STATIC_BASE + apart
         self.point(&order, &mut out)
         out
 
@@ -519,17 +470,50 @@ pub fn known_by(
             w.hash(content(target.data))
     xxh3_128(&w.bytes).lo
 
+## Which symbols come with `slots`, those that the program writes: these, and what holds
+## the address of one, for each instance has others. `holds` has each symbol that holds
+## an address, in order, and the symbol of that.
+##
+## Cost: a step for each symbol and each address word.
+pub fn written_with(slots: List[bool], holds: &List[(u32, u32)]) -> List[bool]:
+    let mut written = slots
+    # The holders of an address of each: those of `k` are
+    # `holders[from[k]..from[k + 1]]`.
+    let mut from: List[usize] = List::filled(written.len() + 1, 0)
+    for (_, target) in holds:
+        if target != ABSOLUTE:
+            from[target] += 1
+    for k in 1..from.len():
+        from[k] += from[k - 1]
+    let mut holders: List[u32] = List::filled(from[written.len()], 0)
+    for (holder, target) in holds:
+        if target != ABSOLUTE:
+            from[target] -= 1
+            holders[from[target]] = holder
+    let mut work = [for k in 0..written.len() if written[k] => u32(k)]
+    while true:
+        let .Some(k) = work.pop() else:
+            break
+        for holder in holders.slice(from[k], from[k + 1]):
+            if !written[holder]:
+                written[holder] = true
+                work.push(holder)
+    written
+
 ## The layout of the data `bytes` whose symbols have the addresses `at`, those
-## with bytes stand at `chunks`, in order, and the address words at `pointers`.
+## with bytes stand at `chunks`, in order, and the address words at `pointers`, in
+## order. What the program writes is from `rw_offset` on, where it stands apart.
 pub fn laid_out(
     bytes: List[u8],
     at: List[u32],
     chunks: List[(usize, usize)],
     pointers: List[u32],
     memory64: bool = false,
+    rw_offset: u32 = 0,
 ) -> Layout:
     Layout {
         memory64,
+        rw_offset,
         bytes,
         at,
         chunks: [for (from, to) in &chunks => Chunk { from, to }],
@@ -563,11 +547,6 @@ impl Layout:
                     self.bytes.extend(d.bytes.clone())
                     self.chunks.push(Chunk { from, to: self.bytes.len() })
                 at
-
-    # Says that what the program writes comes next.
-    fn start_written(&mut self) -> void:
-        _ := self.zeros(1, 1)
-        self.rw_offset = self.zeros(0, 16)
 
     ## Whether each instance has its own of what is at `address`.
     pub fn is_written(&self, address: u32) -> bool:

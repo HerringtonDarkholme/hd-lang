@@ -335,6 +335,7 @@ impl NativeEngine {
             package: m.2.clone(),
             #[cfg(feature = "compiler")]
             test: None,
+            linked: crate::workers::Linked::default(),
         });
         let package = m.2.as_deref();
         // A step instance of a durable run has the run's engine in its host
@@ -383,8 +384,16 @@ impl NativeEngine {
             linker.instantiate(&mut store, &m.0)
         } else {
             let profile = self.profile;
-            Linker::instantiate_direct(&mut store, &m.0, |ctx, import| {
+            let pre = hd_engine::InstancePre::direct(&mut store, &m.0, |ctx, import| {
                 crate::host::resolve_plain(ctx, &import, profile, native_os)
+            });
+            pre.and_then(|pre| {
+                // No package has a provider here, so the program's threads import the same.
+                if native_os && let Some(spawn) = &store.data().workers.spawn {
+                    // ruled out: nothing else has set it yet.
+                    let _ = spawn.linked.set(Ok(pre.clone()));
+                }
+                pre.instantiate(&mut store)
             })
         };
         let instance = match instantiated {

@@ -388,6 +388,7 @@ fn statics_of(l: &Linker, w: &mut Numbers, layout: &Layout) -> Statics:
                 parents.push((table, header + p0 + pw * u32(n), *p))
     Statics {
         memory64: l.p.memory64,
+        os_memory: l.p.os_memory,
         blocks,
         pointers,
         tables: replace(&mut w.tables, []),

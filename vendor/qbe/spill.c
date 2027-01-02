@@ -1,5 +1,8 @@
 #include "all.h"
 
+static THREAD PEdit gens; /* see aggreg() */
+static THREAD Blk *genhd;
+
 static void
 aggreg(Blk *hd, Blk *b)
 {
@@ -7,7 +10,11 @@ aggreg(Blk *hd, Blk *b)
 
 	/* aggregate looping information at
 	 * loop headers */
-	bsunion(hd->gen, b->gen);
+	if (hd != genhd) {
+		genhd = hd;
+		gens.own++;
+	}
+	hd->gen = psunion(&gens, hd->gen, b->gen);
 	if (b->hascall)
 		hd->loopcall = 1;
 	for (k=0; k<2; k++)
@@ -83,6 +90,9 @@ fillcost(Fn *fn)
 				break;
 			}
 	}
+	/* a header's set is one change, by a number that filllive() had not */
+	gens = (PEdit){.own = 1u << 31};
+	genhd = 0;
 	loopiter(fn, aggreg);
 	fillfreq(fn);
 	if (debug['S']) {
@@ -95,7 +105,8 @@ fillcost(Fn *fn)
 				fprintf(stderr, "\t%-10s", b->name);
 				fprintf(stderr, " (% 3d ", b->nlive[0]);
 				fprintf(stderr, "% 3d) ", b->nlive[1]);
-				dumpts(b->gen, fn->tmp, stderr);
+				fprintf(stderr, "%u named\n", b->gen
+					? b->gen->n[0] + b->gen->n[1] : 0);
 			}
 		}
 	}
@@ -139,12 +150,10 @@ fillcost(Fn *fn)
 }
 
 static THREAD Tmp *tmp;  /* current temporaries (for tcmpX) */
-static THREAD int ntmp;  /* current # of temps */
 static THREAD int locs;  /* stack size used by locals */
 static THREAD int slot4; /* next slot of 4 bytes */
 static THREAD int slot8; /* ditto, 8 bytes */
-static THREAD BSet mask[2][1]; /* class masks (for back-edge hd path) */
-static THREAD bits mask0_w0, mask1_w0;
+static THREAD bits mask0_w0, mask1_w0; /* registers of each class */
 
 /* Tracked active set for v: exact list of live temps >= Tmp0 + per-class counts. */
 static THREAD int *v_list;
@@ -423,30 +432,101 @@ save_compact_v(BSet *v, int **out_t, int *out_n, bits *out_r)
 	}
 }
 
-/* restricts b to hold at most k
- * temporaries, preferring those
- * with the largest spill cost
- * (used by back-edge loop-header path)
- */
+/* Adds at most k of the nt temporaries in tarr0 to v, those with the
+ * largest spill cost, and gives slots to the others. */
 static void
-limit_bs(BSet *b, int k)
+keep(BSet *v, int nt, int k)
 {
-	int i, t, nt;
+	int i;
 
-	nt = bscount(b);
-	if (nt <= k)
-		return;
-	ensure_tarr(nt);
-	for (i=0, t=0; bsiter(b, &t); t++) {
-		bsclr(b, t);
-		tarr0[i++] = t;
-	}
-	if (nt > 1)
+	if (nt > k && nt > 1)
 		qsort(tarr0, nt, sizeof tarr0[0], tcmp0);
-	for (i=0; i<k && i<nt; i++)
-		bsset(b, tarr0[i]);
-	for (; i<nt; i++)
-		slot(tarr0[i]);
+	for (i=0; i<nt; i++)
+		if (i < k)
+			v_add(v, tarr0[i]);
+		else
+			slot(tarr0[i]);
+}
+
+/* puts the temporaries of class k into tarr0, in their order, but for those
+ * with a slot if they are to have none */
+static int
+members(PWord *w, uint nw, int k, int noslot)
+{
+	bits b;
+	uint i;
+	int n, t;
+
+	for (n=0, i=0; i<nw; i++)
+		n += bs_popcnt(w[i].b);
+	ensure_tarr(n);
+	for (n=0, i=0; i<nw; i++)
+		for (b=w[i].b; b; b&=b-1) {
+			t = w[i].w*NBit + bs_firstbit(b);
+			if (KBASE(tmp[t].cls) == k)
+			if (!noslot || tmp[t].slot == -1)
+				tarr0[n++] = t;
+		}
+	return n;
+}
+
+/* The temporaries in registers at the end of a block that goes back to hd:
+ * those that hd's loop names come before those that only live through it.
+ * cost: O(what the loop names, and the temporaries without a slot) */
+static void
+backedge(BSet *v, Blk *b, Blk *hd, int clob, PWord *w)
+{
+	int j, k, n, lim, nreg, nu;
+
+	v->t[0] |= T.rglob; /* don't spill registers */
+	for (k=0; k<2; k++) {
+		nreg = bs_popcnt(T.rglob & (k ? mask1_w0 : mask0_w0));
+		n = k ? T.nfpr : T.ngpr - clob;
+		nu = members(w, pswords(b->out, hd->gen, PAnd, w), k, 0);
+		if (nu + nreg >= n) {
+			keep(v, nu, n - nreg);
+			continue;
+		}
+		keep(v, nu, nu);
+		j = (b->out ? (int)b->out->n[k] : 0) - nu; /* live through */
+		lim = n - (hd->nlive[k] - j);
+		if (k == 0 && hd->loopcall) {
+			n = T.ngpr - T.nrsave[0] - clob - nreg - nu;
+			if (n < lim)
+				lim = n;
+		}
+		/* Do not pull already-spilled live-through
+		 * temps (unused in loop hd) back into regs. */
+		keep(v, members(w, pswords(b->out, hd->gen, PTodo, w), k, 1), lim);
+	}
+}
+
+/* Gives a slot to each temporary of s that is not in v.  A tree whose members
+ * all have one is done, for each set that it is part of, so the walks over
+ * the sets of all blocks are O(their nodes). */
+static int
+slotrest(PSet *s, BSet *v)
+{
+	bits b;
+	int t, all;
+
+	if (!s || s->done)
+		return 1;
+	if (s->leaf) {
+		all = 1;
+		for (b=s->u.b; b; b&=b-1) {
+			t = s->key*NBit + bs_firstbit(b);
+			if (!bshas(v, t))
+				slot(t);
+			else if (tmp[t].slot == -1)
+				all = 0;
+		}
+	} else {
+		all = slotrest(s->u.kid[0], v);
+		all &= slotrest(s->u.kid[1], v);
+	}
+	s->done = all;
+	return all;
 }
 
 /* Fast O(|v|) limit2 over tracked active set v.
@@ -652,16 +732,17 @@ merge_succ_compact(BSet *v, Blk *bu, Blk *bv, int is_first, uint32_t prev_gen)
  * requires spill costs, rpo, liveness
  *
  * Note: this populates each block's compact post-spill liveout_t/livein_t
- * (and updates b->out when debug['S'] is set) for rega().
+ * for rega().
  */
 void
 spill(Fn *fn)
 {
 	Blk *b, *s1, *s2, *hd, **bp;
-	int j, l, t, k, lvarg[2];
+	int j, t, ntmp, lvarg[2];
 	int preferred[5], np, pi;
 	uint n;
-	BSet u[1], v[1], w[1];
+	BSet v[1];
+	PWord *w;
 	Ins *i;
 	Phi *p;
 	Mem *m;
@@ -669,24 +750,14 @@ spill(Fn *fn)
 
 	tmp = fn->tmp;
 	ntmp = fn->ntmp;
-	bsinit(u, ntmp);
 	bsinit(v, ntmp);
-	bsinit(w, ntmp);
-	bsinit(mask[0], ntmp);
-	bsinit(mask[1], ntmp);
+	w = alloc(v->nt * sizeof w[0]);
 	locs = fn->firstspill = fn->slot;
 	slot4 = 0;
 	slot8 = 0;
-	for (t=0; t<ntmp; t++) {
-		k = 0;
-		if (t >= T.fpr0 && t < T.fpr0 + T.nfpr)
-			k = 1;
-		if (t >= Tmp0)
-			k = KBASE(tmp[t].cls);
-		bsset(mask[k], t);
-	}
-	mask0_w0 = mask[0]->t[0];
-	mask1_w0 = mask[1]->t[0];
+	/* the other registers count as general ones */
+	mask1_w0 = (BIT(T.nfpr) - 1) << T.fpr0;
+	mask0_w0 = ~mask1_w0;
 
 	v_list = alloc((size_t)(ntmp ? ntmp : 1) * sizeof *v_list);
 	v_pos = alloc((size_t)(ntmp ? ntmp : 1) * sizeof *v_pos);
@@ -728,47 +799,7 @@ spill(Fn *fn)
 		v_clear(v);
 		if (hd) {
 			/* back-edge */
-			hd->gen->t[0] |= T.rglob; /* don't spill registers */
-			for (k=0; k<2; k++) {
-				n = k == 0 ? (uint)(T.ngpr - clob) : (uint)T.nfpr;
-				bscopy(u, b->out);
-				bsinter(u, mask[k]);
-				bscopy(w, u);
-				bsinter(u, hd->gen);
-				bsdiff(w, hd->gen);
-				if (bscount(u) < n) {
-					j = bscount(w); /* live through */
-					l = hd->nlive[k];
-					/* Do not pull already-spilled live-through
-					 * temps (unused in loop hd) back into regs. */
-					for (t=Tmp0; bsiter(w, &t); t++)
-						if (tmp[t].slot != -1)
-							bsclr(w, t);
-					if (k == 0 && hd->loopcall) {
-						int ncallee = T.ngpr - T.nrsave[0] - clob;
-						int nlim = (int)n - (l - j);
-						int budget = ncallee - (int)bscount(u);
-						if (budget < nlim)
-							nlim = budget;
-						limit_bs(w, nlim);
-					} else
-						limit_bs(w, (int)n - (l - j));
-					bsunion(u, w);
-				} else
-					limit_bs(u, n);
-				v->t[0] |= u->t[0];
-				if (b->out_hi >= 1) {
-					uint wlo = b->out_lo > 0 ? b->out_lo : 1;
-					for (uint wi=wlo; wi<=b->out_hi; wi++) {
-						bits word = u->t[wi];
-						while (word) {
-							int bit = bs_firstbit(word);
-							v_add(v, (int)(wi * NBit) + bit);
-							word &= word - 1;
-						}
-					}
-				}
-			}
+			backedge(v, b, hd, clob, w);
 		} else if (s1) {
 			/* avoid reloading temporaries
 			 * in the middle of loops */
@@ -787,18 +818,8 @@ spill(Fn *fn)
 			}
 			limit2_v(v, clob, 0, 1, NULL, 0, NULL);
 		} else {
-			v->t[0] = b->out->t[0];
-			if (b->out_hi >= 1) {
-				uint wlo = b->out_lo > 0 ? b->out_lo : 1;
-				for (uint wi=wlo; wi<=b->out_hi; wi++) {
-					bits word = b->out->t[wi];
-					while (word) {
-						int bit = bs_firstbit(word);
-						v_add(v, (int)(wi * NBit) + bit);
-						word &= word - 1;
-					}
-				}
-			}
+			assert(!b->out);
+			v->t[0] = T.rglob;
 			if (rtype(b->jmp.arg) == RCall)
 				v->t[0] |= T.retregs(b->jmp.arg, 0);
 		}
@@ -812,24 +833,8 @@ spill(Fn *fn)
 		}
 		if (b->jmp.type == Jjtbl && T.jtblclob)
 			sethint_v(T.jtblclob);
-		if (b->out_hi >= 1) {
-			uint wlo = b->out_lo > 0 ? b->out_lo : 1;
-			for (uint wi=wlo; wi<=b->out_hi; wi++) {
-				bits word = b->out->t[wi] & ~v->t[wi];
-				while (word) {
-					int bit = bs_firstbit(word);
-					slot((int)(wi * NBit) + bit);
-					word &= word - 1;
-				}
-			}
-		}
+		slotrest(b->out, v);
 		save_compact_v(v, &b->liveout_t, &b->nliveout_t, &b->liveout_r);
-		if (debug['S']) {
-			bszero(b->out);
-			b->out->t[0] = v->t[0];
-			for (int vi=0; vi<v_n; vi++)
-				bsset(b->out, v_list[vi]);
-		}
 
 		/* 2. process the block instructions */
 		curi = &insb[NIns];
@@ -955,7 +960,7 @@ spill(Fn *fn)
 			if (bshas(v, t)) {
 				v_del(v, t);
 				store(p->to, tmp[t].slot);
-			} else if (bshas(b->in, t))
+			} else if (pshas(b->in, t))
 				/* only if the phi is live */
 				p->to = slot(p->to.val);
 		}
@@ -972,7 +977,9 @@ spill(Fn *fn)
 		fprintf(stderr, "\n> Block information:\n");
 		for (b=fn->start; b; b=b->link) {
 			fprintf(stderr, "\t%-10s (% 5d) ", b->name, b->loop);
-			dumpts(b->out, fn->tmp, stderr);
+			for (j=0; j<b->nliveout_t; j++)
+				fprintf(stderr, " %s", tmp[b->liveout_t[j]].name);
+			fprintf(stderr, "\n");
 		}
 		fprintf(stderr, "\n> After spilling:\n");
 		printfn(fn, stderr);

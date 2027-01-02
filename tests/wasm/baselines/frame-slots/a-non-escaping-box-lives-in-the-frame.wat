@@ -50,7 +50,7 @@
     i32.const 0
     local.get $f
     i32.load $heap
-    call_indirect $table0 (param i32 i64 i32)
+    return_call_indirect $table0 (param i32 i64 i32)
   )
   (func $call_cb'2 (param $f i32) (param $x i64)
     ;; 21 |     f(x)

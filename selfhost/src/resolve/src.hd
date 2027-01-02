@@ -6,8 +6,8 @@ use std.meta.inline
 use pkg.syntax.green.Direct
 use pkg.syntax.lexer.NONE
 use pkg.syntax.parser.{Parse, parse}
-use pkg.syntax.token.{IDENT, KW_PUB, RAW_IDENT}
-use pkg.syntax.kind.{BLOCK, NAMED_TYPE, REQUIREMENT_ROW}
+use pkg.syntax.token.{IDENT, KW_LET, KW_PUB, RAW_IDENT}
+use pkg.syntax.kind.{BLOCK, EXPR_STMT, LET_STMT, NAMED_TYPE, REQUIREMENT_ROW}
 
 ## A byte span of one module's file: the module's index in its unit and
 ## the bytes `lo..hi`.
@@ -285,6 +285,12 @@ impl Src:
     ## Whether the node's own tokens hold `pub`.
     pub fn is_pub(&self, node: usize) -> bool:
         self.direct_token(node, KW_PUB).is_some()
+
+    ## Whether the top-level statement `node` binds what nothing assigns, by `:=` or by
+    ## `const`, which is a `let` statement without that keyword (`grammar.stmt.const`).
+    pub fn is_fixed(&self, node: usize) -> bool:
+        kind := self.kind(node)
+        kind == EXPR_STMT || (kind == LET_STMT && self.direct_token(node, KW_LET).is_none())
 
     ## The node's first and last token, `NONE` for none.
     pub fn span_tokens(&self, node: usize) -> (u32, u32):

@@ -193,15 +193,7 @@ fn published(
     if let Some(kept) = kept_image(key, path) {
         return Ok(kept);
     }
-    // Runs that need it together make it once: each waits for the first,
-    // whose lock ends with it. Without a lock each makes its own.
-    let first = path
-        .parent()
-        .filter(|_| !apart())
-        .and_then(|dir| std::fs::create_dir_all(dir).ok())
-        .and_then(|()| std::fs::File::create(path.with_extension("lock")).ok())
-        .map(hd_host::LockFile::from)
-        .filter(|file| file.lock().is_ok());
+    let first = only_maker(path);
     if first.is_some() && crate::engine::has_stage_image(path, key) {
         return Ok(path.to_owned());
     }
@@ -210,6 +202,39 @@ fn published(
     let dir = keep(|dir| crate::publish(&dir.join(name), &image))?;
     remove_unused(&dir);
     Ok(dir.join(name))
+}
+
+/// Waits until nobody else makes the image at `path`, which the caller then looks
+/// for again: runs and threads that need it together make it once, and the lock ends
+/// with what holds it. `None` where the cache takes no file, or none of this process
+/// ([`keep_apart`]): then each makes its own.
+fn only_maker(path: &Path) -> Option<hd_host::LockFile> {
+    path.parent()
+        .filter(|_| !apart())
+        .and_then(|dir| std::fs::create_dir_all(dir).ok())
+        .and_then(|()| std::fs::File::create(path.with_extension("lock")).ok())
+        .map(hd_host::LockFile::from)
+        .filter(|file| file.lock().is_ok())
+}
+
+/// The file of the image `name`, whose name says what made it, which `make` makes now
+/// when there is none ([`found`]). `None` where it cannot be kept.
+#[cfg(unix)]
+pub(crate) fn found_or_made(
+    name: &str,
+    make: impl FnOnce() -> Result<Vec<u8>, String>,
+) -> Result<Option<PathBuf>, String> {
+    if let Some(found) = found(name) {
+        return Ok(Some(found));
+    }
+    let first = only_maker(&images_dir().join(name));
+    if first.is_some()
+        && let Some(made) = found(name)
+    {
+        return Ok(Some(made));
+    }
+    keep_image(name, &make()?);
+    Ok(found(name))
 }
 
 /// The image `name` of the engine's own stage: the release's, or the cache's. Its
@@ -379,6 +404,29 @@ mod tests {
         );
         assert_eq!(shipped(&dir, key("other"), in_cache), None);
         Ok(())
+    }
+
+    /// Threads that need one image at once make it once: those that wait find it.
+    #[test]
+    fn one_thread_makes_an_image() {
+        let root = std::env::temp_dir();
+        let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-one-maker");
+        let (path, made) = (dir.join("one.native"), std::sync::atomic::AtomicU32::new(0));
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                // cost: eight threads, whatever the input.
+                scope.spawn(|| {
+                    let first = only_maker(&path);
+                    assert!(first.is_some());
+                    if !path.exists() {
+                        made.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        std::thread::sleep(Duration::from_millis(5));
+                        std::fs::write(&path, "image").expect("an image");
+                    }
+                });
+            }
+        });
+        assert_eq!(made.into_inner(), 1);
     }
 
     /// An image goes five days after its last use, and a use marks it at most

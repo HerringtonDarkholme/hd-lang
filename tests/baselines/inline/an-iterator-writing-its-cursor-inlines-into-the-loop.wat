@@ -466,12 +466,11 @@
     local.get $n'2
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
-    ;; 28 |     println(count([for i in 0..10 => i % 3 == 0]))
     local.get $t0
     i32.const 56
     i32.add
     global.set $stack
+    return_call $"println[usize]"
   )
   (func $names (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $n i32) (local $t0 i32)
     ;; 22 |     let n: usize = 0

@@ -192,7 +192,11 @@ pub(crate) fn package_standalone(
     let frames_path = crate::selfhost::frames_image()?;
     let frames_bytes =
         std::fs::read(&frames_path).map_err(|e| format!("{}: {e}", frames_path.display()))?;
+    #[cfg(unix)]
     let serving_bytes = serving_image(&imports)?;
+    // A program makes no system calls itself on Windows (`hd_host::served`).
+    #[cfg(not(unix))]
+    let serving_bytes = Vec::new();
     let images = host::standalone::Images {
         native: native_bytes,
         frames: &frames_bytes,
@@ -294,13 +298,12 @@ impl Drop for Packs {
 
 /// The image that serves the system calls of an executable with these imports, or
 /// nothing if it needs none.
+#[cfg(unix)]
 fn serving_image(imports: &[(String, String)]) -> Result<Vec<u8>, String> {
-    #[cfg(unix)]
     if host::Network::is_served(imports) {
         let path = super::served::image()?;
         return std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()));
     }
-    let _ = imports;
     Ok(Vec::new())
 }
 

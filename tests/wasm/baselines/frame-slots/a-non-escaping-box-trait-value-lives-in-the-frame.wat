@@ -53,7 +53,7 @@
     local.get $t0
     i32.const 408 ;; &vtable[_]
     local.get $out
-    call $keep_meter
+    return_call $keep_meter
   )
   (func $measure (param $m.0 i32) (param $m.1 i32) (result i64)
     ;; 22 |     m.read() + 1

@@ -20,7 +20,7 @@
     call $variable
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $once (param $seed i32) (result i32)
     ;; 12 |         total = total * 10 + index
@@ -88,7 +88,7 @@
     call $variable
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $once (param $seed i32) (result i32)
     ;; 12 |         total = total * 10 + index

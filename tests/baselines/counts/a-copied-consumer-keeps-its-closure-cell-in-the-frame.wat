@@ -412,7 +412,7 @@
     local.get $t4
     local.get $provider0
     local.get $provider0.vtable
-    call $kept
+    return_call $kept
   )
   (func $kept (param $rounds i64) (param $provider0 i32) (param $provider0.vtable i32) (local $offset i32) (local $t4 i32) (local $t3 i32) (local $t2 i32) (local $size i32) (local $destination i32) (local $t0 i32) (local $t1 i64) (local $total i64) (local $value i64)
     ;; 60 |     let seen: usize = 0

@@ -6,6 +6,7 @@
 //! one look at a file.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use hd_base::{Hash128, StableHasher};
 
@@ -36,19 +37,23 @@ pub(crate) fn opened() -> Result<hd_run::artifact::Native, String> {
     hd_run::artifact::Native::open(&image()?)
 }
 
+/// How many folders this process has built in. Where the cache takes no file, several
+/// threads may each make the image, at one time of a clock that counts microseconds.
+static NUMBER: AtomicU64 = AtomicU64::new(0);
+
 /// Where the image is.
 pub(crate) fn image() -> Result<PathBuf, String> {
     let name = format!("served-{:032x}.native", key()?.0);
-    if let Some(found) = crate::selfhost::found(&name) {
-        return Ok(found);
-    }
-    let since = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos());
-    let dir = std::env::temp_dir().join(format!("hd-served-{}-{since}", std::process::id()));
-    let built = build(&dir);
-    // What is left takes a little room until the system clears it.
-    let _ = std::fs::remove_dir_all(&dir);
-    crate::selfhost::keep_image(&name, &built?);
-    crate::selfhost::found(&name).ok_or_else(|| "its image cannot be kept".to_owned())
+    let made = crate::selfhost::found_or_made(&name, || {
+        let since = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos());
+        let (process, number) = (std::process::id(), NUMBER.fetch_add(1, Ordering::Relaxed));
+        let dir = std::env::temp_dir().join(format!("hd-served-{process}-{since}-{number}"));
+        let built = build(&dir);
+        // What is left takes a little room until the system clears it.
+        let _ = std::fs::remove_dir_all(&dir);
+        built
+    })?;
+    made.ok_or_else(|| "its image cannot be kept".to_owned())
 }
 
 /// Compiles the program in the new folder `dir`, as `hd build` does.
@@ -61,6 +66,7 @@ fn build(dir: &Path) -> Result<Vec<u8>, String> {
     std::fs::create_dir(dir.join("src")).map_err(why)?;
     std::fs::write(dir.join("hd.toml"), MANIFEST).map_err(why)?;
     std::fs::write(dir.join("src/main.hd"), PROGRAM).map_err(why)?;
+    // cost: one process, and only for the first run that needs the image.
     let mut command = std::process::Command::new(std::env::current_exe().map_err(why)?);
     command
         .args([

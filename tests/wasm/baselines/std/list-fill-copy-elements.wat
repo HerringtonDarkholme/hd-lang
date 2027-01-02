@@ -18,12 +18,12 @@
     local.get $t0
     i32.const 0
     local.get $t1
-    call $"repeat_from[i32]"
+    return_call $"repeat_from[i32]"
   )
   (func $fill (param $items i32) (param $value i32)
     ;; 7 |     items.fill(value)
     local.get $items
     local.get $value
-    call $"impl[T < Clone] List[T] #2.fill[i32]"
+    return_call $"impl[T < Clone] List[T] #2.fill[i32]"
   )
 )

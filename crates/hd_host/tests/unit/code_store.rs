@@ -65,6 +65,9 @@ mod store {
             let copy = file.try_clone().unwrap();
             let probe = LockFile::from(std::fs::File::open(&path).unwrap());
             assert!(probe.try_lock().is_err(), "the lock is held");
+            // A lock file says who has it, to whoever finds it locked.
+            std::io::Write::write_all(&mut &*file, b"12").unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), b"12");
             drop(file);
             assert!(probe.try_lock().is_ok(), "the copy keeps no lock");
             drop((probe, copy));

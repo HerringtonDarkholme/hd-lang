@@ -157,7 +157,7 @@ enum {
 	M = 19,
 };
 
-static THREAD ushort lexh[1 << (32-M)];
+static THREAD ushort *lexh;
 static THREAD char *inptr; /* the next character, a 0 ends the input */
 static THREAD char *inpath;
 static THREAD int thead;
@@ -177,7 +177,7 @@ static THREAD int tmphcap;
 static THREAD Phi **plink;
 static THREAD Blk *curb;
 static THREAD Blk **blink;
-static THREAD Blk *blkh[BMask+1];
+static THREAD Blk **blkh;
 static THREAD int nblk;
 static THREAD int rcls;
 static THREAD uint ntyp;
@@ -204,12 +204,12 @@ kw(int t)
 static void
 lexinit()
 {
-	static THREAD int done;
 	int i;
 	long h;
 
-	if (done)
+	if (lexh)
 		return;
+	lexh = emalloc((1 << (32-M)) * sizeof lexh[0]);
 	assert(Ntok <= USHRT_MAX);
 	for (i=0; i<Ntok; ++i)
 		if (kw(i)) {
@@ -217,7 +217,6 @@ lexinit()
 			assert(lexh[h] == Txxx);
 			lexh[h] = i;
 		}
-	done = 1;
 }
 
 static int64_t
@@ -1413,7 +1412,10 @@ parse(char *il, char *path, void dbgfile(char *), void data(Dat *), void func(Fn
 	if (!tokval.str)
 		tokval.str = vnew(128, 1, PHeap);
 	/* an error may have left these */
-	memset(blkh, 0, sizeof blkh);
+	if (blkh)
+		memset(blkh, 0, (BMask+1) * sizeof blkh[0]);
+	else
+		blkh = emalloc((BMask+1) * sizeof blkh[0]);
 	if (tmph)
 		memset(tmph, 0, tmphcap * sizeof tmph[0]);
 	for (;;) {
@@ -1457,6 +1459,10 @@ parsefree()
 	free(tmph);
 	tmph = 0;
 	tmphcap = 0;
+	free(blkh);
+	blkh = 0;
+	free(lexh);
+	lexh = 0;
 }
 
 static void

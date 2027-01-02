@@ -165,6 +165,8 @@ each("a drop asks std for no block", ALL, (kind) => {
 test("a pending block's header names any block below 2^48 (wasm64)", () => {
   const ends = [
     0x10n,
+    0x3_ffff_fff8n,
+    0x4_0000_0008n,
     0xffff_fff0n,
     0x7_ffff_fff0n,
     0x8_0000_0020n,
@@ -197,11 +199,11 @@ test("a pending block's header names any block below 2^48 (wasm64)", () => {
     const word = world.view.getUint32(Number(head) + 4, true);
     assert.equal(word & 0xffff, 1);
     assert.equal(word >>> 30, 1);
-    // Bits 4 to 34, and the higher ones only of a block in another 32 GiB.
+    // Bits 3 to 33, and the higher ones only of a block in another 16 GiB.
     const low = world.view.getUint32(Number(head), true);
-    assert.equal(low & 1, next >> 35n === 0n ? 1 : 0);
-    const high = low & 1 ? 0n : BigInt((word >>> 16) & 0x1fff);
-    assert.equal((high << 35n) | (BigInt(low >>> 1) << 4n), next);
+    assert.equal(low & 1, next >> 34n === 0n ? 1 : 0);
+    const high = low & 1 ? 0n : BigInt((word >>> 16) & 0x3fff);
+    assert.equal((high << 34n) | (BigInt(low >>> 1) << 3n), next);
     // The drain reads the link back, and then asks for the block it names.
     world.wasm.Releasing.value = 0;
     made = at;

@@ -220,12 +220,11 @@
     ;; 26 |     println(total)
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
-    ;; 22 |     x := args().len()
     local.get $t0
     i32.const 48
     i32.add
     global.set $stack
+    return_call $"println[usize]"
   )
   (func $waste'2 (param $f i32) (param $x i32) (result i32)
     ;; 19 |     if f.find::[Missing]().is_some(): x + 1 else: x

@@ -1,9 +1,9 @@
-# mistake: a `const` declaration
+# mistake: a `const` without its type
 # log: 2026-09-29 property-test trial
-# expect: syntax-error
-# fixed: let LIMIT: i32 = 10
+# expect: missing-binding-type
+# fixed: const LIMIT: i32 = 10
 
-const LIMIT: i32 = 10  # diagnostic: syntax-error
+const LIMIT = 10  # diagnostic: missing-binding-type
 
 fn limit() -> i32:
     LIMIT

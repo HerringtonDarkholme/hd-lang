@@ -9,7 +9,7 @@
 //! and one of the reply each way.
 
 use std::sync::atomic::{AtomicBool, AtomicU32};
-use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::Duration;
 
 use hd_engine::{Caller, Val};
@@ -53,6 +53,35 @@ pub(crate) struct Spawn {
     /// A test program's host kind, whose imports its threads link too.
     #[cfg(feature = "compiler")]
     pub(crate) test: Option<crate::test_engine::TestHostKind>,
+    pub(crate) linked: Linked,
+}
+
+/// The imports of a program's threads on the system's memory: those of its main instance,
+/// or what the first thread found, if that one has a package's providers or a recorder. A
+/// thread of the compiler lives for less than the search takes.
+/// Those of a program in Wasm memory have its heap too, which a store owns.
+pub(crate) type Linked = Arc<OnceLock<Result<hd_engine::InstancePre<Host>, String>>>;
+
+/// What the threads of a program import, but for its heap. Cost: a step for each import.
+fn imports_of(spawn: &Spawn) -> Result<hd_engine::Linker<Host>, String> {
+    let module = &spawn.module;
+    let mut linker = hd_engine::Linker::new(&spawn.engine);
+    #[cfg(feature = "compiler")]
+    if let Some(kind) = spawn.test {
+        crate::host::define_test(&mut linker, module, kind)?;
+        return Ok(linker);
+    }
+    // The package's provider imports link as the main instance's do, with no
+    // provider behind them.
+    let mut defined = hd_base::HashSet::default();
+    crate::host::package::define_absent(
+        &mut linker,
+        module,
+        spawn.package.as_deref(),
+        &mut defined,
+    )?;
+    crate::host::define(&mut linker, module, spawn.profile, &mut defined)?;
+    Ok(linker)
 }
 
 /// One instance's workers: in a parent, the running worker's channel; in
@@ -207,14 +236,12 @@ pub(crate) fn start_thread(
 ) -> bool {
     let (tx, rx) = mpsc::channel();
     let child_spawn = spawn.clone();
-    let (engine, module, package) = (
+    let own = spawn.clone();
+    let (engine, module, network) = (
         Arc::clone(&spawn.engine),
         Arc::clone(&spawn.module),
-        spawn.package.clone(),
+        spawn.network,
     );
-    #[cfg(feature = "compiler")]
-    let test = spawn.test;
-    let (profile, network) = (spawn.profile, spawn.network);
     let epochs = spawn.config.epochs;
     let started = std::thread::Builder::new()
         .name("hd-thread".into())
@@ -235,28 +262,7 @@ pub(crate) fn start_thread(
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
-                    let mut linker = hd_engine::Linker::new(&engine);
-                    #[cfg(feature = "compiler")]
-                    let is_test = if let Some(kind) = test {
-                        crate::host::define_test(&mut linker, &module, kind)?;
-                        true
-                    } else {
-                        false
-                    };
-                    #[cfg(not(feature = "compiler"))]
-                    let is_test = false;
-                    if !is_test {
-                        // The package's provider imports link as the main
-                        // instance's do, with no provider behind them.
-                        let mut defined = hd_base::HashSet::default();
-                        crate::host::package::define_absent(
-                            &mut linker,
-                            &module,
-                            package.as_deref(),
-                            &mut defined,
-                        )?;
-                        crate::host::define(&mut linker, &module, profile, &mut defined)?;
-                    }
+                    let mut linker = imports_of(&own)?;
                     crate::engine::link_heap(&mut linker, &mut store, &module)?;
                     let instance = linker
                         .instantiate(&mut store, &module)
@@ -377,14 +383,8 @@ pub(crate) fn start_native_thread(
     let (tx, rx) = mpsc::channel();
     let counted = spawn.engine.counts().then(Counted::new);
     let child_spawn = spawn.clone();
-    let (engine, module, package) = (
-        Arc::clone(&spawn.engine),
-        Arc::clone(&spawn.module),
-        spawn.package.clone(),
-    );
-    #[cfg(feature = "compiler")]
-    let test = spawn.test;
-    let (profile, network) = (spawn.profile, spawn.network);
+    let own = spawn.clone();
+    let (engine, network) = (Arc::clone(&spawn.engine), spawn.network);
     let epochs = spawn.config.epochs;
     let started = std::thread::Builder::new()
         .name("hd-thread".into())
@@ -410,30 +410,17 @@ pub(crate) fn start_native_thread(
                     if let Some(statics) = statics {
                         store.set_shared_statics(statics);
                     }
-                    let mut linker = hd_engine::Linker::new(&engine);
-                    #[cfg(feature = "compiler")]
-                    let is_test = if let Some(kind) = test {
-                        crate::host::define_test(&mut linker, &module, kind)?;
-                        true
-                    } else {
-                        false
-                    };
-                    #[cfg(not(feature = "compiler"))]
-                    let is_test = false;
-                    if !is_test {
-                        let mut defined = hd_base::HashSet::default();
-                        crate::host::package::define_absent(
-                            &mut linker,
-                            &module,
-                            package.as_deref(),
-                            &mut defined,
-                        )?;
-                        crate::host::define(&mut linker, &module, profile, &mut defined)?;
-                    }
                     // No `SharedMemory`, no `link_heap`: `module` uses
                     // `Instance::make_native` with a fresh compact `VmCtx`.
-                    let instance = linker
-                        .instantiate(&mut store, &module)
+                    let shared = own.linked.get_or_init(|| {
+                        imports_of(&own)?
+                            .instantiate_pre(&own.module)
+                            .map_err(|e| format!("{e:#}"))
+                    });
+                    let instance = shared
+                        .as_ref()
+                        .map_err(String::clone)?
+                        .instantiate(&mut store)
                         .map_err(|e| format!("{e:#}"))?;
                     if instance.vmctx_ptr(&store).is_none() {
                         return Err(

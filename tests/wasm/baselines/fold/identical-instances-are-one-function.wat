@@ -58,7 +58,7 @@
     call $"count[i32]"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[u32]"
+    return_call $"println[u32]"
   )
   (func $"pick[u32]" (param $a i32) (param $b i32) (param $c i32) (result i32)
     ;; 11 |     if c: a else: b

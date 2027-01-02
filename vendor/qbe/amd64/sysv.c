@@ -719,7 +719,7 @@ amd64_sysv_abi(Fn *fn)
 		if (!ispar(i->op))
 			break;
 	fa = selpar(fn, b->ins, i);
-	fn->inargs = hasalloc(fn) ? -1 : (fa >> 12) - 16;
+	fn->inargs = fn->vararg ? -1 : (fa >> 12) - 16;
 	n0 = &insb[NIns] - curi;
 	ioff = i - b->ins;
 	n1 = b->nins - ioff;

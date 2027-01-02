@@ -342,6 +342,7 @@ impl Client {
             let theirs = Arc::clone(&shared);
             let thread = std::thread::Builder::new()
                 .name("hd-serve".into())
+                // cost: one thread for a run that serves calls.
                 .spawn(move || {
                     let why = serve(offer, &lost, &setup, &theirs).err();
                     theirs.end(why);

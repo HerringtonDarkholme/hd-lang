@@ -1,8 +1,6 @@
-/* TLS over a connected socket, by the system's own library: what std calls as
- * `@extern("c")` (lib/std/rt/sys.hd). One file here implements it for each system:
- * OpenSSL on Linux, Schannel on Windows, and rustls.rs on macOS, whose own library
- * for this, Secure Transport, has no TLS 1.3. Everything
- * above it (sockets, waiting, HTTP) is hd.
+/* TLS over a connected socket: what std calls as `@extern("c")` (lib/std/rt/tls.hd).
+ * rustls.rs implements it on Linux and macOS, and windows.c on Windows, by the
+ * system's Schannel. Everything above it (sockets, waiting, HTTP) is hd.
  *
  * - The socket stays the caller's: it is non-blocking, no function here waits for
  *   it or closes it, and it outlives the `hd_tls`.
@@ -13,9 +11,8 @@
  * - A failure is final: each later call gives it again.
  * - A peer's certificate is always checked, and no argument turns that off.
  *
- * The library is opened at the first connection, so a program that makes none pays
- * nothing for it. Prior art: .NET's `opensslshim.c`, which opens the system's
- * OpenSSL the same way, and curl's `vtls`, one file a library behind few calls. */
+ * Schannel is opened at the first connection, so a program that makes none pays
+ * nothing for it. Prior art: curl's `vtls`, one file a library behind few calls. */
 #ifndef HD_TLS_H
 #define HD_TLS_H
 
@@ -24,7 +21,7 @@
 
 typedef struct hd_tls hd_tls;
 
-/* What a read or write gives below 0. lib/std/rt/sys.hd has the same numbers. */
+/* What a read or write gives below 0. lib/std/rt/tls.hd has the same numbers. */
 enum {
 	HD_TLS_WANT_READ = -1,   /* ask again when the socket has bytes */
 	HD_TLS_WANT_WRITE = -2,  /* ask again when the socket takes bytes */
@@ -45,7 +42,7 @@ enum {
 
 /* A client's connection to `host`, a name or an address, over `socket`. `alpn` is the
  * protocols to offer, best first, each after a byte with its length (RFC 7301), or
- * empty. `ca` is PEM certificates that are trusted beside the system's, or empty.
+ * empty. `ca` is PEM certificates that are trusted beside the library's own, or empty.
  * `cert` and `key` are what `hd_tls_accept` takes, for a server that asks who the client
  * is, or both empty: to one that asks, it then says that it has none.
  *

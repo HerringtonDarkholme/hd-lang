@@ -346,7 +346,7 @@ trees retry removal with the writable-tree walk when cached entries
 are read-only. Local Git setup is shared with the diagnostic dependency check.
 
 `build-web-compiler` builds the playground's compiler with the launcher's `hd` and
-writes it, std's bundle and the property engine to `website/playground/assets/`
+writes it, std's bundle and the property engine to the playground's `assets` folder
 ([design](../website/playground/DESIGN.md)). It needs current stages
 (`scripts/build-stages.sh`), whose `std.files` has the bundle. `host/web-build.ts`
 runs the compiler in Node for the property engine.

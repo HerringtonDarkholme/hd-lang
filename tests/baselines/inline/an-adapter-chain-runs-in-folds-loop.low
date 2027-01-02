@@ -142,7 +142,7 @@ b2:
   call println[i32](%9, $provider0, $provider0.vtable)
   # 33 |     println(kept_through_evens(6, 1))
   %11 = call kept_through_evens(6, 1)
-  call println[i32](%11, $provider0, $provider0.vtable)
+  call println[i32](%11, $provider0, $provider0.vtable) !tail
   # 31 |     items := [1, 2, 3, 4, 5, 6]
   return
 function kept(i32 $items, i32 $r) -> i32

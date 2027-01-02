@@ -19,7 +19,7 @@
     i32.const 0
     local.get $f
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32 i32)
+    return_call_indirect $table0 (param i32 i32 i32 i32)
   )
   (func $dynamic#1 (param $env i32) (param $suffix.0 i32) (param $suffix.1 i32) (param $ctx i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 24 |     let mut append = fn(suffix: string) -> void: current += suffix
@@ -357,7 +357,7 @@
     i32.const 0
     local.get $f
     i32.load $heap
-    call_indirect $table0 (param i32 i32)
+    return_call_indirect $table0 (param i32 i32)
   )
   (func $captured#1 (param $env i32) (param $ctx i32) (local $t0 i32) (local $suffix.0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 18 |     let mut append = fn() -> void: current += suffix

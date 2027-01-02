@@ -33,7 +33,7 @@ After (native on 64-bit OS pointers):
 ### 1. Target Model
 - `Target::Native` (default on the `native` engine): 64-bit `usize`, direct OS pointers, no linear memory.
 - `Target::Wasm32` / `Target::Wasm64`: explicit Wasm linear-memory targets (`--target wasm32|wasm64`, `[build] target`).
-- Toolchain cache keys (`crates/hd_driver/src/toolchains.rs`) include the target name (`"native"`, `"wasm32"`, `"wasm64"`), so native and Wasm cache entries never collide.
+- Toolchain cache keys (`selfhost/src/driver/request.hd`) include the target name (`"native"`, `"wasm32"`, `"wasm64"`), so native and Wasm cache entries never collide.
 
 ### 2. Aligned-Segment OS Allocator & Lock-Free Radix Directory (`lib/std/rt/`)
 - Four minimal OS primitives in `std.rt.sys` (Linux, macOS, Windows), which calls the system's C functions. The engine only holds a list of what a program has mapped: `std` says each change to it by one call (`hd_segment`), and the end of the program or the session gives back what is left.

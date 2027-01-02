@@ -11,11 +11,16 @@
 ## result and work out numbers that cannot stop the program. Then come only
 ## blocks that hand the result on, through variables, up to a return.
 ##
-## The function starts again with the bytes of its frame in use, so one that has
-## such bytes keeps its calls: an argument may be in them.
+## The bytes of the function's frame go before the jump, so a call that may get an
+## address among them keeps its place, and the function its frame. TIR knows that
+## for the program's locals (`Body.tail_calls`), and here it is known for the
+## slots that lowering took for values of its own. This is LLVM's
+## `AllocaDerivedValueTracker`, which follows an address through arithmetic and
+## gives up where one is stored; TIR has already judged what a call may keep.
 ##
 ## Cost: a pass over the instructions for the blocks that hand on, one over what
-## follows each marked call in its block, and one to write a changed function.
+## follows each marked call in its block, one over the uses of the addresses of
+## the frame, and one to write a changed function.
 use pkg.low.func.{Func, NO_VALUE, OWN, Op, TAIL}
 use std.collections.Map
 use std.testing.{assert, assert_equal}
@@ -36,13 +41,15 @@ pub fn run(f: &mut Func) -> void:
         for i in usize(f.blocks[b])..f.block_end(b):
             if f.known[i] & TAIL != 0:
                 calls.push((i, b))
+    lent(f, &calls.map(fn(c: &(usize, usize)) -> usize: c._0))
     out := returned(f)
-    can_loop := !f.has_slot()
     let mut loops: Map[u32, Way] = Map::new()
     let sums = false
     for (i, b) in &calls:
+        if f.known[i] & TAIL == 0:
+            continue
         match way_out(f, &out, i, b):
-            .Some(w) if can_loop && f.known[i] & OWN != 0 =>
+            .Some(w) if f.known[i] & OWN != 0 =>
                 sums = sums || !w.added.is_empty()
                 loops[u32(i)] = w
             .Some(w) if w.added.is_empty() => pass
@@ -56,6 +63,104 @@ pub fn run(f: &mut Func) -> void:
     *f = looped(f, &loops, sums)
     # A result that only the calls gave is read where nothing comes now.
     f.clear_unset()
+
+## Takes the mark from the marked calls of `f`, a function of the runtime, that an
+## address of its own bytes may reach.
+pub fn keep(f: &mut Func) -> void:
+    calls := [for i in 0..f.op.len() if f.known[i] & TAIL != 0 => i]
+    if !calls.is_empty():
+        lent(f, &calls)
+
+# Takes the mark from those of `calls` that an address of the function's own bytes
+# may reach.
+fn lent(f: &mut Func, calls: &List[usize]) -> void:
+    if !f.has_slot():
+        return
+    match in_frame(f):
+        .Some(own) =>
+            for i in calls:
+                let (from, to) = f.operands(*i)
+                if f.args.slice(from, to).any(fn(v): own[usize(*v)]):
+                    f.known[*i] = f.known[*i] & ~TAIL
+        .None =>
+            for i in calls:
+                f.known[*i] = f.known[*i] & ~TAIL
+
+# Whether each value may be an address of the function's own bytes, or nothing if
+# one is stored, as what is read from memory may be one then.
+#
+# Cost: O(instructions + operands): each value and variable is followed once.
+fn in_frame(f: &Func) -> List[bool]?:
+    n := f.op.len()
+    # The uses of each value, and after them those of each variable: the last, and
+    # the one before each. A use of a variable is the instruction that reads it.
+    let mut last: List[u32] = List::filled(n + f.vars.len(), NO_VALUE)
+    let mut before: List[u32] = List::with_capacity(f.args.len())
+    let mut user: List[u32] = List::with_capacity(f.args.len())
+    let mut work: List[usize] = []
+    let mut own: List[bool] = List::filled(n + f.vars.len(), false)
+    for i in 0..n:
+        let (from, to) = f.operands(i)
+        for k in from..to:
+            v := usize(f.args[k])
+            before.push(last[v])
+            user.push(u32(i))
+            last[v] = u32(user.len() - 1)
+        if f.op[i] == .Get:
+            x := n + usize(f.imm[i])
+            before.push(last[x])
+            user.push(u32(i))
+            last[x] = u32(user.len() - 1)
+        if f.op[i] == .Slot:
+            own[i] = true
+            work.push(i)
+    while true:
+        let .Some(v) = work.pop() else:
+            break
+        let at = last[v]
+        while at != NO_VALUE:
+            i := usize(user[usize(at)])
+            at = before[usize(at)]
+            to := match f.op[i]:
+                .Call => continue
+                .CallValue => continue
+                .Return => continue
+                .Copy => continue
+                .Move => continue
+                .Set => n + usize(f.imm[i])
+                .SetNamed => return .None
+                _ if through(f.op[i]) =>
+                    let (first, end) = f.operands(i)
+                    if f.args.slice(first + 1, end).any(fn(a): usize(*a) == v):
+                        return .None
+                    continue
+                _ => i
+            if !own[to]:
+                own[to] = true
+                work.push(to)
+    .Some(own)
+
+# Whether `op` reads or writes at its first operand, and no other is an address.
+fn through(op: Op) -> bool:
+    match op:
+        .LoadS => true
+        .LoadU => true
+        .LoadBit => true
+        .Store => true
+        .Fill => true
+        .Data => true
+        .AtomicLoad => true
+        .AtomicStore => true
+        .AtomicAdd => true
+        .AtomicSub => true
+        .AtomicAnd => true
+        .AtomicOr => true
+        .AtomicXor => true
+        .AtomicSwap => true
+        .AtomicCompare => true
+        .AtomicWait => true
+        .AtomicWake => true
+        _ => false
 
 # For each block, the variables whose values the function returns when control
 # comes there, where it does nothing else.
@@ -354,6 +459,57 @@ tests:
         for way in ways:
             assert_equal(ran(recursive(TAIL | OWN, way)), ([OWN], 1))
 
-    it("a function with bytes of its frame keeps its calls"):
-        f := recursive(TAIL | OWN, fn(f, v): v, frame=true)
-        assert_equal(ran(f), ([TAIL | OWN], 1))
+    it("a function with bytes of its frame makes its jumps too"):
+        assert_equal(ran(recursive(TAIL | OWN, fn(f, v): v, frame=true)), ([], 2))
+        assert_equal(ran(recursive(TAIL, fn(f, v): v, frame=true)), ([TAIL], 1))
+
+    # A function that calls another with what `given` makes of the address of its own
+    # bytes: whether the call keeps its mark.
+    fn jumps(given: fn(&mut Func, u32) -> u32) -> bool:
+        let mut f = Func { params: [.I64], results: [.I64] }
+        _ := f.var_(.I64)
+        _ := f.block()
+        _ := f.add(.Param, .Some(.I64), &[])
+        at := f.add(.Slot, .Some(.Ptr), &[], imm=8, size=8)
+        v := given(&mut f, at)
+        call := f.add(.Call, .Some(.I64), &[v])
+        f.known[usize(call)] = TAIL
+        _ := f.add(.Return, .None, &[call])
+        assert_equal(f.verify(), .None)
+        let mut kept = f.clone()
+        keep(&mut kept)
+        run(&mut f)
+        keeps := kept.known.contains(&TAIL)
+        assert_equal(f.known.contains(&TAIL), keeps)
+        keeps
+
+    it("a call that gets an address of the frame stays a call"):
+        assert(!jumps(fn(f, at): f.add(.RefOf, .Some(.I64), &[at])))
+        assert(
+            !jumps(fn(f, at):
+                by := f.number(.I64, 4)
+                inside := f.add(.Offset, .Some(.Ptr), &[at, by])
+                of := f.add(.RefOf, .Some(.I64), &[inside])
+                _ := f.add(.Set, .None, &[of], imm=0)
+                f.add(.Get, .Some(.I64), &[], imm=0)
+            ),
+            "through a variable",
+        )
+        assert(
+            !jumps(fn(f, at):
+                of := f.add(.RefOf, .Some(.I64), &[at])
+                _ := f.add(.Store, .None, &[at, of], size=8)
+                f.add(.LoadU, .Some(.I64), &[at], size=8)
+            ),
+            "through memory",
+        )
+
+    it("a call that gets what was in the frame is a jump"):
+        assert(jumps(fn(f, at): f.add(.LoadU, .Some(.I64), &[at], size=8)))
+        assert(
+            jumps(fn(f, at):
+                of := f.add(.RefOf, .Some(.I64), &[at])
+                f.add(.Call, .Some(.I64), &[of])
+            ),
+            "what another call made of it",
+        )

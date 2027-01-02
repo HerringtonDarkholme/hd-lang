@@ -24,6 +24,7 @@ let ROOM_ALIGN: u32 = 16
 
 ## A thing to place: its key, which says what it is and not where it was asked
 ## for, its size, and its alignment, a power of two.
+@derive(Clone)
 pub struct Thing:
     pub key: u64
     pub size: u32
@@ -63,6 +64,25 @@ pub fn spread(things: &List[Thing]) -> Places:
         from = to
     Places { at, order, end: u32(end) }
 
+## Places `things` as [`spread`] does, but those that `writes` names apart: after
+## the others and a byte more, as an address may be one past a thing. Gives the offset
+## of that too, or 0 where there are none. Offset 0 is at the address `from`.
+pub fn spread_apart(things: &List[Thing], writes: &List[bool], from: u32) -> (Places, u32):
+    if !writes.contains(&true):
+        return (spread(things), 0)
+    apart := [for k in 0..things.len() if writes[k] => k]
+    first := [for k in 0..things.len() if !writes[k] => k]
+    let mut out = Places { at: List::filled(things.len(), 0), order: [], end: 0 }
+    let mut base: u32 = 0
+    for (ids, gap) in [(first, 0u32), (apart, 1)]:
+        base = u32(up(u64(from + out.end + gap), ROOM_ALIGN)) - from
+        places := spread(&[for k in &ids => things[*k].clone()])
+        for k in &places.order:
+            out.at[ids[*k]] = base + places.at[*k]
+            out.order.push(u32(ids[*k]))
+        out.end = base + places.end
+    (out, base)
+
 # Things of one class differ up to eightfold in size.
 fn class(size: u32) -> u32:
     (32 - size.leading_zeros()) / 3
@@ -89,6 +109,24 @@ tests:
 
     fn things(n: u32) -> List[Thing]:
         [for k in 0..n => thing(k, 1 + k * 7 % 90, 1 << k % 4)]
+
+    it("what a program writes starts on a part of its own, and nothing else moves"):
+        all := things(40)
+        writes := [for k in 0..40 => k % 5 == 0]
+        let (places, apart) = spread_apart(&all, &writes, 16)
+        let (read, _) = spread_apart(
+            &[for (k, t) in all.iter().enumerate() if !writes[k] => t.clone()],
+            &List::filled(32, false),
+            16,
+        )
+        assert_equal((16 + apart) % ROOM_ALIGN, 0)
+        assert(apart > read.end)
+        assert_equal([for (k, at) in places.at.iter().enumerate() if !writes[k] => *at], read.at)
+        assert(
+            [for (k, at) in places.at.iter().enumerate() if writes[k] => *at >= apart].all(
+                fn(x): *x
+            )
+        )
 
     it("things stand apart, aligned, and in the order of their keys"):
         all := things(500)
