@@ -34,7 +34,7 @@
 # by name. The default profile binds a host `ConsoleInput` to standard input, and
 # `println` calls the provider's `write_sync`, so a `MemoryConsole` records it too.
 use std.rt.{copy, new_string, string_bytes}
-use std.rt.{AsSpan, Drop, Kept, Ptr, host_scope, keep_alive, kept, let_go}
+use std.rt.{AsSpan, Kept, host_scope, keep_alive, kept}
 use std.rt.file
 use std.text.StringBuilder
 
@@ -796,35 +796,29 @@ fn os_takes(number: i32, how: u8) -> void:
         os_error = how
 
 struct OsConsole[W]:
-    wire: Ptr[Kept[W]]
-
-impl[W] !Copy for OsConsole[W]
-
-impl[W] Drop for OsConsole[W]:
-    fn drop(&mut self) -> void:
-        let_go(self.wire)
+    wire: Kept[W]
 
 impl[W < Console] Console for OsConsole[W]:
     fn stdout(&mut self) -> *mut dyn Write:
-        box(OsWriter { wire: self.wire.as_mut().value.stdout(), number: 1 })
+        box(OsWriter { wire: self.wire.as_mut().stdout(), number: 1 })
 
     fn stderr(&mut self) -> *mut dyn Write:
-        box(OsWriter { wire: self.wire.as_mut().value.stderr(), number: 2 })
+        box(OsWriter { wire: self.wire.as_mut().stderr(), number: 2 })
 
     fn is_terminal(&self, stream: ConsoleStream) -> bool:
-        self.wire.as_mut().value.is_terminal(stream)
+        self.wire.as_mut().is_terminal(stream)
 
     fn terminal_size(&self, stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError]:
-        self.wire.as_mut().value.terminal_size(stream)
+        self.wire.as_mut().terminal_size(stream)
 
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         match os_rest(1, text)?:
-            .Some(rest) => self.wire.as_mut().value.write_sync(rest)
+            .Some(rest) => self.wire.as_mut().write_sync(rest)
             .None => .Ok(())
 
     fn write_error_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         match os_rest(2, text)?:
-            .Some(rest) => self.wire.as_mut().value.write_error_sync(rest)
+            .Some(rest) => self.wire.as_mut().write_error_sync(rest)
             .None => .Ok(())
 
 # What the stream `number` did not take of `text`, if it did not take all.
