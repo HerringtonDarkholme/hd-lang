@@ -343,7 +343,8 @@ bash scripts/build-stages.sh
   machine, and the same bytes as the program makes of itself on any number of threads.
 - After an edit of the compiler or of std, the `hd` that cargo built before it
   (`target/release/hd`, or else `target/debug/hd`) builds the bootstrap program instead,
-  on all threads: 54 seconds on four cores, and the same bytes. The script keeps what
+  on all threads: 54 seconds on four cores, or 100 the first time after cargo built that
+  `hd`, and the same bytes. The script keeps what
   that `hd` runs in `target/stages/given/` (72 MB at most, shared with `target/stages/`
   until the next build). `HD_STAGES_HD=PATH` names another `hd`. CI, a checkout without
   one, and `HD_STAGES_HD= bash scripts/build-stages.sh`, where the variable is empty,

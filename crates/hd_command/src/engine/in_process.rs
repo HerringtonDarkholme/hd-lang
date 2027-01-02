@@ -244,10 +244,14 @@ impl Packs {
     pub(crate) fn new() -> Result<Packs, String> {
         let since = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_nanos());
         let dir = std::env::temp_dir().join(format!("hd-packs-{}-{since}", std::process::id()));
-        let mut make = std::fs::DirBuilder::new();
+        let make = std::fs::DirBuilder::new();
         // They are code, so no other user may have made the folder or write to it.
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+        let make = {
+            let mut make = make;
+            std::os::unix::fs::DirBuilderExt::mode(&mut make, 0o700);
+            make
+        };
         make.create(&dir)
             .map_err(|e| format!("{}: {e}", dir.display()))?;
         Ok(Packs { dir, count: 0 })

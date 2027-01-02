@@ -33,7 +33,7 @@
 # again, 0.2 s. An edit of a file of hd_native, or of std, compiles all of it again:
 # 180 s and 6.1 GB with stage0, on one thread, until stage0 is a release whose checker
 # and std take the compiler's threads (src/unified/alone.hd), and 54 s on four
-# cores with the checkout's own hd.
+# cores with the checkout's own hd, or 100 s the first time after cargo built that.
 #
 # The checkout's own hd, target/release/hd or else target/debug/hd, builds
 # bootstrap.hd in place of stage0, with the threads, as an edit of Go's compiler is
@@ -273,7 +273,7 @@ at_once=$((cores < 4 ? cores : 4))
 # An hd that cargo built runs the modules of target/stages/, which this run
 # replaces, and the std of the checkout. One of a release has its own.
 if [[ -n "$given" && ! -d "${given%/*}/lib/stages" ]] &&
-  [[ ! -d "$out/given/std" || "$given" -nt "$out/given/hd-stages.manifest" ]]; then
+  [[ "$given" -nt "$out/given/hd-stages.manifest" || "$(cat "$out/given/of" 2>/dev/null)" != "$given" ]]; then
   if [[ -n "$(find "$root/lib/std" -newer "$given" -print -quit)" ]]; then
     echo "build-stages.sh: lib/std is newer than $given, so stage0 builds hd_native" >&2
     given=
@@ -294,6 +294,7 @@ if [[ -n "$given" && ! -d "${given%/*}/lib/stages" ]] &&
       print substr($own, 0, 24), pack("V/a*", shift), substr($own, 28);' -- "${version#hd }" \
       < "$out/std.files" > "$out/given/std/hd-std.manifest"
     cp "$out/hd-stages.manifest" "$out/given/"
+    printf '%s' "$given" > "$out/given/of"
   fi
 fi
 export root out hd given cores HD_CACHE="$out/cache" HD_JOBS=$(((cores + 1) / 2)) HD_BOOTSTRAP=1
