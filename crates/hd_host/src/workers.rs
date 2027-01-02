@@ -10,7 +10,7 @@
 //! Cost: one thread and one instance per start.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::Duration;
 
 use hd_engine::{Caller, Val};
@@ -35,7 +35,14 @@ pub(crate) struct Spawn {
     /// A test program's host kind, whose imports its threads link too.
     #[cfg(feature = "compiler")]
     pub(crate) test: Option<crate::test_engine::TestHostKind>,
+    pub(crate) linked: Linked,
 }
+
+/// The imports of a program's threads on the system's memory: those of its main instance,
+/// or what the first thread found, if that one has a package's providers or a recorder. A
+/// thread of the compiler lives for less than the search takes.
+/// Those of a program in Wasm memory have its heap too, which a store owns.
+pub(crate) type Linked = Arc<OnceLock<Result<hd_engine::InstancePre<Host>, String>>>;
 
 /// What an instance has of those beside it.
 #[derive(Default)]
@@ -203,6 +210,28 @@ type Started = (
     Option<hd_engine::Global>,
 );
 
+/// What the threads of a program import, but for its heap. Cost: a step for each import.
+fn imports_of(spawn: &Spawn) -> Result<hd_engine::Linker<Host>, String> {
+    let module = &spawn.module;
+    let mut linker = hd_engine::Linker::new(&spawn.engine);
+    #[cfg(feature = "compiler")]
+    if let Some(kind) = spawn.test {
+        crate::host::define_test(&mut linker, module, kind)?;
+        return Ok(linker);
+    }
+    // The package's provider imports link as the main instance's do, with no
+    // provider behind them.
+    let mut defined = hd_base::HashSet::default();
+    crate::host::package::define_absent(
+        &mut linker,
+        module,
+        spawn.package.as_deref(),
+        &mut defined,
+    )?;
+    crate::host::define(&mut linker, module, &mut defined)?;
+    Ok(linker)
+}
+
 /// The instance of a program's thread that has `state`: its store, `hd.thread` and how
 /// many locks it holds.
 fn thread_instance(spawn: &Spawn, state: State) -> Result<Started, String> {
@@ -215,33 +244,23 @@ fn thread_instance(spawn: &Spawn, state: State) -> Result<Started, String> {
     if let Some(rodata) = rodata {
         store.set_shared_rodata(rodata);
     }
-    let mut linker = hd_engine::Linker::new(engine);
-    #[cfg(feature = "compiler")]
-    let is_test = if let Some(kind) = spawn.test {
-        crate::host::define_test(&mut linker, module, kind)?;
-        true
-    } else {
-        false
+    let ready = |linker: hd_engine::Linker<Host>| {
+        linker.instantiate_pre(module).map_err(|e| format!("{e:#}"))
     };
-    #[cfg(not(feature = "compiler"))]
-    let is_test = false;
-    if !is_test {
-        // The package's provider imports link as the main instance's do, with no
-        // provider behind them.
-        let mut defined = hd_base::HashSet::default();
-        crate::host::package::define_absent(
-            &mut linker,
-            module,
-            spawn.package.as_deref(),
-            &mut defined,
-        )?;
-        crate::host::define(&mut linker, module, &mut defined)?;
+    let instance = if module.is_native_mem() {
+        let shared = spawn
+            .linked
+            .get_or_init(|| imports_of(spawn).and_then(ready));
+        shared
+            .as_ref()
+            .map_err(String::clone)?
+            .instantiate(&mut store)
+    } else {
+        let mut linker = imports_of(spawn)?;
+        crate::engine::link_heap(&mut linker, &mut store, module)?;
+        ready(linker)?.instantiate(&mut store)
     }
-    // Nothing for a program on the system's memory.
-    crate::engine::link_heap(&mut linker, &mut store, module)?;
-    let instance = linker
-        .instantiate(&mut store, module)
-        .map_err(|e| format!("{e:#}"))?;
+    .map_err(|e| format!("{e:#}"))?;
     if instance.vmctx_ptr(&store).is_some() {
         store.data_mut().attach_native(instance);
     } else {
