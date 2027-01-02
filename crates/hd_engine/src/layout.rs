@@ -52,8 +52,6 @@ pub const FILL: i64 = STORE + 72;
 pub const RESULTS: i64 = STORE + 1024;
 /// The bytes for them: Wasm allows a function 1,000.
 pub const RESULTS_SIZE: i64 = 16 << 10;
-/// The end of the store's part.
-const STORE_END: i64 = RESULTS + RESULTS_SIZE;
 
 /// What code asks of the engine by the way it calls a host function: the
 /// number is `REQUEST` and the discriminant. Each argument and the result
@@ -181,9 +179,6 @@ pub fn is_given(end: i64) -> bool {
         || end >= BESIDE_CONTEXT && end < context.load(Ordering::Relaxed)
 }
 
-/// Where a store's first instance ends if its part is too large for the room
-/// above the store's.
-const LARGE_END: i64 = STORE;
 /// The first place of the modules beside a first one, which has room for 32
 /// million functions that it calls by number.
 const BESIDE_END: i64 = -(256 << 20);
@@ -214,27 +209,4 @@ pub fn beside(native_mem: bool, places: usize) -> Option<i64> {
     let end = NEXT.fetch_sub(size, Ordering::Relaxed);
     // The heap's guard must stay large enough to be one.
     (end - size > -BELOW.cast_signed() as i64 / 2).then_some(end)
-}
-
-/// Where a module's part of the heap ends, or where its part of a `VmCtx`
-/// starts if it shares another's, and 0 if it has one of its own.
-pub fn end(meta: &Meta) -> Option<i64> {
-    let places =
-        meta.globals.len() + meta.memories.len() + meta.tables.len() + meta.imported_funcs as usize;
-    if meta.is_beside() {
-        return beside(meta.native_mem, places);
-    }
-    if meta.native_mem {
-        return Some(0);
-    }
-    let size = 16 * i64::try_from(places + 2).ok()?;
-    let (end, first) = if -size >= STORE_END {
-        (0, STORE)
-    } else {
-        (LARGE_END, LARGE_END - size)
-    };
-    // The table that only typed code calls through is below both parts, from
-    // a multiple of 4096 on.
-    let typed = TYPED_ENTRY * i64::from(meta.typed.unwrap_or(0)) + 4096;
-    (first - typed > BESIDE_END).then_some(end)
 }

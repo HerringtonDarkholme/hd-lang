@@ -36,8 +36,8 @@ fn main() {
     }
     tls.compile("hd_tls");
 
-    // A published package holds QBE's sources and the stage that makes its
-    // input (`tools/src/publish_crates.hd`); a checkout has them outside of
+    // A published package holds QBE's sources and the program that makes images
+    // (`tools/src/publish_crates.hd`); a checkout has them outside of
     // this crate.
     let held = |name: &str, checkout: &str| {
         let own = manifest.join(name);
@@ -100,22 +100,22 @@ fn main() {
         }
         hash.compile("hd_sha256");
     }
-    // The stage that makes QBE's input, with that of itself.
-    let made = held("qbe.files", "../../target/stages/qbe.files");
+    // The program that makes images, as the input of QBE that it has of itself.
+    let made = held("image.files", "../../target/stages/image.files");
     assert!(
         made.is_file(),
         "{} is missing; run: bash scripts/build-stages.sh",
         made.display()
     );
-    println!("cargo::rustc-env=HD_QBE_FILES={}", made.display());
+    println!("cargo::rustc-env=HD_IMAGE_FILES={}", made.display());
     println!(
         "cargo::rustc-env=HD_ENGINE_SOURCES={:016x}",
         sources(&qbe, &made)
     );
 }
 
-/// What code depends on: the sources of QBE and of this crate, and the stage
-/// that makes QBE's input. An image has their hash, so no other engine loads
+/// What code depends on: the sources of QBE and of this crate, and the program
+/// that makes images. An image has their hash, so no other engine loads
 /// it.
 fn sources(qbe: &Path, stage: &Path) -> u64 {
     use std::hash::Hasher as _;

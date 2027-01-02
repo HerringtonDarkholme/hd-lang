@@ -17,16 +17,10 @@ use crate::repl::Desk;
 /// (`selfhost/src/command/durable_run.hd`).
 pub(super) fn run(r: &mut Reader<'_>, desk: &Desk) -> Result<Vec<u8>, String> {
     let (setup, _) = (r.blob(), r.u8());
-    let form = r.u8();
-    let module = if form == 0 {
+    let module = if r.u8() == 0 {
         kept().take(number(r))?
-    } else if form == 2 {
-        Module::native(image(r)?)
     } else {
-        let linked = flag(r);
-        let mut module = Module::wasm(r.blob().to_vec());
-        module.linked = linked;
-        module
+        Module::Native(image(r)?)
     };
     let c = libraries(r);
     let start = r.str();

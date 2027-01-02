@@ -30,7 +30,7 @@ fn image() -> Result<Native, String> {
         let mut wasm = build(&[], &wanted).module();
         hd_run::cut_section(&mut wasm, "hd.inlined");
         hd_run::cut_section(&mut wasm, "hd.names");
-        let machine = hd_host::precompile_reusing(&wasm, 2, b"serving", false, true)
+        let machine = hd_host::precompile_program(&wasm, 2, false)
             .expect("the program compiles to machine code");
         let image = hd_run::artifact::encode(machine, &wasm, Hash128(1)).expect("an image");
         let at = std::env::temp_dir().join(format!("hd-serving-{}.native", std::process::id()));

@@ -162,8 +162,6 @@ pub trait Suite:
     fn log!(&mut self, line: string) -> void
     ## The seconds since the job began.
     fn clock!(&self) -> f64
-    ## What the native engine's code cache did.
-    fn code_cache!(&self) -> string
 
 ## The text of a file that must be there.
 pub fn text!(path: string) -> Result[string, string] $ Suite:

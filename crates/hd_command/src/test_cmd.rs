@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use hd_base::wire::Reader;
 
-use crate::asked::{self, flag, whole};
+use crate::asked::build::{Module, image};
+use crate::asked::{flag, whole};
 use crate::lock;
 
 /// The package whose cases run.
@@ -23,15 +24,12 @@ pub(crate) struct Package {
 /// the unit-test program (or a chunk of it), an integration test file, or a
 /// doc test.
 pub(crate) struct Built {
-    pub(crate) wasm: Option<Vec<u8>>,
-    /// The image that the program `hd` made of it.
-    pub(crate) native: Option<hd_run::artifact::Native>,
+    /// None if none of the cases is its.
+    pub(crate) module: Option<Module>,
     /// Whether it holds integration tests or a doc test, which run with the
     /// package directory as their working directory and a closed standard
     /// input (`cli.test.env.cwd`, `cli.test.env.stdin`).
     pub(crate) here: bool,
-    /// The integration test file or doc test path; empty for unit tests.
-    pub(crate) file: String,
     /// Its frame classes (`Positions::classes`), which a property failure's
     /// origin reads (`std-testing.prop.origin`).
     pub(crate) classes: Arc<str>,
@@ -48,12 +46,14 @@ pub(crate) fn handed(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let root = PathBuf::from(r.str());
     let built = (0..r.count())
         .map(|_| {
-            let form = r.u8();
+            let module = match r.u8() {
+                0 => None,
+                1 => Some(Module::Wasm(r.blob().to_vec())),
+                _ => Some(Module::Native(image(r)?)),
+            };
             Ok(Built {
-                wasm: (form == 1).then(|| r.blob().to_vec()),
-                native: (form == 2).then(|| asked::build::image(r)).transpose()?,
+                module,
                 here: flag(r),
-                file: r.str().to_owned(),
                 classes: r.str().into(),
             })
         })

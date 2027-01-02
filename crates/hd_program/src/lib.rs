@@ -327,13 +327,6 @@ impl Programs {
             }
             files.push(path);
         }
-        // The engine's own stage, which makes QBE's input.
-        let (name, image) = hd_host::stage_image().map_err(|e| format!("{e:#}"))?;
-        let path = dir.join(name);
-        if !path.is_file() {
-            publish(&path, &image)?;
-        }
-        files.push(path);
         let manifest = format_manifest(version, &entries);
         publish(&dir.join(MANIFEST), manifest.as_bytes())?;
         Ok(files)

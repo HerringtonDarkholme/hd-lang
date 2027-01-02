@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
-#[cfg(feature = "compiler")]
-use crate::Module;
 use crate::Result;
+#[cfg(feature = "compiler")]
+use crate::compile;
 use crate::compile::Options;
 
 /// What registers the code of each module with a profiler of the system, which
@@ -21,24 +21,6 @@ pub enum Profiler {
     /// The code itself too, in `jit-PID.dump`, for `perf inject --jit`, on
     /// Linux.
     JitDump,
-}
-
-/// Machine code that outlives a process, for the compiles of one module after
-/// another: each function's, by the hash of what it was made of, and which of
-/// them the last module had. The engine runs what `get` returns, so that must
-/// be what `insert` was given. Only the thread that asked for the module calls
-/// these.
-pub trait CodeStore {
-    fn get(&mut self, key: &[u8]) -> Option<&[u8]>;
-    fn insert(&mut self, key: &[u8], code: Vec<u8>);
-    /// Learns that so many more functions were translated, to find out their
-    /// keys: the others are as the last module had them.
-    fn translated(&mut self, _functions: usize) {}
-    /// What the last module was linked of, which [`CodeStore::get`] has the
-    /// code of.
-    fn last(&self) -> Option<&[u8]>;
-    /// Puts another in its place.
-    fn set_last(&mut self, module: Vec<u8>);
 }
 
 #[derive(Clone, Debug)]
@@ -210,7 +192,11 @@ impl Engine {
     /// The image of a module, for [`Module::deserialize`].
     #[cfg(feature = "compiler")]
     pub fn precompile_module(&self, wasm: &[u8]) -> Result<Vec<u8>> {
-        Module::new(self, wasm)?.serialize()
+        let is_linked = self.0.config.options.linked && compile::has_program(wasm);
+        if !is_linked {
+            compile::check(wasm)?;
+        }
+        compile::image_of(self, wasm, is_linked)
     }
 
     /// What two engines have in common if one takes the other's images.
