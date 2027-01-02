@@ -68,8 +68,9 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
     remain imports unless separately selected; `# @helper:` takes one
     item path with spaces, as a method's
     (`std/collections.list/impl[T < Eq] List[T].contains`);
-  - `# @calls: PATH` prints only the calls of a function (and its `memory.copy`
-    and `memory.fill`) with the blocks around them in `wat`, for a case about what a function calls and under which test.
+  - `# @calls: PATH` prints only the calls of a function in `wat` (and its
+    `memory.copy` and `memory.fill`), each indirect one with its slot, and the
+    blocks around them: for a case about what a function calls and under which test.
     With no subject mark, the view shows those functions alone.
     Prefer it to `@helper`, whose whole body changes with every emitter step;
   - `# @file: other.hd` starts an additional virtual module; following
