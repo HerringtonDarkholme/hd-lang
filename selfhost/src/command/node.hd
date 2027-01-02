@@ -13,14 +13,19 @@ use pkg.host_abi.javascript.javascript
 use std.collections.Set
 use std.encoding.{Deserialize, Serialize, rename_all, skip_none}
 use std.encoding.json.{Json, decode, encode}
-use std.fs.{FsWrite, TempDir, create_dir_all, symlink, temp_dir, write_text}
+use std.fs.{FsWrite, TempDir, temp_dir, write_text}
 use std.path.Path
 
-## The directory of a run, with the host's own files. Beside them come `signals.bin`, by
+# The file that binds the package host traits of the program.
+let GLUE: string = "main.host.mjs"
+
+## The directory of a run, with the host's own files if the cache takes none. There come `signals.bin`, by
 ## which `hd` hands on the signals that it hears, and of the host's `groups.bin`, the process
 ## groups that it starts, and `end.json`, how the program ended ([`pkg.unified.node`]).
 pub struct Site:
     pub directory: TempDir
+    # Where the host's files are.
+    host: Path
     ## The program that starts a process in a group of its own: this `hd`.
     pub launcher: string?
     ## Whether `hd` hands signals on; Windows has none of them.
@@ -30,9 +35,9 @@ pub struct Site:
     ## The flags of a Node that runs programs.
     pub flags: List[string]
 
-## A directory with the host's files, which goes away with `Site.directory`.
+## A directory for a run, which goes away with `Site.directory`.
 pub fn site!() -> Result[Site, string] $ FsWrite + Launcher:
-    let (launcher, signals, oldest, flags, code, files) = asked!(
+    let (launcher, signals, oldest, flags, there, files) = asked!(
         job("node"),
         fn(r):
             (
@@ -46,19 +51,17 @@ pub fn site!() -> Result[Site, string] $ FsWrite + Launcher:
     )?
     directory := temp_dir!("hd-run-").map_err(fn(e): "$e")?
     for (name, text) in files:
-        path := directory.path.join(name)
-        if name.contains("/"):
-            # ruled out: a name below the directory has a parent.
-            create_dir_all!(path.parent().unwrap()).map_err(fn(e): "$e")?
-        write_text!(path, text).map_err(fn(e): "$e")?
-    for code in code:
-        # Without it Node compiles the host again.
-        _ := symlink!(Path(code), directory.path.join("code"))
-    .Ok(Site { directory, launcher, signals, oldest, flags })
+        write_text!(directory.path.join(name), text).map_err(fn(e): "$e")?
+    host := there.map(fn(path): Path(path)).unwrap_or(directory.path)
+    .Ok(Site { directory, host, launcher, signals, oldest, flags })
 
 impl Site:
     pub fn file(&self, name: string) -> string:
         "${self.directory.path.join(name)}"
+
+    ## The file of the host's program `name`.
+    pub fn program(&self, name: string) -> string:
+        "${self.host.join("$name.cjs")}"
 
     fn made(&self, name: string, there: bool) -> string?:
         if there: .Some(self.file(name)) else: .None
@@ -89,6 +92,8 @@ struct Config:
     @skip_none()
     child_groups: string? = .None
     host_providers: List[Registration] = []
+    @skip_none()
+    package_host: string? = .None
 
 ## A JavaScript module that provides a package host trait.
 @derive(Serialize)
@@ -98,7 +103,13 @@ struct Registration:
     grant_path: string
     path: string
 
-fn config(site: &Site, name: string, limits: &Limits, providers: &Providers) -> Config:
+fn config(
+    site: &Site,
+    module: &Module,
+    name: string,
+    limits: &Limits,
+    providers: &Providers,
+) -> Config:
     Config {
         program: name,
         grants: limits.json(),
@@ -108,6 +119,7 @@ fn config(site: &Site, name: string, limits: &Limits, providers: &Providers) -> 
             grant_path: p.grant,
             path: p.path,
         }],
+        package_host: site.made(GLUE, !module.contract.interfaces.is_empty()),
     }
 
 ## Writes `module` and the glue of its package host traits.
@@ -115,7 +127,7 @@ fn write_module!(site: &Site, module: &Module) -> Result[void, string] $ FsWrite
     write!(module.number, site.file("main.wasm"))?
     if !module.contract.interfaces.is_empty():
         glue := javascript(&module.contract, &module.tables)
-        write_text!(Path(site.file("main.host.mjs")), glue).map_err(fn(e): "$e")?
+        write_text!(Path(site.file(GLUE)), glue).map_err(fn(e): "$e")?
     .Ok(())
 
 ## Makes the program `module` ready for [`run`], and gives its directory.
@@ -131,7 +143,7 @@ pub fn ready!(
     site.write_json!(
         "config.json",
         Config {
-            ...config(&site, name, limits, providers),
+            ...config(&site, module, name, limits, providers),
             time_limit_ms: time_limit,
             end_file: .Some(site.file("end.json")),
             signal_file: site.made("signals.bin", site.signals),
@@ -140,10 +152,28 @@ pub fn ready!(
     )?
     .Ok("${site.directory.keep()}")
 
+## Starts Node for a program that is still to be made and [`run`] with the same `args` and
+## `here`. If none runs, the end of the command ends it.
+##
+## Cost: the start of one process, and its end if nothing runs.
+pub fn begin!(args: &List[string], here: string?) -> Result[void, string] $ Launcher:
+    let mut w = job("node begin")
+    w.u8(0)
+    put_texts(&mut w, args)
+    put_text(&mut w, here)
+    asked!(w, fn(_r): ())
+
+## The same for the cases of the package in the directory `root`, which [`batch`] is for.
+pub fn begin_tests!(root: string) -> Result[void, string] $ Launcher:
+    let mut w = job("node begin")
+    w.u8(1)
+    w.str(root)
+    asked!(w, fn(_r): ())
+
 ## Runs the program in the directory `site` with this process's streams, and with `args` as
 ## its words, in the directory `here` if it has one: how it ended. The directory is gone
 ## then. A program that ends by a signal that came to `hd` ends `hd` by the same
-## (`cli.cancel.kill`). What the command made has reached the disk before it starts.
+## (`cli.cancel.kill`). What the command made reaches the disk while it starts.
 pub fn run!(site: string, args: &List[string], here: string?) -> Result[Left, string] $ Launcher:
     let mut w = job("node run")
     w.str(site)
@@ -173,13 +203,13 @@ pub fn started!(
 ) -> Result[Started, string] $ FsWrite + Launcher:
     site := site!()?
     write_module!(&site, module)?
-    site.write_json!("config.json", config(&site, name, limits, providers))?
+    site.write_json!("config.json", config(&site, module, name, limits, providers))?
     .Ok(Started { site, name })
 
 impl Started:
     ## The arguments of `node` that start it.
     pub fn words(&self) -> List[string]:
-        ["run.js", "main.wasm", "config.json"].map(fn(file): self.site.file(*file))
+        [self.site.program("run"), self.site.file("main.wasm"), self.site.file("config.json")]
 
     pub fn close!(&self) -> void:
         _ := self.site.directory.close!()
@@ -351,7 +381,7 @@ impl Started:
     ## (`cli.test.process.cwd`).
     pub fn startable(&self, root: string) -> Startable:
         Startable {
-            host: self.site.file("run.js"),
+            host: self.site.program("run"),
             wasm: self.site.file("main.wasm"),
             config: self.site.file("config.json"),
             cwd: root,

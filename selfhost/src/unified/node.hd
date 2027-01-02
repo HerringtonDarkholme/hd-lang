@@ -1,6 +1,6 @@
 ## The runs on Node: of a program, which a command runs last, and of the cases of `hd test`.
 ## [`pkg.command.node`] has written what Node reads of each, in a directory. This starts Node
-## there ([`pkg.native.child`]), hands it the signals, and says how it ended. On Windows the
+## ([`pkg.native.child`]), of a program before `hd` compiles it ([`begin`]), hands it the signals, and says how it ended. On Windows the
 ## program around this one starts it and waits for it, and the rest is the same.
 ##
 ## A program that ends by a signal that came to `hd` ends `hd` by the same one: nothing in it
@@ -12,6 +12,7 @@ use pkg.host.Launcher
 use pkg.native.child
 use pkg.native.child.Child
 use pkg.types.wire.{Reader, Writer, reader, writer}
+use pkg.unified.node_host.Host
 use std.collections.Set
 use std.encoding.Deserialize
 use std.encoding.json.decode
@@ -35,18 +36,68 @@ fn flags() -> List[string]:
     # Windows has the size of the stack in the file of `node`.
     if child.is_ours() && child.has_stack(TWICE): [STACK, YOUNG] else: [YOUNG]
 
-## The answer to a job `node`: what `files`, the launcher's, says and holds, and how `program`,
-## this `hd`, starts Node. V8's code of them is kept in the directory `code` (`host/start.ts`).
-pub fn site(files: &List[u8], program: string?, code: Path?) -> List[u8]:
-    let mut r = reader(files.clone())
+## The answer to a job `node`: where `host` is, and how `program`, this `hd`, starts Node.
+pub fn site(host: &Host, program: string?) -> List[u8]:
     let mut w = writer()
     put_text(&mut w, program)
     w.u8(if child.is_ours(): 1 else: 0)
-    w.str(r.str())
+    w.str(host.oldest)
     put_texts(&mut w, &flags())
-    put_text(&mut w, if child.is_ours(): code.map(fn(code): "$code") else: .None)
-    w.raw(&r.rest())
+    put_text(&mut w, host.directory.map(fn(path): "$path"))
+    w.raw(&host.files)
     w.bytes
+
+## What a Node is for: the program of the host that runs, its arguments before its files are
+## there, and its directory if that is another than this process's.
+@derive(Eq)
+struct For:
+    program: string
+    args: List[string]
+    here: string?
+
+# The cases of a package in the directory `root`. The host looks first if it is new enough.
+fn for_tests(host: &Host, root: string) -> For:
+    For { program: "test", args: [host.oldest], here: .Some(root) }
+
+## A Node that waits for what it runs.
+pub struct Waiting:
+    node: *mut Child
+    what: For
+
+## The job `node begin` ([`pkg.command.node.begin`]): a Node of `host` that waits for the
+## program or the cases, in place of `old`. None if it cannot start, which [`run`] and
+## [`batch`] then find too.
+##
+## Prior art: a zygote, such as Android's, starts a runtime before it knows the program, but
+## for many. This one is for one command.
+pub fn begin(host: &Host, old: Waiting?, r: &mut Reader) -> Waiting?:
+    what := if r.u8() == 1:
+        for_tests(host, r.str())
+    else:
+        For { program: "run", args: [for _ in 0..r.count() => r.str()], here: read_text(r) }
+    for old in old:
+        leave(old)
+    let .Some(directory) = host.directory.filter(fn(_path): child.is_ours()) else:
+        return .None
+    words := [flags()..., "${directory.join("${what.program}.cjs")}"]
+    captured := what.program == "test"
+    here := what.here.unwrap_or("")
+    node := child.start(&words, &what.args, here, captured, waits=true).ok()?
+    .Some(Waiting { node, what })
+
+# The Node of `waiting` if it is for `what`.
+fn ready(waiting: Waiting?, what: &For) -> (*mut Child)?:
+    let .Some(waiting) = waiting else:
+        return .None
+    if waiting.what == *what:
+        return .Some(waiting.node)
+    leave(waiting)
+    .None
+
+## Ends a Node that waits, as there is nothing for it.
+pub fn leave(waiting: Waiting) -> void:
+    child.stop(waiting.node)
+    _ := child.ended(waiting.node)
 
 # What `run.js` writes of a program that ended by itself (`endFile` of `host/run.ts`).
 @derive(Deserialize)
@@ -66,11 +117,14 @@ struct Left:
 fn failed(why: string) -> Left:
     Left { failure: .Some(why) }
 
-## The job `node run` ([`pkg.command.node.run`]), of a Node that must be `oldest` or later.
+## The job `node run` ([`pkg.command.node.run`]), in `waiting` if that has the same arguments.
+## `rest` is what this program has still to do, for which Node does not wait.
 pub fn run!(
     outer: *mut dyn Launcher,
-    oldest: string,
+    host: &Host,
+    waiting: Waiting?,
     r: &mut Reader,
+    rest: fn!() -> void,
 ) -> Result[List[u8], string] $ FsRead + FsWrite:
     site := r.str()
     args := [for _ in 0..r.count() => r.str()]
@@ -78,14 +132,21 @@ pub fn run!(
     at := Path(site)
     words := [
         flags()...,
-        ["run.js", "main.wasm", "config.json"].map(fn(name): "${at.join(*name)}")...,
-        args...,
+        "${host.directory.unwrap_or(at).join("run.cjs")}",
+        ["main.wasm", "config.json"].map(fn(name): "${at.join(*name)}")...
     ]
     got := if child.is_ours():
-        signals := relay!(outer, true)?
-        ours!(&words, here.unwrap_or(""), signals, site)
+        what := For { program: "run", args, here }
+        let started: Result[*mut Child, (string, bool)] = match ready(waiting, &what):
+            .Some(node) => .Ok(node)
+            .None => child.start(&words, &what.args, what.here.unwrap_or(""), false)
+        given := given!(outer, started, site)
+        rest!()
+        ours!(given)
     else:
-        outers!(outer, &words, here)
+        # The program around this one waits for Node in the same call.
+        rest!()
+        outers!(outer, &words, &args, here)
     # A host that cannot exit, as a thread of it is blocked in a system call, kills its own
     # process, so its status is none.
     left := match recorded!(at.join("end.json")):
@@ -93,7 +154,7 @@ pub fn run!(
         .Ok(.None) =>
             match got:
                 .Ok(left) => left
-                .Err((_, true)) => failed(no_node(oldest))
+                .Err((_, true)) => failed(no_node(host.oldest))
                 .Err((why, false)) => failed("node: $why")
         .Err(why) => failed(why)
     module := if left.frames.is_empty(): [] else: read_bytes!(at.join("main.wasm")).unwrap_or([])
@@ -126,14 +187,26 @@ fn relay!(outer: *mut dyn Launcher, on: bool) -> Result[i32, string]:
     let mut r = reader(outer.compile!(w.bytes)?)
     .Ok(if on: i32(r.u32()) else: -1)
 
-fn ours!(
-    words: &List[string],
-    here: string,
-    signals: i32,
+# Gives a child that has started the signals of this process, and the program or the cases in
+# the directory `site`.
+fn given!(
+    outer: *mut dyn Launcher,
+    started: Result[*mut Child, (string, bool)],
     site: string,
-) -> Result[Left, (string, bool)]:
-    node := child.start(words, here, signals, "${Path(site).join("signals.bin")}", false)?
-    ended := child.ended(node).map_err(fn(why): (why, false))?
+) -> Result[*mut Child, (string, bool)]:
+    node := started?
+    got := match relay!(outer, true):
+        .Ok(signals) => child.attach(node, signals, "${Path(site).join("signals.bin")}", site)
+        .Err(why) => .Err(why)
+    match got:
+        .Ok(()) => .Ok(node)
+        .Err(why) =>
+            child.stop(node)
+            _ := child.ended(node)
+            .Err((why, false))
+
+fn ours!(started: Result[*mut Child, (string, bool)]) -> Result[Left, (string, bool)]:
+    ended := child.ended(started?).map_err(fn(why): (why, false))?
     for why in ended.broken:
         return .Ok(failed(why))
     .Ok(
@@ -148,10 +221,11 @@ fn ours!(
 fn outers!(
     outer: *mut dyn Launcher,
     words: &List[string],
+    args: &List[string],
     here: string?,
 ) -> Result[Left, (string, bool)]:
     let mut w = job("node run")
-    put_texts(&mut w, words)
+    put_texts(&mut w, &[words.clone()..., args.clone()...])
     put_text(&mut w, here)
     let mut r = reader(outer.compile!(w.bytes).map_err(fn(why): (why, false))?)
     # 1 if there is no Node.
@@ -181,6 +255,9 @@ fn live(records: &List[u8]) -> List[i32]:
 pub struct Batch:
     outer: *mut dyn Launcher
     node: *mut Child
+    # Its directory, which goes before a signal ends this process.
+    site: string
+    files: *mut dyn FsWrite
     # The line that is not whole yet.
     rest: List[u8] = []
     over: bool = false
@@ -192,20 +269,34 @@ let LINE: u8 = 3
 let CLOSED: u8 = 4
 
 ## Starts the cases that `batch.json` in the directory `site` names, in the package's
-## directory `root`; none where the program around this one runs them, which says then what
+## directory `root`, in `waiting` if that is for them; none where the program around this one runs them, which says then what
 ## happens.
-pub fn batch!(outer: *mut dyn Launcher, site: string, root: string) -> Result[*mut Batch?, string]:
+pub fn batch!(
+    outer: *mut dyn Launcher,
+    host: &Host,
+    waiting: Waiting?,
+    site: string,
+    root: string,
+) -> Result[*mut Batch?, string] $ FsWrite:
     at := Path(site)
-    words := [flags()..., "${at.join("test.js")}", "--batch", "${at.join("batch.json")}"]
+    words := [
+        flags()...,
+        "${host.directory.unwrap_or(at).join("test.cjs")}",
+        "--batch",
+        "${at.join("batch.json")}",
+    ]
     if !child.is_ours():
         let mut w = job("node test")
         put_texts(&mut w, &words)
         w.str(root)
         _ := outer.compile!(w.bytes)?
         return .Ok(.None)
-    signals := relay!(outer, true)?
-    match child.start(&words, root, signals, "${at.join("signals.bin")}", true):
-        .Ok(node) => .Ok(.Some(box(Batch { outer, node })))
+    what := for_tests(host, root)
+    let started: Result[*mut Child, (string, bool)] = match ready(waiting, &what):
+        .Some(node) => .Ok(node)
+        .None => child.start(&words, &[], root, true)
+    match given!(outer, started, site):
+        .Ok(node) => .Ok(.Some(box(Batch { outer, node, site, files: $.use(FsWrite) })))
         .Err((why, _)) =>
             _ := relay!(outer, false)?
             .Err("node: $why")
@@ -239,6 +330,7 @@ impl Batch:
         # A test that waits for no signal leaves it to end `hd` too (`cli.cancel.test`).
         for signal in ended.signal:
             if child.is_handed(signal):
+                _ := self.files.remove_temp_dir!(Path(self.site))
                 child.end_by(signal)
         if !self.rest.is_empty():
             put_line(w, string::from_utf8_lossy(self.rest.clone()))

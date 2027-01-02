@@ -2,6 +2,9 @@
 ## where this program starts it. On Windows the launcher does, whose Job ends Node with its
 ## owner (`crates/hd_command/src/node/windows.rs`).
 ##
+## Node may start before its program is there ([`start`] with `waits`): it reads its own files
+## meanwhile, and waits at a pipe for the directory of the program ([`attach`]).
+##
 ## Node ends when this process does, however that ends. Linux sends it `SIGKILL` then, which
 ## only the child can ask for: this program starts itself as `hd --owned`, which asks and
 ## becomes Node (`crates/hd_command/src/node/owned.rs`). On macOS Node watches a pipe whose other
@@ -88,12 +91,16 @@ pub struct Child:
     errors: i32 = -1
     wrote: List[u8] = []
     # Where the signals come from, and the file that they go to.
-    signals: i32
-    queue: i32
+    signals: i32 = -1
+    queue: i32 = -1
     last: i32? = .None
     broken: string? = .None
-    # macOS's end of the pipe that it watches, which is open as long as it runs.
+    # The end to write of the pipe that it waits at, and that it watches on macOS, which is
+    # open there as long as it runs.
     owner: i32 = -1
+    waits: bool
+    # Whether it has this process's streams.
+    shares: bool
     terminal: Terminal? = .None
 
 ## How a child ended.
@@ -107,20 +114,20 @@ pub struct Ending:
     ## Why it did not get a signal.
     pub broken: string?
 
-## Starts Node with `words`, in `directory` if that is not empty: an error, and whether it is
-## that there is no Node. The signals come from the open file `signals`, which is the child's
-## now, and go to the file `queue`. With `captured` it has no input, its output is
-## for [`output`], and it keeps away from the terminal; else it has this process's streams
-## and the terminal.
+## Starts Node with the program `words` of the host and the arguments `args`, in `directory` if
+## that is not empty: an error, and whether it is that there is no Node. With `captured` it has
+## no input, its output is for [`output`], and it keeps away from the terminal; else it has this
+## process's streams. With `waits` it does nothing of its own before [`attach`] tells it what
+## (`awaited` of `host/node-lifetime.ts`).
 pub fn start(
     words: &List[string],
+    args: &List[string],
     directory: string,
-    signals: i32,
-    queue: string,
     captured: bool,
+    waits: bool = false,
 ) -> Result[*mut Child, (string, bool)]:
-    let mut opened = Opened { files: [signals] }
-    got := started(words, directory, queue, captured, &mut opened)
+    let mut opened = Opened { files: [] }
+    got := started(words, args, directory, captured, waits, &mut opened)
     for file in opened.files:
         rt.close_file(file)
     got.map_err(fn(error): (system_text(error), error == -rt.ENOENT))
@@ -142,20 +149,36 @@ impl Opened:
         self.files.extend([ends._0, ends._1])
         .Ok(ends)
 
+## Hands the signals on that come from the open file `signals`, which is the child's now, by
+## the file `queue`. A child that has this process's streams gets the terminal. One that waits
+## is told `said`, a line.
+pub fn attach(child: *mut Child, signals: i32, queue: string, said: string) -> Result[void, string]:
+    child.signals = signals
+    place := rt.Place::at(rt.c_path(queue))
+    got := rt.open_file(&place, &rt.Opening { write: true, create: true, truncate: true })
+    if got < 0:
+        return .Err(system_text(got))
+    child.queue = i32(got)
+    if child.shares:
+        child.terminal = .Some(rt.give_terminal(child.number))
+    if child.waits:
+        line := "$said\n".to_utf8()
+        # One that has ended reads nothing, and [`ended`] says how it did.
+        _ := rt.file_write_all(child.owner, line.span_base().address, line.len())
+        keep_alive(&line)
+        child.waits = false
+        if on_linux():
+            close(&mut child.owner)
+    .Ok(())
+
 fn started(
     words: &List[string],
+    args: &List[string],
     directory: string,
-    queue: string,
     captured: bool,
+    waits: bool,
     opened: &mut Opened,
 ) -> Result[*mut Child, i64]:
-    signals := opened.files[0]
-    queue := opened.add(
-        rt.open_file(
-            &rt.Place::at(rt.c_path(queue)),
-            &rt.Opening { write: true, create: true, truncate: true },
-        ),
-    )?
     at := directory.to_utf8()
     node := rt.child_find("node", &at, &rt.child_variable("PATH").unwrap_or([]))?.ok_or(-rt.ENOENT)?
     let mut files = (0i32, 1i32, 2i32)
@@ -176,11 +199,16 @@ fn started(
     arguments.add_bytes(&node)
     for word in words:
         arguments.add(*word)
-    if !on_linux():
+    if waits || !on_linux():
         let (reads, writes) = opened.pipe()?
         also = .Some(reads)
         owner = writes
-        arguments.add("--hd-node-owner-fd=$reads")
+    for file in also.filter(fn(_file): waits):
+        arguments.add("--hd-node-waits-fd=$file")
+    for word in args:
+        arguments.add(*word)
+    for file in also.filter(fn(_file): !waits):
+        arguments.add("--hd-node-owner-fd=$file")
     started := rt.child_start(
         &rt.Starting {
             path: if on_linux(): rt.c_path("/proc/self/exe") else: rt.c_bytes(&node),
@@ -207,15 +235,13 @@ fn started(
             ends: if ends < 0: -1 else: i32(ends),
             output,
             errors,
-            signals,
-            queue,
             owner,
+            waits,
+            shares: !captured,
         }
     )
-    mine := [output, errors, signals, queue, owner]
+    mine := [output, errors, owner]
     opened.files.retain(fn(file): !mine.contains(file))
-    if !captured:
-        child.terminal = .Some(rt.give_terminal(number))
     .Ok(child)
 
 fn close(file: &mut i32) -> void:

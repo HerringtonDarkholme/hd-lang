@@ -22,6 +22,8 @@ export interface RunConfig extends DynamicRecord {
   endFile?: string;
   grants?: Record<string, boolean | string[]>;
   hostProviders?: HostProviderConfig[];
+  // The module that binds them to the program's contract, which `hd` writes.
+  packageHost?: string;
   signalFile?: string;
   processLauncher?: string;
   childGroups?: string;
@@ -104,8 +106,7 @@ async function packageHost(module: WebAssembly.Module, config: RunConfig): Promi
   }
   const [{ createPackageRuntime }, generated] = await Promise.all([
     import("./package-providers.ts"),
-    // @ts-expect-error -- generated beside the runner when a package host is present.
-    import("./main.host.mjs"),
+    import(pathToFileURL(config.packageHost!).href),
   ]);
   const providers = new Map();
   for (const [name, registration] of registrations) {

@@ -69,7 +69,7 @@ function controlClient(testContext: TestContext): Dynamic {
       });
     `,
   });
-  const client = syncClient(pathToFileURL(join(root, "control.ts")));
+  const client = syncClient(() => pathToFileURL(join(root, "control.ts")));
   testContext.after(() => client.stop());
   return {
     ...client,
@@ -98,7 +98,7 @@ test("worker readiness survives a control reply and unsubscribes without polling
     `,
   });
   const reactor = new Int32Array(new SharedArrayBuffer(4));
-  const client = syncClient(pathToFileURL(join(root, "ready.ts")), null, reactor);
+  const client = syncClient(() => pathToFileURL(join(root, "ready.ts")), null, reactor);
   testContext.after(() => client.stop());
   const deadline = performance.now() + 5000;
   const left = () => deadline - performance.now();
@@ -182,7 +182,7 @@ for (const [name, file, request, close, message] of [
   ["Process", "process.ts", { op: "wait_poll", operation: 0 }, "close", "unknown process wait"],
 ] as [string, string, Dynamic, string | null, string][]) {
   test(`${name} worker protocol faults are host contracts`, (testContext) => {
-    const client = syncClient(new URL(`./${file}`, import.meta.url), close);
+    const client = syncClient(() => new URL(`./${file}`, import.meta.url), close);
     testContext.after(() => client.stop());
     assert.throws(
       () => client.call(request),

@@ -1,0 +1,123 @@
+## The JavaScript host in the cache: a directory `native/node/<hash>` for each version, whose
+## files one rename makes appear, and with them a directory `code`, where the host keeps V8's
+## code of itself and by which it knows that it is in the cache (`host/start.ts`, which also
+## removes the versions that nothing uses any more).
+##
+## Prior art: `v8-compile-cache` and Node's own compile cache keep code of V8 in a directory for
+## each version of Node. The images of this `hd` are beside them (`native/stages/`).
+##
+## Cost: a question to the file system for each command, and the files once for each version.
+use pkg.command.compile.job
+use pkg.host.Launcher
+use pkg.types.wire.reader
+use std.fs.{
+    FsError,
+    FsRead,
+    FsWrite,
+    create_dir,
+    create_dir_all,
+    remove_dir_all,
+    rename,
+    set_permissions,
+    stat,
+    write_text,
+}
+use std.path.Path
+use std.random.Random
+
+# A count of zero.
+let NONE: List[u8] = [0, 0, 0, 0]
+
+pub struct Host:
+    ## The oldest Node that it runs on.
+    pub oldest: string
+    ## Where its files are; none if the cache takes them not, and each run has its own then.
+    pub directory: Path?
+    ## Those files, if they are in no directory: a count, and the name and the text of each.
+    pub files: List[u8]
+
+## The host that the program around this one has, in the cache at `root`.
+pub fn host!(
+    outer: *mut dyn Launcher,
+    root: Path?,
+) -> Result[Host, string] $ FsRead + FsWrite + Random:
+    let mut r = reader(outer.compile!(job("node").bytes)?)
+    oldest := r.str()
+    hash := r.str()
+    at := root.map(fn(root): root.join("native/node/$hash"))
+    for at in at:
+        if whole!(at):
+            return .Ok(Host { oldest, directory: .Some(at), files: NONE.clone() })
+    files := outer.compile!(job("node files").bytes)?
+    for at in at:
+        if put!(at, &files).is_ok():
+            return .Ok(Host { oldest, directory: .Some(at), files: NONE.clone() })
+    .Ok(Host { oldest, directory: .None, files })
+
+# A program that runs on while its version is removed writes some files again, but not `code`.
+fn whole!(at: Path) -> bool $ FsRead:
+    stat!(at.join("code")).is_ok_and(fn(found): found.is_some())
+
+fn put!(at: Path, files: &List[u8]) -> Result[void, FsError] $ FsRead + FsWrite + Random:
+    new := Path("$at.${$.use(Random).next_u64()}")
+    create_dir_all!(new.join("code"))?
+    # Windows has no such modes.
+    _ := set_permissions!(new, 0o700)
+    let mut r = reader(files.clone())
+    for _ in 0..r.count():
+        name := r.str()
+        write_text!(new.join(name), r.str())?
+    if rename!(new, at).is_ok():
+        return .Ok(())
+    # Another command may have put it there meanwhile.
+    if whole!(at):
+        return remove_dir_all!(new)
+    remove_dir_all!(at)?
+    rename!(new, at)
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use pkg.types.wire.writer
+    use std.fs.{MemoryFs, list_dir}
+    use std.random.SeededRandom
+
+    fn asked!(files: *mut MemoryFs, root: Path?) -> (Host, usize):
+        given := box(0usize)
+        outer := box(
+            FakeLauncher {
+                compiled: fn(job):
+                    let mut w = writer()
+                    if reader(job).str() == "node":
+                        w.str("26.0.0")
+                        w.str("abc")
+                    else:
+                        *given += 1
+                        w.len(1)
+                        w.str("run.cjs")
+                        w.str("run")
+                    .Ok(w.bytes)
+            }
+        )
+        host := $.with(FsRead=files, FsWrite=files, Random=SeededRandom::new(1)):
+            host!(outer, root).unwrap()
+        (host, *given)
+
+    it("a version is written once, and again if only a part of it is there"):
+        files := MemoryFs::new()
+        at := Path("/cache/native/node/abc")
+        for (ask, all) in [(0, true), (1, false), (2, true), (3, false)]:
+            if ask == 2:
+                $.with(FsWrite=files):
+                    remove_dir_all!(at.join("code")).unwrap()
+            let (host, given) = asked!(files, .Some(Path("/cache")))
+            assert_equal(host.directory, .Some(at))
+            assert_equal(host.files, NONE.clone())
+            assert_equal(given, if all: 1 else: 0)
+            $.with(FsRead=files):
+                assert(stat!(at.join("run.cjs")).unwrap().is_some())
+                assert_equal(list_dir!(Path("/cache/native/node")).unwrap().len(), 1)
+
+    it("without a cache each run has the files of its own"):
+        let (host, _) = asked!(MemoryFs::new(), .None)
+        assert_equal(host.directory, .None)
+        assert_equal(reader(host.files).count(), 1)

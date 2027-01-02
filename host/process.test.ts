@@ -114,7 +114,7 @@ function windowsWorker(testContext: TestContext): Dynamic {
     entry,
     `Object.defineProperty(process,'platform',{value:'win32'});process.env.HD_PROCESS_TEST_ROOT=${JSON.stringify(root)};await import(${JSON.stringify(new URL("./process.ts", import.meta.url).href)});`,
   );
-  const client = syncClient(pathToFileURL(entry), "close");
+  const client = syncClient(() => pathToFileURL(entry), "close");
   const call = (request: Dynamic): Dynamic => {
     const deadline = performance.now() + 10_000;
     return client.call(request, () => deadline - performance.now());

@@ -14,6 +14,7 @@ use pkg.command.limits.{Limits, limits}
 use pkg.command.loaded.{Package, alone, load, one, refitted, whose}
 use pkg.command.places.here
 use pkg.command.providers.{Consent, Hosts, select}
+use pkg.command.node.begin_tests
 use pkg.command.report.{HD_FAILURE, fail}
 use pkg.command.run.with_dev
 use pkg.command.doc_tests.Doc
@@ -231,6 +232,9 @@ fn test_unit!(
     affected := options.affected && !of.alone
     let mut selection = Selection { ...options.selection.clone(), link: !affected }
     let mut told: Set[List[u8]] = Set::new()
+    # Which tests are affected, if any, is not known yet.
+    if !affected:
+        begin!(of, &selection, report)?
     let mut plan = made!(of, &selection, hd, &mut told, report)?
     if plan.cases.is_empty():
         for file in options.selection.file:
@@ -267,6 +271,7 @@ fn test_unit!(
             return .Ok(())
         selection.only = .Some(due)
         selection.link = true
+        begin!(of, &selection, report)?
         plan = made!(of, &selection, hd, &mut told, report)?
         # Of the sources as this build read them, so that an edit since the
         # list was made is never recorded as passed.
@@ -287,6 +292,18 @@ fn test_unit!(
             if !tested.failed[i] && !tested.unrun[i]:
                 records.record!(plan.records[i].id, prints[i])
     .Ok(())
+
+# Has Node start while the compiler makes the test programs, if they run there.
+fn begin!(
+    of: &Unit,
+    selection: &Selection,
+    report: &mut TestReport,
+) -> Result[void, u8] $ Console + Launcher:
+    if selection.engine != .Node || !of.problems.is_empty():
+        return .Ok(())
+    match begin_tests!(of.root):
+        .Ok(()) => .Ok(())
+        .Err(why) => .Err(report.reporter.fail(why))
 
 ## The plan of what `selection` takes of `of`, whose reports it prints but for
 ## those that `told` has; or the end of the command.

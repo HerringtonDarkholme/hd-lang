@@ -128,7 +128,7 @@ const EXIT_GRACE_MS = 500;
 // A control call waits at most `left()` milliseconds before stopping its
 // client and throwing the `time-limit` panic.
 export const syncClient = (
-  file: string | URL,
+  file: () => URL,
   close: string | null = null,
   reactor?: Int32Array<SharedArrayBuffer>,
 ): SyncClient => {
@@ -223,7 +223,7 @@ export const syncClient = (
       if (client === null) {
         const { port1, port2 } = new MessageChannel();
         const flag = new Int32Array(new SharedArrayBuffer(4));
-        const worker = new Worker(new URL(file, import.meta.url), {
+        const worker = new Worker(file(), {
           // A session's `--input-type` would keep a worker from loading its file.
           execArgv: [],
           workerData: { port: port2, flag, reactor },
@@ -1106,12 +1106,16 @@ export const nodeLayer = {
       // `Net` and its socket handles (spec/std/net.md) on a client thread of
       // this instance's own, which holds its sockets; `close` stops it.
       const reactor = completion();
-      const net = syncClient("./net.ts", null, reactor);
-      const http = syncClient("./http.ts", null, reactor);
-      const server = syncClient("./server-worker.ts", "close", reactor);
-      const child = syncClient("./process.ts", "close", reactor);
-      const files = syncClient("./fs.ts", "close", reactor);
-      const input = syncClient("./input.ts", "close", reactor);
+      const net = syncClient(() => new URL("./net.ts", import.meta.url), null, reactor);
+      const http = syncClient(() => new URL("./http.ts", import.meta.url), null, reactor);
+      const server = syncClient(
+        () => new URL("./server-worker.ts", import.meta.url),
+        "close",
+        reactor,
+      );
+      const child = syncClient(() => new URL("./process.ts", import.meta.url), "close", reactor);
+      const files = syncClient(() => new URL("./fs.ts", import.meta.url), "close", reactor);
+      const input = syncClient(() => new URL("./input.ts", import.meta.url), "close", reactor);
       const workers = workersProvider(env.module, reactor);
       // A bare Promise does not keep Node alive. Reference one idle message
       // port while the guest waits, without a polling timer or worker spin.

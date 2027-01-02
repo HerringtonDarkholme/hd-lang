@@ -291,7 +291,7 @@ test(
     import assert from "node:assert/strict";
     import { setTimeout as delay } from "node:timers/promises";
     import { syncClient } from ${JSON.stringify(new URL("./node.ts", import.meta.url).href)};
-    const client = syncClient(new URL(${JSON.stringify(new URL("./input.ts", import.meta.url).href)}), "close");
+    const client = syncClient(() => new URL(${JSON.stringify(new URL("./input.ts", import.meta.url).href)}), "close");
     const deadline = performance.now() + 2000;
     const call = request => client.call(request, () => deadline - performance.now());
     try {

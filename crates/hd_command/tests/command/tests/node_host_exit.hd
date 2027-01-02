@@ -3,7 +3,7 @@
 ## host operation (#161).
 use pkg.wasm.spinning
 use pkg.{Place, checkout, exits, place, program, start, unix}
-use std.fs.{FsRead, FsWrite, canonicalize, write_bytes}
+use std.fs.{FsRead, FsWrite, canonicalize, glob, write_bytes}
 use std.host.{Env, Sys}
 use std.io.read_to_string
 use std.process.{Command, Process, ProcessOutput}
@@ -50,14 +50,11 @@ it("ends the Node host after main returns, every time", timeout=5minutes):
         ran := at.through!("node", [host, WASM, limit...]).run!().unwrap()
         assert_equal((ran.status, ran.stdout, ran.stderr), (0, "done\n", ""), "round $round")
 
-# Each run has the host in a directory of its own, which goes, and its link to the cache
-# with it. What the link leads to stays, and a second run adds nothing to it.
-it("keeps V8's code of the host in the cache", timeout=3minutes):
-    unix("a link there needs a right that few have")
+# The first run writes the host there, and V8's code of the one module that it starts.
+it("keeps the host and V8's code of it in the cache", timeout=3minutes):
     at := place!("kept", [("main.hd", "println(\"said\")\n")])
     kept := fn!() -> List[string]:
-        found := at.through!("find", ["../kept.cache/native/node", "-type", "f"]).run!().unwrap()
-        let mut names = [for name in found.stdout.lines() => name]
+        let mut names = [for path in glob!("${at.cache}/native/node/**").unwrap() => "$path"]
         names.sort()
         names
     let first: List[string] = []
@@ -66,9 +63,24 @@ it("keeps V8's code of the host in the cache", timeout=3minutes):
         assert_equal((ran.status, ran.stdout, ran.stderr), (0, "said\n", ""))
         if round == 0:
             first = kept!()
-    # Of the one module that a run starts.
-    assert_equal(first.len(), 1)
+    assert_equal(first.iter().filter(fn(name): name.contains("run-")).count(), 1)
     assert_equal(kept!(), first)
+
+# The host starts a thread for the network then. The program of the next command is whole.
+it("runs on when its host goes from the cache", timeout=3minutes):
+    at := place!("gone", [("main.hd", program!("node_host_exit/host_goes.hd"))])
+    for _ in 0..2:
+        ran := at.hd!(["--engine", "node", "main.hd", "--", "${at.cache}/native/node"])
+        assert_equal((ran.status, ran.stdout, ran.stderr), (0, "gone\nrefused\n", ""))
+
+it("runs without a cache", timeout=3minutes):
+    text := "tests:\n    it(\"a\"):\n        assert(true)\n"
+    at := place!("uncached", [("main.hd", "println(\"said\")\n"), ("t.hd", text), ("file", "")])
+    for (words, said) in [(["main.hd"], "said\n"), (["test", "t.hd"], "1 passed")]:
+        command := at.command!([words..., "--engine=node"])
+        ran := command.env("HD_CACHE", at.root.join("file").to_string()).run!().unwrap()
+        assert_equal(ran.status, 0, ran.stderr)
+        assert(ran.stdout.contains(said), ran.stdout)
 
 it("cuts a start that never ends"):
     at := place!("init", [])

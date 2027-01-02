@@ -32,6 +32,7 @@
 //
 // One JSON line per result record (cases.ts) goes to standard output.
 import { readFileSync } from "node:fs";
+import { awaited } from "./node-lifetime.ts";
 import { exitPast } from "./node.ts";
 import { writeWhole } from "./pipe.ts";
 import { configureSignalRelay } from "./signals.ts";
@@ -118,14 +119,27 @@ async function runBatch(batch: ReturnType<typeof JSON.parse>) {
   return stopped;
 }
 
+function needsNode(oldest: unknown): void {
+  if (typeof oldest === "string" && olderThan(process.versions.node, oldest)) {
+    process.stderr.write(
+      `hd test runs on Node ${oldest} or newer, and \`node\` is ${process.versions.node}\n`,
+    );
+    process.exit(OLD_NODE);
+  }
+}
+
+// An `hd` that still compiles the cases gives the oldest Node beside its
+// pipe, and then says through that in which directory `batch.json` is.
+const site = awaited(() => {
+  needsNode(process.argv[2]);
+  prestart();
+});
+if (site !== null) {
+  process.argv.splice(2, 1, "--batch", `${site}/batch.json`);
+}
 const batch = process.argv[2] === "--batch" ? configOf(process.argv[3] ?? "") : null;
 const config = batch ?? configOf(process.argv[3] ?? "");
-if (typeof config.node === "string" && olderThan(process.versions.node, config.node)) {
-  process.stderr.write(
-    `hd test runs on Node ${config.node} or newer, and \`node\` is ${process.versions.node}\n`,
-  );
-  process.exit(OLD_NODE);
-}
+needsNode(config.node);
 // Each signal `hd` hears comes through its relay (`cli.cancel.test`).
 configureSignalRelay(config.signalFile, true);
 // The cases' worker loads the host while the program compiles.
