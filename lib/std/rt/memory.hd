@@ -341,11 +341,6 @@ impl[T] Buffer[T]:
             capacity: capacity,
         }
 
-    ## The values at `address`, which others keep: the buffer has no room of its own and
-    ## frees none, as that of an empty list.
-    pub fn over(address: usize) -> Buffer[T]:
-        Buffer::[T] { ptr: Ptr::[T] { address: address }, capacity: 0 }
-
     ## How many values of `T` the buffer has room for.
     pub fn capacity(&self) -> usize:
         self.capacity

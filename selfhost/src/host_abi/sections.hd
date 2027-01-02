@@ -155,6 +155,10 @@ pub fn pick(
 ## calls. They are its first functions, and in no section of Wasm's.
 pub let C_FUNCTIONS: string = "hd.c.functions"
 
+## The custom section that says where the locations of each of a module's functions count
+## from, if it has no code section that would.
+pub let STARTS: string = "hd.code.starts"
+
 ## How many the `section` says there are: none, if it is another.
 pub fn c_functions(section: &Section) -> Result[u32, string]:
     if section._0 != CUSTOM:

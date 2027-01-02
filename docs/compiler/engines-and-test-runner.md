@@ -140,8 +140,9 @@ browser does not provide is refused before it starts.
 - **Host traits.** The host has the default profile's `Console`,
   `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`, `FsWrite`, `Process`,
   `Random`, `Sys`, `Http`, `Net` and their handle traits, the `hd:rt` and
-  `hd:prim` imports, `TestRunner`, `TestExecution`, `TestEngine`, and the conformance
-  runtime profiles (`profiles.rs`). A module that imports any other trait
+  `hd:prim` imports, `TestRunner` and `TestExecution`, and those that its
+  embedder gives (`given.rs`), as the suites give the conformance runtime
+  profiles (`selfhost/src/suites/fixtures.hd`). A module that imports any other trait
   is refused at load with a message naming it, except a package host trait
   its `hd.capabilities` contract describes: instantiation refuses that one
   unless an embedder registered a native provider for it.
@@ -153,9 +154,10 @@ browser does not provide is refused before it starts.
 - **Waiting (`runtime/reactor.rs`, `runtime/io.rs`).** No host call blocks. A
   `.start` that cannot finish at once returns a handle. Timers and console
   writes complete in the reactor; a reader thread delivers standard input;
-  `Process`, `Net`, `Http` and special-file operations run as tasks on one
-  process-wide current-thread tokio runtime (the `hd-io` thread, started
-  lazily) and deliver into their instance's reactor inbox. The driver loop
+  an operation that may wait on the system runs on a thread of a pool
+  (`runtime/pool.rs`) and delivers into its instance's reactor inbox. On
+  Linux and macOS a program does `Process`, `Net`, `Http` and, on Linux,
+  special files itself (`crates/hd_host/DESIGN.md`). The driver loop
   and `hd:rt` `block` wait on a condition variable for the next timer or
   delivery.
 - **Native behavior, not Node's.** Providers use Rust's native errors and
@@ -310,6 +312,18 @@ workers (--jobs): pull a case, then
 results: printed by the release cursor in content order
 ```
 
+On `native` the program `hd` has the state of every case
+(`selfhost/src/command/test_bodies.hd`): its rows, the engine of its
+property, its snapshot and regression files and its temporary directories.
+The Rust (`crates/hd_host/src/test_engine/runner.rs`) makes an instance, runs
+one body in it and says how it ended. Each worker talks to the program over a
+channel (`crates/hd_host/src/testing/body.rs`): an ordinary case is one
+message, which the worker does not wait for. It waits for an answer after the
+first row of a table, after each step of a property, and where a body calls
+`snapshot_file` or `temp_dir`. That wait is no part of the case's time limit.
+Passing cases of a property and the rows of a table run as a range that one
+answer names, so none of them waits.
+
 On Node, one process supervises the command's test programs (`host/test.ts`).
 It compiles each module once and sends the `WebAssembly.Module` to fresh
 worker threads by structured clone. A single `--jobs` budget schedules
@@ -337,12 +351,13 @@ grants, arguments, seed, snapshot paths and temporary directory.
 **`it_prop`.** One property test is one test case:
 
 - The property engine, `lib/std/testing/engine.hd`, plans the cases
-  ([`std-testing.runner.engine`](../../spec/std/testing.md#r-std-testing.runner.engine)):
-  `hd test` builds it once per toolchain (the goal
-  `REQ_GOAL_ENGINE`, kept in the cache) and runs one instance of it per
-  worker, outside the test pool (`testing/engine.rs`, `PropertyEngine`
-  in `host/cases.ts`). The host drives it a step at a time through
-  `TestEngine` (`input`, `answer`): a property's start, then each case's
+  ([`std-testing.runner.engine.apart`](../../spec/std/testing.md#r-std-testing.runner.engine.apart)).
+  The program `hd` has it linked in, and for `native` keeps an `Engine` for
+  each property that runs (`Property` in `test_bodies.hd`). For Node `hd test`
+  builds the module once per toolchain (the goal `REQ_GOAL_ENGINE`, kept in
+  the cache), and each worker there runs one instance of it
+  (`PropertyEngine` in `host/cases.ts`) through `TestEngine` (`input`,
+  `answer`). Either takes one step at a time: a property's start, then each case's
   run's record (its draw buffer's bytes, panic, frames and input text);
   each step answers the next case, a batch of generated cases, or the
   report. Outcome precedence, origins, the draw-buffer format check,
@@ -360,7 +375,7 @@ grants, arguments, seed, snapshot paths and temporary directory.
   reproduces it, runs the shrink session over the recorded node keys
   (three passes written as a resumable state machine) and validates the
   result, each run a `Run` answer with its `fresh` and `keep` flags; the
-  host runs it and keeps the runs the engine names. A passing attempt
+  runner runs it and keeps the runs the engine names. A passing attempt
   keeps its instance for the next one (Q11); a would-be improvement from a
   reused instance reruns fresh before it is kept, and one that passes
   fresh makes the rest of the session strict, every attempt fresh, as state
@@ -397,7 +412,7 @@ grants, arguments, seed, snapshot paths and temporary directory.
 stub calls the `hd:rt` `panic` import before it writes its report, and
 the host records the report's text from that call to the trap; a host
 panic (`time-limit`, `heap-exhausted`, a deadlock) records its own. A
-result carries that category and message (`PanicInfo`; the Node
+result carries that category and message (the Node
 record's `category` and `message`), and `expect_panic`, a property's
 discard and the conformance harness judge them, never standard error,
 so a message that looks like a report line keeps its own category.

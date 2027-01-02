@@ -209,8 +209,10 @@ impl Contract {
         w.0
     }
 
-    /// Reject unknown versions/tags, truncation, trailing bytes, identity
-    /// collisions, missing handle interfaces, and recursive/deep schemas.
+    /// Reads what [`Contract::encode`] writes, and refuses unknown versions and
+    /// tags, truncation, trailing bytes and too deep a type. What the contract
+    /// says is for the compiler to check, which makes it and looks at that of a
+    /// prebuilt module before it runs (`selfhost/src/host_abi/schema.hd`).
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         let mut r = Reader { bytes, at: 0 };
         let version = r.take(4)?;
@@ -251,187 +253,11 @@ impl Contract {
             return Err("trailing package host contract bytes");
         }
         let contract = Self { interfaces };
-        contract.validate()?;
         if contract.encode() != bytes {
             return Err("noncanonical package host contract");
         }
         Ok(contract)
     }
-
-    pub fn validate(&self) -> Result<(), &'static str> {
-        let mut identities = BTreeSet::new();
-        let mut modules = BTreeSet::new();
-        let mut selectors = BTreeSet::new();
-        for i in &self.interfaces {
-            if i.identity.package.is_empty()
-                || i.identity.trait_path.is_empty()
-                || !i.module.starts_with("hd:pkg:")
-                || i.module.len() == "hd:pkg:".len()
-            {
-                return Err("invalid package host identity or namespace");
-            }
-            if !identities.insert((&i.identity, i.handle)) || !modules.insert(&i.module) {
-                return Err("duplicate package host identity or namespace");
-            }
-            for selector in &i.selectors {
-                let parts: Vec<_> = selector.split('.').collect();
-                if i.handle
-                    || parts.len() < 2
-                    || !matches!(parts[0], "pkg" | "dep")
-                    || parts.iter().any(|p| p.is_empty())
-                    || !selectors.insert(selector)
-                {
-                    return Err("invalid or duplicate package host selector");
-                }
-            }
-            let mut names = BTreeSet::new();
-            let mut imports = BTreeSet::new();
-            if i.handle {
-                imports.insert("$release".to_owned());
-            }
-            for m in &i.methods {
-                if m.name.is_empty() || m.member.is_empty() || !names.insert(&m.name) {
-                    return Err("empty or duplicate package host method");
-                }
-                let expanded = if m.suspends {
-                    vec![format!("{}.start", m.name), format!("{}.finish", m.name)]
-                } else {
-                    vec![m.name.clone()]
-                };
-                for name in expanded {
-                    if !imports.insert(name) {
-                        return Err("colliding package host import names");
-                    }
-                }
-                // A whole parameter may be lent (`Value::Lent`), by a
-                // method that returns at once: a suspending call outlives
-                // the frame that lends it.
-                let mut values = Vec::with_capacity(m.params.len() + 1);
-                for p in &m.params {
-                    match &p.value {
-                        Value::Lent(crate::c::Param::Ref { .. } | crate::c::Param::List { .. })
-                            if !m.suspends => {}
-                        Value::Lent(_) => return Err("invalid lent package host parameter"),
-                        v => values.push(v),
-                    }
-                }
-                values.extend((m.result != Value::Never).then_some(&m.result));
-                for v in values {
-                    self.validate_value(v, 0, &mut Binders::default())?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn validate_value(
-        &self,
-        v: &Value,
-        depth: usize,
-        binders: &mut Binders,
-    ) -> Result<(), &'static str> {
-        if depth > MAX_DEPTH {
-            return Err("package host value nesting exceeds the boundary limit");
-        }
-        // A list, an option, a result or an enum of more than one variant
-        // guards every binder around it: each has a value without the part
-        // below it, so a `Ref` there is a finite value's part.
-        let guard = binders.guard;
-        if matches!(
-            v,
-            Value::List(_) | Value::Option(_) | Value::Result(..) | Value::Map(..)
-        ) || matches!(v, Value::Enum(_, vs) if vs.len() > 1)
-        {
-            binders.guard = binders.ids.len();
-        }
-        let checked = self.validate_shape(v, depth, binders);
-        binders.guard = guard;
-        checked
-    }
-
-    fn validate_shape(
-        &self,
-        v: &Value,
-        depth: usize,
-        binders: &mut Binders,
-    ) -> Result<(), &'static str> {
-        match v {
-            Value::Int { bits, .. } if ![8, 16, 32, 64].contains(bits) => {
-                return Err("invalid package host integer width");
-            }
-            Value::Never => return Err("`never` outside a package host method's whole result"),
-            Value::Lent(_) => return Err("a lent reference outside a package host parameter"),
-            Value::Handle(module)
-                if !self
-                    .interfaces
-                    .iter()
-                    .any(|i| i.handle && &i.module == module) =>
-            {
-                return Err("missing package host handle interface");
-            }
-            Value::List(t) | Value::Option(t) => self.validate_value(t, depth + 1, binders)?,
-            Value::Result(a, b) | Value::Map(a, b) => {
-                self.validate_value(a, depth + 1, binders)?;
-                self.validate_value(b, depth + 1, binders)?;
-            }
-            Value::Tuple(ts) => {
-                for t in ts {
-                    self.validate_value(t, depth + 1, binders)?;
-                }
-            }
-            Value::Record(_, fs) => self.validate_fields(fs, depth + 1, binders)?,
-            Value::Enum(_, vs) => {
-                let mut names = BTreeSet::new();
-                for variant in vs {
-                    if variant.name.is_empty() || !names.insert(&variant.name) {
-                        return Err("empty or duplicate package host variant");
-                    }
-                    self.validate_fields(&variant.fields, depth + 1, binders)?;
-                }
-            }
-            Value::Rec(id, body) => {
-                if binders.ids.contains(id)
-                    || !matches!(**body, Value::Record(_, _) | Value::Enum(_, _))
-                {
-                    return Err("invalid package host recursive type");
-                }
-                binders.ids.push(*id);
-                let checked = self.validate_value(body, depth + 1, binders);
-                binders.ids.pop();
-                checked?;
-            }
-            Value::Ref(id) => match binders.ids.iter().rposition(|b| b == id) {
-                Some(at) if at < binders.guard => {}
-                _ => return Err("unbound or unguarded package host recursive type"),
-            },
-            _ => {}
-        }
-        Ok(())
-    }
-
-    fn validate_fields(
-        &self,
-        fs: &[Field],
-        depth: usize,
-        binders: &mut Binders,
-    ) -> Result<(), &'static str> {
-        let mut names = BTreeSet::new();
-        for f in fs {
-            if f.name.is_empty() || !names.insert(&f.name) {
-                return Err("empty or duplicate package host field");
-            }
-            self.validate_value(&f.value, depth, binders)?;
-        }
-        Ok(())
-    }
-}
-
-/// The recursive types around a value being validated, outermost first,
-/// and how many of them a list, option, enum or result guards.
-#[derive(Default)]
-struct Binders {
-    ids: Vec<u32>,
-    guard: usize,
 }
 
 pub(crate) struct Writer(pub(crate) Vec<u8>);
@@ -513,8 +339,8 @@ impl Writer {
                 let (num, mutable, list) = match *param {
                     crate::c::Param::Ref { num, mutable } => (num, mutable, false),
                     crate::c::Param::List { num, mutable } => (num, mutable, true),
-                    // ruled out: `Contract::validate` admits only these
-                    // two rows, and only it builds a contract's bytes.
+                    // ruled out: hd's check of a contract (`selfhost/src/host_abi/schema.hd`)
+                    // admits only these two rows.
                     _ => (crate::c::Num::U8, false, false),
                 };
                 self.0
@@ -732,7 +558,7 @@ mod sample;
 
 #[cfg(test)]
 mod tests {
-    use super::sample::{params, sample, tree};
+    use super::sample::sample;
     use super::*;
 
     #[test]
@@ -749,64 +575,6 @@ mod tests {
             trait_path: "main.Server".into(),
         };
         assert_eq!(local.to_string(), "local:7269fb96/main.Server");
-    }
-
-    #[test]
-    fn recursive_types_are_bound_unshadowed_and_guarded() {
-        let with = |v: Value| {
-            let mut c = sample();
-            c.interfaces[0].methods[0].result = v;
-            c
-        };
-        // A recursive type nested in another, each with its own number.
-        let nested = Value::Rec(
-            0,
-            Box::new(tree(Value::Rec(
-                1,
-                Box::new(tree(Value::Tuple(vec![Value::Ref(0), Value::Ref(1)]))),
-            ))),
-        );
-        let c = with(nested);
-        assert_eq!(Contract::decode(&c.encode()).unwrap(), c);
-        let refused = [
-            Value::Ref(0),
-            Value::Rec(0, Box::new(tree(Value::Ref(1)))),
-            Value::Rec(
-                0,
-                Box::new(tree(Value::Rec(0, Box::new(tree(Value::Ref(0)))))),
-            ),
-            Value::Rec(0, Box::new(Value::List(Box::new(Value::Ref(0))))),
-            // A record or a one-variant enum straight back to itself has no
-            // finite value.
-            Value::Rec(
-                0,
-                Box::new(Value::Record(
-                    "Sample".into(),
-                    vec![Field {
-                        name: "next".into(),
-                        value: Value::Ref(0),
-                    }],
-                )),
-            ),
-            Value::Rec(
-                0,
-                Box::new(Value::Enum(
-                    "Sample".into(),
-                    vec![Variant {
-                        name: "Only".into(),
-                        fields: vec![Field {
-                            name: "next".into(),
-                            value: Value::Ref(0),
-                        }],
-                    }],
-                )),
-            ),
-        ];
-        for v in refused {
-            let c = with(v.clone());
-            assert!(c.validate().is_err(), "{v:?}");
-            assert!(Contract::decode(&c.encode()).is_err(), "{v:?}");
-        }
     }
 
     #[test]
@@ -868,11 +636,9 @@ mod tests {
     }
 
     /// A lent reference (`module.host.package.native-references`) round
-    /// trips as a whole parameter of a method that returns at once, and
-    /// is refused anywhere else: in a result, inside another value, or on
-    /// a suspending method.
+    /// trips as a whole parameter.
     #[test]
-    fn a_lent_reference_is_a_whole_parameter_of_a_method_that_returns_at_once() {
+    fn a_lent_reference_round_trips() {
         use crate::c::{Num, Param};
         let lent = |param| Field {
             name: "column".into(),
@@ -900,25 +666,6 @@ mod tests {
         ];
         m.result = Value::Void;
         assert_eq!(Contract::decode(&c.encode()).unwrap(), c);
-        let mut suspends = c.clone();
-        suspends.interfaces[0].methods[0].suspends = true;
-        assert!(suspends.validate().is_err());
-        let mut nested = c.clone();
-        nested.interfaces[0].methods[0].params[2].value =
-            Value::List(Box::new(Value::Lent(Param::List {
-                num: Num::U8,
-                mutable: false,
-            })));
-        assert!(nested.validate().is_err());
-        let mut result = c.clone();
-        result.interfaces[0].methods[0].result = Value::Lent(Param::Ref {
-            num: Num::U8,
-            mutable: false,
-        });
-        assert!(result.validate().is_err());
-        let mut scalar = c;
-        scalar.interfaces[0].methods[0].params[0].value = Value::Lent(Param::Num(Num::U8));
-        assert!(scalar.validate().is_err());
     }
 
     #[test]
@@ -965,77 +712,6 @@ mod tests {
         assert!(Contract::decode(&noncanonical).is_err());
         let huge = [2, 0, 0, 0, 255, 255, 255, 255, 15];
         assert!(Contract::decode(&huge).is_err());
-    }
-
-    #[test]
-    fn identities_roles_namespaces_and_handle_references_are_checked() {
-        let mut c = sample();
-        c.interfaces.push(c.interfaces[0].clone());
-        assert!(c.validate().is_err());
-        let mut c = sample();
-        c.interfaces[1].module = c.interfaces[0].module.clone();
-        assert!(c.validate().is_err());
-        let mut c = sample();
-        c.interfaces.pop();
-        assert!(c.validate().is_err());
-        let mut c = sample();
-        c.interfaces[0].methods[0].params = params(vec![Value::Int {
-            bits: 7,
-            signed: false,
-        }]);
-        assert!(Contract::decode(&c.encode()).is_err());
-        let mut c = sample();
-        let m = c.interfaces[0].methods[0].clone();
-        c.interfaces[0].methods.push(m);
-        assert!(c.validate().is_err());
-    }
-
-    #[test]
-    fn boundary_depth_limit_is_the_same_for_parameters_and_results() {
-        let mut v = Value::String;
-        for _ in 0..MAX_DEPTH {
-            v = Value::List(Box::new(v));
-        }
-        let mut c = sample();
-        c.interfaces[0].methods[0].params = params(vec![v.clone()]);
-        c.interfaces[0].methods[0].result = v.clone();
-        assert_eq!(Contract::decode(&c.encode()).unwrap(), c);
-        c.interfaces[0].methods[0].params = params(vec![Value::List(Box::new(v))]);
-        assert!(c.validate().is_err());
-        assert!(Contract::decode(&c.encode()).is_err());
-    }
-
-    #[test]
-    fn nominal_versions_and_packages_do_not_collapse_to_the_final_name() {
-        let mut c = sample();
-        let mut other = c.interfaces[0].clone();
-        other.selectors.clear();
-        other.identity.version = "1.2.4".into();
-        other.module = "hd:pkg:other-version".into();
-        c.interfaces.push(other.clone());
-        other.identity.package = "example.net/ui".into();
-        other.module = "hd:pkg:other-package".into();
-        c.interfaces.push(other);
-        assert_eq!(Contract::decode(&c.encode()).unwrap(), c);
-    }
-
-    #[test]
-    fn source_selectors_and_expanded_imports_cannot_alias() {
-        let mut c = sample();
-        c.interfaces[1].selectors = c.interfaces[0].selectors.clone();
-        assert!(c.validate().is_err());
-        let mut c = sample();
-        c.interfaces[0].selectors = vec!["dep..Server".into()];
-        assert!(c.validate().is_err());
-        let mut c = sample();
-        c.interfaces[1].methods[0].name = "$release".into();
-        assert!(c.validate().is_err());
-        let mut c = sample();
-        let mut method = c.interfaces[0].methods[0].clone();
-        method.name.push_str(".start");
-        method.suspends = false;
-        c.interfaces[0].methods.push(method);
-        assert!(c.validate().is_err());
     }
 
     #[test]

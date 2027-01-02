@@ -180,7 +180,7 @@ async function executeEntry(
   }
   const status = await runScenario(header, host, instance);
   if (header.scenario !== "cancellation-cleanup") {
-    return { status, report: cycleReport(module, instance) };
+    return { status, report: cycleReport(instance) };
   }
   return { status, report: null };
 }

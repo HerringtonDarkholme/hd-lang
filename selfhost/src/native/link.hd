@@ -11,6 +11,7 @@
 ## before the copy, so the image is written once, at its place.
 use std.cmp.max
 use pkg.hash.le.{u32_at, u64_at}
+use pkg.low.program.MAGIC_NATIVE
 use pkg.native.arch.{Target, relocate, trap_at}
 use pkg.native.object.{
     COLD,
@@ -26,10 +27,10 @@ use pkg.native.object.{
 }
 use pkg.native.unit.Unit
 use pkg.qbe.layout.{INLINED, REQUESTS, TRAP_LOC}
-use pkg.types.bytes_out.{BytesOut, bytes_out}
+use pkg.types.bytes_out.{BytesOut, bytes_onto, bytes_out}
 
-# The bytes `hdengin8`.
-let MAGIC: u64 = 0x386E69676E656468
+# The bytes `hdengin9`.
+let MAGIC: u64 = 0x396E69676E656468
 let HEADER: usize = 14 * 8
 # As the engine's constant of this name, which says why it is no system's page.
 let CODE_ALIGN: usize = 4096
@@ -53,10 +54,8 @@ pub struct Linking:
     ## Stands for the engine and its options, which the engine that loads the image
     ## compares with its own.
     pub compatibility: u64
-    ## How many functions the module has, how many of them are imports, and how many the
-    ## outside knows.
+    ## How many functions the module has, and how many of them the outside knows.
     pub functions: usize
-    pub imported: usize
     pub known: usize
     ## Where the instance's part of the heap ends, and its places, each a word.
     pub end: i64
@@ -138,8 +137,14 @@ struct Tables:
     frames: List[(u32, u32)] = []
     traps: List[(u32, u32)] = []
 
-## The image of `units`, or why there is none.
-pub fn linked(of: &Linking, units: &List[Unit]) -> Result[List[u8], string]:
+## The image of `units` after what `before` has, in a list with room for `room` bytes more, or
+## why there is none.
+pub fn linked(
+    of: &Linking,
+    units: &List[Unit],
+    before: List[u8] = [],
+    room: usize = 0,
+) -> Result[List[u8], string]:
     let mut objects: List[Object] = List::with_capacity(units.len())
     for unit in units:
         objects.push(object_at(&unit.code).ok_or("the code of a function is cut")?)
@@ -159,15 +164,15 @@ pub fn linked(of: &Linking, units: &List[Unit]) -> Result[List[u8], string]:
         locate(&units[k], objects[k].locations, places.texts[k], inlined[k], &mut tables)
     for k in 0..units.len():
         locate(&units[k], objects[k].cold_locations, places.colds[k], inlined[k], &mut tables)
-    # By symbol (`pkg.qbe.il`): the functions, the entries, of which the imports have none, then
-    # the requests.
+    # By symbol (`pkg.qbe.il`): the functions, the entries, of which an import has none but
+    # where it is a C library's method, then the requests.
     let mut symbols = List::filled(of.functions + of.known + REQUESTS.len(), NOWHERE)
     for k in 0..units.len():
         add_sites(&units[k], &objects[k], inlined[k], &mut tables)
         define(&units[k], &objects[k], places.texts[k], places.colds[k], &mut symbols, &mut tables)?
     tables.frames.sort_by_key(fn(row): row._0)
     tables.traps.sort_by_key(fn(row): row._0)
-    let mut out = head(of, &places, &symbols, &tables)
+    let mut out = head(of, &places, &symbols, &tables, before, room)
     start := out.written()
     copied(&mut out, units, &objects, &places, of.target)
     let mut image = out.done()
@@ -239,18 +244,25 @@ fn define(
     .Ok(())
 
 # The image up to the code.
-fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> BytesOut:
-    entries := of.known - of.imported
+fn head(
+    of: &Linking,
+    places: &Places,
+    symbols: &List[u32],
+    tables: &Tables,
+    before: List[u8],
+    room: usize,
+) -> BytesOut:
+    from := before.len()
     numbers := (
         of.places.len()
-        + 4 * (of.functions + entries)
+        + 4 * (of.functions + of.known)
         + tables.colds.written()
         + tables.locations.written()
         + tables.sites.written()
         + 8 * (tables.frames.len() + tables.traps.len())
     )
     start := up(HEADER + numbers + of.rest.len(), CODE_ALIGN)
-    let mut out = bytes_out(start + places.end)
+    let mut out = bytes_onto(before, start + places.end + room)
     for word in [
         MAGIC,
         of.compatibility,
@@ -258,7 +270,7 @@ fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> 
         u64(of.rest.len()),
         u64(of.places.len() / 4),
         u64(of.functions),
-        u64(entries),
+        u64(of.known),
         u64(tables.colds.written() / 8),
         u64(tables.locations.written() / 8),
         u64(tables.sites.written() / 16),
@@ -279,7 +291,7 @@ fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> 
             functions[k] = next
         next = functions[k]
     out.words(&functions, 0, of.functions)
-    out.words(symbols, of.functions + of.imported, of.functions + of.known)
+    out.words(symbols, of.functions, of.functions + of.known)
     for table in [&tables.colds, &tables.locations, &tables.sites]:
         out.bytes(table.raw_bytes(), 0, table.written())
     for table in [&tables.frames, &tables.traps]:
@@ -287,8 +299,17 @@ fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> 
             out.u32(a)
             out.u32(b)
     out.bytes(&of.rest, 0, of.rest.len())
-    padded(&mut out, start, 0)
+    padded(&mut out, from + start, 0)
     out
+
+## Whether the program of `image`, which [`linked`] made, is in the system's memory and not in
+## a Wasm one.
+pub fn has_os_memory(image: &List[u8]) -> bool:
+    # How many words a row of each of the head's counts from the fifth word on has.
+    let mut numbers: usize = 0
+    for (word, width) in [(4, 1), (5, 1), (6, 1), (7, 2), (8, 2), (9, 4), (12, 2), (13, 2)]:
+        numbers += width * usize(u64_at(image, 8 * word))
+    u32_at(image, HEADER + 4 * numbers) == MAGIC_NATIVE
 
 fn padded(out: &mut BytesOut, to: usize, with: u8) -> void:
     while out.written() < to:
@@ -354,3 +375,40 @@ fn filled(
         plus := i64(u64_at(bytes, field + 12))
         relocate(target, image, start, at, i64(to) + plus, u32_at(bytes, field + 8))?
     .Ok(())
+
+tests:
+    use pkg.low.program.MAGIC as MAGIC_WASM
+    use std.testing.assert_equal
+
+    it("the image of a program says whether that is in the system's memory"):
+        with := fn(magic: u32, tables: &Tables) -> bool:
+            places := Places { texts: [], colds: [], rodata: [], hot: 0, text: 0, end: 0 }
+            let mut rest = bytes_out(8)
+            rest.u32(magic)
+            rest.u32(7)
+            of := Linking {
+                target: Target { arm64: false },
+                compatibility: 1,
+                functions: 3,
+                known: 2,
+                end: 0,
+                places: [0, 0, 0, 0],
+                rest: rest.done(),
+            }
+            has_os_memory(&head(&of, &places, &[0, 0, 0, 0, 0], tables, [], 0).done())
+        row := fn(words: u32) -> BytesOut:
+            let mut out = bytes_out(16)
+            for word in 0..words:
+                out.u32(word)
+            out
+        none := Tables { colds: row(0), locations: row(0), sites: row(0) }
+        one := Tables {
+            colds: row(2),
+            locations: row(2),
+            sites: row(4),
+            frames: [(1, 2)],
+            traps: [(3, 4)],
+        }
+        for tables in [&none, &one]:
+            assert(with(MAGIC_NATIVE, tables))
+            assert(!with(MAGIC_WASM, tables))

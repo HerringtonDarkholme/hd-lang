@@ -1,8 +1,8 @@
 //! `hd_run`: the embedding API (`crates/hd_host/DESIGN.md` §17.9), the poll/wake
 //! driver (`docs/compiler/wasm.md` §14.4), the test runner core
-//! (`docs/compiler/engines-and-test-runner.md` §19), the live-execution journal
-//! (`docs/compiler/live-execution.md` §4), and what a host and a durable run
-//! say to each other (`durable`; `docs/compiler/durable-runs.md`). No
+//! (`docs/compiler/engines-and-test-runner.md` §19), and what a host and the
+//! record of a durable run or a REPL's session say to each other (`durable`;
+//! `docs/compiler/durable-runs.md`, `docs/compiler/live-execution.md` §4). No
 //! engine lives here: hd's own is in `hd_host`.
 
 // Only the signal actions are unsafe: their registration (`signals`) and
@@ -10,7 +10,6 @@
 #![deny(unsafe_code)]
 
 pub mod artifact;
-pub mod case;
 pub mod durable;
 #[cfg(unix)]
 pub mod foreground;
@@ -18,7 +17,6 @@ mod grant;
 #[cfg(unix)]
 pub mod groups;
 mod imports;
-pub mod journal;
 #[cfg(any(unix, windows))]
 pub mod process_path;
 #[cfg(any(unix, windows))]
@@ -30,33 +28,19 @@ pub use grant::{
     env_notice, refused_path, resolve_path,
 };
 pub use hd_base::path::{canonicalize, plain_path};
-pub use imports::{
-    StartupSummary, cut_section, line_sections, metadata_projection, module_exports,
-    module_imports, sections_of, validate_startup_metadata,
-};
+pub use imports::{StartupSummary, module_imports, sections_of, validate_startup_metadata};
 
 /// A frame of an engine's backtrace: function index, module byte offset.
 pub type RawFrame = (u32, u32);
 
 use std::task::Poll;
 
-/// Native symbol registration, opt-in through `HD_PROFILE` at build and run time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum NativeProfiler {
-    PerfMap,
-    JitDump,
-}
-
-impl NativeProfiler {
-    /// Selects exact opt-in values; unset or unrelated values keep defaults.
-    #[must_use]
-    pub fn from_env() -> Option<Self> {
-        match std::env::var("HD_PROFILE").as_deref() {
-            Ok("perfmap") => Some(Self::PerfMap),
-            Ok("jitdump") => Some(Self::JitDump),
-            _ => None,
-        }
-    }
+/// Whether a profiler of the system is to know the program's functions, which
+/// `HD_PROFILE` says at build and run time, and so they keep their names. The program
+/// `hd` tells it (`selfhost/src/command/symbols.hd`).
+#[must_use]
+pub fn profiled() -> bool {
+    std::env::var("HD_PROFILE").is_ok_and(|name| ["perfmap", "jitdump"].contains(&name.as_str()))
 }
 
 /// A guest exit stays distinct from a host termination with the same status.

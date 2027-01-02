@@ -2,7 +2,7 @@ use hd_engine::ValType;
 
 use super::boundary::Form;
 use crate::abi::{HostMethod, METHODS, Output, Trait};
-use crate::profiles::{self, RuntimeProfile};
+use crate::given;
 
 /// The imports that run on `native`.
 #[derive(Clone, Copy, Debug)]
@@ -13,10 +13,8 @@ pub(crate) enum Kind {
         method: &'static HostMethod,
         finish: bool,
     },
-    Fixture {
-        method: profiles::Method,
-        finish: bool,
-    },
+    /// One that this host has no provider of (`given.rs`).
+    Given(&'static given::Import),
     Rt(Rt),
     Prim(Prim),
 }
@@ -52,6 +50,8 @@ pub(crate) enum Rt {
     Served,
     /// The file to close once the program is to stop (`names::tell_stop`).
     Stop,
+    /// The worker that a native program has (`workers::start`).
+    Worker,
     /// Whether this host runs a step in an instance of its own.
     StepMode,
     /// A step's run in an instance of its own: its `.start`, or its
@@ -71,19 +71,6 @@ pub(crate) enum Prim {
     Scope,
 }
 
-/// Which journal row a call of an import writes (`docs/compiler/live-execution.md` §4.2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Record {
-    /// None: the `hd:prim` functions answer from their arguments alone,
-    /// and `hd:rt` `fact` only marks where a facts body runs, so a replay
-    /// makes them again.
-    Skip,
-    Call,
-    Finish,
-    Block,
-    Abort,
-}
-
 impl Kind {
     /// The `(module, name)` of this import, computed on demand for contract
     /// diagnostics so direct linking retains zero import strings on the happy path.
@@ -98,10 +85,7 @@ impl Kind {
                 };
                 (method.trait_.module(), name)
             }
-            Self::Fixture { method, finish } => {
-                let (m, n) = profiles::import_name(method, finish);
-                (m, std::borrow::Cow::Borrowed(n))
-            }
+            Self::Given(import) => (import.module, std::borrow::Cow::Borrowed(import.name)),
             Self::Rt(target) => RUNTIME
                 .iter()
                 .find(|(_, _, kind)| matches!(kind, Kind::Rt(r) if *r == target))
@@ -117,29 +101,6 @@ impl Kind {
         }
     }
 
-    pub(crate) fn record(self) -> Record {
-        match self {
-            Self::Prim(_)
-            | Self::Rt(
-                Rt::Fact
-                | Rt::Heap
-                | Rt::ThreadSpawn
-                | Rt::ThreadWatch { .. }
-                | Rt::StepMode
-                | Rt::Idle
-                | Rt::Child
-                | Rt::Names
-                | Rt::Served
-                | Rt::Stop,
-            ) => Record::Skip,
-            Self::Rt(Rt::Step { finish: true }) => Record::Finish,
-            Self::Rt(Rt::Block) => Record::Block,
-            Self::Rt(Rt::Abort) => Record::Abort,
-            Self::Fixture { finish: true, .. } | Self::Host { finish: true, .. } => Record::Finish,
-            _ => Record::Call,
-        }
-    }
-
     /// How a call uses this import, for a durable engine
     /// (`boundary.rs`): a `.finish` and `abort` name their handle first.
     pub(crate) fn form(self) -> Form {
@@ -147,12 +108,12 @@ impl Kind {
             Self::Rt(Rt::Block) => Form::Wait,
             Self::Rt(Rt::Abort) => Form::Abort,
             Self::Host { finish: true, .. }
-            | Self::Fixture { finish: true, .. }
             | Self::Rt(Rt::ThreadWatch { finish: true } | Rt::Step { finish: true }) => {
                 Form::Finish
             }
             Self::Host { method, .. } if method.waits => Form::Start,
-            Self::Fixture { method, .. } if method.is_waiting() => Form::Start,
+            Self::Given(import) if import.is_start() => Form::Start,
+            Self::Given(import) if import.is_finish() => Form::Finish,
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => Form::Start,
             _ => Form::Call,
         }
@@ -209,11 +170,12 @@ impl Kind {
                 | Rt::Fact
                 | Rt::Child
                 | Rt::Names
-                | Rt::Stop,
+                | Rt::Stop
+                | Rt::Worker,
             ) => results.is_empty(),
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => pair(),
-            Self::Fixture { method, finish } if !finish && method.is_waiting() => pair(),
-            Self::Fixture { .. } => int_or_native_buf(),
+            Self::Given(import) if import.is_start() => pair(),
+            Self::Given(_) => int_or_native_buf(),
             Self::Prim(Prim::Lower | Prim::Upper | Prim::Scope) => int_or_native_buf(),
             _ => matches!(results, [value] if integer(value)),
         }
@@ -273,24 +235,10 @@ impl Kind {
         {
             return None;
         }
-        Self::with_profile(module, name, kind.profile())
-    }
-    pub(crate) fn with_profile(module: &str, name: &str, profile: RuntimeProfile) -> Option<Self> {
         Self::of(module, name)
-            .or_else(|| {
-                profile
-                    .waiting(module, name)
-                    .map(|(method, finish)| Self::Fixture { method, finish })
-            })
-            .or_else(|| {
-                profile.method(module, name).map(|method| Self::Fixture {
-                    method,
-                    finish: false,
-                })
-            })
     }
 
-    fn of(module: &str, name: &str) -> Option<Kind> {
+    pub(crate) fn of(module: &str, name: &str) -> Option<Kind> {
         if matches!(module, "hd:rt" | "hd:prim") {
             return RUNTIME
                 .iter()
@@ -300,15 +248,14 @@ impl Kind {
         if Self::runner(module) {
             return None;
         }
-        Self::host(module, name)
+        Self::host(module, name).or_else(|| given::find(module, name).map(Self::Given))
     }
 
-    /// The module and name of every import a run with `profile` defines:
+    /// The module and name of every import that a run has of this host:
     /// each host method's (`.start` and `.finish` for one that may wait),
-    /// the runtime's, and the profile's fixtures. `hd:rt` `heap` is a
-    /// memory.
+    /// and the runtime's. `hd:rt` `heap` is a memory.
     #[cfg(feature = "testing")]
-    pub(crate) fn imports(profile: RuntimeProfile) -> Vec<(&'static str, String)> {
+    pub(crate) fn imports() -> Vec<(&'static str, String)> {
         let mut all = Vec::new();
         for method in METHODS.iter().filter(|m| !m.trait_.is_test_runner()) {
             if method.waits {
@@ -324,14 +271,13 @@ impl Kind {
                 .filter(|(_, _, kind)| !matches!(kind, Kind::Rt(Rt::Heap)))
                 .map(|(m, n, _)| (*m, (*n).to_owned())),
         );
-        all.extend(profile.imports().map(|(m, n)| (m, n.to_owned())));
         all
     }
 }
 
 /// The imports no host trait owns (`rt.rs`).
 #[rustfmt::skip]
-const RUNTIME: [(&str, &str, Kind); 24] = [
+const RUNTIME: [(&str, &str, Kind); 25] = [
     ("hd:rt", "block", Kind::Rt(Rt::Block)),
     ("hd:rt", "abort", Kind::Rt(Rt::Abort)),
     ("hd:rt", "stderr", Kind::Rt(Rt::Stderr)),
@@ -352,6 +298,7 @@ const RUNTIME: [(&str, &str, Kind); 24] = [
     ("hd:rt", "names", Kind::Rt(Rt::Names)),
     ("hd:rt", "served", Kind::Rt(Rt::Served)),
     ("hd:rt", "stop", Kind::Rt(Rt::Stop)),
+    ("hd:rt", "worker", Kind::Rt(Rt::Worker)),
     ("hd:prim", "string_lower", Kind::Prim(Prim::Lower)),
     ("hd:prim", "string_upper", Kind::Prim(Prim::Upper)),
     ("hd:prim", "snapshot_update", Kind::Prim(Prim::SnapshotUpdate)),
@@ -360,6 +307,6 @@ const RUNTIME: [(&str, &str, Kind); 24] = [
 
 /// Whether an import runs on `native`.
 #[must_use]
-pub fn supported(module: &str, name: &str, profile: RuntimeProfile) -> bool {
-    Kind::with_profile(module, name, profile).is_some()
+pub fn supported(module: &str, name: &str) -> bool {
+    Kind::of(module, name).is_some()
 }

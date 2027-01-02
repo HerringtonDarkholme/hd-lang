@@ -12,7 +12,7 @@ use super::{Host, rt};
 use crate::abi::{HostMethod, Trait};
 #[cfg(feature = "compiler")]
 use crate::testing;
-use crate::{console, fs, process, profiles, sys, workers};
+use crate::{console, fs, given, process, sys, workers};
 
 pub(crate) fn call(
     kind: Kind,
@@ -22,7 +22,8 @@ pub(crate) fn call(
     caller.data().check_deadline()?;
     let result = match kind {
         Kind::Host { method, finish } => host(method, finish, caller, params)?,
-        Kind::Fixture { method, finish } => profiles::call(method, finish, caller, params)?,
+        Kind::Given(import) if crate::WHOLE => given::call(import, caller, params)?,
+        Kind::Given(_) => unreachable!("only hd links a method of hd's own"),
         Kind::Rt(import) => rt::rt(import, caller, params)?,
         Kind::Prim(import) => rt::prim(import, caller, params)?,
     };
@@ -39,7 +40,7 @@ pub(crate) fn host(
     params: &[Val],
 ) -> hd_engine::Result<Ret> {
     #[cfg(unix)]
-    if crate::served::serves(caller.data(), method) {
+    if crate::WHOLE && crate::served::serves(caller.data(), method) {
         return crate::served::call(method, finish, caller, params);
     }
     match method.trait_ {
@@ -47,8 +48,8 @@ pub(crate) fn host(
         Trait::Clock | Trait::Signals | Trait::Sys | Trait::Random | Trait::Args | Trait::Env => {
             sys::call(method, finish, caller, params)
         }
-        Trait::FsRead | Trait::FsWrite => fs::call(method, finish, caller, params),
-        Trait::Process => process::call(method, finish, caller, params),
+        Trait::FsRead | Trait::FsWrite if crate::FILES => fs::call(method, finish, caller, params),
+        Trait::Process if crate::FILES => process::call(method, finish, caller, params),
         Trait::Workers | Trait::WorkerPort => workers::call(method, finish, caller, params),
         Trait::HttpServer if crate::request_clients::has(method.id) => {
             crate::request_clients::call(method, finish, caller, params)
@@ -58,11 +59,11 @@ pub(crate) fn host(
             network.call(method, finish, caller, params)
         }
         #[cfg(feature = "compiler")]
-        Trait::TestRunner | Trait::TestExecution | Trait::TestEngine => {
-            testing::provider::call(method, caller, params)
-        }
+        Trait::TestRunner | Trait::TestExecution => testing::provider::call(method, caller, params),
         #[cfg(not(feature = "compiler"))]
-        Trait::TestRunner | Trait::TestExecution | Trait::TestEngine => {
+        Trait::TestRunner | Trait::TestExecution => Err(super::misrouted(method)),
+        // Only Node runs the property engine in an instance.
+        Trait::TestEngine | Trait::FsRead | Trait::FsWrite | Trait::Process => {
             Err(super::misrouted(method))
         }
     }

@@ -11,7 +11,7 @@ use hd_base::Hash128;
 use hd_run::LoadError;
 use hd_run::artifact::{Native, Source};
 
-use crate::{EngineConfig, Module, NativeEngine, RuntimeProfile};
+use crate::{EngineConfig, Module, NativeEngine};
 
 /// The engine of release images: a plain run's has no epoch checks, one with
 /// a time limit or sampling needs them. The choice is in the image's key
@@ -31,7 +31,7 @@ pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<NativeEngine, S
     engine_of(EngineConfig {
         compilation_jobs: jobs,
         epochs: false,
-        profiler: None,
+        profiler: false,
         metered,
         ..EngineConfig::default()
     })
@@ -42,7 +42,6 @@ fn engine_of(config: EngineConfig) -> Result<NativeEngine, String> {
     Ok(NativeEngine {
         config,
         engine: Arc::clone(&shared.engine),
-        profile: RuntimeProfile::Default,
     })
 }
 
@@ -68,7 +67,7 @@ pub fn precompile_key(epochs: bool) -> Result<Hash128, String> {
     engine(1, epochs).map(|engine| salt(&engine.engine))
 }
 
-/// [`precompile_key`] of a compiler stage's image ([`precompile_stage`]).
+/// [`precompile_key`] of a compiler stage's image ([`kept_stage`]).
 #[cfg(feature = "compiler")]
 pub fn stage_key(metered: bool) -> Result<Hash128, String> {
     stage_engine(1, metered).map(|engine| salt(&engine.engine))
@@ -78,14 +77,6 @@ pub fn stage_key(metered: bool) -> Result<Hash128, String> {
 #[cfg(feature = "compiler")]
 pub fn precompile(wasm: &[u8], jobs: usize, epochs: bool) -> Result<Vec<u8>, String> {
     precompile_on(&engine(jobs, epochs)?, wasm)
-}
-
-/// Compiles the image of a compiler stage, which [`crate::Stage::load`]
-/// loads. Its code counts the instructions it runs when `metered`
-/// (`EngineConfig::metered`).
-#[cfg(feature = "compiler")]
-pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u8>, String> {
-    precompile_on(&stage_engine(jobs, metered)?, wasm)
 }
 
 /// The image of stage `name` that folder `dir` keeps, of `wasm`, for the
@@ -145,7 +136,7 @@ pub fn precompile_program(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec
     let config = EngineConfig {
         compilation_jobs: jobs,
         epochs: false,
-        profiler: None,
+        profiler: false,
         linked: true,
         metered,
         ..EngineConfig::default()
@@ -178,7 +169,7 @@ pub unsafe fn load(native: &Native) -> Result<(NativeEngine, Module), String> {
     unsafe { load_on(native, &[|| engine(1, false), || engine(1, true)]) }
 }
 
-/// Loads the image of a compiler stage ([`precompile_stage`]).
+/// Loads the image of a compiler stage ([`kept_stage`]).
 ///
 /// # Safety
 /// As [`load`].
@@ -217,7 +208,7 @@ pub(crate) unsafe fn map(
     }
 }
 
-/// Loads `native` on the first of `engines` that takes it.
+/// Loads `native` on the one of `engines` that it was made for.
 ///
 /// # Safety
 /// As [`load`].
@@ -227,7 +218,7 @@ unsafe fn load_on(
 ) -> Result<(NativeEngine, Module), String> {
     crate::host::start_clock();
     let _trace = hd_base::trace::span("phase", || "native map image".into());
-    let mut first = None;
+    let mut refused = String::new();
     let mut loaded = None;
     for engine in engines {
         let engine = engine()?;
@@ -238,27 +229,24 @@ unsafe fn load_on(
                 break;
             }
             Err(e) => {
-                first.get_or_insert(e);
+                refused = format!("{e:#}");
+                // The engine that it was made for says why it does not run.
+                if e.downcast_ref::<hd_engine::OtherEngine>().is_none() {
+                    break;
+                }
             }
         }
     }
     let Some((engine, module)) = loaded else {
-        let e = first.map_or_else(String::new, |e| format!("{e:#}"));
         return Err(format!(
-            "incompatible native module: {e}; rebuild with `hd build --release`, or build `--format wasm` for a portable module"
+            "incompatible native module: {refused}; rebuild with `hd build --release`, or build `--format wasm` for a portable module"
         ));
     };
-    let package = engine
-        .package_for_summary(&native.metadata, native.summary, &module)
+    let package = NativeEngine::package_for_summary(&native.metadata, native.summary, &module)
         .map_err(|e| match e {
             LoadError::NotHd(message) | LoadError::Engine(message) => message,
         })?;
-    let report = native
-        .summary
-        .has_cycles
-        .then(|| crate::checked_report::Report::read(&native.metadata))
-        .flatten();
-    let module = Module(Arc::new(module), report, package);
+    let module = Module(Arc::new(module), package);
     Ok((engine, module))
 }
 

@@ -19,7 +19,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use hd_base::HashSet;
 use hd_engine::{Caller, FuncType, Linker, Val, ValType};
 use hd_run::durable::{Pipe, Probe, Shared, op, tag, unknown_tag};
-use hd_run::journal::{put_float_arg, put_int_arg};
 
 use super::Stop;
 use super::reply::{bytes, put_bytes, usize_arg};
@@ -97,7 +96,7 @@ pub(crate) struct Site {
 #[derive(Default)]
 pub(crate) struct Delivery {
     pub(crate) payload: Option<Vec<u8>>,
-    pub(crate) directory: Option<Box<crate::fs::temp::Directory>>,
+    pub(crate) directory: Option<crate::Only<Box<crate::fs::temp::Directory>>>,
     #[cfg(windows)]
     pub(crate) server: Option<Box<crate::server::provider::Publication>>,
 }
@@ -197,7 +196,7 @@ pub(crate) fn with_engine<T>(
     host: &Host,
     f: impl FnOnce(&mut Pipe) -> std::io::Result<T>,
 ) -> hd_engine::Result<Option<T>> {
-    match &host.durable {
+    match &host.recorded {
         Some(engine) => f(&mut lock(engine))
             .map(Some)
             .map_err(|e| journal_error(&e)),
@@ -215,7 +214,7 @@ pub(crate) fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> hd_e
         server.publish();
     }
     if let Some(directory) = delivery.directory {
-        directory.publish();
+        crate::taken(directory).publish();
     }
     Ok(())
 }
@@ -224,14 +223,22 @@ fn past_heap() -> hd_engine::Error {
     Stop::Contract("a pointer argument leaves the guest heap".into()).into()
 }
 
+fn put_int(out: &mut Vec<u8>, v: i64) {
+    hd_base::leb::put(out, v.cast_unsigned());
+}
+
+fn put_float(out: &mut Vec<u8>, bits: u64) {
+    out.extend_from_slice(&bits.to_le_bytes());
+}
+
 /// Appends each scalar of `vals` in the boundary's encoding.
 fn put_scalars(out: &mut Vec<u8>, vals: &[Val]) {
     for val in vals {
         match val {
-            Val::I32(v) => put_int_arg(out, i64::from(*v)),
-            Val::I64(v) => put_int_arg(out, *v),
-            Val::F32(bits) => put_float_arg(out, u64::from(*bits)),
-            Val::F64(bits) => put_float_arg(out, *bits),
+            Val::I32(v) => put_int(out, i64::from(*v)),
+            Val::I64(v) => put_int(out, *v),
+            Val::F32(bits) => put_float(out, u64::from(*bits)),
+            Val::F64(bits) => put_float(out, *bits),
             Val::V128(_) => {}
         }
     }
@@ -267,7 +274,7 @@ impl Site {
     where
         D: Fn(&mut Caller<'_, Host>, &[Val], &mut [Val]) -> hd_engine::Result<Delivery>,
     {
-        let Some(engine) = caller.data().durable.clone() else {
+        let Some(engine) = caller.data().recorded.clone() else {
             let delivery = dispatch(caller, params, out)?;
             return deliver(caller, delivery);
         };
@@ -486,15 +493,9 @@ impl Site {
         if !matches!(self.data, Data::Heap(_)) {
             reply.extend_from_slice(delivery.payload.as_deref().unwrap_or_default());
         }
-        let guard = lock(engine);
-        guard
-            .tell_op(op::AFTER, |w| {
-                guard.put_call(w, site, part, handle);
-                w.u64(ticket);
-                w.bytes.extend_from_slice(&reply);
-            })
+        lock(engine)
+            .after((site, part, handle), ticket, &reply)
             .map_err(|e| journal_error(&e))?;
-        drop(guard);
         deliver(caller, delivery)
     }
 
@@ -631,7 +632,9 @@ impl Site {
         }
         let rest = &reply[at..];
         match &self.data {
-            Data::Exchange(_) if rest.is_empty() => Ok(()),
+            // A reply of no bytes has a length too, which a program on native
+            // memory reads after the call.
+            Data::Exchange(_) if rest.is_empty() && !caller.data().is_native_memory() => Ok(()),
             Data::Exchange(_) => put_bytes(caller, rest).map(drop),
             Data::Heap(regions) | Data::Lent { regions, .. } => {
                 let mut rest = rest;

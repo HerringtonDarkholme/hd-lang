@@ -76,7 +76,7 @@ pub(super) fn rt(
             caller.data_mut().own_child(process, runs)?;
             Ret::void()
         }
-        Rt::Names => {
+        Rt::Names if crate::WHOLE => {
             let name = text(caller, params, 0)?;
             let to = i32::try_from(int_arg(params, 2)?).unwrap_or(-1);
             // No program looks one up itself on Windows (`Host::scope`).
@@ -87,13 +87,22 @@ pub(super) fn rt(
             Ret::void()
         }
         #[cfg(unix)]
-        Rt::Served => Ret::int(crate::served::served(caller, params)?),
+        Rt::Served if crate::WHOLE => Ret::int(crate::served::served(caller, params)?),
         // No run serves another's calls: an ordinary one is told so.
-        #[cfg(not(unix))]
         Rt::Served => Ret::int(-2),
         Rt::Stop => {
             let to = i32::try_from(int_arg(params, 0)?).unwrap_or(-1);
             caller.data_mut().tell_stop(to)?;
+            Ret::void()
+        }
+        Rt::Worker => {
+            let file = |i| int_arg(params, i).map(|n| i32::try_from(n).unwrap_or(-1));
+            let (ours, theirs) = (file(0)?, file(1)?);
+            // No program has such a socket on Windows (`Host::scope`).
+            #[cfg(unix)]
+            crate::workers::start(caller.data_mut(), ours, theirs);
+            #[cfg(not(unix))]
+            let _ = (ours, theirs);
             Ret::void()
         }
         // A read-only host fact, independent of grants or environment.
@@ -112,32 +121,7 @@ pub(super) fn rt(
         }
         Rt::ThreadSpawn => {
             let block = usize_arg(params, 0)?;
-            let host = caller.data();
-            let started = if host.is_native_memory() {
-                host.workers
-                    .threaded
-                    .store(true, std::sync::atomic::Ordering::Release);
-                host.workers.spawn.as_ref().is_some_and(|spawn| {
-                    crate::workers::start_native_thread(
-                        spawn,
-                        std::sync::Arc::clone(&host.workers.threaded),
-                        host.workers.rodata.clone(),
-                        block,
-                        host.workers.ends_with_thread,
-                    )
-                })
-            } else {
-                (host.workers.spawn.as_ref())
-                    .zip(host.workers.heap.clone())
-                    .is_some_and(|(spawn, heap)| {
-                        crate::workers::start_thread(
-                            spawn,
-                            heap,
-                            block,
-                            host.workers.ends_with_thread,
-                        )
-                    })
-            };
+            let started = crate::workers::start_thread(caller.data(), block);
             Ret::int(i64::from(started))
         }
         // A task's wait for a thread's end (`module.rt.thread.running`):
@@ -205,12 +189,15 @@ pub(super) fn rt(
             Ret::int(if host.in_step {
                 2
             } else {
-                i64::from(host.durable.is_some() || has_test_steps)
+                i64::from(host.is_durable() || has_test_steps)
             })
         }
-        Rt::Step { finish } => return crate::steps::call(finish, caller, params),
-        // ruled out: the heap is a memory, never called (`link.rs`).
-        Rt::Heap => return Err(Stop::Internal("the heap is not a function".into()).into()),
+        Rt::Step { finish } if crate::WHOLE => return crate::steps::call(finish, caller, params),
+        // ruled out: the heap is a memory, never called (`link.rs`). Where the host is not
+        // whole no program uses the network, and none has steps.
+        Rt::Heap | Rt::Step { .. } | Rt::Names => {
+            return Err(Stop::Internal("an import that no program calls".into()).into());
+        }
     })
 }
 

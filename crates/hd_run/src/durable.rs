@@ -6,6 +6,11 @@
 //! refuses, and what the directory of a run is. Hosts and providers know
 //! nothing of it, and a run with no pipe pays one check per call.
 //!
+//! A REPL's session is on the same pipe ([`Pipe::session`];
+//! `docs/compiler/live-execution.md` §4). Its record stays in the stage's
+//! memory, so an input that runs for the first time asks nothing: each call is
+//! dispatched, and the stage is told of many at once.
+//!
 //! The boundary's encoding, which the host builds and the stage stores whole:
 //! - a request is each scalar parameter in order, an integer as the uleb
 //!   of its two's complement bits and a float as its 8 IEEE 754 bytes
@@ -28,6 +33,7 @@
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
 
 /// Runtime probe name for `create_temp_dir!` ("The File Check"), in `hd:FsWrite`.
@@ -52,18 +58,14 @@ pub mod op {
     pub const ENDED_EARLY: u8 = 16;
     pub const STEP: u8 = 17;
     pub const ROWS: u8 = 18;
-    pub const SESSION_START: u8 = 19;
-    pub const SESSION_FLUSH: u8 = 20;
-    pub const SESSION_JOIN: u8 = 21;
-    pub const SESSION_LOAD: u8 = 22;
-    pub const SESSION_REPLAY_START: u8 = 23;
-    pub const SESSION_REPLAY_CALL: u8 = 24;
-    pub const SESSION_REPLAY_FINISH: u8 = 25;
-    pub const SESSION_REPLAY_BLOCK: u8 = 26;
-    pub const SESSION_REPLAY_ABORT: u8 = 27;
-    pub const SESSION_REPLAY_WAKE: u8 = 28;
-    pub const SESSION_REPLAY_END: u8 = 29;
-    pub const SESSION_DECODE: u8 = 30;
+    pub const HELD: u8 = 19;
+    pub const INPUT: u8 = 20;
+    pub const CALLED: u8 = 21;
+    pub const INPUT_END: u8 = 22;
+    pub const INPUTS: u8 = 23;
+    pub const REPLAY: u8 = 24;
+    pub const KEEP: u8 = 25;
+    pub const TOLD: u8 = 26;
 }
 
 /// Named wire tags shared by the host and `selfhost/src/durable/jobs.hd`.
@@ -91,6 +93,11 @@ pub mod tag {
     pub const WAITED_DIVERGED: u8 = 2;
     pub const END_EXIT: u8 = 0;
     pub const END_PANIC: u8 = 1;
+    pub const INPUT_EXIT: u8 = 0;
+    pub const INPUT_TRAPPED: u8 = 1;
+    pub const INPUT_STOPPED: u8 = 2;
+    pub const INPUT_CANCELLED: u8 = 3;
+    pub const INPUT_FAILED: u8 = 4;
 }
 
 /// Wall (since Unix epoch) and monotonic clocks, in nanoseconds.
@@ -134,9 +141,114 @@ pub trait Stage: Send {
     fn ask(&mut self, job: Vec<u8>, probe: &mut dyn Probe) -> io::Result<Vec<u8>>;
 }
 
+/// A stage that its embedder holds too: a REPL's, which outlives a session.
+pub type SharedStage = Arc<Mutex<dyn Stage>>;
+
+impl Stage for SharedStage {
+    fn ask(&mut self, job: Vec<u8>, probe: &mut dyn Probe) -> io::Result<Vec<u8>> {
+        self.lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .ask(job, probe)
+    }
+}
+
+/// How an input of a session ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Exit(u8),
+    Trapped,
+    Stopped,
+    Cancelled,
+    Failed,
+}
+
+impl End {
+    fn put(self, w: &mut Writer) {
+        match self {
+            Self::Exit(status) => {
+                w.u8(tag::INPUT_EXIT);
+                w.u8(status);
+            }
+            Self::Trapped => w.u8(tag::INPUT_TRAPPED),
+            Self::Stopped => w.u8(tag::INPUT_STOPPED),
+            Self::Cancelled => w.u8(tag::INPUT_CANCELLED),
+            Self::Failed => w.u8(tag::INPUT_FAILED),
+        }
+    }
+
+    fn read(r: &mut Reader<'_>) -> io::Result<Self> {
+        Ok(match r.u8() {
+            tag::INPUT_EXIT => Self::Exit(r.u8()),
+            tag::INPUT_TRAPPED => Self::Trapped,
+            tag::INPUT_STOPPED => Self::Stopped,
+            tag::INPUT_CANCELLED => Self::Cancelled,
+            tag::INPUT_FAILED => Self::Failed,
+            other => return Err(unknown_tag("input end", other)),
+        })
+    }
+}
+
+/// An input of a session's record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Input {
+    /// Its place in the record.
+    pub index: u32,
+    pub number: u32,
+    source: Hash128,
+    pub end: Option<End>,
+}
+
+impl Input {
+    /// Whether `text` is the one that it ran.
+    #[must_use]
+    pub fn ran(&self, text: &str) -> bool {
+        hd_base::hash128(text.as_bytes()) == self.source
+    }
+}
+
+/// How many bytes a session holds before it tells the stage.
+const HELD_BOUND: usize = 64 << 10;
+
 struct State {
     stage: Box<dyn Stage>,
     clocks: Clocks,
+    /// What a session's first-time input did since the stage last heard of it:
+    /// a [`op::HELD`] job. None for a durable run.
+    held: Option<Writer>,
+    /// How many bytes those came to so far, told or not.
+    recorded: usize,
+}
+
+impl State {
+    /// Tells the stage what is held.
+    fn flush(&mut self) -> io::Result<()> {
+        match &mut self.held {
+            Some(held) if held.bytes.len() > 1 => {
+                let held = std::mem::replace(&mut held.bytes, vec![op::HELD]);
+                read_exact(&self.stage.ask(held, &mut NoHost)?, |_| Ok(()))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Asks the stage, which hears first what is held.
+    fn ask(&mut self, job: Vec<u8>, probe: &mut dyn Probe) -> io::Result<Vec<u8>> {
+        self.flush()?;
+        self.stage.ask(job, probe)
+    }
+
+    /// Tells the stage `job`, or holds it in a session.
+    fn tell(&mut self, job: Vec<u8>) -> io::Result<()> {
+        let Some(held) = &mut self.held else {
+            return read_exact(&self.stage.ask(job, &mut NoHost)?, |_| Ok(()));
+        };
+        held.blob(&job);
+        self.recorded += job.len();
+        if held.bytes.len() < HELD_BOUND {
+            return Ok(());
+        }
+        self.flush()
+    }
 }
 
 /// One repair action planned before a resume: `(resend_import, handle, woken)`.
@@ -160,6 +272,9 @@ pub struct Pipe {
     sites: Vec<Option<(u32, bool)>>,
     replaying: bool,
     pub diverged: Option<String>,
+    session: bool,
+    /// The request of the call that a session's first-time input makes.
+    asked: Vec<u8>,
 }
 
 #[must_use]
@@ -198,7 +313,25 @@ impl Pipe {
 
     #[must_use]
     pub fn timed(stage: Box<dyn Stage>, clocks: Clocks) -> Self {
-        Self::scoped(Arc::new(Mutex::new(State { stage, clocks })), MAIN)
+        let kept = State {
+            stage,
+            clocks,
+            held: None,
+            recorded: 0,
+        };
+        Self::scoped(Arc::new(Mutex::new(kept)), MAIN)
+    }
+
+    /// The pipe of a REPL's session, whose record `stage` keeps.
+    #[must_use]
+    pub fn session(stage: SharedStage) -> Self {
+        // No call of a session asks for the time.
+        let mut pipe = Self::timed(Box::new(stage), Box::new(Now::default));
+        lock(&pipe.state).held = Some(Writer {
+            bytes: vec![op::HELD],
+        });
+        pipe.session = true;
+        pipe
     }
 
     fn scoped(state: Arc<Mutex<State>>, scope: (u64, u32)) -> Self {
@@ -209,6 +342,8 @@ impl Pipe {
             sites: Vec::new(),
             replaying: false,
             diverged: None,
+            session: false,
+            asked: Vec::new(),
         }
     }
 
@@ -262,7 +397,7 @@ impl Pipe {
             w.u64(now.monotonic);
         }
         fill(&mut w);
-        state.stage.ask(w.bytes, probe)
+        state.ask(w.bytes, probe)
     }
 
     /// # Errors
@@ -290,7 +425,13 @@ impl Pipe {
     /// # Errors
     /// The stage failed or returned unexpected bytes.
     pub fn tell_op(&self, op: u8, fill: impl FnOnce(&mut Writer)) -> io::Result<()> {
-        read_exact(&self.send(op, false, fill, &mut NoHost)?, |_| Ok(()))
+        // A session's record has all of a replay already.
+        if self.session && self.replaying {
+            return Ok(());
+        }
+        let mut w = Writer { bytes: vec![op] };
+        fill(&mut w);
+        lock(&self.state).tell(w.bytes)
     }
 
     /// # Errors
@@ -348,6 +489,14 @@ impl Pipe {
         if passes {
             return Ok(None);
         }
+        if self.session && !self.replaying {
+            self.asked.clear();
+            self.asked.extend_from_slice(request);
+            // Not replaying; the host dispatches it, under no op.
+            let mut reply = vec![0, tag::BEFORE_DISPATCH];
+            reply.extend_from_slice(&[0; 8]);
+            return Ok(Some((site, reply)));
+        }
         let reply = self.ask_timed(
             op::BEFORE,
             |w| {
@@ -358,6 +507,34 @@ impl Pipe {
         )?;
         self.set_replaying(reply.first().copied() == Some(1));
         Ok(Some((site, reply)))
+    }
+
+    /// The `reply` of a call that [`Pipe::before`] had dispatched under `op`.
+    ///
+    /// # Errors
+    /// The stage failed or returned unexpected bytes.
+    pub fn after(
+        &self,
+        (site, part, handle): (u32, u8, Option<u32>),
+        op: u64,
+        reply: &[u8],
+    ) -> io::Result<()> {
+        if self.session {
+            return self.tell_op(op::CALLED, |w| {
+                w.u32(site);
+                w.u8(part);
+                if let Some(handle) = handle {
+                    w.u32(handle);
+                }
+                w.blob(&self.asked);
+                w.bytes.extend_from_slice(reply);
+            });
+        }
+        self.tell_op(op::AFTER, |w| {
+            self.put_call(w, site, part, handle);
+            w.u64(op);
+            w.bytes.extend_from_slice(reply);
+        })
     }
 
     /// # Errors
@@ -447,6 +624,103 @@ impl Pipe {
             }))
         })
     }
+
+    /// Whether this is a session's, which syncs no file and runs no step apart.
+    #[must_use]
+    pub fn is_session(&self) -> bool {
+        self.session
+    }
+
+    /// A session's input `number` runs `text` for the first time.
+    ///
+    /// # Errors
+    /// The stage failed.
+    pub fn input(&mut self, number: u32, text: &str) -> io::Result<()> {
+        self.polls = 0;
+        self.tell_op(op::INPUT, |w| {
+            w.u32(number);
+            w.hash(hd_base::hash128(text.as_bytes()));
+        })
+    }
+
+    /// The session's input at `index` runs again, over its record.
+    ///
+    /// # Errors
+    /// The stage failed, or has no such input.
+    pub fn replay(&mut self, index: u32) -> io::Result<()> {
+        self.polls = 0;
+        self.diverged = None;
+        let reply = self.ask_op(op::REPLAY, |w| w.u32(index), &mut NoHost)?;
+        self.replaying = true;
+        read_exact(&reply, |_| Ok(()))
+    }
+
+    /// The session's input that runs ended as `end`: why it diverged, if it ran
+    /// again and did.
+    ///
+    /// # Errors
+    /// The stage failed.
+    pub fn end_input(&mut self, end: End) -> io::Result<Option<String>> {
+        let ended = self.check_end(op::INPUT_END, |w| end.put(w));
+        self.replaying = false;
+        // The first reason it gave.
+        ended.map(|_| self.diverged.take())
+    }
+
+    /// The inputs of the session's record, in order.
+    ///
+    /// # Errors
+    /// The stage failed or answered a malformed reply.
+    pub fn inputs(&self) -> io::Result<Vec<Input>> {
+        let reply = self.ask_op(op::INPUTS, |_| {}, &mut NoHost)?;
+        read_exact(&reply, |r| {
+            let count = u32::try_from(r.count()).unwrap_or(u32::MAX);
+            (0..count)
+                .map(|index| {
+                    Ok(Input {
+                        index,
+                        number: r.u32(),
+                        source: r.hash(),
+                        end: (r.u8() == 1).then(|| End::read(r)).transpose()?,
+                    })
+                })
+                .collect()
+        })
+    }
+
+    /// Forgets every input of the session's record but those at `indexes`, which
+    /// increase.
+    ///
+    /// # Errors
+    /// The stage failed.
+    pub fn keep(&self, indexes: impl IntoIterator<Item = u32>) -> io::Result<()> {
+        self.tell_op(op::KEEP, |w| {
+            indexes.into_iter().for_each(|index| w.u32(index));
+        })
+    }
+
+    /// The imports of the next call have other numbers: the session has a new
+    /// linker.
+    pub fn relink(&mut self) {
+        self.sites.clear();
+    }
+
+    /// How many bytes the session told its stage, or holds for it.
+    #[must_use]
+    pub fn recorded(&self) -> usize {
+        lock(&self.state).recorded
+    }
+
+    /// The session's record: a text for each input, event and end.
+    ///
+    /// # Errors
+    /// The stage failed or answered a malformed reply.
+    pub fn told(&self) -> io::Result<Vec<String>> {
+        let reply = self.ask_op(op::TOLD, |_| {}, &mut NoHost)?;
+        read_exact(&reply, |r| {
+            Ok((0..r.count()).map(|_| r.str().to_owned()).collect())
+        })
+    }
 }
 
 #[cfg(test)]
@@ -479,6 +753,88 @@ mod tests {
         assert!(read_exact(&[0, 1], |r| Ok(r.u8())).is_err());
         assert!(unknown_tag("before", 99).to_string().contains("99"));
         assert!(guard.ask_op(255, |_| {}, &mut NoHost).is_err());
+    }
+
+    /// Keeps each job, and answers all but a [`op::HELD`] one.
+    struct Jobs(std::sync::mpsc::Sender<Vec<u8>>);
+
+    impl Stage for Jobs {
+        fn ask(&mut self, job: Vec<u8>, _: &mut dyn Probe) -> io::Result<Vec<u8>> {
+            let answer = match job.first().copied() {
+                Some(op::HELD) => Vec::new(),
+                Some(op::SITE) => vec![0; 5],
+                _ => vec![1, tag::BEFORE_SERVE, 7],
+            };
+            self.0.send(job).unwrap();
+            Ok(answer)
+        }
+    }
+
+    #[test]
+    fn a_session_tells_of_a_first_run_in_batches_and_asks_for_each_call_of_a_replay() {
+        let (jobs, asked) = std::sync::mpsc::channel();
+        let mut pipe = Pipe::session(Arc::new(Mutex::new(Jobs(jobs))));
+        let call = |pipe: &mut Pipe, request: &[u8]| {
+            let before = pipe.before(
+                0,
+                "hd:Clock",
+                "now",
+                tag::PART_CALL,
+                None,
+                request,
+                &mut NoHost,
+            );
+            before.unwrap().unwrap().1
+        };
+        pipe.input(1, "x").unwrap();
+        let dispatch = [0, tag::BEFORE_DISPATCH, 0, 0, 0, 0, 0, 0, 0, 0];
+        for _ in 0..3 {
+            assert_eq!(call(&mut pipe, &vec![0; HELD_BOUND / 2]), dispatch);
+            pipe.after((0, tag::PART_CALL, None), 0, &[7]).unwrap();
+        }
+        let kinds = |batch: &[u8]| {
+            let (mut r, mut kinds) = (Reader::new(&batch[1..]), Vec::new());
+            while !r.at_end() {
+                kinds.push(r.blob()[0]);
+            }
+            kinds
+        };
+        let heard: Vec<Vec<u8>> = asked.try_iter().collect();
+        assert_eq!(heard.len(), 3, "the last call is held");
+        assert_eq!((heard[0][0], kinds(&heard[0])), (op::HELD, vec![op::INPUT]));
+        assert_eq!(heard[1][0], op::SITE);
+        assert_eq!(
+            (heard[2][0], kinds(&heard[2])),
+            (op::HELD, vec![op::CALLED, op::CALLED])
+        );
+        assert!(pipe.recorded() > 3 * (HELD_BOUND / 2));
+
+        pipe.replaying = true;
+        assert_eq!(call(&mut pipe, &[]), [1, tag::BEFORE_SERVE, 7]);
+        pipe.tell_op(op::WAKE, |_| {}).unwrap();
+        let heard: Vec<u8> = asked.try_iter().map(|job| job[0]).collect();
+        assert_eq!(heard, [op::HELD, op::BEFORE]);
+    }
+
+    struct Crashed;
+
+    impl Stage for Crashed {
+        fn ask(&mut self, _: Vec<u8>, _: &mut dyn Probe) -> io::Result<Vec<u8>> {
+            Err(io::Error::other("the stage crashed"))
+        }
+    }
+
+    /// What is held is told at the latest as the input ends, so no input ends well whose
+    /// record is lost.
+    #[test]
+    fn an_input_whose_record_fails_says_why_at_its_end() {
+        let mut pipe = Pipe::session(Arc::new(Mutex::new(Crashed)));
+        pipe.input(1, "x").unwrap();
+        pipe.tell_op(op::WAKE, |_| {}).unwrap();
+        let why = pipe.end_input(End::Exit(0)).unwrap_err();
+        assert_eq!(why.to_string(), "the stage crashed");
+        let why = End::read(&mut Reader::new(&[99])).unwrap_err();
+        assert!(why.to_string().contains("99"), "{why}");
     }
 
     #[test]
@@ -514,18 +870,14 @@ mod tests {
             ("OP_ENDED_EARLY", op::ENDED_EARLY),
             ("OP_STEP", op::STEP),
             ("OP_ROWS", op::ROWS),
-            ("OP_SESSION_START", op::SESSION_START),
-            ("OP_SESSION_FLUSH", op::SESSION_FLUSH),
-            ("OP_SESSION_JOIN", op::SESSION_JOIN),
-            ("OP_SESSION_LOAD", op::SESSION_LOAD),
-            ("OP_SESSION_REPLAY_START", op::SESSION_REPLAY_START),
-            ("OP_SESSION_REPLAY_CALL", op::SESSION_REPLAY_CALL),
-            ("OP_SESSION_REPLAY_FINISH", op::SESSION_REPLAY_FINISH),
-            ("OP_SESSION_REPLAY_BLOCK", op::SESSION_REPLAY_BLOCK),
-            ("OP_SESSION_REPLAY_ABORT", op::SESSION_REPLAY_ABORT),
-            ("OP_SESSION_REPLAY_WAKE", op::SESSION_REPLAY_WAKE),
-            ("OP_SESSION_REPLAY_END", op::SESSION_REPLAY_END),
-            ("OP_SESSION_DECODE", op::SESSION_DECODE),
+            ("OP_HELD", op::HELD),
+            ("OP_INPUT", op::INPUT),
+            ("OP_CALLED", op::CALLED),
+            ("OP_INPUT_END", op::INPUT_END),
+            ("OP_INPUTS", op::INPUTS),
+            ("OP_REPLAY", op::REPLAY),
+            ("OP_KEEP", op::KEEP),
+            ("OP_TOLD", op::TOLD),
             ("REFUSAL_OK", tag::REFUSAL_OK),
             ("REFUSAL_MISSING", tag::REFUSAL_MISSING),
             ("REFUSAL_BECAUSE", tag::REFUSAL_BECAUSE),
@@ -549,6 +901,11 @@ mod tests {
             ("WAITED_DIVERGED", tag::WAITED_DIVERGED),
             ("END_EXIT", tag::END_EXIT),
             ("END_PANIC", tag::END_PANIC),
+            ("INPUT_EXIT", tag::INPUT_EXIT),
+            ("INPUT_TRAPPED", tag::INPUT_TRAPPED),
+            ("INPUT_STOPPED", tag::INPUT_STOPPED),
+            ("INPUT_CANCELLED", tag::INPUT_CANCELLED),
+            ("INPUT_FAILED", tag::INPUT_FAILED),
         ];
         let expected: std::collections::BTreeMap<String, u8> = rust_consts
             .iter()

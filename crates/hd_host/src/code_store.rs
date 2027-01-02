@@ -87,9 +87,9 @@ impl LooseStore {
         if !accept(&path, &file, &meta) {
             return None;
         }
-        // Room for one byte more, so that neither the read's end nor its caller's own
-        // byte after the entry copies all of it.
-        let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0) + 1);
+        let mut bytes = Vec::new();
+        // Its reader may add a byte, and the read ends at once where there is room.
+        bytes.reserve_exact(usize::try_from(meta.len()).unwrap_or(0) + 64);
         file.read_to_end(&mut bytes).ok()?;
         if stale(&meta) {
             mark_used(&path);

@@ -110,13 +110,12 @@ function main(): void {
   try {
     const map = join(work, "map");
     const name = "hd-runtime-min-offline";
-    const args = ["rustc", "--target", target, "--profile", "runtime", "-p", "hd_host"];
-    args.push("--no-default-features", "--features", "runtime-bin", "--bin", name);
-    args.push("--config", "profile.runtime.strip='none'", "--", `-Clink-arg=-Wl,-Map,${map}`);
+    const script = join(root, "scripts/static-runtime.sh");
+    const args = [script, "--config", "profile.runtime.strip='none'"];
     // Valgrind knows the code of `.text` alone.
-    const env = { HD_RUNTIME_UNORDERED: "1", CC_x86_64_unknown_linux_musl: "gcc", ...process.env };
+    const env = { ...process.env, HD_RUNTIME_UNORDERED: "1", HD_RUNTIME_MAP: map };
     // cost: one build of the runtime, run by hand.
-    execFileSync("cargo", args, { cwd: root, env, stdio: "inherit", timeout: 1_200_000 });
+    execFileSync("bash", args, { cwd: root, env, stdio: "inherit", timeout: 1_200_000 });
     const runtime = join(root, "target", target, "runtime", name);
     mkdirSync(join(work, "src"));
     const grants = "Console = true\nConsoleInput = true\n";
@@ -135,7 +134,8 @@ function main(): void {
     // cost: one start of that program, about a second.
     execFileSync("valgrind", [...tool, built], { input: "a\nb\n", timeout: 120_000 });
     const all = sections(readFileSync(map, "utf8"));
-    const used = new Set<string>();
+    // By `strcmp` the C library finds the kernel's own functions, which valgrind hides.
+    const used = new Set(["*:strcmp.lo(.text)"]);
     for (const at of ran(readFileSync(profile, "utf8"), built)) {
       const section = all.findLast((section) => section.at <= at);
       if (section !== undefined && at < section.at + section.size) {
@@ -149,7 +149,9 @@ function main(): void {
     const says =
       "/* Written by scripts/runtime-order.ts: the functions a program's start runs. */\n";
     const head = `${says}SECTIONS\n{\n  .text.start :\n  {\n`;
-    writeFileSync(list, `${head}${rows.join("")}  }\n}\nINSERT BEFORE .text;\n`);
+    // The two instructions that a program's end runs, which were behind all other code.
+    const end = "  .fini :\n  {\n    KEEP(*(SORT_NONE(.fini)))\n  }\n";
+    writeFileSync(list, `${head}${rows.join("")}  }\n${end}}\nINSERT BEFORE .text;\n`);
     console.log(`${list}: ${used.size} functions`);
   } finally {
     rmSync(work, { recursive: true, force: true });

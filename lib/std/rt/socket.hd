@@ -13,7 +13,7 @@ use std.rt.file.EINTR
 use std.rt.hint.inline
 use std.rt.memory.{Buffer, copy_bytes, fill, keep_alive, load_u32, load_u8, store_u32, store_u8}
 use std.rt.reactor.unwaiting
-use std.rt.stream.{MOST, room}
+use std.rt.stream.{MOST, room, waiting}
 use std.rt.sys.{LINUX, last_error, platform}
 
 @extern("c", "socket")
@@ -54,6 +54,10 @@ fn getsockopt(socket: i32, level: i32, name: i32, value: usize, bytes: usize) ->
 
 @extern("c")
 fn setsockopt(socket: i32, level: i32, name: i32, value: usize, bytes: u32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn socketpair(family: i32, kind: i32, protocol: i32, ends: usize) -> i32:
     panic("extern")
 
 @extern("c", "send")
@@ -194,6 +198,28 @@ fn mine(socket: i64) -> i64:
         # `SO_NOSIGPIPE`: a write to a closed stream is an error and no signal.
         _ := set_option(i32(socket), sockets(), 0x1022, 1)
     socket
+
+## The two ends of a new stream within this process, or the error. The calls of the first
+## do not wait, and those of the second do. A child process has neither.
+pub fn pair() -> Result[(i32, i32), i64]:
+    ends := Buffer::[u32].new(2)
+    at := ends.at(0).address
+    # `AF_UNIX`, `SOCK_STREAM | SOCK_CLOEXEC`.
+    got := said(i64(socketpair(1, if on_linux(): 0o2_000_001 else: 1, 0, at)))
+    if got < 0:
+        return .Err(got)
+    let (first, second) = (i32(load_u32(at)), i32(load_u32(at + 4)))
+    keep_alive(&ends)
+    if on_linux():
+        unwaiting(first)
+    else:
+        for end in [first, second]:
+            _ := mine(i64(end))
+            # `SO_SNDBUF` and `SO_RCVBUF`, which are 8 KiB there.
+            for name in [i32(0x1001), 0x1002]:
+                _ := set_option(end, sockets(), name, 262_144)
+        waiting(second)
+    .Ok((first, second))
 
 # `SOL_SOCKET`.
 fn sockets() -> i32:
@@ -343,6 +369,21 @@ pub fn receive_from(socket: i32, most: usize) -> Result[(List[u8], Address), i64
     from_whom := address_at(at)
     keep_alive(&sender)
     .Ok((out, from_whom))
+
+## Reads more of a stream to the end of `out`, and gives how many bytes: none at the end.
+## Without `waits`, one that has none now gives `EAGAIN`, also if its calls wait.
+pub fn receive_more(socket: i32, out: &mut List[u8], waits: bool) -> i64:
+    # `MSG_DONTWAIT`.
+    flags := if waits: 0i32 else if on_linux(): 0x40 else: 0x80
+    # What a short one has costs no more memory than it has.
+    long := out.len() >= MOST
+    at := if long: out.spare(MOST).address else: room()
+    got := again(fn(): recvfrom(socket, at, MOST, flags, 0, 0))
+    if got > 0:
+        if !long:
+            copy_bytes(out.spare(usize(got)).address, at, usize(got))
+        out.advance(usize(got))
+    got
 
 ## Ends what this side sends. The other side reads the rest, then the end.
 pub fn end_writing(socket: i32) -> void:

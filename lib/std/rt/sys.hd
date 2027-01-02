@@ -229,22 +229,6 @@ pub fn os_free(address: usize, bytes: usize) -> void:
         return
     _ := munmap(address, bytes)
 
-## Maps the first `bytes` of `file` to read, and gives where, or 0 if the system has no
-## such mapping: Windows, whose files are the host's, or a file that is none of a disk.
-## Give it back with [`os_free`].
-##
-## Cost: one system call. A page is read, or found in the system's cache, at the first
-## look at it, and none is copied.
-pub fn map_file(file: i32, bytes: usize) -> usize:
-    if platform() == WINDOWS || bytes == 0:
-        return 0
-    # `PROT_READ` and `MAP_PRIVATE`.
-    at := mmap(0, bytes, 1, 2, file, 0)
-    if at == MAP_FAILED:
-        return 0
-    says(at, bytes)
-    at
-
 # --- Waiting at an address ---
 
 @extern("c", fixed=1)
@@ -454,6 +438,14 @@ pub fn host_names(_name: string, _to: i32) -> void:
 ## Only [`std.rt.served`] calls it.
 @intrinsic("host_served")
 pub fn host_served(_asks: i32, _at: usize, _bytes: usize) -> i64:
+    panic("intrinsic")
+
+## Has the host start a worker of this program: an instance of its own on a thread of its
+## own, which runs `hd.worker` and finds `theirs` by `host_scope("WorkerPort")`. The host
+## closes `theirs` when that instance ends, or at once if none starts, and `ours` when this
+## one ends or starts another. Only [`std.workers_internal`] calls it.
+@intrinsic("host_worker")
+pub fn host_worker(_ours: i32, _theirs: i32) -> void:
     panic("intrinsic")
 
 ## Has the host close the open file `to` once the system asks the program to stop

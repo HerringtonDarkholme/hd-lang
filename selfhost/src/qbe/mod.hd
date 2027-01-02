@@ -5,7 +5,8 @@
 ## - `wasm.hd` makes such a program of a Wasm file, and `module.hd` reads it.
 ## - `counts.hd` writes how often its code ran into such a program.
 ## - `layout.hd` says where code finds what is not in the program's memory, and
-##   `glue.hd` is the code between it and the engine.
+##   `glue.hd` is the code between it and the engine, and `provider.hd` that between
+##   the host and a C library.
 ## - `code.hd` goes over a function's instructions, with `func.hd` for its
 ##   values and blocks, `rows.hd` for the instructions that are one operation,
 ##   and `arithmetic.hd` for those that are more.

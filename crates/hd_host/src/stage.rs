@@ -45,7 +45,7 @@ use crate::host::{Host, HostIo, define};
 use crate::instance::NativeInstance;
 use crate::native::{Bindings, Dispatch};
 use crate::run::Shared;
-use crate::{Module, NativeEngine, RuntimeProfile};
+use crate::{Module, NativeEngine};
 
 /// The std host trait a stage may import besides its own package host
 /// trait: `Console`, for what it reports on standard error. Every other
@@ -117,16 +117,16 @@ impl Stage {
     }
 
     /// Compiles `wasm` on the release engine, for a test that has no
-    /// image on disk. The image `hd` keeps is [`crate::precompile_stage`]'s of
+    /// image on disk. The image a test keeps is [`crate::kept_stage`]'s of
     /// the same bytes, so the code is the same.
     pub fn compile(name: &str, wasm: &[u8]) -> Result<Stage, String> {
         let engine = crate::precompiled::stage_engine(1, false)?;
         let compiled =
             hd_engine::Module::new(&engine.engine, wasm).map_err(|e| format!("{e:#}"))?;
-        let package = engine.package(wasm).map_err(|e| match e {
+        let package = NativeEngine::package(wasm).map_err(|e| match e {
             hd_run::LoadError::NotHd(m) | hd_run::LoadError::Engine(m) => m,
         })?;
-        let module = Module(Arc::new(compiled), None, package);
+        let module = Module(Arc::new(compiled), package);
         Self::link(name, engine, module)
     }
 
@@ -151,17 +151,12 @@ impl Stage {
         crate::host::package::define(
             &mut linker,
             &module.0,
-            module.2.as_deref(),
+            module.1.as_deref(),
             &mut defined,
             Parks::Resident,
         )
         .map_err(start_error)?;
-        define(
-            &mut linker,
-            &module.0,
-            RuntimeProfile::Default,
-            &mut defined,
-        )?;
+        define(&mut linker, &module.0, &mut defined)?;
         let heap = module.0.imports().any(|i| i.ty().memory().is_some());
         let prepared = if heap {
             Linked::Heap(linker)
@@ -182,7 +177,7 @@ impl Stage {
         // Its own host trait is the one the compiler provides, so the
         // stage consents to it, as an app's manifest does.
         grants.consent = module
-            .2
+            .1
             .iter()
             .flat_map(|p| &p.contract().interfaces)
             .filter(|i| !i.handle)
@@ -217,7 +212,7 @@ impl Stage {
             crate::Network::ALL,
         );
         host.natives = crate::host::package::preflight(
-            self.module.2.as_deref(),
+            self.module.1.as_deref(),
             Some(bindings.0),
             &host.grants.consent,
         )
@@ -225,11 +220,11 @@ impl Stage {
         host.workers.spawn = Some(crate::workers::Spawn {
             config: self.engine.config,
             engine: Arc::clone(&self.engine.engine),
-            profile: RuntimeProfile::Default,
             network: host.network,
             module: Arc::clone(&self.module.0),
-            package: self.module.2.clone(),
+            package: self.module.1.clone(),
             test: None,
+            linked: crate::workers::Linked::default(),
         });
         let mut store = crate::new_store(&self.engine.engine, host, self.engine.config.epochs)
             .map_err(start_error)?;
@@ -264,7 +259,7 @@ impl Stage {
     #[must_use]
     pub fn contract(&self) -> Option<&hd_host_abi::schema::Contract> {
         self.module
-            .2
+            .1
             .as_deref()
             .map(crate::host::package::Package::contract)
     }

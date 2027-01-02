@@ -40,7 +40,7 @@ use pkg.link.origin_map.FunctionOrigins
 use pkg.link.session.Session
 use pkg.link.statics.Statics
 use pkg.low.build.new_build
-use pkg.host_abi.sections.C_FUNCTIONS
+use pkg.host_abi.sections.{C_FUNCTIONS, STARTS}
 use pkg.low.program.C_MODULE
 use pkg.low.stored.closed
 use pkg.low.wasm.{Names, write as write_wasm}
@@ -65,10 +65,6 @@ pub struct Linked:
 
 ## The section with the program of a native build.
 pub let PROGRAM: string = "hd.program"
-
-## The section that says where the locations of each of its functions count from, as
-## there is no code section that would.
-pub let STARTS: string = "hd.code.starts"
 
 # A module's section under a number, but a custom one's.
 let TYPES: u8 = 1

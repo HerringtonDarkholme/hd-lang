@@ -107,7 +107,9 @@ functions! {
     sigaddset
     sigemptyset
     socket
+    socketpair
     statx
+    tee
     strerror_r
     symlinkat
     syscall

@@ -31,13 +31,9 @@ mod layout;
 mod linker;
 mod memory;
 pub mod os;
-#[cfg(feature = "compiler")]
-mod profile;
 mod rodata;
 mod store;
 mod switch;
-#[cfg(feature = "compiler")]
-mod symbols;
 mod trace;
 mod trap;
 mod types;
@@ -47,15 +43,13 @@ pub use call::{Func, TypedFunc, WasmParams, WasmResults};
 pub use code::{Module, NativeExport, NativeModuleSpec};
 #[cfg(feature = "compiler")]
 pub use compile::{StageFiles, check, keep_stage};
-pub use engine::{Config, Engine, Profiler};
-pub use error::{Error, OutOfMemory, Result};
+pub use engine::{Config, Engine, Loaded, Profiler};
+pub use error::{Error, OtherEngine, OutOfMemory, Result};
 pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};
 pub use layout::{REQUEST, Request, beside};
 pub use linker::{DirectImport, InstancePre, Linker};
 pub use memory::{SharedMemory, WaitResult};
 pub use os::{os_notify, os_wait_u32};
-#[cfg(feature = "compiler")]
-pub use profile::GuestProfiler;
 pub use rodata::{Fixup, FixupTarget, MappedRodata, Rodata};
 pub use store::{
     AsContext, AsContextMut, Caller, Store, StoreContext, StoreContextMut, UpdateDeadline,
@@ -63,7 +57,7 @@ pub use store::{
 pub use trace::{FrameInfo, WasmBacktrace};
 pub use trap::Trap;
 pub use types::{
-    ExportType, ExternType, FuncType, GlobalType, ImportType, MemoryType, MemoryTypeBuilder,
-    Mutability, Ref, TableType, V128, Val, ValType,
+    CCaller, ExportType, ExternType, FuncType, GlobalType, ImportType, MemoryType,
+    MemoryTypeBuilder, Mutability, Ref, TableType, V128, Val, ValType,
 };
 pub use vmctx::{VmCtx, VmCtxLayout};

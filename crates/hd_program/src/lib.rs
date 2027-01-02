@@ -60,16 +60,6 @@ pub fn image_key(program: &str, engine: Hash128, module: Hash128) -> (Hash128, S
 
 /// Atomically writes `bytes` to `path` via a unique sibling file and rename.
 pub fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    publish_inner(path, bytes, false)
-}
-
-/// Atomically writes executable `bytes` to `path` via a unique sibling file,
-/// setting execute bits before rename while respecting the process `umask`.
-pub fn publish_executable(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    publish_inner(path, bytes, true)
-}
-
-fn publish_inner(path: &Path, bytes: &[u8], executable: bool) -> Result<(), String> {
     use std::io::Write as _;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -82,22 +72,7 @@ fn publish_inner(path: &Path, bytes: &[u8], executable: bool) -> Result<(), Stri
         .write(true)
         .create_new(true)
         .open(&temp)
-        .and_then(|mut f| {
-            f.write_all(bytes)?;
-            if executable {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt as _;
-                    // Derive execute bits from the kernel's umask-filtered read
-                    // bits on the newly created file (0o666 & !umask -> add +x
-                    // only where +r was permitted), avoiding a racy umask(2).
-                    let mode = f.metadata()?.permissions().mode();
-                    let exec_mode = mode | ((mode & 0o444) >> 2);
-                    f.set_permissions(std::fs::Permissions::from_mode(exec_mode))?;
-                }
-            }
-            Ok(())
-        })
+        .and_then(|mut f| f.write_all(bytes))
         .and_then(|()| std::fs::rename(&temp, path));
     if res.is_err() {
         let _ = std::fs::remove_file(&temp);
@@ -318,11 +293,7 @@ impl Programs {
             let path = dir.join(&file);
             if !hd_run::artifact::Native::open_key(&path).is_ok_and(|found| found == key) {
                 let module = self.read(program)?;
-                let native = if program == HD {
-                    hd_host::precompile_program(&module, jobs, false)?
-                } else {
-                    hd_host::precompile_stage(&module, jobs, false)?
-                };
+                let native = hd_host::precompile_program(&module, jobs, false)?;
                 publish(&path, &hd_run::artifact::encode(native, &module, key)?)?;
             }
             files.push(path);
@@ -364,17 +335,6 @@ mod tests {
         let missing = opened.read(FRAMES).unwrap_err();
         assert!(missing.contains("HD_STAGES"), "{missing}");
         assert!(missing.contains("target/stages"), "{missing}");
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let plain = root.join("plain.bin");
-            let exec = root.join("exec.bin");
-            publish(&plain, b"abc").unwrap();
-            publish_executable(&exec, b"abc").unwrap();
-            let plain_mode = std::fs::metadata(&plain).unwrap().permissions().mode() & 0o777;
-            let exec_mode = std::fs::metadata(&exec).unwrap().permissions().mode() & 0o777;
-            assert_eq!(exec_mode, plain_mode | ((plain_mode & 0o444) >> 2));
-        }
         let _ = std::fs::remove_dir_all(&root);
     }
 

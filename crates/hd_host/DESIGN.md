@@ -137,9 +137,10 @@ fixture's `Gauge`, `Sensor` or `Vault`
 `selfhost/src/emit` derives its row from the declaration: imports from
 `hd:<Trait>` by method name, a wait when the method suspends, and every
 argument and result in the exchange buffer, so each result gets the
-checks of its declared type. Their providers are fixture code:
-`host/profiles.ts` on Node, `hd_host/src/profiles.rs` on
-`native`, never enabled by the default host.
+checks of its declared type. Their providers are fixture code, never
+enabled by the default host: `host/profiles.ts` on Node, and on `native`
+`selfhost/src/suites/fixtures.hd`, in the suites' own process, which
+`suite-engine` asks at each call (`hd_host/src/given.rs`).
 
 ### 17.2 Import Shapes
 
@@ -148,7 +149,7 @@ checks of its declared type. Their providers are fixture code:
 | scalars only, never waits | one function with Wasm parameters and results | `hd:Clock` `now() -> i64` |
 | structured values, never waits | `(len: i32) -> i32`: arguments in the exchange buffer, result length back | `hd:Env` `get` |
 | may wait | `name.start(len) -> (i32 status, i32 value)`, then `name.finish(h) -> i32` | `hd:FsRead` `read_text.start`, `read_text.finish` |
-| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish`, `idle(watch) -> i64` (`RUNTIME_IMPORTS` of `selfhost/src/host_abi/table.hd`) | |
+| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish`, `idle(watch) -> i64`, `child`, `names`, `stop`, `served`, `worker(ours, theirs)` (`RUNTIME_IMPORTS` of `selfhost/src/host_abi/table.hd`) | |
 | host primitive | `hd:prim` `name`, no receiver, never waits | `string_lower` |
 
 An `i32` argument is unsigned on both hosts: a length, an address, a
@@ -231,8 +232,11 @@ calls (`OsReader`, `OsWriter` and `OsFile` of `lib/std/fs.hd`, over
 `lib/std/rt/file.hd`). Under a limited grant `lib/std/fs_sandbox_internal.hd`
 walks the path one open directory at a time, and the call acts on the last name
 below the directory that the walk opened, following no link there. So nothing
-that changes between the check and the call leads out of the grant. The host
-still has special files, whose calls may wait, and all files of Windows. A file that the
+that changes between the check and the call leads out of the grant. The
+calls of a special file, such as a FIFO, may wait for another process: on Linux they are
+the program's too, which waits for them in its reactor as for a pipe
+(`lib/std/pipe_internal.hd`). The host has special files on macOS, whose FIFOs look ended
+before anyone has opened them to write, and all files of Windows. A file that the
 program holds itself goes to a child process of the host's as the system's number of it in
 `StdioSource.id`, which the host opens once more before the program closes its own
 (`OsProcess` of `lib/std/process.hd`). The sockets of Linux and macOS are such calls too (`OsNet`,
@@ -243,13 +247,13 @@ so no loan of it is checked at run time: `OWN_HANDLES` beside `OWN_PROVIDERS` li
 these types. The child processes of Linux and macOS are such calls as well (`OsProcess`,
 `OsChild`, `OsChildStdin` and `OsChildOutput` of `lib/std/process.hd`, over
 `lib/std/rt/process.hd`): `posix_spawn`, pipes that do not wait, and `waitpid` once the
-child's pidfd, or on macOS a `kqueue` with its process, says that it ended. The program
+child's pidfd, or on macOS a `kqueue` with its process, says that it ended; on a Linux
+that refuses `pidfd_open` the program looks every 5 ms. The program
 tells the host of each child's start and end (`hd:rt/child`), since only the host
 outlives the program's code: it kills the groups that are left when the program ends
 or an interrupt does (`crates/hd_host/src/process/own.rs`). The host still starts a
-child that has a file of the host's own, and every child of a system that refuses
-`pidfd_open`. The HTTP client of Linux and macOS is hd over those sockets (`OwnHttp` of `lib/std/http_client_internal.hd`, whose messages
-`lib/std/http1_internal.hd` reads and writes), with TLS by the system's own library
+child that has a file of the host's own, which only macOS has (a special file). The HTTP client of Linux and macOS is hd over those sockets (`OwnHttp` of `lib/std/http_client_internal.hd`, whose messages
+`lib/std/http1_internal.hd` reads and writes), with TLS by rustls and Mozilla's roots, which hd holds
 (`crates/hd_engine/src/os/tls.rs`). It checks each hop's host against the grant before it
 looks the name up. An `Http` that a method of the host returns, such as the HTTP
 server's `client`, stays the host's. So is the HTTP server (`OwnServer` of
@@ -264,6 +268,15 @@ full stream. An adapter that keeps the host's provider has it at an address (`ke
 two lookups of a name, would each have a loan on one object and conflict. A provider that
 holds a reference may also be in a cycle, which links the cycle collector, 10 KB, into
 the smallest program.
+
+**Workers.** What a program of Linux or macOS sends its worker, and what that replies, is
+hd too (`OwnWorkers` and `OwnPort` of `lib/std/workers_internal.hd`). The two instances
+have a `socketpair` and nothing else: a message is a number, a size and a frame, and a
+send that is cancelled says so by its number, so the worker leaves out what it has not
+begun. Only the host can start an instance (`hd:rt/worker`, `crates/hd_host/src/workers.rs`):
+it has both ends, and closes the worker's once its instance ends, a panic included, by
+which the program learns that the worker is lost. Everywhere else the host serves
+`Workers`, with one instance for each send.
 
 **Calls that another program makes.** A run with a journal or a replay, a REPL session, a
 test case and a Wasm program may not make such a call themselves: what their own heap
@@ -295,7 +308,7 @@ with it the child that nobody waits for.
 A test case starts the programs of its package, by name (`cli.test.process`), and each is
 a process: `hd` itself, whose first word is `--run-pack` and whose second is a file with
 the program's image, its grants and the places of its C libraries
-(`standalone::pack`, `crates/hd_command/src/engine/in_process.rs`), which `hd test` writes
+(`appended` of `selfhost/src/native/executable.hd`), which `hd test` writes
 once for each program and removes at its end. For a program of Node's engine it is Node.
 The host looks the name up, checks the command in the case's directory, and sends one with
 absolute paths (`crates/hd_host/src/process/command.rs`).
@@ -460,7 +473,7 @@ the variant index and the path.
   provider handles it. Each provider is one module with one `call` entry
   (`console`, `sys` for `Clock`, `Sys`, `Random`, `Args` and `Env`, `fs`,
   `process`, `http`, `net`, `server::provider` for `HttpServer`,
-  `workers`, `testing::provider`, and `profiles` for the fixtures); the plumbing they share is `runtime/` (the reactor and its
+  `workers`, `testing::provider`, and `given` for what the host's embedder answers itself); the plumbing they share is `runtime/` (the reactor and its
   handles, the threads for calls that block, the epoch ticker) and
   `host/offload.rs` (the `.start` and `.finish` of what something else does). A provider decodes its arguments and encodes its result with the
   generated std types. It decodes every argument before any grant or
@@ -471,12 +484,21 @@ the variant index and the path.
   server). Only `Network::ALL` (`network.rs`) names them, and a run is given
   it by its executable's `main`. `hd-runtime-offline` passes `Network::NONE`,
   so the linker drops them; `hd build --release` takes that runtime for a
-  program that imports none of the three. Code that every runtime reaches
+  program that imports none of the three and needs nothing else of the other
+  (`selfhost/src/unified/executables.hd`). Code that every runtime reaches
   must take the run's `Network` and never name `ALL`; a test looks for
-  TLS in the stub. Only Windows has these providers. On Linux and macOS a
-  program calls the system itself, and the executable of one over a Wasm
-  memory that imports any of the three, or `Process`, carries the serving program
-  (§17.2).
+  TLS in the stub. Only Windows has these providers in Rust. On Linux and macOS
+  `ALL` holds TLS alone: a program calls the system itself, and the executable of
+  one over a Wasm memory that imports any of the three, or `Process`, carries the
+  serving program (§17.2).
+- **The small runtime holds no second way to do a thing.** The host also
+  runs programs over a Wasm memory, those of a package with `@host` traits,
+  and those that are recorded, replayed or tested, whose files, children and
+  sockets are then its own. On Linux and macOS nearly every executable needs
+  none of that, so `hd-runtime-offline` is built with the feature `slim`:
+  `crate::WHOLE` is false there, and a value of `Only<T>` cannot exist, so the
+  linker drops what they guard (`src/whole.rs`). The code is compiled all the
+  same. A program that needs more gets `hd-runtime`.
 - **The runtime without the network is static on Linux.** A release links
   `hd-runtime-min-offline` with musl (`scripts/static-runtime.sh`): a dynamic
   linker, glibc and `libgcc_s` are most of what a small program's start
@@ -484,7 +506,12 @@ the variant index and the path.
   has its own (`src/bin/static_runtime/`). Linux maps code in windows of
   64 KiB, so the linker puts the functions that a start runs next to each
   other, by a list that `scripts/runtime-order.ts` makes from a profile;
-  Chrome's and Android's order files do the same. A static executable opens
+  Chrome's and Android's order files do the same. The script builds Rust's
+  standard library with it, for size and with a panic that is one illegal
+  instruction: the texts of panics, their formatting and the reader of debug
+  information were a third of the stub. Only a bug in hd reaches such a panic,
+  and `static_runtime/stop.rs` then says where it was, with exit status 101.
+  A static executable opens
   no library, so on Linux a program with a C provider has `hd-runtime`, as
   one with the network has. `cargo install` builds all of them with the host's C
   library.
@@ -493,8 +520,7 @@ the variant index and the path.
   has the result later: a worker, a step instance, the serving program, or a
   thread that blocks in the system, such as in the open of a FIFO
   (`runtime/pool.rs`; each call has a free thread or a new one, and idle
-  threads end). It puts the result in its instance's reactor inbox, and says
-  whether anyone still wants it. Timers
+  threads end). It puts the result in its instance's reactor inbox. Timers
   and standard-input lines complete through the same inbox, but a wait that
   only input can end reads it on the program's own thread; a console
   write never waits (`host/output.rs` blocks until the stream takes it). On

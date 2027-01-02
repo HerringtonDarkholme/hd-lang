@@ -1,123 +1,71 @@
-//! The `TestRunner`, `TestExecution` and `TestEngine` providers, which only a test
-//! binds: each call acts on the case's shared `State`, with the run's
-//! deadline for its I/O.
+//! The `TestRunner` and `TestExecution` providers, which only a test binds: each
+//! call acts on the case's [`State`]. The property engine (`TestEngine`) is hd's,
+//! in the program `hd`, and only the host on Node gives it an instance.
 
 use hd_engine::{Caller, Val};
 
 use super::State;
-use crate::abi::{EngineStep, HostMethod, Id};
-use crate::codec::{Dec, Wire as _};
+use crate::abi::{HostMethod, Id};
 use crate::host::{Host, Ret, Stop, int_arg, text, usize_arg};
 
-/// A `TestRunner`, `TestExecution` or `TestEngine` call; none of them waits.
 pub(crate) fn call(
     method: &'static HostMethod,
     caller: &mut Caller<'_, Host>,
     params: &[Val],
 ) -> hd_engine::Result<Ret> {
+    let state = caller.data().testing.clone();
+    let state = state.ok_or_else(|| Stop::Contract("no test runner binds this run".into()))?;
+    let count = |index| {
+        u32::try_from(usize_arg(params, index)?)
+            .map_err(|_| hd_engine::Error::from(Stop::Contract("invalid count".into())))
+    };
     Ok(match method.id {
-        Id::TestRunnerRow => {
-            let state = runner(caller)?;
-            Ret::int(i64::from(
-                state.row(
-                    u32::try_from(usize_arg(params, 0)?)
-                        .map_err(|_| Stop::Contract("invalid row count".into()))?,
-                ),
-            ))
-        }
+        Id::TestRunnerRow => Ret::int(i64::from(state.row(count(0)?))),
         Id::TestRunnerReportTimeout => {
-            let state = runner(caller)?;
-            let millis = int_arg(params, 0)?;
-            state.report_timeout(millis);
-            caller.data_mut().report_timeout(millis);
-            state.set_io_deadline(caller.data().deadline());
+            caller.data_mut().report_timeout(int_arg(params, 0)?);
             hd_engine::AsContextMut::as_context_mut(caller).set_epoch_deadline(1);
             Ret::void()
         }
         Id::TestRunnerSnapshotCheck => {
-            let state = runner(caller)?;
             let value = text(caller, params, 0)?;
-            let message = state.snapshot_check(&value);
-            caller.data().check_deadline()?;
-            Ret::value(&message.map_err(Stop::Internal)?)
+            answered(caller, &state, state.snapshot_check(&value))?
         }
-        Id::TestRunnerTempDir => {
-            let state = runner(caller)?;
-            Ret::value(&state.temp_dir().map_err(Stop::Internal)?)
-        }
+        Id::TestRunnerTempDir => answered(caller, &state, state.temp_dir())?,
         Id::TestRunnerSkip => {
-            let state = runner(caller)?;
             state.skip(text(caller, params, 0)?);
             return Err(Stop::Ended(0).into());
         }
         Id::TestExecutionRequest => {
-            caller.data().check_deadline()?;
-            let state = runner(caller)?;
-            let mut counts = [0; 3];
-            for (index, count) in counts.iter_mut().enumerate() {
-                *count = u32::try_from(usize_arg(params, index)?)
-                    .map_err(|_| Stop::Contract("invalid property count".into()))?;
-            }
-            let case = state.start(counts[0], counts[1], counts[2]);
-            caller.data().check_deadline()?;
-            Ret::value(&case.map_err(Stop::Internal)?.ok_or(Stop::Ended(0))?)
+            let case = state.request([count(0)?, count(1)?, count(2)?]);
+            let case = case.map(|case| case.ok_or(Stop::Ended(0)));
+            waited(caller, &state);
+            Ret::value(&case.map_err(Stop::Internal)??)
         }
         Id::TestExecutionBuffer => {
-            let state = runner(caller)?;
             state.set_buffer(usize_arg(params, 0)?);
             Ret::void()
         }
         Id::TestExecutionShow => {
-            let state = runner(caller)?;
-            state
-                .read_buffer(|address, length| {
-                    crate::host::guest_heap_bytes(&*caller, address, length)
-                })
-                .map_err(Stop::Internal)?;
-            state.show(&text(caller, params, 0)?);
-            Ret::void()
-        }
-        Id::TestEngineInput => {
-            let io = engine(caller)?;
-            let input = io
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .input
-                .take();
-            Ret::value(&input.ok_or_else(|| Stop::Contract("no engine input is waiting".into()))?)
-        }
-        Id::TestEngineAnswer => {
-            let io = engine(caller)?;
-            let data = crate::host::bytes(caller, params, 0)?;
-            let step = EngineStep::dec(&mut Dec::new(&data))?;
-            io.lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .answer = Some(step);
+            state.read_buffer(|address, length| {
+                crate::host::guest_heap_bytes(&*caller, address, length)
+            });
+            state.show(text(caller, params, 0)?);
             Ret::void()
         }
         _ => return Err(crate::host::misrouted(method)),
     })
 }
 
-/// The step under way of the property engine whose instance this is.
-fn engine(
-    caller: &Caller<'_, Host>,
-) -> hd_engine::Result<std::sync::Arc<std::sync::Mutex<super::engine::EngineIo>>> {
-    Ok(caller
-        .data()
-        .engine
-        .clone()
-        .ok_or_else(|| Stop::Contract("no property engine binds this run".into()))?)
+fn answered(
+    caller: &mut Caller<'_, Host>,
+    state: &State,
+    said: Result<String, String>,
+) -> hd_engine::Result<Ret> {
+    waited(caller, state);
+    Ok(Ret::value(&said.map_err(Stop::Internal)?))
 }
 
-/// The test runner state a `TestRunner` or `TestExecution` call acts on,
-/// with the run's deadline for its I/O.
-fn runner(caller: &mut Caller<'_, Host>) -> hd_engine::Result<State> {
-    let state = caller
-        .data()
-        .testing
-        .clone()
-        .ok_or_else(|| Stop::Contract("no test runner binds this run".into()))?;
-    state.set_io_deadline(caller.data().deadline());
-    Ok(state)
+/// The wait for the program `hd` is not the case's time.
+fn waited(caller: &mut Caller<'_, Host>, state: &State) {
+    caller.data_mut().extend_deadline(state.take_waited());
 }

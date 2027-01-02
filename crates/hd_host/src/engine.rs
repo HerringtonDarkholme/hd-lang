@@ -28,10 +28,10 @@ pub struct EngineConfig {
     /// (`cli.cancel.kill`). A module compiled either way loads only into
     /// an engine of the same choice, which is in every image's key.
     pub epochs: bool,
-    /// What native symbols the program's code is registered with. A stage
-    /// of the compiler registers none ([`crate::Stage`]): `HD_PROFILE` asks
-    /// about the program, and a host may have no such profiler.
-    pub profiler: Option<hd_run::NativeProfiler>,
+    /// Whether a profiler of the system is told the program's functions, where the
+    /// process has who does it ([`profiler`]). Not those of a stage of the compiler
+    /// ([`crate::Stage`]): `HD_PROFILE` asks about the program.
+    pub profiler: bool,
     /// Whether compiled code counts the instructions it runs
     /// (`Config::consume_fuel`), so that a stage's work can be reported
     /// (`HD_WORK`'s `stage_fuel`). It is in the same key.
@@ -40,6 +40,15 @@ pub struct EngineConfig {
     /// (`Config::linked`): then a function may be in hd's low-level IR. A Wasm
     /// file has no such function, and one that has is refused.
     pub linked: bool,
+}
+
+static PROFILER: std::sync::OnceLock<hd_engine::Profiler> = std::sync::OnceLock::new();
+
+/// Has `profiler` hear of each module that an engine of this process loads from now
+/// on, unless its [`EngineConfig::profiler`] is off.
+pub fn profiler(profiler: hd_engine::Profiler) {
+    // ruled out: a process has one, when it starts.
+    let _ = PROFILER.set(profiler);
 }
 
 impl EngineConfig {
@@ -64,7 +73,7 @@ impl Default for EngineConfig {
             // frames grow, so deep recursion costs nothing until it runs.
             max_wasm_stack: 16 << 20,
             epochs: true,
-            profiler: hd_run::NativeProfiler::from_env(),
+            profiler: PROFILER.get().is_some(),
             metered: false,
             linked: false,
         }
@@ -82,40 +91,28 @@ pub fn thread_stack(config: &EngineConfig) -> usize {
 pub struct NativeEngine {
     pub config: EngineConfig,
     pub(crate) engine: Arc<hd_engine::Engine>,
-    pub(crate) profile: crate::profiles::RuntimeProfile,
 }
 
 impl NativeEngine {
     /// The engine of `config`, or the reason the engine refused it.
     pub fn new(config: EngineConfig) -> Result<NativeEngine, String> {
-        Self::new_with_profile(config, crate::profiles::RuntimeProfile::Default)
-    }
-
-    /// Creates an engine with explicitly scoped conformance fixture providers.
-    /// Ordinary engines never accept the fixture-only imports.
-    pub fn new_with_profile(
-        config: EngineConfig,
-        profile: crate::profiles::RuntimeProfile,
-    ) -> Result<NativeEngine, String> {
         start_clock();
         let shared = cache::ondemand(&config)?;
         Ok(NativeEngine {
             config,
             engine: Arc::clone(&shared.engine),
-            profile,
         })
     }
 
-    pub(crate) fn package(&self, wasm: &[u8]) -> Result<Option<Arc<package::Package>>, LoadError> {
+    pub(crate) fn package(wasm: &[u8]) -> Result<Option<Arc<package::Package>>, LoadError> {
         let imports = hd_run::module_imports(wasm).map_err(LoadError::NotHd)?;
-        self.package_with_imports(wasm, imports.iter().map(|(m, n)| (m.as_str(), n.as_str())))
+        Self::package_with_imports(wasm, imports.iter().map(|(m, n)| (m.as_str(), n.as_str())))
     }
 
     /// Reads the package host contract from `wasm` (only when `summary` says
     /// `hd.capabilities` or `hd.c` is present) and validates every import of an
     /// already-loaded `hd_engine::Module`.
     pub(crate) fn package_for_summary(
-        &self,
         wasm: &[u8],
         summary: hd_run::StartupSummary,
         module: &hd_engine::Module,
@@ -124,17 +121,21 @@ impl NativeEngine {
             if let Some((m, n)) = module
                 .imports()
                 .map(|i| (i.module(), i.name()))
-                .find(|&(m, n)| !supported(m, n, self.profile))
+                .find(|&(m, n)| !supported(m, n))
             {
                 return Err(LoadError::Engine(unsupported_message(m, n)));
             }
             return Ok(None);
         }
-        self.package_with_imports(wasm, module.imports().map(|i| (i.module(), i.name())))
+        if !crate::WHOLE {
+            return Err(LoadError::Engine(
+                "this executable's runtime has no providers of a package's `@host` traits".into(),
+            ));
+        }
+        Self::package_with_imports(wasm, module.imports().map(|i| (i.module(), i.name())))
     }
 
     fn package_with_imports<'a>(
-        &self,
         wasm: &[u8],
         mut imports: impl Iterator<Item = (&'a str, &'a str)>,
     ) -> Result<Option<Arc<package::Package>>, LoadError> {
@@ -147,7 +148,7 @@ impl NativeEngine {
             .contract
             .map(|contract| Arc::new(package::Package::new(contract, c_tables)));
         if let Some((m, n)) = imports.find(|&(m, n)| {
-            !supported(m, n, self.profile) && !package.as_ref().is_some_and(|p| p.describes(m, n))
+            !supported(m, n) && !package.as_ref().is_some_and(|p| p.describes(m, n))
         }) {
             return Err(LoadError::Engine(unsupported_message(m, n)));
         }
@@ -209,7 +210,6 @@ impl NativeEngine {
         setup: &HostSetup,
         io: HostIo,
         options: &crate::RunOptions<'_>,
-        #[cfg(feature = "compiler")] sampling: Option<crate::sampling::Collector>,
     ) -> Result<NativeInstance, StartError> {
         let mut host = host_of(setup, io, options.network);
         if options.engine.is_some_and(|engine| {
@@ -225,7 +225,7 @@ impl NativeEngine {
         }
         #[cfg(feature = "compiler")]
         {
-            host.sampling = sampling;
+            host.sampling = options.sample.cloned();
         }
         host.workers.ends_with_thread = options.ends_with_thread;
         if !options.c.is_empty() {
@@ -329,25 +329,26 @@ impl NativeEngine {
         host.workers.spawn = Some(crate::workers::Spawn {
             config: self.config,
             engine: Arc::clone(&self.engine),
-            profile: self.profile,
             network: host.network,
             module: Arc::clone(&m.0),
-            package: m.2.clone(),
+            package: m.1.clone(),
             #[cfg(feature = "compiler")]
             test: None,
+            linked: crate::workers::Linked::default(),
         });
-        let package = m.2.as_deref();
+        let package = m.1.as_deref().filter(|_| crate::WHOLE);
         // A step instance of a durable run has the run's engine in its host
         // (`StepHost`), which must see each call of the step too.
-        let plain_direct = durable.is_none()
-            && host.durable.is_none()
-            && package.is_none()
-            && entry != Entry::Worker
-            && host.replay.is_none()
-            && host.journal.is_none();
+        let plain_direct = !crate::WHOLE
+            || durable.is_none()
+                && host.recorded.is_none()
+                && package.is_none()
+                && entry != Entry::Worker;
         let mut linker = (!plain_direct).then(|| Linker::new(&self.engine));
         let mut defined = HashSet::default();
-        if entry == Entry::Worker {
+        if !crate::WHOLE {
+            // No registration to refuse either: nothing embeds an executable's host.
+        } else if entry == Entry::Worker {
             // A worker binds no provider: its imports link and trap
             // (`package::define_absent`).
             package::define_absent(
@@ -366,7 +367,7 @@ impl NativeEngine {
             }
         }
         let mut store = new_store(&self.engine, host, self.config.epochs)?;
-        let instantiated = if let Some(linker) = linker.as_mut() {
+        let instantiated = if let Some(linker) = linker.as_mut().filter(|_| crate::WHOLE) {
             if entry != Entry::Worker {
                 package::define(
                     linker,
@@ -376,15 +377,25 @@ impl NativeEngine {
                     crate::host::boundary::Parks::Never,
                 )?;
             }
-            define(linker, &m.0, self.profile, &mut defined).map_err(StartError::Engine)?;
+            define(linker, &m.0, &mut defined).map_err(StartError::Engine)?;
             if !native_os {
                 link_heap(linker, &mut store, &m.0).map_err(StartError::Engine)?;
             }
             linker.instantiate(&mut store, &m.0)
         } else {
-            let profile = self.profile;
-            Linker::instantiate_direct(&mut store, &m.0, |ctx, import| {
-                crate::host::resolve_plain(ctx, &import, profile, native_os)
+            let pre = hd_engine::InstancePre::direct(&mut store, &m.0, |ctx, import| {
+                crate::host::resolve_plain(ctx, &import, native_os)
+            });
+            pre.and_then(|pre| {
+                // The threads of a program with no package's providers import the same.
+                if native_os
+                    && m.1.is_none()
+                    && let Some(spawn) = &store.data().workers.spawn
+                {
+                    // ruled out: nothing else has set it yet.
+                    let _ = spawn.linked.set(Ok(pre.clone()));
+                }
+                pre.instantiate(&mut store)
             })
         };
         let instance = match instantiated {
@@ -425,11 +436,12 @@ impl NativeEngine {
         // Wrap durable runs after Wasm instantiation (so a module's `start`
         // section does not hit the durable boundary before `resume_durable`),
         // and keep the linker only for durable runs that may resend calls.
-        if let Some(engine) = durable {
+        if let Some(engine) = durable
+            && crate::WHOLE
+        {
             run.wrap(Arc::clone(engine));
             run.linker = linker_kept;
         }
-        run.report.clone_from(&m.1);
         Ok(run)
     }
 }
@@ -461,10 +473,7 @@ pub fn engine_config(config: EngineConfig) -> hd_engine::Config {
         ))
         .max_wasm_stack(config.max_wasm_stack)
         .compile_threads(config.compilation_jobs)
-        .profiler(config.profiler.map(|profiler| match profiler {
-            hd_run::NativeProfiler::PerfMap => hd_engine::Profiler::PerfMap,
-            hd_run::NativeProfiler::JitDump => hd_engine::Profiler::JitDump,
-        }));
+        .profiler(PROFILER.get().copied().filter(|_| config.profiler));
     c
 }
 
@@ -558,7 +567,9 @@ pub(crate) fn new_store(
     }
     #[cfg(feature = "compiler")]
     if let Some(samples) = store.data().sampling.clone() {
-        crate::sampling::attach(engine, &mut store, samples).map_err(StartError::Engine)?;
+        samples
+            .attach(engine, &mut store)
+            .map_err(StartError::Engine)?;
         return Ok(store);
     }
     if store.data().has_wall_limit() || store.data().interrupt.is_some() {
@@ -589,7 +600,6 @@ enum Entry {
 /// when it has one, is decoded and indexed once here.
 pub struct Module(
     pub(crate) Arc<hd_engine::Module>,
-    pub(crate) Option<crate::checked_report::Report>,
     pub(crate) Option<Arc<package::Package>>,
 );
 
@@ -599,7 +609,7 @@ impl Module {
     /// [`NativeEngine::instantiate_native_os`].
     #[must_use]
     pub fn from_native(module: Arc<hd_engine::Module>) -> Self {
-        Self(module, None, None)
+        Self(module, None)
     }
 }
 
@@ -614,12 +624,12 @@ impl NativeEngine {
         if wasm.get(..4) != Some(b"\0asm") {
             return Err(LoadError::NotHd("not a Wasm module".into()));
         }
-        let package = self.package(wasm)?;
+        let package = Self::package(wasm)?;
         let shared = cache::ondemand(&self.config).map_err(LoadError::Engine)?;
         shared
             .cache
             .get_or_compile(&shared.engine, wasm)
-            .map(|module| Module(module, crate::checked_report::Report::read(wasm), package))
+            .map(|module| Module(module, package))
             .map_err(|e| LoadError::Engine(format!("{e:#}")))
     }
     pub fn instantiate(

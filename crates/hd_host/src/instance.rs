@@ -4,8 +4,7 @@ use std::sync::atomic::Ordering;
 use std::task::Poll;
 use std::time::Instant;
 
-use hd_run::durable::{op, tag};
-use hd_run::journal::End;
+use hd_run::durable::{End, op, tag};
 use hd_run::{Instance, RunEnd, StartError};
 const CANCELLED_END: i32 = -2;
 use hd_engine::{Store, Trap, TypedFunc, WasmBacktrace};
@@ -22,7 +21,6 @@ pub struct NativeInstance {
     /// The store owns the engine's own clone, not this outer Arc; an
     /// embedding may drop `NativeEngine` while its instance is still running.
     engine: Arc<hd_engine::Engine>,
-    pub(crate) report: Option<crate::checked_report::Report>,
     init: Option<EntryInit>,
     instance: Option<hd_engine::Instance>,
     poll: Option<EntryPoll>,
@@ -85,7 +83,6 @@ impl NativeInstance {
         let Self {
             store,
             engine,
-            report,
             init,
             instance,
             poll,
@@ -100,7 +97,7 @@ impl NativeInstance {
         host.drain_output();
         drop(host);
         std::mem::forget((
-            engine, report, init, instance, poll, wake, cancel, abandon, cleanup, linker,
+            engine, init, instance, poll, wake, cancel, abandon, cleanup, linker,
         ));
     }
 
@@ -108,7 +105,6 @@ impl NativeInstance {
         Self {
             store,
             engine,
-            report: None,
             init: None,
             instance: None,
             poll: None,
@@ -191,7 +187,7 @@ impl NativeInstance {
     }
 
     /// As [`Self::from_test`], with `poll` running `poll_name(case, ctx)`:
-    /// `hd.test`, or a step instance's `hd.test.step` (`cli.test.durable`).
+    /// `hd.test`, or a step instance's `hd.test.step` (`cli.durable.step`).
     pub(crate) fn from_test_export(
         mut store: Store<Host>,
         engine: Arc<hd_engine::Engine>,
@@ -237,6 +233,10 @@ impl NativeInstance {
             let host = store.data_mut();
             host.attach_native(instance);
             host.workers.rodata = rodata;
+        } else if !crate::WHOLE {
+            return Err(StartError::Engine(
+                "this executable's runtime has no Wasm memory".into(),
+            ));
         } else {
             store.data_mut().guest_memory = GuestMemory::Linear;
             store.data_mut().memory = instance.get_memory(&mut *store, "hd.x");
@@ -345,7 +345,7 @@ impl NativeInstance {
     /// the guest starts: from now on it sees every import call, wake and
     /// cancel (`host/boundary.rs`).
     pub fn wrap(&mut self, engine: crate::host::Wrapped) {
-        self.store.data_mut().durable = Some(engine);
+        self.store.data_mut().recorded = crate::only(engine);
     }
 
     /// Before the guest starts, a durable resume's repairs
@@ -357,7 +357,7 @@ impl NativeInstance {
     /// # Errors
     /// The engine could not plan or write the repair, or a resend failed.
     pub fn resume_durable(&mut self) -> Result<(), String> {
-        let Some(engine) = self.store.data().durable.clone() else {
+        let Some(engine) = self.store.data().recorded.clone() else {
             return Ok(());
         };
         let ((handle_end, plans, lost), replaying) = {
@@ -515,7 +515,7 @@ impl NativeInstance {
     /// The program ended as `how` says while a durable resume still
     /// replayed: the divergence's end of the run.
     fn ended_early(&mut self, how: &str) -> Option<RunEnd> {
-        let engine = self.store.data().durable.clone()?;
+        let engine = self.store.data().recorded.clone()?;
         let mut guard = engine
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -540,11 +540,32 @@ impl NativeInstance {
         self.finish(RunEnd::Exit(status.to_le_bytes()[0]))
     }
 
+    /// What the collector of a checked build that counts it freed, which no other
+    /// module exports: `id:count` of each descriptor with one, for the suites to word
+    /// (`selfhost/src/suites/freed.hd`).
+    #[cfg(feature = "compiler")]
+    fn freed(&mut self) -> Option<String> {
+        let store = &mut self.store;
+        let instance = self.instance?;
+        let mut exported = |name| {
+            let mut answer = [hd_engine::Val::I32(0)];
+            let asked = instance.get_func(&mut *store, name)?;
+            asked.call(&mut *store, &[], &mut answer).ok()?;
+            crate::host::usize_arg(&answer, 0).ok()
+        };
+        let start = exported("hd.cycles.pointer")?;
+        let length = exported("hd.cycles.length")?.checked_mul(8)?;
+        store.data_mut().c_heap = instance.get_export(&mut *store, "hd.heap");
+        let counts = crate::host::guest_heap_bytes(&*store, start, length)?;
+        let counts = counts.as_chunks().0.iter().map(|n| u64::from_le_bytes(*n));
+        let counts = counts.enumerate().filter(|(_, n)| *n != 0);
+        let counts: Vec<String> = counts.map(|(id, n)| format!("{id}:{n}")).collect();
+        Some(format!("cycles freed: {}\n", counts.join(" ")))
+    }
+
     fn finish(&mut self, o: RunEnd) -> RunEnd {
-        if let Some(report) = &self.report
-            && let Some(instance) = self.instance
-            && let Some(text) = report.summary(instance, &mut self.store)
-        {
+        #[cfg(feature = "compiler")]
+        if let Some(text) = self.freed() {
             self.store.data_mut().err(&text);
         }
         self.store.data_mut().finish_run(self.close_on_end);
@@ -589,10 +610,10 @@ impl NativeInstance {
         }
         let end = if stopped {
             RunEnd::Cancelled
-        } else if let Some(info) = host.take_panic() {
+        } else if let Some((category, message)) = host.take_panic() {
             RunEnd::Panic {
-                category: info.category,
-                message: info.message,
+                category,
+                message,
                 frames,
                 reported: true,
             }
@@ -641,9 +662,6 @@ impl NativeInstance {
         if let Some(flag) = &self.store.data().interrupt {
             flag.store(false, std::sync::atomic::Ordering::Relaxed);
         }
-        if let Some(journal) = self.store.data_mut().journal.as_mut() {
-            journal.cancel();
-        }
         if let Err(error) = with_engine(self.store.data(), |pipe| {
             pipe.tell_scope(op::CANCELLED, |_| {})
         }) {
@@ -656,26 +674,6 @@ impl NativeInstance {
         self.last_trapped = true;
         self.store.data_mut().err(messages::CANCELLED);
         self.finish(RunEnd::Stopped)
-    }
-
-    /// The wake a replayed input's record holds where it waits now; a
-    /// record that holds none there is a divergence, which ends the run.
-    fn replayed_wake(&mut self) -> Vec<u32> {
-        let host = self.store.data_mut();
-        let woken = host
-            .check_deadline()
-            .and_then(|()| match host.replay.as_mut() {
-                Some(replay) => replay.wake().map_err(|_| Stop::Diverged.into()),
-                None => Err(Stop::Internal("a wake served with no replay".into()).into()),
-            });
-        match woken {
-            Ok(handles) => handles,
-            // The run is over; the next poll returns how.
-            Err(error) => {
-                self.trapped(&error);
-                vec![0]
-            }
-        }
     }
 
     /// Acts on a cancel request that finds the root pending, or on a
@@ -695,7 +693,7 @@ impl NativeInstance {
         }
         let replayed = std::mem::take(&mut self.replayed_cancel);
         let host = self.store.data();
-        let replaying = host.durable.as_ref().is_some_and(|engine| {
+        let replaying = host.recorded.as_ref().is_some_and(|engine| {
             engine
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -761,13 +759,7 @@ impl NativeInstance {
             return Poll::Ready(self.trapped(&error));
         }
         let host = self.store.data_mut();
-        if let Some(journal) = host.journal.as_mut() {
-            journal.poll();
-        }
-        if let Some(replay) = host.replay.as_mut() {
-            replay.poll();
-        }
-        if let Some(engine) = &host.durable {
+        if let Some(engine) = &host.recorded {
             engine
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -781,17 +773,13 @@ impl NativeInstance {
         {
             Ok(-1) => {
                 self.root_pending = true;
-                // A replayed input waits when its record wakes it next. A
-                // bounded cleanup waits for its deadline at least.
+                // A bounded cleanup waits for its deadline at least.
                 let host = self.store.data();
-                let waiting = host
-                    .replay
-                    .as_ref()
-                    .map_or_else(|| host.waiting(), hd_run::journal::Replay::wake_next)
+                let waiting = host.waiting()
                     || self.cleanup_deadline().is_some()
-                    // A durable resume's replay waits where its journal
-                    // has the wake, or diverges there.
-                    || host.durable.as_ref().is_some_and(|engine| {
+                    // A replay waits where its record has the wake, or
+                    // diverges there.
+                    || host.recorded.as_ref().is_some_and(|engine| {
                         engine
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -866,9 +854,6 @@ impl Instance for NativeInstance {
         let Some(wake) = self.wake.filter(|_| self.done.is_none()) else {
             return;
         };
-        if let Some(journal) = self.store.data_mut().journal.as_mut() {
-            journal.wake(handles);
-        }
         if let Err(error) = with_engine(self.store.data(), |pipe| {
             pipe.tell_scope(op::WAKE, |w| {
                 for handle in handles {
@@ -893,10 +878,7 @@ impl Instance for NativeInstance {
     /// Waits for at least one completion. The returned batch is delivered
     /// only by wake; no exchange-buffer preload is required or performed.
     fn completed(&mut self) -> Vec<u32> {
-        if self.store.data().replay.is_some() {
-            return self.replayed_wake();
-        }
-        if let Some(engine) = self.store.data().durable.clone() {
+        if let Some(engine) = self.store.data().recorded.clone() {
             let mut guard = engine
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -978,7 +960,7 @@ pub(crate) fn report_stop(host: &mut Host, e: &hd_engine::Error) -> bool {
                 interrupted = true;
             }
             Stop::Internal(m) => host.err(&format!("internal error: {m}\n")),
-            Stop::Deadlock | Stop::Diverged => {}
+            Stop::Deadlock => {}
             Stop::Ended(_) => unreachable!("handled before panic reporting"),
         }
     } else if let Some(Trap::StackOverflow) = e.downcast_ref::<Trap>() {

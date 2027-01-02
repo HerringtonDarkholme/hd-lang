@@ -103,16 +103,13 @@ pub(crate) fn run(
     host: &HostSetup,
     site: Option<crate::node::Scratch>,
     c: &[crate::node::CLibrary],
-    sampling: Option<&Path>,
+    sampling: Option<&hd_host::Samples>,
     durable: Option<&DurableEngine>,
 ) -> Result<RunEnd, String> {
     match kind {
         EngineKind::Node => {
             if durable.is_some() {
                 return Err("a durable run needs the native engine; add `--engine native`".into());
-            }
-            if sampling.is_some() {
-                return Err("guest profiling requires `--engine native`".into());
             }
             if matches!(module, crate::asked::build::Module::Native(_)) {
                 return Err("a .native module does not run on Node; build `--format wasm` for a portable module".into());
@@ -147,18 +144,13 @@ pub(crate) trait Session {
     ) -> Result<hd_host::Ran, String>;
 
     fn clear(&mut self) -> Result<(), String>;
-
-    /// Whether the record of host calls has room.
-    fn recording(&self) -> bool;
-
-    fn take_journal_notice(&mut self) -> bool;
 }
 
 /// A session on `kind` over this process's own streams, which the program `hd`
 /// shares, whose record of host calls `records` keeps; none on Node.
 pub(crate) fn session(
     kind: EngineKind,
-    records: hd_run::journal::SharedStage,
+    records: hd_run::durable::SharedStage,
 ) -> Result<Option<Box<dyn Session>>, String> {
     match kind {
         EngineKind::Node => Ok(None),
@@ -180,15 +172,8 @@ pub(crate) fn image_key() -> Result<hd_base::Hash128, String> {
     hd_host::stage_key(hd_base::work::on())
 }
 
-/// The image of the program that a standalone executable holds, of key `key`.
-/// cost: one native compile.
-pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    hd_host::precompile_stage(wasm, crate::default_jobs(), hd_base::work::on())
-        .and_then(|native| hd_run::artifact::encode(native, wasm, key))
-}
-
-/// The image of the program `hd`, of key `key`, which the ordinary runner
-/// maps ([`stage_image`] is a stage's): under `HD_WORK`, one that counts.
+/// The image of a program of hd itself, of key `key`, which the ordinary runner
+/// maps: under `HD_WORK`, one that counts. cost: one native compile.
 pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
     hd_host::precompile_program(wasm, crate::default_jobs(), hd_base::work::on())
         .and_then(|native| hd_run::artifact::encode(native, wasm, key))

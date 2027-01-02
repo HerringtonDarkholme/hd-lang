@@ -98,6 +98,9 @@ pub struct Module:
     ## Of C's functions, which are the first imports: how many arguments come
     ## before C's `...`, if it has one.
     pub c_functions: List[usize?]
+    ## Of the host's functions, which are the imports after those: where the names of the
+    ## import's module and of the import are in the job, and how long they are.
+    pub host_functions: List[((usize, usize), (usize, usize))]
     pub imported_globals: usize
 
 pub fn signature(params: List[u8], results: List[u8]) -> *Signature:
@@ -180,12 +183,18 @@ pub fn read_module(r: &mut Bytes) -> Module:
     let mut imported: List[usize] = List::filled(4, 0)
     c_module := C_MODULE.to_utf8()
     let mut c_functions: List[usize?] = []
+    let mut host_functions: List[((usize, usize), (usize, usize))] = []
     for _ in 0..table(r, of, IMPORTS, IMPORT_ROW):
         module := (text + usize(word(r)), usize(word(r)))
         name := (text + usize(word(r)), usize(word(r)))
-        imported[usize(word(r))] += 1
+        kind := word(r)
+        imported[usize(kind)] += 1
+        if kind != FUNCTION:
+            continue
         if r.bytes.slice(module._0, module._0 + module._1) == c_module:
             c_functions.push(fixed(&r.bytes, name))
+        else:
+            host_functions.push((module, name))
     functions := [for _ in 0..table(r, of, FUNCTIONS, 1) => usize(word(r))]
     let mut bodies: List[Code] = []
     let (names, _) = of.part(REFERS)
@@ -252,6 +261,7 @@ pub fn read_module(r: &mut Bytes) -> Module:
         counts: counts(r, size),
         imported_functions: imported[usize(FUNCTION)],
         c_functions,
+        host_functions,
         imported_globals: imported[usize(GLOBAL)],
     }
 
@@ -311,3 +321,4 @@ tests:
         module := read_module(&mut r)
         assert_equal(module.imported_functions, 3)
         assert_equal(module.c_functions, [.None, .Some(2)])
+        assert_equal(module.host_functions.len(), 1)

@@ -363,7 +363,16 @@ pub struct ImportType<'module> {
     pub(crate) module: &'module str,
     pub(crate) name: &'module str,
     pub(crate) ty: ExternType,
+    pub(crate) c_caller: Option<CCaller>,
 }
+
+/// The module's code that calls a function of a C library, whose import it is made for:
+/// with the function's address and its arguments, a word each, of which a narrow one
+/// takes the low bytes. It gives the bits of what the import does in the low ones, or 0
+/// (`selfhost/src/qbe/provider.hd`).
+///
+/// The code is the module's, so nothing may call it once that is gone.
+pub type CCaller = unsafe extern "C" fn(*const std::ffi::c_void, *const u64) -> u64;
 
 impl<'module> ImportType<'module> {
     #[must_use]
@@ -379,6 +388,12 @@ impl<'module> ImportType<'module> {
     #[must_use]
     pub fn ty(&self) -> ExternType {
         self.ty.clone()
+    }
+
+    /// What calls it if it is a method of a C library (`selfhost/src/host_abi/c.hd`).
+    #[must_use]
+    pub fn c_caller(&self) -> Option<CCaller> {
+        self.c_caller
     }
 }
 

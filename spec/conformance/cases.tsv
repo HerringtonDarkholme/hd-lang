@@ -3539,6 +3539,7 @@ std/testing/runner-capabilities/test-execution-capabilities.hd	type	accept	std/t
 std/testing/runner-capabilities/test-body-uses-test-runner.hd	type	accept	std/testing.md#r-std-testing.runner.body-property
 std/testing/snapshot-files/snapshot-file-needs-test-runner.hd	type	reject	std/testing.md#r-std-testing.snapshot-file.runner
 std/testing/runner-capabilities/property-body-discard-message-fails.hd	runtime	accept	std/testing.md#r-std-testing.runner.discard-after-show
+std/testing/runner-capabilities/the-property-engine-is-private.hd	type	reject	std/testing.md#r-std-testing.runner.engine.named
 lang/types/variance/covariant-private-method-parameter.hd	type	reject	lang/04-type-system.md#r-types.variance.surface
 lang/types/least-common-type/lct-optional-injection.hd	runtime	accept	lang/04-type-system.md#r-types.lct.optional
 lang/types/least-common-type/lct-optional-two-layers.hd	type	reject	lang/04-type-system.md#r-types.lct.optional.one-layer

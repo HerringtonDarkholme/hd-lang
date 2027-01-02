@@ -5,7 +5,6 @@
 mod a_long_session;
 pub(crate) mod cache;
 pub(crate) mod cancel;
-pub(crate) mod checked_report;
 pub(crate) mod code_store;
 pub(crate) mod codec;
 pub(crate) mod durable_stage;
@@ -31,6 +30,5 @@ pub(crate) mod sys;
 pub(crate) mod test_engine;
 #[cfg(unix)]
 pub(crate) mod test_fifo;
-pub(crate) mod testing;
 pub(crate) mod tests;
 pub(crate) mod workers;

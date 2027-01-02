@@ -10,7 +10,6 @@ use std.core.Copy
 pub use std.rt.alloc.{alloc, free_block}
 pub use std.rt.bytes.{
     ByteBuffer,
-    ByteView,
     TextRoom,
     TextBuffer,
     TextBuilderValue,
@@ -111,9 +110,12 @@ pub use std.rt.memory.{
 pub use std.rt.sys.{
     atomic_notify,
     atomic_wait_u32,
+    LINUX,
     host_child,
     host_scope,
+    host_worker,
     monotonic,
+    platform,
     process_id,
     since_1970,
 }
@@ -128,13 +130,14 @@ pub use std.rt.file.{
     EINVAL,
     EISDIR,
     ENOENT,
+    ENOSYS,
     ENOTDIR,
+    ENXIO,
     EPERM,
     EPIPE,
     FIFO,
     Held,
     LINK,
-    Mapped,
     Moment,
     Opening,
     Place,
@@ -210,7 +213,15 @@ pub use std.rt.tls.{
     tls_socket_error,
     tls_write,
 }
-pub use std.rt.stream.{MOST as READ_MOST, new_pipe, read_list, read_more, waiting, write_some}
+pub use std.rt.stream.{
+    MOST as READ_MOST,
+    look_into,
+    new_pipe,
+    read_list,
+    read_more,
+    waiting,
+    write_some,
+}
 pub use std.rt.socket.{
     Address,
     accept_next as socket_accept_next,
@@ -224,7 +235,9 @@ pub use std.rt.socket.{
     outcome as socket_outcome,
     own_address as socket_own_address,
     peer_address as socket_peer_address,
+    pair as socket_pair,
     receive_from as socket_receive_from,
+    receive_more as socket_receive_more,
     refused as socket_refused,
     send_some as socket_send_some,
     send_to as socket_send_to,
@@ -239,7 +252,6 @@ pub use std.rt.process.{
     TERMINATE,
     Words,
     c_bytes,
-    can_watch as child_can_watch,
     environment as child_environment,
     find as child_find,
     give_terminal,

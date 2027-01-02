@@ -5,6 +5,7 @@
 //!
 //! cost: nothing beside the run itself.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Mutex;
@@ -30,8 +31,8 @@ struct Said {
 pub(crate) struct Next {
     pub(crate) host: HostSetup,
     pub(crate) engine: EngineKind,
-    /// Where `--profile` writes.
-    pub(crate) profile: Option<PathBuf>,
+    /// Where `--profile` writes, and the samples.
+    profile: Option<(String, hd_host::Samples)>,
     said: Said,
     pub(crate) module: Module,
     /// On Node, the directory that the program `hd` made for the run
@@ -98,7 +99,7 @@ pub(super) fn read_next(
     let limits = ProgramLimits {
         wall_ms: flag(r).then(|| r.u64()),
     };
-    let profile = text(r).map(PathBuf::from);
+    let profile = text(r).map(|path| (path.to_owned(), hd_host::Samples::default()));
     let site = text(r).map(PathBuf::from);
     let said = Said {
         json: flag(r),
@@ -200,7 +201,7 @@ impl Next {
             &self.host,
             self.site.take().map(crate::node::Scratch),
             &self.c,
-            self.profile.as_deref(),
+            self.profile.as_ref().map(|(_, samples)| samples),
             engine,
         )
     }
@@ -237,58 +238,26 @@ impl Next {
             out.u32(*function);
             out.u32(*offset);
         }
-        let tables = self.tables(!trap.is_empty(), profile.is_some());
-        let (lines, names) = tables.unwrap_or_else(|why| {
+        // The sections that name the places of the frames and the functions of the profile.
+        let module = if trap.is_empty() && profile.is_none() {
+            Ok(Cow::default())
+        } else {
+            self.module.full_metadata()
+        };
+        out.blob(&module.unwrap_or_else(|why| {
             eprintln!("warning: cannot read the tables of the program: {why}");
-            Default::default()
-        });
-        put_sections(&mut out, &lines);
-        super::put_text(
-            &mut out,
-            profile.map(|path| path.to_string_lossy()).as_deref(),
-        );
-        put_sections(&mut out, &names);
+            Cow::default()
+        }));
+        super::put_text(&mut out, profile.map(|(path, _)| path.as_str()));
+        if let Some((_, samples)) = profile {
+            out.str(&self.host.program);
+            samples.write(&mut out);
+        }
         *crate::lock(&ENDED) = out.bytes;
-        crate::launcher::epilogue().unwrap_or_else(|why| {
+        crate::launcher::again("--epilogue").unwrap_or_else(|why| {
             eprintln!("error: {}", failure.as_ref().unwrap_or(&why));
             status
         })
-    }
-
-    /// The sections of the module that name the places of a panic's frames, and
-    /// those that name its functions, where each is asked for.
-    fn tables(&self, lines: bool, names: bool) -> Result<(Sections, Sections), String> {
-        if !lines && !names {
-            return Ok(Default::default());
-        }
-        let module = self.module.full_metadata()?;
-        let (mut of_lines, mut of_names) = (Sections::new(), Sections::new());
-        if lines {
-            let found = hd_run::line_sections(&module, &LINE_TABLE)?;
-            of_lines.extend(found.into_iter().map(|(id, body)| (id, body.into_owned())));
-        }
-        if names {
-            let found = hd_run::sections_of(&module, &[2], &FUNCTION_NAMES)?;
-            of_names.extend(found.into_iter().map(|(id, body)| (id, body.to_vec())));
-        }
-        Ok((of_lines, of_names))
-    }
-}
-
-type Sections = Vec<(u8, Vec<u8>)>;
-
-/// The sections that name a panic's frames.
-const LINE_TABLE: [&str; 2] = ["hd.lines", "hd.positions"];
-/// The sections that name functions.
-const FUNCTION_NAMES: [&str; 3] = ["name", "hd.names", "hd.positions"];
-
-/// Sections as `read_section` of `selfhost/src/host_abi/sections.hd` reads
-/// each.
-fn put_sections(out: &mut Writer, sections: &[(u8, Vec<u8>)]) {
-    out.len_of(sections);
-    for (id, body) in sections {
-        out.u8(*id);
-        out.blob(body);
     }
 }
 

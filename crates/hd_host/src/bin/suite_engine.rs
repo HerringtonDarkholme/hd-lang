@@ -4,23 +4,21 @@
 //!
 //! A program comes as `host/conformance-worker.ts` takes one: the length of a
 //! header in four bytes, the highest first, the header, which is JSON, and the
-//! module; and its answer goes back the same way. `HD_TEST_ENGINE` names the
-//! module of the property engine (`std.testing.engine`), and `HD_TEST_EXECUTABLE` the
-//! suites' program, which writes the one that makes host calls for a case.
+//! module; and its answer goes back the same way. The state of a test case is that
+//! program's, as it is `hd`'s (`selfhost/src/command/test_bodies.hd`), so what the
+//! case's worker says goes before the answer, in answers of its own. `HD_TEST_EXECUTABLE`
+//! names that program, which also writes the one that makes host calls for a case, kept
+//! beside the module `HD_TEST_ENGINE`.
 
-use std::cell::RefCell;
 use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
-use hd_host::scenario::{Scenario, drive_scenario};
-use hd_host::testing::{CaseRun, PropertyEngine, TestCase, execute_case};
-use hd_host::{
-    EngineConfig, NativeBodyRunner, PreparedTest, RuntimeProfile, TestEngine, TestEnvironment,
-    TestHostKind,
-};
+use hd_host::given::{self, Answer};
+use hd_host::scenario::{Step, drive_steps};
+use hd_host::testing::{Talk, TestCase};
+use hd_host::{EngineConfig, NativeBodyRunner, TestEngine, TestEnvironment, TestHostKind};
 use hd_run::{Grants, HostSetup, Limits};
 use serde::{Deserialize, Serialize};
 
@@ -30,10 +28,10 @@ use serde::{Deserialize, Serialize};
 struct Header {
     id: u64,
     wasm_len: usize,
-    /// The fixture hosts that it has beside the built-in ones.
-    profile: Option<String>,
-    /// How a host other than the built-in one drives the entry.
-    scenario: Option<String>,
+    /// The imports that the suites' program answers itself, each a module and a name.
+    given: Vec<(String, String)>,
+    /// What to do in place of a run of the entry: `poll N`, `cancel` or `cleanup`.
+    steps: Vec<String>,
     /// The test cases to run, `test:init:kind` with commas between them; the entry
     /// without.
     tests: Option<String>,
@@ -41,17 +39,38 @@ struct Header {
     file: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Reply {
     id: u64,
+    /// The length of the message of a test case that follows. Another reply comes
+    /// after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    said_len: Option<usize>,
+    /// A call of an import that the suites' program gives. Another reply comes after
+    /// its answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    called: Option<Called>,
+    /// What the steps gave.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    values: Vec<i32>,
     status: i32,
     stdout_len: usize,
     stderr_len: usize,
 }
 
-/// What a program wrote, and its status.
+#[derive(Serialize)]
+struct Called {
+    module: String,
+    name: String,
+    /// Its parameters, which a `.finish` has of its `.start`.
+    params: Vec<i64>,
+}
+
+/// What a program wrote, what its steps gave, and its status.
+#[derive(Default)]
 struct Ran {
+    values: Vec<i32>,
     status: i32,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
@@ -100,13 +119,13 @@ fn serving() -> Result<hd_run::artifact::Native, String> {
         }
         let wasm = std::fs::read(&at).map_err(why)?;
         let _ = std::fs::remove_file(&at);
-        hd_host::testing::serving::image(wasm, kept)
+        hd_host::testing::serving::image(&wasm, kept)
     });
     hd_run::artifact::Native::open(made.as_ref().map_err(Clone::clone)?)
 }
 
 fn serve() -> io::Result<()> {
-    let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
+    let mut input = io::stdin();
     loop {
         let mut length = [0; 4];
         match input.read_exact(&mut length) {
@@ -121,20 +140,96 @@ fn serve() -> io::Result<()> {
         input.read_exact(&mut wasm)?;
         let ran = run(&wasm, &header).unwrap_or_else(|why| Ran {
             status: REFUSED,
-            stdout: Vec::new(),
             stderr: why.into_bytes(),
+            ..Ran::default()
         });
-        let reply = serde_json::to_vec(&Reply {
+        let reply = Reply {
             id: header.id,
+            values: ran.values,
             status: ran.status,
             stdout_len: ran.stdout.len(),
             stderr_len: ran.stderr.len(),
-        })?;
-        let length = u32::try_from(reply.len()).expect("a header is short");
-        for part in [&length.to_be_bytes()[..], &reply, &ran.stdout, &ran.stderr] {
-            output.write_all(part)?;
+            ..Reply::default()
+        };
+        answer(&reply, &[&ran.stdout, &ran.stderr])?;
+    }
+}
+
+/// Writes `reply`, and `parts` after it.
+fn answer(reply: &Reply, parts: &[&[u8]]) -> io::Result<()> {
+    let reply = serde_json::to_vec(reply)?;
+    let length = u32::try_from(reply.len()).expect("a header is short");
+    let mut output = io::stdout().lock();
+    output.write_all(&length.to_be_bytes())?;
+    output.write_all(&reply)?;
+    for part in parts {
+        output.write_all(part)?;
+    }
+    output.flush()
+}
+
+/// Writes `reply` and `parts`, and reads what the suites' program answers: its length in
+/// four bytes, the lowest first, and the answer. A program's threads ask one at a time.
+fn asked(reply: &Reply, parts: &[&[u8]]) -> Result<Vec<u8>, String> {
+    static ASKING: Mutex<()> = Mutex::new(());
+    let _one = ASKING.lock().unwrap_or_else(PoisonError::into_inner);
+    let ask = || {
+        answer(reply, parts)?;
+        let mut input = io::stdin();
+        let mut length = [0; 4];
+        input.read_exact(&mut length)?;
+        let mut answer = vec![0; u32::from_le_bytes(length) as usize];
+        input.read_exact(&mut answer)?;
+        Ok(answer)
+    };
+    ask().map_err(|why: io::Error| format!("no answer: {why}"))
+}
+
+/// What the suites' program (`selfhost/src/suites/fixtures.hd`) answers a call.
+fn given(module: &str, name: &str, params: Vec<i64>) -> Result<Answer, String> {
+    let called = Called {
+        module: module.to_owned(),
+        name: name.to_owned(),
+        params,
+    };
+    let mut answer = asked(
+        &Reply {
+            called: Some(called),
+            ..Reply::default()
+        },
+        &[],
+    )?;
+    Ok(match answer.first() {
+        Some(0) => Answer::Done,
+        Some(1) => Answer::Bytes(answer.split_off(1)),
+        Some(2) => Answer::Argument,
+        Some(3) => Answer::NextPoll,
+        Some(4) => Answer::Never,
+        _ => return Err(String::from_utf8_lossy(answer.get(1..).unwrap_or_default()).into()),
+    })
+}
+
+/// The program that started this one has the state of the test cases of the run `.0`.
+struct Suite(u64);
+
+impl Suite {
+    fn saying(&self, message: &[u8]) -> Reply {
+        Reply {
+            id: self.0,
+            said_len: Some(message.len()),
+            ..Reply::default()
         }
-        output.flush()?;
+    }
+}
+
+impl Talk for Suite {
+    fn tell(&mut self, message: Vec<u8>) {
+        // ruled out: that program waits for the answer.
+        answer(&self.saying(&message), &[&message]).expect("the suites' program hears");
+    }
+
+    fn ask(&mut self, message: Vec<u8>) -> Result<Vec<u8>, String> {
+        asked(&self.saying(&message), &[&message])
     }
 }
 
@@ -149,48 +244,53 @@ fn setup() -> HostSetup {
 
 /// Runs `wasm` as `header` says. A failure of the engine is an error.
 fn run(wasm: &[u8], header: &Header) -> Result<Ran, String> {
-    let named = header.profile.as_deref();
-    let profile = || RuntimeProfile::from_name(named.unwrap_or("default"));
+    given::give(&header.given, given);
     let failed = |why| format!("native: {why}");
     let linked = |config| EngineConfig {
         linked: true,
         ..config
     };
     if let Some(tests) = &header.tests {
-        let profile = named.map(RuntimeProfile::from_name).transpose()?;
-        let kind = host_kind(profile, header.file.as_deref().unwrap_or_default());
-        let results = test_results(wasm, linked(EngineConfig::default()), kind, &cases(tests)?)
-            .map_err(|why| format!("native tests: {why}"))?;
-        // The lines that the Node host prints.
-        let lines: Vec<String> = results.iter().map(json_line).collect();
-        return Ok(Ran {
-            status: 0,
-            stdout: lines.join("\n").into_bytes(),
-            stderr: Vec::new(),
-        });
+        let kind = host_kind(
+            !header.given.is_empty(),
+            header.file.as_deref().unwrap_or_default(),
+        );
+        run_cases(
+            wasm,
+            linked(EngineConfig::default()),
+            kind,
+            header.id,
+            &cases(tests)?,
+        )
+        .map_err(|why| format!("native tests: {why}"))?;
+        return Ok(Ran::default());
     }
-    let Some(name) = &header.scenario else {
+    if header.steps.is_empty() {
         // Compiled as `hd run` compiles it, without the epoch checks that a
         // scenario's deadline and a test's time limit need.
         let config = linked(EngineConfig::run(None, false));
-        let ran = hd_host::run_captured_with_profile(config, profile()?, wasm, &setup());
+        let ran = hd_host::run_captured(config, wasm, &setup());
         let ran = ran.map_err(failed)?;
         return Ok(Ran {
             status: i32::from(ran.status),
             stdout: ran.stdout,
             stderr: ran.stderr,
+            ..Ran::default()
         });
+    }
+    let step = |step: &String| match step.split_once(' ') {
+        Some(("poll", driver)) => driver.parse().ok().map(Step::Poll),
+        None if step == "cancel" => Some(Step::Cancel),
+        None if step == "cleanup" => Some(Step::Cleanup),
+        _ => None,
     };
-    let scenario = match name.as_str() {
-        "cancellation-cleanup" => Scenario::CancellationCleanup,
-        "competing-drivers" => Scenario::CompetingDrivers,
-        "reentrant-poll" => Scenario::ReentrantPoll,
-        _ => return Err(format!("native drives no runtime scenario '{name}'")),
-    };
+    let steps: Option<Vec<Step>> = header.steps.iter().map(step).collect();
+    let steps = steps.ok_or_else(|| format!("native has no such steps: {:?}", header.steps))?;
     let config = linked(EngineConfig::default());
-    let ran = drive_scenario(config, profile()?, wasm, &setup(), scenario).map_err(failed)?;
+    let ran = drive_steps(config, wasm, &setup(), &steps).map_err(failed)?;
     Ok(Ran {
-        status: ran.status,
+        values: ran.values,
+        status: ran.trapped.unwrap_or_default().into(),
         stdout: ran.stdout,
         stderr: ran.stderr,
     })
@@ -198,99 +298,29 @@ fn run(wasm: &[u8], header: &Header) -> Result<Ran, String> {
 
 /// The cases that `tests` names.
 fn cases(tests: &str) -> Result<Vec<TestCase>, String> {
-    let case = |text: &str| {
+    let case = |(place, text): (u32, &str)| {
         let mut parts = text.splitn(3, ':');
         let mut number = || parts.next()?.parse().ok();
         let (test, init) = (number()?, number()?);
         Some(TestCase {
+            place,
             test,
             init,
-            kind: parts.next()?.to_owned(),
-            ..Default::default()
+            table: parts.next()? == "it_each",
+            ..TestCase::default()
         })
     };
-    let all = tests.split(',').filter(|text| !text.is_empty()).map(case);
+    let named = tests.split(',').filter(|text| !text.is_empty());
+    let all = (0..).zip(named).map(case);
     all.collect::<Option<_>>()
         .ok_or_else(|| format!("no test cases: {tests}"))
 }
 
-/// The result as the test host on Node writes it (`host/cases.ts`).
-fn json_line(ran: &CaseRun) -> String {
-    use std::fmt::Write as _;
-    if ran.row == Some((0, 0)) {
-        return format!("{{\"test\":{},\"row\":0,\"rows\":0}}", ran.test);
-    }
-    let stdout = serde_json::to_string(&ran.stdout).expect("serialize string");
-    let stderr = serde_json::to_string(&ran.stderr).expect("serialize string");
-    let mut line = format!(
-        "{{\"test\":{},\"status\":{},\"trapped\":{},\"stdout\":{stdout},\"stderr\":{stderr},\"us\":{}",
-        ran.test, ran.status, ran.trapped, ran.us
-    );
-    if let Some((row, rows)) = ran.row {
-        write!(line, ",\"row\":{row},\"rows\":{rows}").expect("write string");
-    }
-    if let Some(panic) = &ran.panic {
-        write!(
-            line,
-            ",\"category\":{},\"message\":{}",
-            serde_json::to_string(&panic.category).expect("serialize string"),
-            serde_json::to_string(&panic.message).expect("serialize string")
-        )
-        .expect("write string");
-    }
-    if let Some(failure) = &ran.failure {
-        write!(
-            line,
-            ",\"failure\":{}",
-            serde_json::to_string(failure).expect("serialize string")
-        )
-        .expect("write result");
-    }
-    for (key, text) in [
-        ("input", &ran.input),
-        ("notice", &ran.notice),
-        ("overruns", &ran.overruns),
-        ("shrink", &ran.shrink),
-        ("skipped", &ran.skipped),
-    ] {
-        if let Some(text) = text {
-            let text = serde_json::to_string(text).expect("serialize string");
-            write!(line, ",\"{key}\":{text}").expect("write string");
-        }
-    }
-    if !ran.frames.is_empty() {
-        let frames: Vec<String> = ran
-            .frames
-            .iter()
-            .map(|(f, off)| format!("[{f},{off}]"))
-            .collect();
-        write!(line, ",\"frames\":[{}]", frames.join(",")).expect("write string");
-    }
-    if !ran.snapshots.is_empty() {
-        let records: Vec<String> = ran
-            .snapshots
-            .iter()
-            .map(|r| serde_json::to_string(&r.text).expect("serialize string"))
-            .collect();
-        write!(
-            line,
-            ",\"updates\":{}",
-            serde_json::to_string(&records.join("\n")).expect("serialize string")
-        )
-        .expect("write string");
-    }
-    line.push('}');
-    line
-}
-
-/// The host that a case's kind has. A fixture's profile binds its integration
-/// tests' rows as it binds a doc test's, the one kind that the engine takes a
-/// profile for.
-fn host_kind(profile: Option<RuntimeProfile>, file: &str) -> TestHostKind {
-    if let Some(profile) = profile {
-        TestHostKind::Doc(profile)
-    } else if file.starts_with("tests/$doc") {
-        TestHostKind::Doc(RuntimeProfile::Default)
+/// The host that a case's kind has: a unit test would get none of the imports that are
+/// `given`.
+fn host_kind(given: bool, file: &str) -> TestHostKind {
+    if given || file.starts_with("tests/$doc") {
+        TestHostKind::Doc
     } else if file.starts_with("tests/") {
         TestHostKind::Integration
     } else {
@@ -298,47 +328,26 @@ fn host_kind(profile: Option<RuntimeProfile>, file: &str) -> TestHostKind {
     }
 }
 
-fn test_results(
+fn run_cases(
     wasm: &[u8],
     config: EngineConfig,
     kind: TestHostKind,
+    run: u64,
     cases: &[TestCase],
-) -> Result<Vec<CaseRun>, String> {
+) -> Result<(), String> {
     static ENGINE: OnceLock<Result<TestEngine, String>> = OnceLock::new();
-    static PROPERTY: OnceLock<Result<PreparedTest, String>> = OnceLock::new();
     let engine = (ENGINE.get_or_init(|| TestEngine::new(config)))
         .as_ref()
         .map_err(Clone::clone)?;
-    let module = engine.compile(wasm)?;
-    let prepared = engine.prepare(&module, kind)?;
+    let prepared = engine.prepare(&engine.compile(wasm)?, kind)?;
     let environment = TestEnvironment {
         cwd: std::env::current_dir().map_err(|e| e.to_string())?,
         program: String::new(),
         children: Vec::new(),
     };
-    // One property engine for the program's property cases.
-    let property = || {
-        (PROPERTY.get_or_init(|| {
-            let at = std::env::var_os("HD_TEST_ENGINE").ok_or("no HD_TEST_ENGINE")?;
-            let wasm = std::fs::read(&at).map_err(|e| format!("{}: {e}", at.display()))?;
-            engine.prepare(&engine.compile(&wasm)?, TestHostKind::Unit)
-        }))
-        .as_ref()
-        .map_err(Clone::clone)
-    };
-    let mut values = None;
-    let mut results = Vec::new();
-    for case in cases {
-        let mut runner =
-            NativeBodyRunner::new(prepared.clone(), case.clone(), environment.clone(), setup());
-        let prop = matches!(case.kind.as_str(), "it_prop" | "it_prop_with");
-        if prop && values.is_none() {
-            values = Some(Rc::new(RefCell::new(PropertyEngine::new(property()?)?)));
-        }
-        let values = values.clone().filter(|_| prop);
-        execute_case(case, &mut runner, values, &mut |result| {
-            results.push(result);
-        })?;
+    for &case in cases {
+        let talk = Box::new(Suite(run));
+        NativeBodyRunner::new(prepared.clone(), case, talk, environment.clone(), setup()).run()?;
     }
-    Ok(results)
+    Ok(())
 }

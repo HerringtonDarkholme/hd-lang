@@ -209,12 +209,16 @@ impl Rows:
     ## Where the entry of `key` lies. Cost: O(log(rows)) for a page, and for a record as
     ## [`among`].
     pub fn find(&self, key: &Key) -> Location?:
+        self.place(self.row(key)?)
+
+    ## The row of `key`. Cost: as of [`Rows.find`].
+    pub fn row(&self, key: &Key) -> usize?:
         kind := usize(key.kind.number())
         at := if kind + 1 < self.kinds.len():
             among(&self.bytes, HEADER, self.kinds[kind], self.kinds[kind + 1], key.hash)?
         else:
             search(&self.bytes, HEADER, ROW, self.count, key)?
-        location_at(&self.bytes, at)
+        .Some((at - HEADER) / ROW)
 
     ## Every row, for a writer; `.None` when a key is unknown or not in
     ## order, or a range is too long.

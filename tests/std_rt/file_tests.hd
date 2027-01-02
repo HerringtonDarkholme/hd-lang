@@ -92,12 +92,8 @@ tests:
         assert(part == bytes.slice(199_990, 200_000))
         # The position stays.
         assert_equal(file.seek(opened, 0, 1), 0)
-        mapped := file.Mapped::of(opened, 199_999).unwrap()
-        assert(file.Mapped::of(opened, 0).is_none())
         file.close_file(opened)
         assert_equal(file.remove(&spot(path), false), 0)
-        # Neither takes it from who has it mapped.
-        assert(mapped.bytes() == &bytes.slice(0, 199_999))
         assert_equal(file.remove(&spot(at), true), 0)
 
     it("copies a file whole, and says what is there"):

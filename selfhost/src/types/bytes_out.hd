@@ -32,6 +32,15 @@ pub struct BytesOut:
 pub fn bytes_out(room: usize) -> BytesOut:
     BytesOut { bytes: List::filled(room + SLACK, 0), at: 0 }
 
+## One that goes on after what `bytes` has, with room for `room` more. Cost: no copy if the
+## list has that room, and else one, after which it has twice what it had or more.
+pub fn bytes_onto(bytes: List[u8], room: usize) -> BytesOut:
+    let mut bytes = bytes
+    at := bytes.len()
+    bytes.reserve(room + SLACK)
+    bytes.resize(at + room + SLACK, 0)
+    BytesOut { bytes, at }
+
 ## The bytes of `from` from `start` up to `end`, in one copy.
 pub fn byte_slice(from: &List[u8], start: usize, end: usize) -> List[u8]:
     from.slice(start, end)

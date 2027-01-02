@@ -17,6 +17,9 @@ pub const FRAMED: u32 = 0x8000_0000;
 pub const NO_LOC: u32 = 0x7FFF_FFFF;
 /// The least number of an instruction in place of a call.
 pub const INLINED: u32 = 0x1000_0000;
+/// The place of a function whose body is in place of the one call of it, and of the
+/// entry of an import that is no method of a C library.
+pub const NOWHERE: u32 = u32::MAX;
 /// Words per inlined-site row in an image's `SITES` table.
 pub const SITE_WORDS: usize = 4;
 
@@ -55,7 +58,7 @@ mod builder {
     use super::meta::{Meta, bad};
     use super::qbe::{self, Loc, Site};
     use super::units::{Unit, units};
-    use super::{FRAMED, INLINED, NO_LOC};
+    use super::{FRAMED, INLINED, NO_LOC, NOWHERE};
     use crate::Result;
     use crate::layout::{EVERY_REQUEST, Layout};
 
@@ -73,7 +76,8 @@ mod builder {
         pub text: u32,
         /// Where each function is, the imports first, then where the last ends.
         pub funcs: Vec<u32>,
-        /// Where the code is that calls a function of each type.
+        /// Where the code is by which the host calls each function that the outside
+        /// knows, or [`NOWHERE`].
         pub entries: Vec<u32>,
         /// The parts of functions that seldom run, which come after all functions.
         pub colds: Vec<Cold>,
@@ -242,9 +246,6 @@ mod builder {
     const TRAP_LOC: u32 = 0x1FFF_FF00;
     const TRAP_LOC_END: u32 = TRAP_LOC + 32;
 
-    /// The place of a function whose body is in place of the one call of it.
-    const NOWHERE: u32 = u32::MAX;
-
     /// Those of a function's bodies in place of calls that code is still of, or
     /// whose own calls have such a body. QBE leaves no code of many a small one.
     ///
@@ -286,7 +287,7 @@ mod builder {
     fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
         let mut code = Code::default();
         // By symbol (`selfhost/src/qbe/il.hd`): the functions, the entries, of which
-        // the imports have none, then the requests.
+        // an import has none but where it is a C library's method, then the requests.
         let functions = meta.functions as usize;
         let mut places = vec![NOWHERE; functions + meta.known.len() + EVERY_REQUEST.len()];
         let add = |code: &mut Code, bytes: &[u8], to: u32| {
@@ -403,8 +404,7 @@ mod builder {
             }
         }
         code.frames.sort_stable_by_key(|frame| frame.offset);
-        code.entries =
-            places[functions..][..meta.known.len()][meta.imported_funcs as usize..].to_vec();
+        code.entries = places[functions..][..meta.known.len()].to_vec();
         places.truncate(functions);
         // An address is of the last function that starts at it or before it, which
         // is none of these.

@@ -108,7 +108,8 @@ impl Consent:
 
 ## The providers of the traits of `contract`, of which those with a table in
 ## `tables` have a C provider, on `engine`; or the refusal of the first trait
-## without one.
+## without one. Each handle trait that the program gets a handle of from C has the
+## library of the trait that returns it.
 pub fn select!(
     engine: Engine,
     contract: &Contract,
@@ -119,8 +120,11 @@ pub fn select!(
     if contract.interfaces.iter().all(fn(i): i.handle):
         return .Ok(Providers {})
     match hosts:
-        .Packages(homes) => of_packages!(engine, contract, tables, homes, consent)
-        .Copied(libraries) if engine.in_process() => .Ok(Providers { libraries: libraries.clone() })
+        .Packages(homes) =>
+            found := of_packages!(engine, contract, tables, homes, consent)?
+            .Ok(Providers { ...found, libraries: with_handles(contract, tables, found.libraries)? })
+        .Copied(libraries) if engine.in_process() =>
+            .Ok(Providers { libraries: with_handles(contract, tables, libraries.clone())? })
         .Copied(_) =>
             for trait_ in &contract.interfaces:
                 if !trait_.handle:
@@ -184,6 +188,67 @@ fn of_packages!(
             out.modules.push(Provider { module: trait_.module, grant, path })
     .Ok(out)
 
+# `libraries` and, after them, one for each handle trait that a method which the program
+# calls returns from one of theirs (`cli.host.c.handle`); or why there is none: two libraries
+# return one trait, or two traits take one entry symbol (`cli.host.c.unseen-conflict`). The
+# check of a package sees neither between packages.
+#
+# Cost: one step for each interface, each table and each of those methods.
+fn with_handles(
+    contract: &Contract,
+    tables: &List[Table],
+    libraries: List[Library],
+) -> Result[List[Library], Report]:
+    let mut interfaces: Map[string, usize] = {}
+    for (k, interface) in contract.interfaces.iter().enumerate():
+        interfaces[interface.module] = k
+    let mut names: Map[string, string] = {}
+    for table in tables:
+        names[table.module] = table.trait_name
+    let mut places: Map[string, usize] = {}
+    for (k, library) in libraries.iter().enumerate():
+        places[library.module] = k
+    let mut out = libraries
+    # The trait that has each symbol of each library.
+    let mut symbols: Map[(string, string), string] = {}
+    let at: usize = 0
+    while at < out.len():
+        library := out[at].clone()
+        at += 1
+        let (.Some(k), .Some(own)) = (
+            interfaces.get(&library.module),
+            names.get(&library.module),
+        ) else:
+            continue
+        interface := &contract.interfaces[*k]
+        symbol := "${library.name}_$own"
+        name := interface.identity.text()
+        for other in symbols.insert((library.path, symbol), name):
+            return .Err(
+                error(
+                    "`$name` and `$other` would both take the entry symbol `$symbol` of the C provider `${library.name}` of package `${library.package}`",
+                ),
+            )
+        for method in &interface.methods:
+            let .Handle(module) = &contract.values[method.result] else:
+                continue
+            let .Some(handle) = interfaces.get(&module) else:
+                continue
+            match places.get(&module):
+                .None =>
+                    places[module] = out.len()
+                    out.push(Library { ...library.clone(), module })
+                .Some(found) =>
+                    other := &out[*found]
+                    if other.path != library.path:
+                        handle := contract.interfaces[*handle].identity.text()
+                        return .Err(
+                            error(
+                                "the handle trait `$handle` is returned by C providers of two libraries, `${other.name}` and `${library.name}`",
+                            ),
+                        )
+    .Ok(out)
+
 # The file of the C library that `entry` names (`cli.host.c.file`), or why there
 # is none (`cli.host.c.library-missing`).
 fn library(home: &Home, entry: &HostProvider, name: string) -> Result[string, Report]:
@@ -226,7 +291,7 @@ fn module!(home: &Home, entry: &HostProvider, name: string) -> Result[string, Re
 tests:
     use pkg.command.machine.FakeLauncher
     use pkg.deps.assets.Refusal
-    use pkg.host_abi.schema.Identity
+    use pkg.host_abi.schema.{Identity, Method}
     use pkg.project.manifest.HostDeclarations
     use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
     use std.testing.it_each
@@ -368,4 +433,65 @@ tests:
         assert_equal(
             chosen!(.Node, interface("C"), &copied, &[]),
             "native-provider-missing: the installed command binds h/lamp@1.0.0/C through a C provider, which a JavaScript host cannot load",
+        )
+
+    # The libraries of `Shop` and `Shelf`, of which each has the library of its name here and
+    # returns what it also names: a handle trait.
+    fn handled(
+        traits: List[(string, string, string)],
+        names: List[(string, string)] = [],
+    ) -> Result[List[string], string]:
+        let mut contract = Contract {}
+        let mut tables: List[Table] = []
+        let mut libraries: List[Library] = []
+        for (name, library, returned) in traits:
+            result := contract.add(if returned == "": .Void else: .Handle("hd:$returned"))
+            method := Method { name: "open", member: "open", params: [], result, suspends: false }
+            contract.interfaces.push(
+                Interface { ...interface(name, handle=library == ""), methods: [method] },
+            )
+            symbol := names.iter().find(fn(n): n._0 == name).map_or(name, fn(n): n._1)
+            tables.push(Table { ...table(symbol), module: "hd:$name" })
+            if library != "":
+                path := "/lib$library.so"
+                libraries.push(
+                    Library {
+                        module: "hd:$name",
+                        name: library,
+                        package: "lamp",
+                        triple: "",
+                        path,
+                    },
+                )
+        match with_handles(&contract, &tables, libraries):
+            .Ok(found) => .Ok([for l in found => "${l.module} ${l.path}"])
+            .Err(report) => .Err(report.message)
+
+    it("a handle trait has the library of the trait that returns it"):
+        # `Cursor` returns `Row`, and nothing returns `Lost`.
+        found := handled(
+            [
+                ("Cursor", "", "Row"),
+                ("Lost", "", ""),
+                ("Row", "", "Cursor"),
+                ("Shop", "shop", "Cursor"),
+            ],
+        )
+        assert_equal(
+            found,
+            .Ok(["hd:Shop /libshop.so", "hd:Cursor /libshop.so", "hd:Row /libshop.so"]),
+        )
+
+    it("two libraries of a handle trait, and two traits of an entry symbol, are refused"):
+        assert_equal(
+            handled([("Cursor", "", ""), ("Shelf", "shelf", "Cursor"), ("Shop", "shop", "Cursor")]),
+            .Err(
+                "the handle trait `h/lamp@1.0.0/Cursor` is returned by C providers of two libraries, `shelf` and `shop`",
+            ),
+        )
+        assert_equal(
+            handled([("Cursor", "", ""), ("Shop", "shop", "Cursor")], [("Cursor", "Shop")]),
+            .Err(
+                "`h/lamp@1.0.0/Cursor` and `h/lamp@1.0.0/Shop` would both take the entry symbol `shop_Shop` of the C provider `shop` of package `lamp`",
+            ),
         )

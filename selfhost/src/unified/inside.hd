@@ -21,7 +21,7 @@ use pkg.cache.host.{HostLocks, host_locks}
 use pkg.cache.key.{Key, Kind, kind_of}
 use pkg.cache.locks.Locks
 use pkg.cache.retire.Maker
-use pkg.cache.run.{Owner, Run, start}
+use pkg.cache.run.{Run, start}
 use pkg.cache.store.open_store
 use pkg.command.basis.{Place, read_place}
 use pkg.command.cache.cap
@@ -60,8 +60,9 @@ use pkg.unified.artifact.{
 }
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
-use pkg.unified.clerk.serve
+use pkg.unified.clerk.{alone, serve}
 use pkg.unified.desk.Desk
+use pkg.unified.executables.{Runtimes, needs_of, pack, publish, read_config, runtimes}
 use pkg.unified.host.Shared
 use pkg.unified.images.{Engine, Image, Name, engine}
 use pkg.unified.library.library
@@ -133,6 +134,7 @@ pub struct Inside:
     # What the command built.
     modules: Kept = Kept::new()
     engine: (*Engine)? = .None
+    runtimes: (*Runtimes)? = .None
     tested: TestModules = TestModules::new()
     # The toolchains of the entries that the command used.
     made: Set[Hash128] = Set::new()
@@ -235,6 +237,9 @@ impl Inside:
             "serving" => .Some(self.serving!(r))
             "write" => .Some(self.write!(r))
             "prebuilt" => .Some(self.prebuilt!(r))
+            "native" => .Some(self.native!(r))
+            "executable" => .Some(self.executable!(r, true))
+            "pack" => .Some(self.executable!(r, false))
             "test begin" => .Some(self.tested.begin(r))
             "test kept" => .Some(self.test_kept!(r))
             "test keep" => .Some(self.test_keep!(r))
@@ -418,23 +423,31 @@ impl Inside:
         self.put!(made.clone())?
         .Ok(answer)
 
-    fn image_keys!(*mut self, image: &Wanted) -> Result[Keys, string]:
+    fn image_keys!(*mut self, image: &Wanted) -> Result[Keys, string] $ FsRead:
         native := self.engine!()?.key(image.epochs)
         let runtime: Hash128? = .None
         if image.standalone:
-            let mut w = job("image keys")
-            w.u8(if image.epochs: 1 else: 0)
-            w.u8(1)
-            let mut r = reader(self.outer.compile!(w.bytes)?)
-            _ := r.hash()
-            runtime = .Some(r.hash())
+            runtime = .Some(self.runtimes!()?.key!()?)
         .Ok(Keys { native, runtime })
+
+    fn runtimes!(*mut self) -> Result[*Runtimes, string]:
+        for runtimes in self.runtimes:
+            return .Ok(runtimes)
+        runtimes := box(
+            $.with(Env=self.env, Launcher=self.outer, Sys=self.sys):
+                runtimes!()?
+        )
+        self.runtimes = .Some(runtimes)
+        .Ok(runtimes)
 
     # Has the host open the native image in the file `path` under the next number,
     # or why it cannot. With `way` 1 it may be in an executable, and with 2 it is.
     fn open_image!(*mut self, path: string, way: u8) -> Result[Result[Found, string], string]:
+        self.open_as!(self.modules.next(), path, way)
+
+    # The same under the number `at`.
+    fn open_as!(*mut self, at: u64, path: string, way: u8) -> Result[Result[Found, string], string]:
         let mut w = job("open image")
-        at := self.modules.next()
         w.u64(at)
         w.str(path)
         w.u8(way)
@@ -444,6 +457,50 @@ impl Inside:
         native := Native { at, key: r.hash(), metadata: BlobSlice::from_list(r.blob()) }
         baked := if r.u8() == 1: Option.Some((r.hash(), r.hash())) else: .None
         .Ok(.Ok(Found { native, baked }))
+
+    # Writes the program of a job `executable`, which then `runs` by itself, or of a job `pack`.
+    fn executable!(*mut self, r: &mut Reader, runs: bool) -> Result[List[u8], string] $ Disk:
+        let (at, epochs, path) = (r.u64(), r.u8() == 1, r.str())
+        runtimes := self.runtimes!()?
+        config := read_config(r, if runs: runtimes.key!()? else: ZERO)
+        whole(r)?
+        needs := needs_of(&self.modules.get(at)?.metadata())?
+        image := self.file_image!(at, epochs, if runs: .Output(real_file!(path)) else: .Own)?
+        bytes := $.with(Launcher=self.outer):
+            if runs: runtimes.executable!(image, &needs, &config)? else: pack!(image, &config)?
+        publish!(path, bytes, runs && runtimes.os != "windows")?
+        if runs:
+            self.now_in!(at, path, 2)?
+        .Ok([])
+
+    # Writes the image of a module to a file.
+    fn native!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        let (at, epochs, path) = (r.u64(), r.u8() == 1, r.str())
+        whole(r)?
+        publish!(path, self.file_image!(at, epochs, .Output(real_file!(path)))?, false)?
+        self.now_in!(at, path, 0)?
+        .Ok([])
+
+    # The image of the module `at`, which a file gets.
+    fn file_image!(
+        *mut self,
+        at: u64,
+        epochs: bool,
+        name: Name,
+    ) -> Result[List[u8], string] $ Clock:
+        module := self.modules.get(at)?
+        if module.native.is_some():
+            return .Err("internal: the module is an image of a file")
+        trace := self.about!()?.trace.clone()
+        begun := began!(trace.as_ref(), "native precompile jobs=${self.threads()}")
+        image := self.image!(module, epochs, name)?
+        ended!(trace.as_ref(), begun)
+        ended!(trace.as_ref(), began!(trace.as_ref(), image.told()))
+        .Ok(image.bytes)
+
+    # The number `at` names the image in the file `path` now, which the host has open.
+    fn now_in!(*mut self, at: u64, path: string, way: u8) -> Result[void, string]:
+        self.modules.set_native(at, self.open_as!(at, path, way)??.native)
 
     # Writes a module to a file.
     fn write!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ FsWrite:
@@ -552,11 +609,18 @@ impl Inside:
             run.publish!()
             ended!(trace.as_ref(), publishes)
 
+    # Writes the image of a module that nothing names.
+    fn put_image!(*mut self, w: &mut Writer, module: Module, epochs: bool) -> Result[void, string]:
+        engine := self.engine!()?
+        threads := self.threads()
+        $.with(Launcher=self.outer):
+            engine.put!(w, &module, epochs, .Own, threads)
+
     # Gives the host the module `at` for the next job, as what runs of it ([`code_of`]), but
     # for an image, which the host has open.
     #
-    # Cost: one copy of it.
-    fn hand!(*mut self, at: u64, code: u8, name: Name = .Own) -> Result[void, string]:
+    # Cost: no copy of an image, and one of a module.
+    fn hand!(*mut self, at: u64, code: u8) -> Result[void, string]:
         module := self.modules.get(at)?
         if module.native.is_some():
             return .Ok(())
@@ -567,7 +631,7 @@ impl Inside:
             put_slice(&mut w, &module.wasm)
         else:
             w.u8(1)
-            self.image!(module, code == TIMED, name)?.write(&mut w)
+            self.put_image!(&mut w, module, code == TIMED)?
         _ := self.outer.compile!(w.bytes)?
         .Ok(())
 
@@ -602,15 +666,14 @@ impl Inside:
                         program: .Some(id.finish()),
                     }
                     w.u8(2)
-                    self.image!(module, code == TIMED, .Own)?.write(&mut w)
+                    self.put_image!(&mut w, module, code == TIMED)?
             w.u8(if built.here: 1 else: 0)
-            w.str(built.classes)
         _ := self.outer.compile!(w.bytes)?
         .Ok(())
 
     # Has the host do `job`, which this program does not, with the modules that it names.
     fn forward!(*mut self, kind: string, asked: List[u8]) -> Result[List[u8], string] $ FsRead:
-        if !["native", "executable", "exec", "bytes", "test run", "test node"].contains(&kind):
+        if !["exec", "bytes", "test run", "test node"].contains(&kind):
             return self.outer.compile!(asked)
         let mut r = reader(asked.clone())
         _ := r.str()
@@ -624,15 +687,8 @@ impl Inside:
                 if module.native.is_none():
                     return .Ok(module.wasm.to_list())
             "test run" => self.hand_tests!(&mut r, TIMED)?
-            "test node" => self.hand_tests!(&mut r, ON_NODE)?
-            _ =>
-                let (at, epochs, path) = (r.u64(), r.u8() == 1, r.str())
-                self.hand!(at, if epochs: TIMED else: PLAIN, .Output(real_file!(path)))?
-                answer := self.outer.compile!(asked)?
-                # The number names the image now, which the host has open.
-                image := Native { at, key: ZERO, metadata: BlobSlice::empty() }
-                self.modules.set_native(at, image)?
-                return .Ok(answer)
+            # "test node"
+            _ => self.hand_tests!(&mut r, ON_NODE)?
         self.outer.compile!(asked)
 
     # Runs `asked` on other threads.
@@ -697,7 +753,7 @@ impl Inside:
                 w.raw(
                     &desk.guest!(
                         &mut work,
-                        fn!(wasm): self.image!(Module { wasm, linked: true }, true, .Own)
+                        fn!(w, wasm): self.put_image!(w, Module { wasm, linked: true }, true)
                     )?
                 )
             "durable" => self.durable!(&mut work, &mut w)?
@@ -720,7 +776,7 @@ impl Inside:
             linked := r.u8() == 1
             module := Module { wasm: BlobSlice::from_list(r.blob()), linked }
             w.u8(2)
-            self.image!(module, code == TIMED, .Own)?.write(w)
+            self.put_image!(w, module, code == TIMED)?
         w.raw(&r.rest())
         .Ok(())
 
@@ -756,26 +812,45 @@ impl Inside:
     ) -> Result[void, string] $ Disk:
         run := self.run!()?
         let (desk, cache) = self.desk(recent)
-        let (theirs, ends) = (cache.clone(), desk.clone())
-        trace := self.about.and_then(fn(about): about.trace.clone())
+        ends := desk.clone()
         _ := join!(
             background(fn() -> void:
-                task.get().go(theirs.get())
+                task.get().go()
                 ends.get().close()
             ),
-            serve(desk.clone(), cache.clone(), run, asking, trace.clone()),
+            serve(desk.clone(), cache.clone(), run, asking, self.trace()),
         )
         desk.get().open()
-        for trace in trace:
-            note_misses(&trace, cache.get())
-        for toolchain in cache.get().toolchains():
-            _ := self.made.insert(toolchain)
+        self.served(cache.get(), recent)
         if recent:
             cache.get().turn()
             run.publish!()
-        else:
-            self.desk = .None
         .Ok(())
+
+    fn trace(&self) -> Arc[Trace]?:
+        self.about.and_then(fn(about): about.trace.clone())
+
+    # Notes what a task asked of `cache`, which the next one finds again if it is `recent`.
+    fn served(*mut self, cache: &Cache, recent: bool) -> void:
+        for trace in self.trace():
+            note_misses(&trace, cache)
+        for toolchain in cache.toolchains():
+            _ := self.made.insert(toolchain)
+        if !recent:
+            self.desk = .None
+
+    # What the cache has at each of `places`, and then keeps `puts`. Cost: no thread, as nothing
+    # compiles.
+    fn alone!(
+        *mut self,
+        places: &List[At],
+        puts: List[(Hash128, Key, List[BlobSlice])],
+    ) -> Result[List[BlobSlice?], string] $ Disk:
+        run := self.run!()?
+        let (desk, cache) = self.desk(false)
+        found := alone!(desk, cache.clone(), run, places, puts, self.trace())
+        self.served(cache.get(), false)
+        .Ok([for f in &found => f.as_ref().and_then(fn(sections): sections.get().first())])
 
     # Where the threads of the next task ask for entries: that of an editor keeps
     # those that its last two requests used.
@@ -806,9 +881,7 @@ impl Inside:
         .Ok(w.bytes)
 
     fn find!(*mut self, places: List[At]) -> Result[List[BlobSlice?], string] $ Disk:
-        found := Arc::new(Mutex::new([]))
-        self.serve!(Arc::new(Task.Find(places, found.clone())), 1)?
-        .Ok(found.get().lock(fn(found): found.clone()))
+        self.alone!(&places, [])
 
     # Whether std is what its manifest says, as far as it was read. If it is not,
     # nothing is kept.
@@ -838,7 +911,10 @@ impl Inside:
         .Ok([])
 
     fn put!(*mut self, kept: List[(At, BlobSlice)]) -> Result[void, string] $ Disk:
-        if kept.is_empty(): .Ok(()) else: self.serve!(Arc::new(Task.Put(kept)), 1)
+        if !kept.is_empty():
+            puts := [for ((toolchain, key), bytes) in kept => (toolchain, key, [bytes])]
+            _ := self.alone!(&[], puts)?
+        .Ok(())
 
 # Begins the phase `name` of the first thread.
 fn began!(trace: (&Arc[Trace])?, name: string) -> Begun? $ Clock:
@@ -876,11 +952,9 @@ type At = (Hash128, Key)
 enum Task:
     Run(one: Arc[One])
     Runs(runs: Arc[Runs], after: List[List[After]], threads: usize)
-    Find(places: List[At], found: Arc[Mutex[List[BlobSlice?]]])
-    Put(kept: List[(At, BlobSlice)])
 
 impl Task:
-    fn go(&self, cache: &Cache) -> void:
+    fn go(&self) -> void:
         match self:
             .Run(one) =>
                 one := one.get()
@@ -894,20 +968,6 @@ impl Task:
                 answer := (said(reply, &shared), shared)
                 one.answer.lock(fn(held): *held = .Some(answer.clone()))
             .Runs(runs, after, threads) => run_all(runs, after, threads)
-            .Find(places, found) =>
-                all := [for (toolchain, key) in places => cache.get(
-                    toolchain,
-                    &[key],
-                    false,
-                    Owner {},
-                )
-                    .pop()
-                    .and_then(fn(sections): sections)
-                    .and_then(fn(sections): sections.get().first())]
-                found.get().lock(fn(found): *found = all.clone())
-            .Put(kept) =>
-                for ((toolchain, key), bytes) in kept:
-                    cache.put(toolchain, key, [bytes.clone()])
 
 struct One:
     asked: Asked

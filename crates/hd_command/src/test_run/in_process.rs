@@ -1,27 +1,22 @@
 //! Test cases on the engine in this process, in the threads of `hd`.
 
-use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
 
 use hd_base::wire::Reader;
-use hd_host::testing::PropertyEngine;
+use hd_host::testing::{Talk, TestCase};
 use hd_host::{
     EngineConfig, NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment,
     TestHostKind, TestModule,
 };
 use hd_run::artifact::Native;
-use hd_run::case::{CaseRun, Snapshot, TestCase};
 use hd_run::{Consent, Grants, HostSetup, Limit};
 
-use super::{CASE, Tell};
-use crate::asked::build::Module;
-use crate::asked::run::{consent, grants, libraries, limits};
-use crate::asked::{flag, put_text, put_texts, text_owned as text};
+use super::Tell;
+use crate::asked::run::{consent, limits};
+use crate::asked::{flag, strings, talk};
 use crate::engine::{ProgramLimits, in_process as engine};
-use crate::node::CLibrary;
 use crate::test_cmd::Package;
 
 /// The cases of a package and what they are run with.
@@ -31,20 +26,9 @@ pub(super) struct Run {
     durable: bool,
     limits: ProgramLimits,
     consent: Consent,
-    /// The programs that a case may start by name (`cli.test.process`):
-    /// those that run on this engine too, and the words that start the others.
-    native: Vec<Child>,
-    commands: Vec<(String, Vec<String>)>,
+    /// The programs that a case may start by name (`cli.test.process`).
+    children: Vec<NamedProgram>,
     cases: Vec<Case>,
-    /// The module of the property engine, if a property runs.
-    property: Option<Module>,
-}
-
-struct Child {
-    name: String,
-    module: Module,
-    grants: Grants,
-    c: Vec<CLibrary>,
 }
 
 struct Case {
@@ -55,40 +39,44 @@ struct Case {
     limits: Vec<(String, Limit)>,
 }
 
+/// One thread that runs cases, as they talk to the program `hd`.
+#[derive(Clone)]
+struct Worker(Rc<(Tell, mpsc::Receiver<Vec<u8>>)>);
+
+impl Talk for Worker {
+    fn tell(&mut self, message: Vec<u8>) {
+        drop(self.0.0.0.send(message));
+    }
+
+    fn ask(&mut self, message: Vec<u8>) -> Result<Vec<u8>, String> {
+        self.tell(message);
+        talk::hear(&self.0.1).ok_or_else(|| "internal: the program `hd` ended".to_owned())
+    }
+}
+
 impl Run {
     pub(super) fn read(package: Arc<Package>, r: &mut Reader<'_>) -> Result<Run, String> {
         let durable = flag(r);
         let wall_ms = flag(r).then(|| r.u64());
         let consent = consent(r);
-        let native = (0..r.count())
-            .map(|_| {
-                Ok(Child {
-                    name: r.str().to_owned(),
-                    module: crate::asked::module(r)?,
-                    grants: grants(r),
-                    c: libraries(r),
-                })
-            })
+        let children = (0..r.count())
+            .map(|_| child(r))
             .collect::<Result<_, String>>()?;
-        let commands = (0..r.count())
-            .map(|_| {
-                let name = r.str().to_owned();
-                (name, (0..r.count()).map(|_| r.str().to_owned()).collect())
-            })
-            .collect();
-        let cases = (0..r.count()).map(|_| case(r, &package)).collect();
-        // Of `std.testing.engine`, if a property runs.
-        let property = flag(r).then(|| crate::asked::module(r)).transpose()?;
+        let count = u32::try_from(r.count()).unwrap_or(0);
+        let cases = (0..count).map(|place| case(r, place)).collect();
         Ok(Run {
             package,
             durable,
             limits: ProgramLimits { wall_ms },
             consent,
-            native,
-            commands,
+            children,
             cases,
-            property,
         })
+    }
+
+    /// How many threads run the cases.
+    pub(super) fn workers(&self) -> usize {
+        crate::default_jobs().min(self.cases.len()).max(1)
     }
 
     /// Runs the cases, which are one queue in the order of the programs and
@@ -99,53 +87,38 @@ impl Run {
     /// to sort by.
     ///
     /// cost: one instance for each case.
-    pub(super) fn go(mut self, tell: &Tell) -> Result<(), String> {
-        let jobs = crate::default_jobs();
+    pub(super) fn go(
+        self,
+        tell: &Tell,
+        answers: Vec<mpsc::Receiver<Vec<u8>>>,
+    ) -> Result<(), String> {
         let config = EngineConfig {
-            compilation_jobs: jobs,
+            compilation_jobs: crate::default_jobs(),
             linked: true,
             ..EngineConfig::default()
         };
         let engine = TestEngine::new(config)?;
         let programs = self.prepared(&engine)?;
-        // One instance of the property engine for each worker.
-        let prepare = |module: &Module| {
-            let compiled = loaded(&engine, module.native()?)?;
-            engine.prepare(&compiled, TestHostKind::Unit)
-        };
-        let property = self.property.as_ref().map(prepare).transpose()?;
-        let (children, _packs) = self.children()?;
         let taken = AtomicUsize::new(0);
-        let (run, taken) = (&self, &taken);
-        let (programs, property, children) = (&programs, property.as_ref(), &children);
+        let (run, taken, programs) = (&self, &taken, &programs);
         std::thread::scope(|scope| {
             let mut started = Vec::new();
             let mut failed = None;
-            for _ in 0..jobs.min(run.cases.len()).max(1) {
+            for (worker, answers) in (0..).zip(answers) {
                 let tell = tell.clone();
                 let worker = std::thread::Builder::new()
                     .stack_size(engine::worker_stack())
                     .spawn_scoped(scope, move || {
-                        // One instance of the property engine for this worker's
-                        // cases, made at its first property case.
-                        let mut engine = None;
+                        let talk = Worker(Rc::new((tell, answers)));
                         loop {
                             let place = taken.fetch_add(1, Ordering::Relaxed);
                             let Some(case) = run.cases.get(place) else {
                                 return Ok(());
                             };
-                            if case.test.seed.is_some() && engine.is_none() {
-                                let property = property.ok_or("internal: no property engine")?;
-                                let made = PropertyEngine::new(property)?;
-                                engine = Some(Rc::new(RefCell::new(made)));
-                            }
-                            let engine = engine.clone().filter(|_| case.test.seed.is_some());
                             let program = programs[case.program]
                                 .as_ref()
                                 .ok_or("internal: a case of no program")?;
-                            run.case(case, program, children, engine, &mut |ended| {
-                                put_ended(&tell, place, &ended);
-                            })?;
+                            run.case(case, worker, &talk, program)?;
                         }
                     });
                 match worker {
@@ -189,54 +162,17 @@ impl Run {
         runs.into_iter().enumerate().map(prepare).collect()
     }
 
-    /// The children that a case may start, each a process, and the files of those that
-    /// run on this engine, for as long as the cases run.
-    ///
-    /// cost: one file for each program.
-    fn children(&mut self) -> Result<(Vec<NamedProgram>, Option<engine::Packs>), String> {
-        let mut children = Vec::new();
-        let native = std::mem::take(&mut self.native);
-        let mut packs = None;
-        for child in native {
-            let packs = match &mut packs {
-                Some(packs) => packs,
-                packs => packs.insert(engine::Packs::new()?),
-            };
-            let (program, args) = packs.add(engine::Pack {
-                name: child.name.clone(),
-                module: child.module,
-                grants: child.grants,
-                c: &child.c,
-            })?;
-            children.push(NamedProgram {
-                name: child.name,
-                program,
-                args,
-            });
-        }
-        let node = crate::node::node_program().to_string_lossy();
-        for (name, words) in std::mem::take(&mut self.commands) {
-            children.push(NamedProgram {
-                name,
-                program: node.clone().into_owned(),
-                args: words,
-            });
-        }
-        Ok((children, packs))
-    }
-
     fn case(
         &self,
         case: &Case,
+        worker: u32,
+        talk: &Worker,
         program: &PreparedTest,
-        children: &[NamedProgram],
-        property: Option<Rc<RefCell<PropertyEngine>>>,
-        mut done: &mut dyn FnMut(CaseRun),
     ) -> Result<(), String> {
         // A unit test has no host, so neither directory nor children.
         let here = self.package.built[case.program].here;
         let (cwd, children) = if here {
-            (self.package.root().to_path_buf(), children.to_vec())
+            (self.package.root().to_path_buf(), self.children.clone())
         } else {
             let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
             (cwd, Vec::new())
@@ -254,16 +190,17 @@ impl Run {
             program: case.name.clone(),
             children,
         };
-        let mut runner =
-            NativeBodyRunner::new(program.clone(), case.test.clone(), environment, setup);
+        let test = TestCase {
+            worker,
+            ..case.test
+        };
+        let talk = Box::new(talk.clone());
+        let mut runner = NativeBodyRunner::new(program.clone(), test, talk, environment, setup);
         if self.durable {
             runner = runner.isolating_steps();
         }
-        let _span = hd_base::trace::span("case", || {
-            let slug = case.test.snapshot.as_ref().map_or("", |s| &s.slug);
-            format!("{} {slug}", case.name)
-        });
-        hd_host::testing::execute_case(&case.test, &mut runner, property, &mut done)
+        let _span = hd_base::trace::span("case", || format!("{} {}", case.name, test.place));
+        runner.run()
     }
 }
 
@@ -274,74 +211,34 @@ fn loaded(engine: &TestEngine, native: &Native) -> Result<TestModule, String> {
     unsafe { engine.load(native) }
 }
 
-fn case(r: &mut Reader<'_>, package: &Package) -> Case {
-    let program = r.u32() as usize;
-    let (test, init) = (r.u32(), r.u32());
-    let (kind, expect_panic) = (r.str().to_owned(), text(r));
-    let seed = flag(r).then(|| r.u64().cast_signed());
-    let shrink_fresh = flag(r);
-    let temp_dir = Some(PathBuf::from(r.str()));
-    let name = r.str().to_owned();
-    let limits = limits(r);
-    let snapshot = Snapshot {
-        root: package.root().to_path_buf(),
-        folder: r.str().to_owned(),
-        regressions: r.str().to_owned(),
-        slug: r.str().to_owned(),
-        update: flag(r),
+/// A program that Node runs, or a pack that this `hd` runs.
+fn child(r: &mut Reader<'_>) -> Result<NamedProgram, String> {
+    let (name, node) = (r.str().to_owned(), flag(r));
+    let program = if node {
+        crate::node::node_program().into()
+    } else {
+        std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?
     };
-    let frames = package.built.get(program);
-    Case {
-        program,
+    Ok(NamedProgram {
         name,
-        limits,
-        test: TestCase {
-            test,
-            init,
-            kind,
-            expect_panic,
-            frames: frames.map_or_default(|built| Arc::clone(&built.classes)),
-            temp_dir,
-            seed,
-            shrink_fresh,
-            snapshot: Some(snapshot),
-        },
-    }
+        program: program.to_string_lossy().into_owned(),
+        args: strings(r),
+    })
 }
 
-/// Tells of the case at `place` that ended, or of a row of it.
-fn put_ended(tell: &Tell, place: usize, c: &CaseRun) {
-    tell.event(CASE, |w| {
-        w.u32(u32::try_from(place).unwrap_or(u32::MAX));
-        w.u8(c.row.is_some().into());
-        if let Some((row, rows)) = c.row {
-            w.u32(row);
-            w.u32(rows);
-        }
-        w.u64(c.status.cast_unsigned());
-        w.u8(c.trapped.into());
-        w.str(&c.stderr);
-        for text in [
-            &c.failure,
-            &c.skipped,
-            &c.input,
-            &c.shrink,
-            &c.overruns,
-            &c.notice,
-        ] {
-            put_text(w, text.as_deref());
-        }
-        w.u8(c.panic.is_some().into());
-        if let Some(panic) = &c.panic {
-            w.str(&panic.category);
-            w.str(&panic.message);
-        }
-        w.len_of(&c.frames);
-        for &(function, offset) in &c.frames {
-            w.u32(function);
-            w.u32(offset);
-        }
-        let snapshots: Vec<&str> = c.snapshots.iter().map(|r| r.text.as_str()).collect();
-        put_texts(w, &snapshots);
-    });
+/// The case at `place` of the run.
+fn case(r: &mut Reader<'_>, place: u32) -> Case {
+    Case {
+        program: r.u32() as usize,
+        test: TestCase {
+            worker: 0,
+            place,
+            test: r.u32(),
+            init: r.u32(),
+            table: flag(r),
+            records: flag(r),
+        },
+        name: r.str().to_owned(),
+        limits: limits(r),
+    }
 }

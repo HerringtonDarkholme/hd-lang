@@ -108,7 +108,8 @@ pub struct Meta {
     pub start: Option<u32>,
     /// Whether this program uses direct 64-bit native OS pointers (`hdp2`).
     pub native_mem: bool,
-    /// Load-time 64-bit pointer fixups inside `.rodata` (`hdp2`).
+    /// Load-time 64-bit pointer fixups inside `.rodata` of a module that no linked
+    /// program describes: [`fixups`] has those of one.
     pub rodata_fixups: Box<[Fixup]>,
     /// How the static data lies in memory (`hdp2`).
     pub rodata: Shape,

@@ -113,13 +113,12 @@ fn spaced(text: string, n: usize) -> string:
     all.join("")
 
 # What gives `hd build` a module, and a program for the native engine.
-fn formats() -> List[List[string]]:
-    [[], ["--format", "native"]]
+let FORMATS: List[List[string]] = [[], ["--engine", "native", "--format", "native"]]
 
 it("patches the module of the last link", timeout=20minutes):
     text := spaced(program!("remade/links/patched.hd"), 1100)
     work := "fn work(x: i32) -> i32:\n"
-    for args in formats():
+    for args in &FORMATS:
         let mut at = edited!(args.clone(), name="args-${args.len()}")
         all := at.build!([("main", text)]).count("linked_functions")
         assert(all > 1024, "a program of $all functions")
@@ -186,7 +185,7 @@ it("writes the one edited function at any size", timeout=10minutes):
     if verifies():
         skip("this hd links each patched program again")
     head := program!("remade/links/patched.hd")
-    for args in formats():
+    for args in &FORMATS:
         for n in [1100usize, 2200]:
             text := spaced(head, n)
             at := edited!(args.clone(), name="of-$n-${args.len()}")

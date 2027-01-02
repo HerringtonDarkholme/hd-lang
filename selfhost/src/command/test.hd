@@ -18,7 +18,8 @@ use pkg.command.report.{HD_FAILURE, fail}
 use pkg.command.run.with_dev
 use pkg.command.doc_tests.Doc
 use pkg.command.test_jobs.{Case, Docs, Plan, Selection, Unit, hd}
-use pkg.command.test_run.{Child, Chosen, Ended, Run, Running, start}
+use pkg.command.test_bodies.Ended
+use pkg.command.test_run.{Child, Chosen, Run, Running, start}
 use pkg.command.test_plan.{plan as planned, said}
 use pkg.command.test_records.{Records, Settings}
 use pkg.command.test_report.{Cursor, Outcome, TestReport, Verdict, base_seed, outcome, slug}
@@ -604,7 +605,8 @@ tests:
     use pkg.command.denied.Needs
     use pkg.command.machine.FakeLauncher
     use pkg.command.test_jobs.{Planned, Program, Record, Tested as Before}
-    use pkg.command.testing.{put_sections, read_seen_run, taken}
+    use pkg.command.test_bodies.Body
+    use pkg.command.testing.{put_body, put_sections, read_seen_run, taken}
     use pkg.deps.testing.FakeMachine
     use pkg.diag.record.write_reports
     use pkg.driver.request.{F_NATIVE_TARGET, F_OPTIMIZED, F_RELEASE_PROFILE}
@@ -616,12 +618,6 @@ tests:
     use std.time.{ManualClock, Timestamp}
 
     ## Writes `texts`, each an option.
-    fn put(w: &mut Writer, texts: List[string?]) -> void:
-        for text in texts:
-            w.u8(if text.is_some(): 1 else: 0)
-            for text in text:
-                w.str(text)
-
     fn case(program: usize, file: string, name: string, line: u32, kind: string = "it") -> Case:
         Case {
             program,
@@ -666,23 +662,14 @@ tests:
         failed: string?,
         snapshot: string? = .None,
     ) -> void:
-        w.u8(1)
-        w.u32(case)
-        w.u8(if row.is_some(): 1 else: 0)
-        for (row, rows) in row:
-            w.u32(row)
-            w.u32(rows)
-        w.u64(if failed.is_some(): 1 else: 0)
-        w.u8(0)
-        w.str(failed.unwrap_or(""))
-        put(w, [.None, .None, .None, .None, .None, .None])
-        w.u8(0)
-        w.len(0)
-        for text in snapshot:
-            w.len(1)
-            w.str(text)
-            return
-        w.len(0)
+        result := Ended {
+            case: usize(case),
+            row,
+            status: if failed.is_some(): 1 else: 0,
+            stderr: failed.unwrap_or(""),
+            snapshots: snapshot.map_or([], fn(text): [text])
+        }
+        put_body(w, 0, &Body { result })
 
     ## What a command did: its status, output and the jobs it asked for.
     struct Did:
@@ -738,6 +725,7 @@ tests:
                     ids := [for _ in 0..r.count() => r.u64()]
                     units.push("${ids.first().unwrap_or(0)} $root")
                     w.u8(1)
+                "pack" => units.push("${r.u64()} is a pack")
                 "test run" =>
                     # What the run has of programs and other modules.
                     _ := [for _ in 0..r.count() => r.u32()]
@@ -748,11 +736,10 @@ tests:
                     for _ in 0..r.count():
                         _ := (r.str(), r.u8())
                     for _ in 0..r.count():
-                        units.push("${r.str()} is module ${r.u64()}")
-                        # No limit, consent or library.
-                        _ := (r.count(), r.count(), r.count())
-                    # None of them runs on Node.
-                    _ := r.count()
+                        # None of them runs on Node.
+                        let (name, node) = (r.str(), r.u8())
+                        words := [for _ in 0..r.count() => r.str()]
+                        units.push("$name: $node ${words[0]}")
                     chosen.push(r.count())
                 "tested" =>
                     if only:
@@ -914,7 +901,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
             create_dir_all!(Path("/w/tasks")).unwrap()
             write_text!(Path("/w/tasks/seed.hd"), "\n").unwrap()
         # Its options: checked, not optimized, on `native`.
-        built := ["0 /w", "0 \$tasks.seed 1 0 1", "seed is module 7"]
+        built := ["0 /w", "0 \$tasks.seed 1 0 1", "7 is a pack", "seed: 0 --run-pack"]
         assert_equal(ran!("", disk).units, built)
         # No case that runs can start one.
         assert_equal(ran!("--filter rows", disk).units, ["0 /w"])

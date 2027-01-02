@@ -1,7 +1,10 @@
-## Stands in for `pkg.native.qbe` and `pkg.native.sha256` in the compiler that
+## Stands in for `pkg.native.qbe`, `pkg.native.sha256` and `pkg.native.process` in the compiler that
 ## stage0 builds (`selfhost/STAGES`), where a package may not name C functions. That
 ## compiler writes one module and makes no machine code, so nothing calls these.
 use pkg.native.object.Slice
+
+pub let LINUX: u32 = 0
+pub let WINDOWS: u32 = 1
 
 fn absent() -> never:
     panic("the compiler that stage0 builds makes no machine code")
@@ -16,4 +19,19 @@ pub fn swapped(_n: u64) -> u64:
     absent()
 
 pub fn hash(_bytes: &List[u8]) -> (u64, u64, u64, u64):
+    absent()
+
+pub fn hash_at(_bytes: &List[u8], _at: usize, _size: usize) -> (u64, u64, u64, u64):
+    absent()
+
+pub fn here() -> (u32, bool, u32):
+    absent()
+
+pub fn monotonic() -> u64:
+    absent()
+
+pub fn code_at(_address: usize, _size: usize) -> List[u8]:
+    absent()
+
+pub fn map_code(_file: string) -> bool:
     absent()

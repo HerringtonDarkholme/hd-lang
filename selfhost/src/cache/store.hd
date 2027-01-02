@@ -98,7 +98,7 @@ struct Record:
     loaded: bool = false
     # What this run used or wrote and `before` lacks, or has elsewhere.
     seen: Entries = {}
-    # A bit for each row of `before` that this run used, in bytes.
+    # A bit for each row of `before` that this run used as it is, in bytes.
     used: List[u8] = []
     # The kinds that this run wrote.
     wrote: Set[Kind] = Set::new()
@@ -108,6 +108,12 @@ impl Record:
     fn uses(&self, i: usize) -> bool:
         self.used.get(i / 8).is_some_and(fn(byte): byte >> u8(i % 8) & 1 == 1)
 
+    # Notes the use of row `i` of `before`, which has `rows`.
+    fn use_row(&mut self, i: usize, rows: usize) -> void:
+        if self.used.is_empty():
+            self.used = List::filled(rows.div_ceil(8), 0)
+        self.used[i / 8] |= 1 << u8(i % 8)
+
     # Whether the row `i` of `before`, which is `rows`, stays.
     fn keeps(&self, rows: *Rows, i: usize) -> bool:
         self.uses(i) || rows.key(i).is_some_and(fn(key): !self.wrote.contains(&key.kind))
@@ -116,8 +122,6 @@ pub struct Store:
     pub places: Places
     pub reader: *mut Reader
     pub window: *mut Window
-    # The paths of the packs that a record named.
-    named: Map[Hash128, string] = {}
     started: Timestamp
     rooted: bool = false
     ## Whether anybody read or wrote: a store that is not used has
@@ -130,6 +134,8 @@ pub struct Store:
     # with their use now.
     touched: Map[usize, Map[Key, u64]] = {}
     record: (*mut Record)? = .None
+    # The packs where a record's rows were found, by ID: most keys are in one of a few.
+    near: Map[Hash128, *mut Shared] = {}
     # The pack that [`Store.append`] writes.
     growing: (*mut Growing)? = .None
     # The old places of large entries that this store replaced.
@@ -245,32 +251,12 @@ impl Store:
         self.note(key, self.touch(key, place))
         .Some(Found { place, pack })
 
-    ## Every place that this run's record has, for a host that finds and reads
-    ## entries by itself ([`Store.saw`]).
+    ## Every place that this run's record has, for a caller that reads ahead.
     pub fn recorded_places!(*mut self) -> (*Rows)? $ FsRead + Locks + Clock:
         self.used = true
         record := self.record?
         self.load!(record)
         record.before
-
-    ## Notes the rows of [`Store.recorded_places`] that the host used, a bit
-    ## for each. Cost: a look at each row.
-    pub fn saw(*mut self, used: List[u8]) -> void $ Clock:
-        let .Some(record) = self.record else:
-            return
-        let .Some(before) = record.before else:
-            return
-        record.used = used
-        now := unix_seconds()
-        for i in 0..before.len():
-            if !record.uses(i) || !is_old(now, before.used(i)):
-                continue
-            match (before.key(i), before.place(i)):
-                (.Some(key), .Some(place)) =>
-                    marked := self.touch(key, place)
-                    if !record.seen.contains_key(&key):
-                        record.seen[key] = marked
-                _ => pass
 
     # As [`Store.find`], at the place that the last run's record has.
     fn recorded!(*mut self, key: Key) -> Found? $ FsRead + Locks + Clock:
@@ -278,19 +264,30 @@ impl Store:
         if !key.kind.recorded():
             return .None
         self.load!(record)
-        place := record.before.as_ref()?.find(&key)?
-        let (pack, opened) = self.window.get!(self.pack_path(place.pack)).ok()?
-        self.found!(key, place, pack, opened)
+        before := record.before?
+        i := before.row(&key)?
+        place := before.place(i)?
+        pack := self.open_pack!(place.pack)?
+        if !holds!(pack, place):
+            self.window.done!(pack)
+            return .None
+        marked := self.touch(key, place)
+        if marked == place:
+            record.use_row(i, before.len())
+        else:
+            record.seen[key] = marked
+        .Some(Found { place, pack })
 
-    # Where the pack `id` is. Cost: an edit's run finds most of a cache in few packs, so
-    # each name is made once.
-    fn pack_path(*mut self, id: Hash128) -> string:
-        match self.named.get(&id):
-            .Some(path) => return *path
-            .None => pass
-        path := self.places.pack(id)
-        self.named[id] = path
-        path
+    ## The pack `id`, marked used, for a caller that gives it back to the window; `.None`
+    ## when it is gone.
+    pub fn open_pack!(*mut self, id: Hash128) -> (*mut Shared)? $ FsRead + Locks + Clock:
+        for pack in self.near.get(&id).copied():
+            if self.window.again(pack):
+                return .Some(pack)
+        let (pack, opened) = self.window.get!(self.places.pack(id)).ok()?
+        self.mark_pack!(id, opened)
+        self.near[id] = pack
+        .Some(pack)
 
     fn load!(*mut self, record: *mut Record) -> void $ FsRead + Locks + Clock:
         if !record.loaded:

@@ -17,7 +17,7 @@ use pkg.hash.stable.stable
 use pkg.hash.xxh3.Hash128
 use pkg.native.object.{Slice, whole}
 use pkg.native.unit.{KEY_SIZE, Key, Unit, key_at}
-use pkg.types.bytes_out.{BytesOut, bytes_out}
+use pkg.types.bytes_out.BytesOut
 
 # The layout of a pack; a change misses instead of misreading.
 let LAYOUT: u16 = 2
@@ -26,6 +26,8 @@ let MAX_IDLE: u8 = 8
 # key's length, the key, the code's length and the code; and the last module.
 let FUNCTIONS: u16 = 1
 let LAST: u16 = 3
+# What a function takes besides its code.
+let ROW: usize = 9 + KEY_SIZE
 
 ## What of a pack's key stands for the engine, whose version and options `compatibility` is.
 pub fn salt_of(compatibility: u64) -> Hash128:
@@ -71,9 +73,9 @@ pub fn read_pack(bytes: List[u8], key: Hash128) -> Pack?:
     let at = places[0].start
     let mut rows: List[Row] = []
     for _ in 0..places[0].rows:
-        if end - at < 9 + KEY_SIZE || u32_at(&bytes, at + 1) != u32(KEY_SIZE):
+        if end - at < ROW || u32_at(&bytes, at + 1) != u32(KEY_SIZE):
             return .None
-        code := at + 9 + KEY_SIZE
+        code := at + ROW
         size := usize(u32_at(&bytes, code - 4))
         if end - code < size:
             return .None
@@ -99,18 +101,31 @@ impl Pack:
     pub fn last(&self) -> (usize, usize):
         self.last
 
-    ## The entry of the pack with the code of `units`, and with `last` as its last module.
-    ## `salt` stands for the engine.
+    ## The entry of the pack with the code of `units`, and with `last` as its last module, after
+    ## what `before` has. `salt` stands for the engine.
     pub fn with(
         &self,
         key: Hash128,
         salt: Hash128,
         units: &List[Unit],
         last: &List[u8],
+        before: List[u8] = [],
     ) -> List[u8]:
         let mut order = [for k in 0..units.len() => k]
         order.sort_by_key(fn(k): units[*k].key)
-        let mut body = bytes_out(self.entry.size + 64)
+        # At most: what was there, and what was not.
+        let size = self.entry.size + last.len()
+        for unit in units:
+            size += if unit.kept: 0 else: ROW + unit.code.size
+        entry := EntryKey { kind: .Clpack, hash: key }
+        let mut out = entry_out(entry, LAYOUT, salt, 0, 2, size, before)
+        out.section_by(FUNCTIONS, fn(body: &mut BytesOut): self.merged(units, &order, body))
+        out.section(last, 0, last.len(), part=LAST, rows=1)
+        out.done()
+
+    # Adds the functions of `units`, whose `order` is that of their keys, and of this pack, and
+    # says how many that are.
+    fn merged(&self, units: &List[Unit], order: &List[usize], body: &mut BytesOut) -> u32:
         let rows: u32 = 0
         let old: usize = 0
         for n in 0..order.len():
@@ -119,21 +134,16 @@ impl Pack:
             if n > 0 && units[order[n - 1]].key == unit.key:
                 continue
             while old < self.rows.len() && self.rows[old].key < unit.key:
-                rows += self.aged(old, &mut body)
+                rows += self.aged(old, body)
                 old += 1
             if old < self.rows.len() && self.rows[old].key == unit.key:
                 old += 1
-            add(&mut body, 0, unit.key, unit.code.bytes.get(), unit.code.at, unit.code.size)
+            add(body, 0, unit.key, unit.code.bytes.get(), unit.code.at, unit.code.size)
             rows += 1
         while old < self.rows.len():
-            rows += self.aged(old, &mut body)
+            rows += self.aged(old, body)
             old += 1
-        size := body.written() + last.len()
-        entry := EntryKey { kind: .Clpack, hash: key }
-        let mut out = entry_out(entry, LAYOUT, salt, 0, 2, size)
-        out.section(body.raw_bytes(), 0, body.written(), part=FUNCTIONS, rows=rows)
-        out.section(last, 0, last.len(), part=LAST, rows=1)
-        out.done()
+        rows
 
     # Adds the function `k`, which this module has not, and says how many that are.
     fn aged(&self, k: usize, out: &mut BytesOut) -> u32:
@@ -174,6 +184,11 @@ tests:
         assert_equal(pack.rows.len(), 2)
         let (start, end) = pack.last()
         assert_equal(pack.bytes().slice(start, end), [5, 6])
+        alone := pack.with(key(), salt(), &[unit(3)], &[7])
+        assert_equal(
+            pack.with(key(), salt(), &[unit(3)], &[7], before=[1, 2, 3]),
+            [1, 2, 3, alone...],
+        )
         for n in 1..=9usize:
             assert_equal(pack.find(hash_of(&[2])).unwrap().copied(), [2, 2, 2])
             assert_equal(pack.find(hash_of(&[1])).is_some(), n <= 9)

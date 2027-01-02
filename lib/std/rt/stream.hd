@@ -20,6 +20,10 @@ fn pipe2(ends: usize, flags: i32) -> i32:
 fn pipe(ends: usize) -> i32:
     panic("extern")
 
+@extern("c")
+fn tee(from: i32, to: i32, bytes: usize, flags: u32) -> i64:
+    panic("extern")
+
 @extern("c", fixed=2)
 fn fcntl(file: i32, command: i32, argument: i32) -> i32:
     panic("extern")
@@ -102,6 +106,14 @@ pub fn new_pipe() -> Result[(i32, i32), i64]:
         for end in [reads, writes]:
             _ := fcntl(end, 2, 1)
     .Ok((reads, writes))
+
+## Copies the next byte of the pipe or FIFO `from` into the pipe whose end to write is `to`,
+## on Linux, and leaves `from` as it is: another process that gets it reads all of it. 0 if
+## it is empty and nobody has it open to write.
+pub fn look_into(from: i32, to: i32) -> i64:
+    # `SPLICE_F_NONBLOCK`.
+    got := tee(from, to, 1, 2)
+    if got < 0: -i64(last_error()) else: got
 
 ## Makes the calls of `file` wait again, as a program that gets it expects.
 pub fn waiting(file: i32) -> void:

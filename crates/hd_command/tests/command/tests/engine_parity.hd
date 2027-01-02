@@ -98,11 +98,10 @@ it("compiles one module on the threads that it was given", timeout=10minutes):
         assert(ran.stdout.contains("integer-overflow"), ran.stdout)
         assert(events.contains(&compiled), "${debug(events)}")
 
-# The property engine's module (`std.testing.engine`) is built once per
-# toolchain, so a warm `hd test` loads its image and translates none of it: the
-# run's only compile is the test module's, if that is one: a compiler that is `hd`
-# itself loads that image too.
-it("loads the image of the property engine in a warm run", timeout=5minutes):
+# The property engine (`std.testing.engine`) is a part of `hd` on `native`, so a
+# run with a property compiles and loads no module but the test's. A warm run
+# may load that one's image.
+it("compiles no property engine in a property run", timeout=5minutes):
     at := alone!("a_warm_property_run_loads_the_engine_image")
     # A cache of its own, so the first run is cold.
     at.own_objects!()
@@ -113,9 +112,9 @@ it("loads the image of the property engine in a warm run", timeout=5minutes):
         count := fn(prefix: string) -> usize:
             events.filter(fn(event): event.starts_with(prefix)).len()
         (count("native compile"), count("native load image"))
-    assert_equal(phases!(), (2, 0), "the test module and the engine compile")
+    assert_equal(phases!(), (1, 0), "the test module alone compiles")
     let (compiles, loads) = phases!()
-    assert(compiles <= 1 && compiles + loads == 2, "a warm run's compiles and image loads")
+    assert_equal(compiles + loads, 1, "a warm run's compiles and image loads")
 
 it("runs a native artifact without translating and reuses it", timeout=10minutes):
     at := case!("wasm-build-profile", "native")
@@ -512,6 +511,10 @@ it("waits for times and for the host together", timeout=5minutes):
 it("waits for sockets that many tasks share", timeout=5minutes):
     unix("a program opens the sockets of Linux and macOS alone")
     exits(&both!(&alone!("net_waits"), ["main.hd"]), 0)
+
+# A native program sends its workers' frames itself (`lib/std/workers_internal.hd`).
+it("sends to a worker from many tasks, and leaves out what is cancelled", timeout=5minutes):
+    exits(&both!(&alone!("workers"), ["main.hd"]), 0)
 
 # A native program starts its children itself (`lib/std/rt/process.hd`), and the host
 # kills those that it leaves (std-process.child.panic).

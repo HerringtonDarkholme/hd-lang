@@ -1558,7 +1558,7 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
       return;
     }
     const { cycleReport, countPairRows } = await import("./checked-report.ts");
-    const report = cycleReport(module!, instance);
+    const report = cycleReport(instance);
     if (report !== null) {
       sink.err(report);
     }

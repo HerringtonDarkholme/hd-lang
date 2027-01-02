@@ -54,7 +54,6 @@ use std.ops.Range
 use std.rt.{Drop, marking, unique}
 use std.rt.{
     ByteBuffer,
-    ByteView,
     TextSink,
     bytes_len,
     format_signed,
@@ -178,10 +177,6 @@ impl ByteBuffer for List[u8]:
         out := new_string(self.len)
         copy_bytes(string_bytes(out).address, self.buffer.at(0).address, self.len)
         out
-
-impl ByteView for List[u8]:
-    fn over(address: usize, len: usize) -> List[u8]:
-        List::[u8] { buffer: Buffer::[u8].over(address), len: len }
 
 impl List[u8]:
     @inline(.Never)

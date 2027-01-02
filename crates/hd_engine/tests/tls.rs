@@ -1,6 +1,6 @@
 //! The five calls of TLS (`src/os/tls/tls.h`) over sockets of this machine, against
-//! rustls. On Linux and Windows that is another library, so a fault is not on both sides;
-//! on macOS, and with the feature `tls-rustls`, this side is rustls too.
+//! rustls. On Windows that is another library, so a fault is not on both sides; elsewhere
+//! this side is rustls too.
 #![allow(unsafe_code)]
 
 use std::ffi::c_void;

@@ -27,7 +27,7 @@ fn image() -> Result<Native, String> {
             ..Wanted::default()
         };
         let kept = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
-        hd_host::testing::serving::image(build(&[], &wanted).module(), kept).expect("an image")
+        hd_host::testing::serving::image(&build(&[], &wanted).module(), kept).expect("an image")
     });
     Native::open(made)
 }

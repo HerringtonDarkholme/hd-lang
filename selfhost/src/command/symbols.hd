@@ -1,0 +1,228 @@
+## Tells a profiler of the system, which `HD_PROFILE` names, what the code of the user's
+## program is: where each function of it is, and its name, if the module names it.
+##
+## The engine starts `hd --symbols` for each module, before that runs
+## (`crates/hd_command/src/launcher/symbols.rs`), in its own process, so the code is there
+## to read. What it says of the places are the tables of [`pkg.native.link`].
+##
+## Prior art: the formats are those of Linux's `perf`
+## (`tools/perf/Documentation/jit-interface.txt` and `jitdump-specification.txt`), which
+## V8 and the JVM's `perf-map-agent` write too; V8 keeps the names of functions as it
+## makes them, and here the module has them.
+##
+## Cost: nothing without a profiler; with one, a start of `hd` and a line or a record
+## for each function of a module, once.
+use pkg.command.compile.{asked, job}
+use pkg.command.report.fail
+use pkg.diag.line_table.function_names
+use pkg.host.Launcher
+use pkg.host_abi.bytes.Writer as Named
+use pkg.host_abi.sections.CUSTOM
+use pkg.native.process.{LINUX, WINDOWS, code_at, here, map_code, monotonic}
+use pkg.types.wire.{Reader, reader, writer}
+use std.fs.{FsError, FsWrite, OpenOptions}
+use std.host.{Env, env}
+use std.path.Path
+use std.text.StringBuilder
+
+# A module whose code is at `address` in this process, the `nth` from 0.
+struct Loaded:
+    nth: u64
+    address: u64
+    symbols: List[Symbol]
+
+# The code of a function, or of the part of it that seldom runs: where it is in the
+# module's, and its name.
+struct Symbol:
+    start: u64
+    end: u64
+    name: string
+
+## Writes it, and gives the status of the command.
+pub fn run!() -> u8 $ Console + Env + FsWrite + Launcher:
+    profiler := env("HD_PROFILE").unwrap_or("")
+    told := match asked!(job("symbols"), loaded):
+        .Ok(loaded) => tell!(profiler, &loaded)
+        .Err(why) => .Err(why)
+    match told:
+        .Ok(_) => 0
+        .Err(why) => fail("HD_PROFILE=$profiler: $why")
+
+fn tell!(profiler: string, loaded: &Loaded) -> Result[void, string] $ FsWrite:
+    let (system, arm, process) = here()
+    if profiler == "perfmap":
+        if system == WINDOWS:
+            return .Err("no profiler reads a perf map on Windows")
+        # The profiler looks for it there, whatever `TMPDIR` says.
+        file := Path("/tmp/perf-$process.map")
+        return add!(file, loaded.nth == 0, perf_map(loaded).to_utf8()).map_err(fn(e): "$e")
+    if system != LINUX:
+        return .Err("only `perf` on Linux reads a jitdump")
+    file := "jit-$process.dump"
+    first := loaded.nth == 0
+    size := loaded.symbols.last().map(fn(s): s.end).unwrap_or(0)
+    code := code_at(usize(loaded.address), usize(size))
+    dumped := jit_dump(loaded, code, process, monotonic(), arm)
+    add!(Path(file), first, dumped).map_err(fn(e): "$e")?
+    if first && !map_code(file):
+        return .Err("$file: cannot map it")
+    .Ok(())
+
+# Adds to the file of this process, which the first module makes anew.
+fn add!(file: Path, first: bool, bytes: List[u8]) -> Result[void, FsError] $ FsWrite:
+    options := OpenOptions::new()
+    _ := if first: options.write(true).create(true).truncate(true) else: options.append(true)
+    using! opened = options.open!(file)?
+    opened.write!(bytes).map_err(fn(e): FsError.Other("$file: $e"))
+
+fn loaded(r: &mut Reader) -> Loaded:
+    let (nth, address, size) = (r.u64(), r.u64(), r.u64())
+    let (entries, functions, colds) = (r.blob(), r.blob(), r.blob())
+    Loaded { nth, address, symbols: symbols(size, entries, functions, colds, r.blob()) }
+
+# What has code in the `size` bytes of a module's, by its place: the entries that the host
+# calls, the functions by index, and the parts that seldom run, each with its function.
+fn symbols(
+    size: u64,
+    entries: List[u8],
+    functions: List[u8],
+    colds: List[u8],
+    named: List[u8],
+) -> List[Symbol]:
+    let mut section = Named {}
+    section.text("name")
+    section.bytes.extend(named)
+    # What does not read names nothing.
+    let mut names: Map[u32, string] = {}
+    for (function, name) in function_names(&[(CUSTOM, section.bytes)]).unwrap_or([]):
+        names[function] = name
+    name := fn(function: u32):
+        given := names.get(&function)
+        "wasm[0]::function[$function]" + given.map(fn(name): "::$name").unwrap_or("")
+    let mut starts: List[(u32, string)] = []
+    let mut r = reader(entries)
+    while r.left() > 0:
+        # A function that only hd calls has no entry, and a start that is in no code.
+        start := r.u32()
+        if u64(start) < size:
+            starts.push((start, "wasm entry"))
+    r = reader(functions)
+    let function: u32 = 0
+    while r.left() > 0:
+        starts.push((r.u32(), name(function)))
+        function += 1
+    r = reader(colds)
+    while r.left() > 0:
+        start := r.u32()
+        starts.push((start, name(r.u32()) + ".cold"))
+    starts.sort_by_key(fn(start): start._0)
+    let mut out: List[Symbol] = []
+    for (i, (start, name)) in starts.iter().enumerate():
+        end := starts.get(i + 1).map(fn(next): u64(next._0)).unwrap_or(size)
+        # A function whose body is in place of the one call of it has no code.
+        if u64(start) < end && end <= size:
+            out.push(Symbol { start: u64(start), end, name })
+    out
+
+# A line has the address, the size and the name.
+fn perf_map(loaded: &Loaded) -> string:
+    out := StringBuilder::new()
+    for s in &loaded.symbols:
+        out.push("${loaded.address + s.start:x} ${s.end - s.start:x} ${s.name}\n")
+    out.build()
+
+# The bytes of a record before the name and the code of its function.
+let RECORD: usize = 4 + 4 + 8 + 4 + 4 + 4 * 8
+
+# A record for each function of a module whose code is `code`, which runs from `now` on by
+# the system's monotonic clock, as `perf` records it; before the first, the file's header.
+fn jit_dump(loaded: &Loaded, code: List[u8], process: u32, now: u64, arm: bool) -> List[u8]:
+    let mut out = writer()
+    if loaded.nth == 0:
+        # As in the header of an ELF file.
+        let machine: u32 = if arm: 183 else: 62
+        # `JiTD`, the version and the size of the header.
+        for word in [0x4A695444, 1, 40, machine, 0, process]:
+            out.u32(word)
+        out.u64(now)
+        out.u64(0)
+    let number = loaded.nth << 32
+    for s in &loaded.symbols:
+        name := s.name.to_utf8()
+        size := s.end - s.start
+        # A `JIT_CODE_LOAD`.
+        out.u32(0)
+        out.u32(u32(RECORD + name.len() + 1) + u32(size))
+        out.u64(now)
+        # The first thread of the process has its number.
+        out.u32(process)
+        out.u32(process)
+        out.u64(loaded.address + s.start)
+        out.u64(loaded.address + s.start)
+        out.u64(size)
+        out.u64(number)
+        number += 1
+        out.append(name)
+        out.u8(0)
+        out.append(code.slice(usize(s.start), usize(s.end)))
+    out.bytes
+
+tests:
+    use std.fs.{FsRead, MemoryFs, read_bytes}
+
+    fn places(starts: List[u32]) -> List[u8]:
+        let mut w = writer()
+        for start in starts:
+            w.u32(start)
+        w.bytes
+
+    # An entry at 0, `shop.price` at 8 whose cold part is at 32, a function at 20 without a
+    # name, and one without code.
+    fn shop(nth: u64) -> Loaded:
+        let mut names = Named {}
+        names.bytes.extend([0, 1, 7, 1, 13, 1, 0])
+        names.text("shop.price")
+        found := symbols(40, places([0]), places([8, 20, 20]), places([32, 0]), names.bytes)
+        Loaded { nth, address: 0x1000, symbols: found }
+
+    it("finds each function that has code, with its name"):
+        assert_equal(
+            perf_map(&shop(0)),
+            """1000 8 wasm entry
+1008 c wasm[0]::function[0]::shop.price
+1014 c wasm[0]::function[2]
+1020 8 wasm[0]::function[0]::shop.price.cold
+""",
+        )
+        cut := symbols(8, places([0]), places([4]), [], [1, 200, 1])
+        assert_equal(cut.map(fn(s): s.name), ["wasm entry", "wasm[0]::function[0]"])
+
+    it("dumps the code of each function in a record, after one header"):
+        code := [for i in 0..40 => u8(i)]
+        made := jit_dump(&shop(0), code.clone(), 7, 99, false)
+        let mut r = reader(made)
+        header := [for _ in 0..6 => r.u32()]
+        assert_equal(header, [0x4A695444, 1, 40, 62, 0, 7])
+        assert_equal((r.u64(), r.u64(), r.pos()), (99, 0, 40))
+        let mut number: u64 = 0
+        for s in shop(0).symbols:
+            at := r.pos()
+            let (kind, length) = (r.u32(), r.u32())
+            assert_equal((kind, r.u64(), r.u32(), r.u32()), (0, 99, 7, 7))
+            assert_equal((r.u64(), r.u64()), (0x1000 + s.start, 0x1000 + s.start))
+            assert_equal((r.u64(), r.u64()), (s.end - s.start, number))
+            assert_equal(r.raw(s.name.len() + 1), "${s.name}\0".to_utf8())
+            assert_equal(r.raw(usize(s.end - s.start)), code.slice(usize(s.start), usize(s.end)))
+            assert_equal(r.pos() - at, usize(length))
+            number += 1
+        assert(r.ok() && r.at_end())
+        next := jit_dump(&shop(1), code, 7, 99, false)
+        assert_equal(next.slice(0, 4), [0, 0, 0, 0])
+
+    it("the first module makes the file, and the others add to it"):
+        files := MemoryFs::new()
+        $.with(FsRead=files, FsWrite=files):
+            file := Path("/p.map")
+            for (first, text) in [(true, "old and long"), (true, "a"), (false, "b")]:
+                add!(file, first, text.to_utf8()).unwrap()
+            assert_equal(read_bytes!(file), .Ok("ab".to_utf8()))

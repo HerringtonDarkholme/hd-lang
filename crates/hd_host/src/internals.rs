@@ -83,19 +83,11 @@ pub use crate::session::SessionRetention;
 
 /// `NativeSession`'s test hooks, which it keeps `pub(crate)`.
 pub trait SessionExt {
-    /// Rebuilds the session in linked base `wasm` from another session's
-    /// `journal`.
+    /// What the session recorded: a text for each input, event and end.
     ///
     /// # Errors
-    /// `wasm` is not a linked session's module, or the replay failed.
-    fn run_from(
-        &mut self,
-        journal: &[u8],
-        wasm: &[u8],
-        sources: &[(u32, &str)],
-    ) -> Result<crate::Ran, String>;
-    /// The host calls the session made, not served from a record.
-    fn host_calls(&self) -> u64;
+    /// The stage that keeps it failed.
+    fn told(&self) -> std::io::Result<Vec<String>>;
     /// Current retained code, instances and checkpoint storage.
     ///
     /// # Errors
@@ -104,16 +96,8 @@ pub trait SessionExt {
 }
 
 impl SessionExt for crate::NativeSession {
-    fn run_from(
-        &mut self,
-        journal: &[u8],
-        wasm: &[u8],
-        sources: &[(u32, &str)],
-    ) -> Result<crate::Ran, String> {
-        crate::NativeSession::run_from(self, journal, wasm, sources)
-    }
-    fn host_calls(&self) -> u64 {
-        crate::NativeSession::host_calls(self)
+    fn told(&self) -> std::io::Result<Vec<String>> {
+        crate::NativeSession::told(self)
     }
     fn retention(&mut self) -> Result<SessionRetention, String> {
         crate::NativeSession::retention(self)
@@ -127,9 +111,6 @@ pub mod cache {
 }
 pub mod cancel {
     pub use crate::cancel::*;
-}
-pub mod checked_report {
-    pub use crate::checked_report::*;
 }
 pub mod code_store {
     pub use crate::code_store::*;
@@ -217,7 +198,6 @@ pub mod native {
 
         use crate::native::Suspension;
         use crate::native::c_token as token;
-        use crate::native::c_trampoline::{CType, Sig, Trampoline};
 
         /// How many tokens are alive.
         #[must_use]
@@ -226,9 +206,8 @@ pub mod native {
         }
 
         /// Starts a call of the `!` slot `call`,
-        /// `void (*)(void *self, hd_token, int64_t…)`, with `args`, whose
-        /// abort slot is `abort` and whose C result row is `result`, as the
-        /// engine's `.start` does.
+        /// which `caller` calls with `args`, whose abort slot is `abort`
+        /// and whose C result row is `result`, as the engine's `.start` does.
         ///
         /// # Safety
         ///
@@ -240,38 +219,17 @@ pub mod native {
             this: *mut c_void,
             call: *const c_void,
             abort: *const c_void,
+            caller: hd_engine::CCaller,
             args: &[i64],
             result: &hd_host_abi::c::Ret,
         ) -> Suspension {
-            let mut params = vec![CType::Ptr, CType::Ptr];
-            params.extend(args.iter().map(|_| CType::I64));
-            let trampoline = Trampoline::of(&Sig {
-                params,
-                result: None,
-            })
-            .expect("a Cranelift host");
-            let abort_trampoline = Trampoline::of(&Sig {
-                params: vec![CType::Ptr, CType::Ptr, CType::Bool],
-                result: None,
-            })
-            .expect("a Cranelift host");
             let mut values = vec![this as u64];
             values.extend(args.iter().map(|a| a.cast_unsigned()));
             let expect = token::Expect::of(result).expect("a completion row");
-            let slots = token::Slots {
-                this,
-                call,
-                abort,
-                abort_trampoline,
-            };
+            let slots = token::Slots { this, call, abort };
             // SAFETY: the caller's contract, passed on.
-            unsafe { token::start(slots, &trampoline, values, expect) }
+            unsafe { token::start(slots, caller, values, expect) }
         }
-    }
-
-    /// The C call trampolines (`native::c_trampoline`).
-    pub mod c_trampoline {
-        pub use crate::native::c_trampoline::{CType, Sig, Trampoline, compiles, refuse};
     }
 
     /// The handle table's engine-side operations and its bounds.
@@ -445,9 +403,6 @@ pub mod test_engine {
 }
 pub mod testing {
     pub use crate::testing::*;
-    pub mod files {
-        pub use crate::testing::files::*;
-    }
 }
 pub mod workers {
     pub use crate::workers::*;

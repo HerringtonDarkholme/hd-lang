@@ -319,7 +319,7 @@ tests:
         run!(.None, 0..20, 60..62)
         assert_equal(places!(w), 23)
 
-    it("a host that finds entries by itself tells which it used"):
+    it("a row that a run uses has the time of its last use"):
         w := world()
         w.run!(fn!(): publish!(0..30)).unwrap()
         w.run!(fn!():
@@ -327,14 +327,14 @@ tests:
             assert_equal(found!(store, 0..20), 20)
             store.write_record!()
         )
-        # What a run of the command does two hours later, by the index alone
-        # or with the rows 0, 9 and 11 found by the host.
+        # What a run of the command does two hours later.
         w.wait!(7200)
         w.run!(fn!():
             store := recording()
             rows := store.recorded_places!().unwrap()
             assert_equal(rows.len(), 20)
-            store.saw([1, 0b1010])
+            for i in [0usize, 9, 11]:
+                assert(store.get!(rows.key(i).unwrap()).is_some())
             store.put!(puts(30..31)).unwrap()
             store.write_record!()
             store.finish!().unwrap()

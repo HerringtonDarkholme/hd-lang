@@ -69,9 +69,9 @@ use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use hd_engine::CCaller;
 use hd_host_abi::c::{Num, Ret};
 
-use super::c_trampoline::Trampoline;
 use super::{Completion, HostError, HostResult, Suspension};
 use crate::codec::Enc;
 
@@ -313,14 +313,16 @@ unsafe extern "C" fn complete_error(token: *const Call, error: i32) -> bool {
     unsafe { complete(token, Got::Error(error)) }
 }
 
-/// A `!` method's slots on one `self`, and the trampoline of its abort
-/// slot, `(self, token, completed)`. Their library is never unloaded.
+/// A `!` method's slots on one `self`. Their library is never unloaded.
+#[derive(Clone, Copy)]
 pub(crate) struct Slots {
     pub(crate) this: *mut c_void,
     pub(crate) call: *const c_void,
     pub(crate) abort: *const c_void,
-    pub(crate) abort_trampoline: Arc<Trampoline>,
 }
+
+/// Every abort slot, `(self, token, completed)`.
+type AbortSlot = unsafe extern "C" fn(*mut c_void, *const Call, bool);
 
 /// The host's reference to a pending call, held by its abort hook: run
 /// at a cancel, dropped unrun when the guest takes the value.
@@ -329,7 +331,6 @@ struct Abort {
     token: *const Call,
     this: *mut c_void,
     slot: *const c_void,
-    trampoline: Arc<Trampoline>,
 }
 
 impl Abort {
@@ -337,13 +338,14 @@ impl Abort {
     /// if no completion did; the host's goes as `self` drops.
     #[allow(unsafe_code)]
     fn run(self, completed: bool) {
-        let args = [self.this as u64, self.token as u64, u64::from(completed)];
         // SAFETY: `slot` is the method's abort slot from a table whose hash
-        // matched, `void (*)(void *self, hd_token, bool)`, the signature of
-        // `trampoline`, and its `self` lives: the reactor, which holds
-        // every pending call, drops before the instance's providers and
-        // handles.
-        unsafe { self.trampoline.call(self.slot, &args) };
+        // matched, `void (*)(void *self, hd_token, bool)`, and its `self`
+        // lives: the reactor, which holds every pending call, drops before
+        // the instance's providers and handles.
+        unsafe {
+            let slot = std::mem::transmute::<*const c_void, AbortSlot>(self.slot);
+            slot(self.this, self.token, completed);
+        }
         // SAFETY: the host's own reference keeps the token alive here.
         unsafe { release_library(self.token) };
     }
@@ -356,13 +358,13 @@ impl Abort {
 ///
 /// # Safety
 ///
-/// `slots.call` is a `!` method's slot of `trampoline`'s signature
-/// (`self`, the token, then the method's own), `slots.abort` its abort
-/// slot, and `slots.this` stays alive until the call is taken or aborted.
+/// `slots.call` is a `!` method's slot that `caller` calls with `args` and
+/// the token, `slots.abort` its abort slot, and `slots.this` stays alive until the
+/// call is taken or aborted.
 #[allow(unsafe_code)]
 pub(crate) unsafe fn start(
     slots: Slots,
-    trampoline: &Trampoline,
+    caller: CCaller,
     mut args: Vec<u64>,
     expect: Expect,
 ) -> Suspension {
@@ -382,13 +384,12 @@ pub(crate) unsafe fn start(
         token,
         this: slots.this,
         slot: slots.abort,
-        trampoline: slots.abort_trampoline,
     };
     pending.abort = Some(Box::new(move |completed| hook.run(completed)));
     args.insert(1, token as u64);
     // SAFETY: the caller's contract; the slot returns at once and keeps
     // the token, which stays alive until its completion or abort.
-    unsafe { trampoline.call(slots.call, &args) };
+    unsafe { caller(slots.call, args.as_ptr()) };
     let encode: super::Encode<Value> = |value, _| value;
     Suspension::new(pending, encode)
 }

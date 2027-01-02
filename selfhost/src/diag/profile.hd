@@ -1,0 +1,239 @@
+## The profile of a run, in the processed format of the Firefox profiler, which
+## <https://profiler.firefox.com/> shows. The engine only takes samples, as the
+## indices of the functions that run (`crates/hd_host/src/sampling.rs`); what they
+## are called, and the format, are made here once the program has ended.
+##
+## Prior art: `perf record` and Go's `runtime/pprof` also keep bare places while the
+## program runs, and name them after it.
+##
+## Cost: one pass over the samples. A sample costs the functions that the one before
+## it did not have, so a deep stack that stays is free, and the file has each stack
+## once, by the function that it adds to another.
+use pkg.diag.render.push_quoted
+use pkg.types.wire.{Reader, reader}
+use std.text.StringBuilder
+
+## The samples of a run, in nanoseconds.
+pub struct Samples:
+    ## The time between two.
+    interval: u64
+    ## When they began, by the calendar, and how long that took.
+    began: u64
+    elapsed: u64
+    # For each its time since the start, how many functions from the outermost are
+    # those of the sample before, and the functions after them.
+    taken: List[u8]
+
+pub fn read_samples(r: &mut Reader) -> Samples:
+    Samples { interval: r.u64(), began: r.u64(), elapsed: r.u64(), taken: r.blob() }
+
+# The tables of the format's thread. A function is known by its name, and has the
+# same place among the texts, the functions and the frames.
+struct Tables:
+    names: List[string] = []
+    places: Map[string, u32] = {}
+    # The place of each function that a sample had, by its index in the module.
+    functions: Map[u32, u32] = {}
+    # Each stack is its outer one, 0 for none and else its place plus one, and a frame.
+    stacks: List[(u32, u32)] = []
+    known: Map[(u32, u32), u32] = {}
+
+impl Tables:
+    fn frame(&mut self, function: u32, given: &Map[u32, string]) -> u32:
+        for place in self.functions.get(&function):
+            return *place
+        name := given.get(&function).copied().unwrap_or("<wasm function $function>")
+        place := self.places.get(&name).copied().unwrap_or(u32(self.names.len()))
+        if usize(place) == self.names.len():
+            self.names.push(name)
+            self.places[name] = place
+        self.functions[function] = place
+        place
+
+    # The place plus one of the stack of `frame` in `outer`.
+    fn stack(&mut self, outer: u32, frame: u32) -> u32:
+        for stack in self.known.get(&(outer, frame)):
+            return *stack
+        self.stacks.push((outer, frame))
+        stack := u32(self.stacks.len())
+        self.known[(outer, frame)] = stack
+        stack
+
+## The profile of `program` as JSON, whose functions have the names `names`, each with
+## its index in the module; of two, the last counts.
+pub fn profile(program: string, samples: Samples, names: List[(u32, string)]) -> string:
+    let given: Map[u32, string] = names.into_iter().collect()
+    let mut tables = Tables {}
+    let mut stacks: List[u32] = []
+    let mut times: List[u64] = []
+    # The stack of the last sample, each function of it a stack in the one before.
+    let mut live: List[u32] = []
+    let last: u64 = 0
+    let mut r = reader(samples.taken)
+    while !r.at_end():
+        now := r.u64()
+        same := usize(r.u32())
+        live.truncate(same)
+        for _ in 0..r.count():
+            frame := tables.frame(r.u32(), &given)
+            live.push(tables.stack(live.last().unwrap_or(0), frame))
+        if !r.ok():
+            break
+        stacks.push(live.last().unwrap_or(0))
+        times.push(now - last)
+        last = now
+    out := StringBuilder::new()
+    out.push(
+        """{"meta":{"categories":[{"name":"Other","color":"grey","subcategories":["Other"]}],"debug":false,"extensions":{"baseURL":[],"id":[],"length":0,"name":[]},"interval":""",
+    )
+    out.push(millis(samples.interval))
+    out.push(""","preprocessedProfileVersion":55,"processType":0,"product":""")
+    push_quoted(out, program)
+    out.push(
+        ""","sampleUnits":{"eventDelay":"ms","threadCPUDelta":"µs","time":"ms"},"startTime":""",
+    )
+    out.push(millis(samples.began))
+    out.push(
+        ""","symbolicated":false,"pausedRanges":[],"version":24,"usesOnlyOneStackType":true,"sourceCodeIsNotOnSearchfox":true,"markerSchema":[]},"libs":[],"threads":[{""",
+    )
+    frames := tables.names.len()
+    table(
+        out,
+        "frameTable",
+        frames,
+        [
+            ("address", "-1"),
+            ("inlineDepth", "0"),
+            ("category", "0"),
+            ("subcategory", "0"),
+            ("nativeSymbol", "null"),
+            ("innerWindowID", "0"),
+            ("line", "null"),
+            ("column", "null"),
+        ],
+    )
+    column(out, "func", frames, fn(i): "$i")
+    out.push("},")
+    table(
+        out,
+        "funcTable",
+        frames,
+        [
+            ("isJS", "false"),
+            ("relevantForJS", "false"),
+            ("resource", "-1"),
+            ("fileName", "null"),
+            ("lineNumber", "null"),
+            ("columnNumber", "null"),
+        ],
+    )
+    column(out, "name", frames, fn(i): "$i")
+    out.push(
+        """},"markers":{"length":0,"category":[],"data":[],"endTime":[],"name":[],"phase":[],"startTime":[]},"name":""",
+    )
+    push_quoted(out, program)
+    out.push(
+        ""","isMainThread":true,"nativeSymbols":{"length":0,"address":[],"functionSize":[],"libIndex":[],"name":[]},"pausedRanges":[],"pid":"0","tid":"0","processName":""",
+    )
+    push_quoted(out, program)
+    end := millis(samples.elapsed)
+    out.push(
+        ""","processType":"default","processStartupTime":0,"registerTime":0,"processShutdownTime":$end,"unregisterTime":$end,"showMarkersInTimeline":false,"resourceTable":{"length":0,"lib":[],"name":[],"host":[],"type":[]},""",
+    )
+    table(out, "samples", stacks.len(), [("weight", "1"), ("threadCPUDelta", "0")])
+    out.push(",\"weightType\":\"samples\"")
+    column(out, "stack", stacks.len(), fn(i): outer(stacks[i]))
+    column(out, "timeDeltas", times.len(), fn(i): millis(times[i]))
+    out.push("},")
+    table(out, "stackTable", tables.stacks.len(), [])
+    column(out, "prefix", tables.stacks.len(), fn(i): outer(tables.stacks[i]._0))
+    column(out, "frame", tables.stacks.len(), fn(i): "${tables.stacks[i]._1}")
+    out.push("},\"stringArray\":[")
+    for (i, name) in tables.names.iter().enumerate():
+        if i > 0:
+            out.push(",")
+        push_quoted(out, *name)
+    out.push("]}],\"pages\":[],\"profilerOverhead\":[],\"counters\":[]}")
+    out.build()
+
+# A place of a stack that is kept plus one.
+fn outer(stack: u32) -> string:
+    if stack == 0: "null" else: "${stack - 1}"
+
+# A time in milliseconds, to the nanosecond.
+fn millis(nanos: u64) -> string:
+    "${nanos / 1000000}." + "${nanos % 1000000}".pad_start(6, fill='0')
+
+# The start of a table of `n` rows, with the columns that say the same for each.
+fn table(out: *mut StringBuilder, name: string, n: usize, same: List[(string, string)]) -> void:
+    out.push("\"$name\":{\"length\":$n")
+    for (name, text) in same:
+        column(out, name, n, fn(_i): text)
+
+fn column(out: *mut StringBuilder, name: string, n: usize, row: fn(usize) -> string) -> void:
+    out.push(",\"$name\":[")
+    for i in 0..n:
+        if i > 0:
+            out.push(",")
+        out.push(row(i))
+    out.push("]")
+
+tests:
+    use pkg.types.wire.writer
+    use std.encoding.json.{Json, parse}
+
+    fn samples(taken: List[(u64, u32, List[u32])]) -> Samples:
+        let mut w = writer()
+        for (time, same, more) in taken:
+            w.u64(time)
+            w.u32(same)
+            w.len(more.len())
+            for function in more:
+                w.u32(function)
+        Samples {
+            interval: 10000000,
+            began: 1767000000123456000,
+            elapsed: 50000000,
+            taken: w.bytes,
+        }
+
+    # What the profile has at `path`, as it stands there.
+    fn at(profile: &Json, path: string) -> string:
+        "${profile.pointer(path).expect(path)}"
+
+    it("has each function and each stack once, and a sample of nothing"):
+        # main, main>fib, main>fib>fib, main and nothing.
+        taken := samples(
+            [
+                (10000000, 0, [4, 7]),
+                (20123456, 2, [7]),
+                (30000000, 1, []),
+                (41000000, 1, [7]),
+                (42000000, 0, []),
+            ],
+        )
+        made := parse(profile("a \"shop\"", taken, [(7, "no"), (4, "main"), (7, "fib")])).unwrap()
+        for (path, text) in [
+            ("/meta/interval", "10.0"),
+            ("/meta/startTime", "1767000000123.456"),
+            ("/meta/product", "\"a \\\"shop\\\"\""),
+            ("/threads/0/stringArray", "[\"main\",\"fib\"]"),
+            ("/threads/0/funcTable/name", "[0,1]"),
+            ("/threads/0/frameTable/func", "[0,1]"),
+            ("/threads/0/frameTable/address", "[-1,-1]"),
+            ("/threads/0/stackTable/length", "3"),
+            ("/threads/0/stackTable/prefix", "[null,0,1]"),
+            ("/threads/0/stackTable/frame", "[0,1,1]"),
+            ("/threads/0/samples/length", "5"),
+            ("/threads/0/samples/stack", "[1,2,0,1,null]"),
+            ("/threads/0/samples/weight", "[1,1,1,1,1]"),
+            ("/threads/0/samples/timeDeltas", "[10.0,10.123456,9.876544,11.0,1.0]"),
+            ("/threads/0/processShutdownTime", "50.0"),
+        ]:
+            assert_equal(at(&made, path), text, path)
+
+    it("names functions alike that are, and by its index one without a name"):
+        taken := samples([(1, 0, [1, 2, 3])])
+        made := parse(profile("p", taken, [(1, "a"), (3, "a")])).unwrap()
+        assert_equal(at(&made, "/threads/0/stringArray"), "[\"a\",\"<wasm function 2>\"]")
+        assert_equal(at(&made, "/threads/0/stackTable/frame"), "[0,1,0]")

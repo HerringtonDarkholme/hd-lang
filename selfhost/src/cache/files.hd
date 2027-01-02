@@ -233,10 +233,17 @@ impl Window:
 
     fn held(*mut self, path: string) -> (*mut Shared)?:
         shared := self.open.get(&path).copied()?
+        if self.again(shared): .Some(shared) else: .None
+
+    ## Has `shared` used once more, as [`Window.get`], unless the window let it go. Cost:
+    ## nothing, where `get` makes a path and looks for it.
+    pub fn again(*mut self, shared: *mut Shared) -> bool:
+        if shared.dropped:
+            return false
         self.tick += 1
         shared.tick = self.tick
         shared.users += 1
-        .Some(shared)
+        true
 
     ## The file at `path`, opened now when the window does not hold it, and
     ## then with its entry. The caller gives it back with [`Window.done`].

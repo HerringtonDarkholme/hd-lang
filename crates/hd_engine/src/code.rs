@@ -15,13 +15,15 @@ use crate::compile::meta::{Extern, Import, Meta};
 use crate::compile::program::Program;
 #[cfg(feature = "compiler")]
 use crate::compile::{self, Code, Compiled};
-use crate::compile::{FRAMED, INLINED, NO_LOC, SITE_WORDS};
+use crate::compile::{FRAMED, INLINED, NO_LOC, NOWHERE, SITE_WORDS};
 use crate::layout::{Layout, is_beside, is_given};
 use crate::os::Map;
 use crate::rodata::{MappedRodata, Rodata};
-use crate::types::{ExportType, ExternType, FuncType, GlobalType, ImportType, TableType, Val};
+use crate::types::{
+    CCaller, ExportType, ExternType, FuncType, GlobalType, ImportType, TableType, Val,
+};
 use crate::vmctx::VmCtxLayout;
-use crate::{Engine, Error, Result};
+use crate::{Engine, Error, OtherEngine, Result};
 
 /// A compiled module.
 #[derive(Clone)]
@@ -230,7 +232,7 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin8");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin9");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts at a multiple of
@@ -263,8 +265,6 @@ const HEADER: usize = 14 * 8;
 /// nothing writes. `ld -z noseparate-code` puts an ELF file's code beside its tables
 /// alike.
 const CODE_ALIGN: usize = 4096;
-
-const OTHER: &str = "of another version or other options";
 
 impl Header {
     fn words(&self) -> [u64; 14] {
@@ -503,6 +503,8 @@ impl Module {
                 "native module `entries` length does not match defined `known` functions",
             ));
         }
+        let imported = std::iter::repeat_n(NOWHERE, imported_funcs as usize);
+        spec.entries.splice(0..0, imported);
         for &(func, _) in &meta.known {
             if func >= meta.functions {
                 return Err(Error::msg("native module `known` function out of range"));
@@ -624,7 +626,14 @@ impl Module {
             .make_executable(inner.code.start, inner.end - inner.code.start)?;
         #[cfg(feature = "compiler")]
         if let Some(profiler) = inner.engine.0.config.profiler {
-            crate::symbols::register(profiler, &inner)?;
+            let loaded = crate::Loaded {
+                code: inner.machine_code(),
+                entries: inner.entries(),
+                funcs: inner.funcs(),
+                colds: inner.colds(),
+                names: crate::compile::program::Program::of(inner.rest())?.names()?,
+            };
+            profiler(&loaded).map_err(Error::msg)?;
         }
         let base = inner.map.first() as usize;
         let code = base + inner.code.start..base + inner.code.end;
@@ -686,7 +695,7 @@ impl Module {
         let bytes = bytes.as_ref();
         // Before the copy, as a caller may try the next engine.
         if Header::read(bytes).is_some_and(|of| of.compatibility != engine.compatibility()) {
-            return Err(Error::msg(format!("the image is {OTHER}")));
+            return Err(Error::new(OtherEngine));
         }
         let map = Map::from_bytes(bytes)?;
         Module::of_image(engine, map, bytes.len())
@@ -741,7 +750,7 @@ impl Module {
         let header = Header::read(bytes).filter(|header| header.magic == MAGIC);
         let header = header.ok_or_else(|| refuse("not one of a module"))?;
         if header.compatibility != engine.compatibility() {
-            return Err(refuse(OTHER));
+            return Err(Error::new(OtherEngine));
         }
         // Something else may follow the image.
         let starts = header
@@ -802,6 +811,7 @@ impl Module {
             module: &import.module,
             name: &import.name,
             ty: meta.extern_type(import.ty),
+            c_caller: self.0.c_caller(import.ty),
         })
     }
 
@@ -906,8 +916,8 @@ impl Inner {
         self.rows::<1>(FUNCS).as_flattened()
     }
 
-    /// Where the entry of each function that the host calls starts, by number
-    /// (`Meta::known`).
+    /// Where the entry of each function that the outside knows starts, by number
+    /// (`Meta::known`), or [`NOWHERE`] for an import that has none.
     pub fn entries(&self) -> &[[u8; 4]] {
         self.rows::<1>(ENTRIES).as_flattened()
     }
@@ -957,12 +967,25 @@ impl Inner {
     /// The code by which the host calls the function at the place `known`, no
     /// import, and that function's own.
     pub fn entry(&self, known: u32) -> (*const u8, *const u8) {
-        let entry = self.entries()[(known - self.meta.imported_funcs) as usize];
+        let entry = self.entries()[known as usize];
         let (func, _) = self.meta.known[known as usize];
         (
             self.address(u32::from_le_bytes(entry) as usize),
             self.function(func),
         )
+    }
+
+    /// What calls the import at `place` if it is a method of a C library.
+    fn c_caller(&self, place: Extern) -> Option<CCaller> {
+        let Extern::Func(known) = place else {
+            return None;
+        };
+        let entry = u32::from_le_bytes(self.entries()[known as usize]);
+        // SAFETY: the translation makes the entry of an import with this type
+        // (`selfhost/src/qbe/provider.hd`), and of no other import.
+        (entry != NOWHERE).then(|| unsafe {
+            std::mem::transmute::<*const u8, CCaller>(self.address(entry as usize))
+        })
     }
 
     /// Which code is at `pc`. None for that of an import or an entry.

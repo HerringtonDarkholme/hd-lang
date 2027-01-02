@@ -12,8 +12,7 @@ use std::path::Path;
 
 use hd_base::wire::{Reader, Writer};
 use hd_host::LockFile;
-use hd_run::durable::{Probe, Stage};
-use hd_run::journal::SharedStage;
+use hd_run::durable::{Probe, SharedStage, Stage};
 use hd_testkit::stage::Running;
 use std::sync::{Arc, Mutex};
 

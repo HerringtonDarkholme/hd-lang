@@ -5,7 +5,6 @@
 ## Cost: one pass over the sections that name functions, and a step for each
 ## function.
 use pkg.diag.line_table.function_names
-use pkg.diag.render.push_quoted
 use pkg.host_abi.bytes.Writer
 use pkg.host_abi.sections.{
     CUSTOM,
@@ -18,7 +17,6 @@ use pkg.host_abi.sections.{
     name as section_name,
 }
 use pkg.types.wire.{Reader, reader}
-use std.text.StringBuilder
 
 # The number of the subsection of a `name` section with the functions' names.
 let FUNCTION_NAMES: u8 = 1
@@ -79,34 +77,6 @@ pub fn name_section(
     for (index, name) in names:
         rename(&mut functions, counted, usize(index), name)
     .Ok(section(&functions, kept.bytes))
-
-# How an engine's profile, a JSON text, names a function that it has no name
-# of: by its place among those with a body.
-let UNNAMED: string = "\"<wasm function "
-
-## `profile` with the function names `names`, each by its place.
-##
-## Cost: one pass over the profile's text.
-pub fn name_profile(profile: string, names: &Map[u32, string]) -> string:
-    out := StringBuilder::new()
-    let after = false
-    for part in profile.split(UNNAMED):
-        if !after:
-            out.push(part)
-            after = true
-            continue
-        let (place, rest) = part.split_once(">\"").unwrap_or(("", ""))
-        name := match place.parse::[u32]():
-            .Ok(place) => names.get(&place).copied()
-            .Err(_) => .None
-        match name:
-            .Some(name) =>
-                push_quoted(out, name)
-                out.push(rest)
-            .None =>
-                out.push(UNNAMED)
-                out.push(part)
-    out.build()
 
 # A function index past the module's names nothing, if the module says how many it has.
 fn rename(functions: &mut List[string], counted: bool, index: usize, name: string) -> void:
@@ -184,18 +154,6 @@ tests:
         native := [for section in module() if section._0 != FUNCTIONS => section]
         made := name_section(&native, &[(3, "origin")]).unwrap()
         assert_equal(read(made), ("rt:panic own func2 origin", local()))
-
-    it("a profile has the names of the functions, and else its own text"):
-        for (told, named) in [
-            ("[\"<wasm function 0>\",\"<wasm function 1>\"]", "[\"a\\\"b\",\"<wasm function 1>\"]"),
-            ("{\"x\":\"<wasm function 0>", "{\"x\":\"<wasm function 0>"),
-            (
-                "[\"<wasm function f>\",\"\\\"<wasm function 0>\\\"\"]",
-                "[\"<wasm function f>\",\"\\\"<wasm function 0>\\\"\"]",
-            ),
-            ("{}", "{}"),
-        ]:
-            assert_equal(name_profile(told, &{ 0: "a\"b" }), named)
 
     it("a section that is cut short is told"):
         for i in 0..3:

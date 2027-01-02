@@ -16,7 +16,8 @@ use pkg.cache.key.{Key, Kind}
 use pkg.cache.lz4.{Packer, room, unpack}
 use pkg.hash.le.{u16_at, u32_at, u64_at}
 use pkg.hash.xxh3.{Hash128, xxh3_128_range}
-use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
+use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_onto}
+use std.ops.Fn
 use std.cmp.min
 
 pub let HEADER_LEN: usize = 64
@@ -84,32 +85,18 @@ fn packs(kind: Kind, n: usize) -> bool:
 fn block_start(n: usize) -> usize:
     if n == 0: 0 else if n < FULL: FIRST << (n - 1) else: (n - FULL + 1) * BLOCK
 
-## How many blocks `len` plain bytes have.
-pub fn blocks_in(len: usize) -> usize:
-    if len == 0: 0 else: block_of(len - 1) + 1
-
-## The block that the plain byte `at` is in.
-pub fn block_of(at: usize) -> usize:
-    if at >= BLOCK:
-        return FULL - 1 + at / BLOCK
-    let n: usize = 0
-    while block_start(n + 1) <= at:
-        n += 1
-    n
-
-## The plain bytes that block `n` of `len` has.
-pub fn block_range(len: usize, n: usize) -> (usize, usize):
-    (block_start(n), min(len, block_start(n + 1)))
-
 ## An entry as it is written, section by section, in place.
 pub struct EntryOut:
     out: BytesOut
     kind: Kind
     count: usize
+    # Where it starts in `out`.
+    from: usize
     at: usize = 0
     packer: Packer? = .None
 
-## Starts the entry `key` of `count` sections, which have about `size` bytes.
+## Starts the entry `key` of `count` sections, which have about `size` bytes, after what
+## `before` has.
 pub fn entry_out(
     key: Key,
     layout: u16,
@@ -117,8 +104,10 @@ pub fn entry_out(
     flags: u32,
     count: usize,
     size: usize,
+    before: List[u8] = [],
 ) -> EntryOut:
-    let mut out = bytes_out(HEADER_LEN + count * (SECTION_ROW + 4) + size)
+    from := before.len()
+    let mut out = bytes_onto(before, HEADER_LEN + count * (SECTION_ROW + 4) + size)
     out.u32(MAGIC)
     out.u32(u32(key.kind.number()) | (u32(layout) << 16))
     out.pair(key.hash.lo, key.hash.hi)
@@ -129,7 +118,7 @@ pub fn entry_out(
     out.u32(flags)
     for _ in 0..count:
         out.pair(0, 0)
-    EntryOut { out, kind: key.kind, count }
+    EntryOut { out, kind: key.kind, count, from }
 
 impl EntryOut:
     ## Adds the section `from[start..end]`. Cost: the bytes, and what packing
@@ -150,10 +139,22 @@ impl EntryOut:
         else:
             self.out.bytes(from, start, end)
         self.out.set_u32(offset, u32(self.out.written() - offset - 4))
-        row := HEADER_LEN + self.at * SECTION_ROW
+        self.row(part, flags, rows, offset)
+
+    ## Adds the section that `write` writes, never packed, which gives how many rows it has.
+    pub fn section_by(&mut self, part: u16, write: impl Fn(&mut BytesOut) -> u32) -> void:
+        offset := self.out.written()
+        self.out.u32(0)
+        rows := write(&mut self.out)
+        self.out.set_u32(offset, u32(self.out.written() - offset - 4))
+        self.row(part, 0, rows, offset)
+
+    # Says what the next section is, whose length is at `offset`.
+    fn row(&mut self, part: u16, flags: u32, rows: u32, offset: usize) -> void:
+        row := self.from + HEADER_LEN + self.at * SECTION_ROW
         self.out.set_u32(row, u32(part) | (flags << 16))
         self.out.set_u32(row + 4, rows)
-        self.out.set_u32(row + 8, u32(offset))
+        self.out.set_u32(row + 8, u32(offset - self.from))
         self.at += 1
 
     # Adds the section packed, or nothing where that is no shorter.
@@ -161,7 +162,7 @@ impl EntryOut:
         len := end - start
         first := self.out.written()
         self.out.u32(u32(len))
-        count := blocks_in(len)
+        count := block_count(len)
         ends := self.out.written()
         if count > 1:
             for _ in 0..count:
@@ -191,10 +192,11 @@ impl EntryOut:
         # ruled out: who starts an entry adds as many sections as it said.
         if self.at != self.count:
             panic("an entry of ${self.at} sections, not ${self.count}")
-        out.set_u32(40, u32(out.written() - HEADER_LEN))
-        sum := xxh3_128_range(out.raw_bytes(), HEADER_LEN, out.written()).lo
-        out.set_u32(48, u32(sum & 0xFFFFFFFF))
-        out.set_u32(52, u32(sum >> 32))
+        let (from, start) = (self.from, self.from + HEADER_LEN)
+        out.set_u32(from + 40, u32(out.written() - start))
+        sum := xxh3_128_range(out.raw_bytes(), start, out.written()).lo
+        out.set_u32(from + 48, u32(sum & 0xFFFFFFFF))
+        out.set_u32(from + 52, u32(sum >> 32))
         out.done()
 
 ## A section of an entry: the place of its payload in the list that has the
@@ -238,64 +240,74 @@ pub fn places_of(bytes: &List[u8], start: usize, end: usize) -> List[Place]?:
         )
     .Some(places)
 
-## How many plain bytes the packed section at `place` has; `.None` for more than
-## its bytes can fill.
+## How many plain bytes the packed section at `place` has; `.None` where its bytes
+## cannot fill them. Cost: a look at its start.
 pub fn plain_len(bytes: &List[u8], place: Place) -> usize?:
     let Place { start, end } = place
     if end - start < 4:
         return .None
     len := usize(u32_at(bytes, start))
-    if len / MOST >= end - start || start + 4 + ends_of(len) > end: .None else: .Some(len)
+    if len / MOST >= end - start: .None else: .Some(len)
 
-# How many bytes say where the blocks of `len` plain bytes end.
-fn ends_of(len: usize) -> usize:
-    count := blocks_in(len)
-    if count > 1: 4 * count else: 0
+## The block of a packed section that its plain byte `at` is in, and where that
+## block starts and ends in the `len` plain bytes.
+pub fn block_at(len: usize, at: usize) -> (usize, usize, usize):
+    n := if at < FIRST:
+        0
+    else if at < BLOCK:
+        usize((at / FIRST).ilog2()) + 1
+    else:
+        FULL - 1 + at / BLOCK
+    (n, block_start(n), min(len, block_start(n + 1)))
 
-# Unpacks block `n` of the packed section at `place`, of `len` plain bytes, to
-# `out`, whose start is the plain byte `base`; whether it is as long as it says.
-fn unpack_to(
-    bytes: &List[u8],
-    place: Place,
-    len: usize,
-    n: usize,
-    out: &mut List[u8],
-    base: usize,
-) -> bool:
+## How many blocks `len` plain bytes have.
+pub fn block_count(len: usize) -> usize:
+    if len == 0: 0 else: block_at(len, len - 1)._0 + 1
+
+## The plain bytes of block `n` of the packed section at `place`, and at most
+## a few more; `.None` for a damaged one. Cost: these bytes.
+pub fn unpacked_block(bytes: &List[u8], place: Place, n: usize) -> List[u8]?:
+    len := plain_len(bytes, place)?
+    count := block_count(len)
     let Place { start, end } = place
-    ends := start + 4
-    blocks := ends + ends_of(len)
-    from := if n == 0: blocks else: blocks + usize(u32_at(bytes, ends + 4 * (n - 1)))
-    to := if blocks == ends: end else: blocks + usize(u32_at(bytes, ends + 4 * n))
+    blocks := start + 4 + (if count > 1: count * 4 else: 0)
+    if n >= count || blocks > end:
+        return .None
+    from := if n == 0: blocks else: blocks + usize(u32_at(bytes, start + n * 4))
+    to := if count > 1: blocks + usize(u32_at(bytes, start + 4 + n * 4)) else: end
     if to < from || to > end:
-        return false
-    let (at, plain_end) = block_range(len, n)
-    if to - from != plain_end - at:
-        return unpack(bytes, from, to, out, at - base, plain_end - base)
-    for k in 0..to - from:
-        out[at - base + k] = bytes[from + k]
-    true
+        return .None
+    size := min(len, block_start(n + 1)) - block_start(n)
+    if to - from == size:
+        return .Some(byte_slice(bytes, from, to))
+    let mut out = room(size)
+    if unpack(bytes, from, to, &mut out, 0, size): .Some(out) else: .None
 
 ## The plain bytes of the packed section at `place`; `.None` for a damaged one.
 ## A length that its bytes cannot fill is refused before any room is made. Cost:
 ## the bytes.
 pub fn unpacked(bytes: &List[u8], place: Place) -> List[u8]?:
     len := plain_len(bytes, place)?
-    let mut out = room(len)
-    for n in 0..blocks_in(len):
-        if !unpack_to(bytes, place, len, n, &mut out, 0):
-            return .None
-    _ := out.split_off(len)
-    .Some(out)
-
-## The plain bytes of block `n` of it, which it has; `.None` for a damaged one.
-pub fn unpack_block(bytes: &List[u8], place: Place, n: usize) -> List[u8]?:
-    len := plain_len(bytes, place)?
-    let (from, to) = block_range(len, n)
-    let mut out = room(to - from)
-    if !unpack_to(bytes, place, len, n, &mut out, from):
+    let Place { start, end } = place
+    count := block_count(len)
+    blocks := start + 4 + (if count > 1: count * 4 else: 0)
+    if blocks > end:
         return .None
-    _ := out.split_off(to - from)
+    let mut out = room(len)
+    let from = blocks
+    for n in 0..count:
+        to := if count > 1: blocks + usize(u32_at(bytes, start + 4 + n * 4)) else: end
+        if to < from || to > end:
+            return .None
+        at := block_start(n)
+        plain_end := min(len, block_start(n + 1))
+        if to - from == plain_end - at:
+            for k in 0..to - from:
+                out[at + k] = bytes[from + k]
+        else if !unpack(bytes, from, to, &mut out, at, plain_end):
+            return .None
+        from = to
+    _ := out.split_off(len)
     .Some(out)
 
 ## A part of an entry.
@@ -396,6 +408,16 @@ tests:
             seed.u64(u64(n))
             w.hash(xxh3_128(&seed.bytes))
         byte_slice(&w.bytes, 0, len)
+
+    it("finds the block of each byte"):
+        for len in [1usize, FIRST, FIRST + 1, BLOCK - 1, BLOCK, BLOCK + 1, 5 * BLOCK + 3]:
+            let at: usize = 0
+            for n in 0..block_count(len):
+                let (_, start, end) = block_at(len, at)
+                assert_equal((block_at(len, end - 1), start), ((n, at, end), at))
+                at = end
+            assert_equal(at, len)
+        assert_equal(block_count(0), 0)
 
     it("packs a section where that is shorter"):
         noisy := noise(96_000)

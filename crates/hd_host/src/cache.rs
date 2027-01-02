@@ -131,7 +131,7 @@ fn build_shared(config: &EngineConfig) -> Result<Arc<Shared>, String> {
 /// array so precompiled loads pay zero `HashMap` or `Mutex` overhead; other
 /// configurations share the same `Shared` representation in `ON_DEMAND`.
 pub(crate) fn ondemand(config: &EngineConfig) -> Result<Arc<Shared>, String> {
-    if config.profiler.is_none()
+    if !config.profiler
         && config.compilation_jobs == 1
         && !config.linked
         && config.max_wasm_stack == EngineConfig::default().max_wasm_stack

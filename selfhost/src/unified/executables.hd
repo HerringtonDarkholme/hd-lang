@@ -1,0 +1,335 @@
+## The executables and the packs that a command writes: [`pkg.native.executable`] makes the
+## bytes, and this finds what goes in them. The host gives what only it knows, by these jobs:
+##
+## | job | holds | answer |
+## | --- | --- | --- |
+## | `own programs` | | the folder of a checkout's builds, if `hd` is of one, and the hash of each of hd's two images |
+## | `own images` | whether the second is wanted | the file of each |
+##
+## The first image names the frames of a panic. The second serves the program's calls of the
+## system, where the program may not make them itself; Windows has none, whose runtime does.
+##
+## Cost: a look at a few files for [`Runtimes.key`]; for a file, one read of each of its parts
+## and one write.
+use pkg.command.compile.{asked, job, read_text}
+use pkg.hash.stable.stable
+use pkg.hash.xxh3.Hash128
+use pkg.host.Launcher
+use pkg.host_abi.sections.{IMPORTS, imports, pick, spans}
+use pkg.native.executable.{CLibrary, Config, Parts, appended, executable}
+use pkg.native.link.has_os_memory
+use pkg.types.wire.Reader
+use pkg.unified.blobs.BlobSlice
+use std.fs.{
+    FsError,
+    FsRead,
+    FsWrite,
+    read_bytes,
+    remove_file,
+    rename,
+    set_permissions,
+    stat,
+    write_bytes,
+}
+use std.host.{Env, Sys, current_exe}
+use std.path.Path
+use std.random.Random
+
+## The runtimes, by their names without `.exe`: one for every program, and a small one, which
+## most need no more than. That has no providers of the network, and on Linux and macOS neither
+## those of a package nor what runs a program over a Wasm memory (`crates/hd_host/src/whole.rs`).
+## On Linux it may open no library.
+let RUNTIME: string = "hd-runtime"
+let OFFLINE: string = "hd-runtime-offline"
+
+# The host traits of the network.
+let NETWORK: List[string] = ["hd:Http", "hd:HttpServer", "hd:Net"]
+# The sections that say what the host traits of a package are.
+let PROVIDED: List[string] = ["hd.capabilities", "hd.c"]
+
+## What a module's imports say of what it needs around it.
+@derive(Eq, Debug)
+pub struct Needs:
+    ## Whether its calls may reach the network.
+    pub network: bool
+    ## Whether another program makes its calls of the system: it uses the network or starts
+    ## children, and never asks what it may reach itself, as each program over a Wasm memory.
+    pub served: bool
+    ## Whether a package provides some of its calls.
+    pub provided: bool
+
+## Of a module, or of the part of one that an image has.
+pub fn needs_of(module: &BlobSlice) -> Result[Needs, string]:
+    held := module.backing()
+    all := spans(held, module.start, module.start + module.len)?
+    let mut needs = Needs { network: false, served: false, provided: false }
+    let (starts, asks) = (false, false)
+    needs.provided = !pick(held, &all, &[], &PROVIDED).is_empty()
+    for (_, bytes) in &pick(held, &all, &[IMPORTS], &[]):
+        for import in imports(bytes)?:
+            needs.network = needs.network || NETWORK.contains(&import.module)
+            starts = starts || import.module == "hd:Process"
+            asks = asks || (import.module == "hd:prim" && import.name == "host_scope")
+    needs.served = (needs.network || starts) && !asks
+    .Ok(needs)
+
+## What the executables of a command are made of besides their programs.
+pub struct Runtimes:
+    pub os: string
+    # Each folder that may have a runtime, and whether it is of a checkout's builds.
+    folders: List[(Path, bool)]
+    # What `HD_RUNTIME` names, for every program.
+    named: string?
+    # The hash of each of hd's own images.
+    images: List[Hash128]
+
+pub fn runtimes!() -> Result[Runtimes, string] $ Env + Launcher + Sys:
+    let (builds, images) = asked!(
+        job("own programs"),
+        fn(r): (read_text(r), [for _ in 0..r.count() => r.hash()])
+    )?
+    let mut folders: List[(Path, bool)] = []
+    for hd in current_exe().ok():
+        for beside in hd.parent():
+            folders.extend([(beside.join("lib"), false), (beside, false)])
+    for builds in builds:
+        for profile in ["runtime", "dist", "release", "debug"]:
+            folders.push((Path(builds).join(profile), true))
+    .Ok(
+        Runtimes {
+            os: $.use(Sys).os().unwrap_or(""),
+            folders,
+            named: $.use(Env).get("HD_RUNTIME").filter(fn(path): path != ""),
+            images,
+        }
+    )
+
+fn is_file!(path: Path) -> bool $ FsRead:
+    stat!(path).ok().flatten().is_some_and(fn(found): found.kind == .File)
+
+impl Runtimes:
+    # The file of the runtime `name`.
+    fn find!(&self, name: string) -> Result[Path, string] $ FsRead:
+        for named in self.named:
+            if is_file!(Path(named)):
+                return .Ok(Path(named))
+            return .Err("HD_RUNTIME points to $named, which does not exist or is not a file")
+        end := if self.os == "windows": ".exe" else: ""
+        # The second is `hd_host`'s own, which has no compiler in its build.
+        least := name.replace(RUNTIME, "$RUNTIME-min")
+        for (folder, builds) in &self.folders:
+            names := if builds: [name, least] else: [name]
+            for name in names:
+                path := folder.join("$name$end")
+                if is_file!(path):
+                    return .Ok(path)
+        .Err(
+            "cannot find $name stub for standalone executable; install a complete hd release, build it with `cargo build -p hd_command --bin $name`, or set HD_RUNTIME",
+        )
+
+    ## The hash of the runtimes and of hd's own images. Which of them an executable has follows
+    ## from its program, which has a key of its own.
+    pub fn key!(&self) -> Result[Hash128, string] $ FsRead:
+        let mut h = stable("standalone-stub-v5")
+        for image in &self.images:
+            h.hash(*image)
+        for name in [RUNTIME, OFFLINE]:
+            path := self.find!(name)?
+            found := stat!(path).map_err(fn(why): "$why")?
+            for found in found:
+                h.u64(found.size)
+                h.u64(found.modified.map_or(0, fn(time): u64(time.unix_milliseconds())))
+        .Ok(h.finish())
+
+    ## The executable of `image`, whose module has `needs`.
+    pub fn executable!(
+        &self,
+        image: List[u8],
+        needs: &Needs,
+        config: &Config,
+    ) -> Result[List[u8], string] $ FsRead + Launcher:
+        more := needs.provided || !config.libraries.is_empty() || !has_os_memory(&image)
+        name := if needs.network || (more && self.os != "windows"): RUNTIME else: OFFLINE
+        path := self.find!(name)?
+        # Only `HD_RUNTIME` can name the other one: say so now, not when it runs.
+        if name == RUNTIME && path.file_stem().is_some_and(fn(stem): stem.ends_with("-offline")):
+            return .Err(
+                "the program uses `Http`, `HttpServer`, `Net`, a C library, a `@host` trait of a package or a Wasm memory, and the runtime $path has none of them; set HD_RUNTIME to $name, or unset it",
+            )
+        runtime := read!(path)?
+        let (frames, serving) = own_images!(needs.served && self.os != "windows")?
+        parts := Parts { image, config: config.encode(), frames, serving }
+        executable(&runtime, &parts, config.program)
+
+## What `executable!` and `pack!` of [`pkg.command.compile`] write after the path, with the
+## hash `runtime` of [`Runtimes.key`].
+pub fn read_config(r: &mut Reader, runtime: Hash128) -> Config:
+    program := r.str()
+    key := r.hash()
+    let mut limits: List[(string, List[string]?)] = []
+    for _ in 0..r.count():
+        name := r.str()
+        let scopes: List[string]? = if r.u8() == 0: .None else: .Some(texts(r))
+        limits.push((name, scopes))
+    consent := [for _ in 0..r.count() => (r.str(), r.u8() == 1)]
+    refusal := read_text(r)
+    libraries := [for _ in 0..r.count() => CLibrary {
+        module: r.str(),
+        name: r.str(),
+        package: r.str(),
+        triple: r.str(),
+        path: r.str(),
+    }]
+    Config { program, limits, consent, key, runtime, refusal, libraries }
+
+fn texts(r: &mut Reader) -> List[string]:
+    [for _ in 0..r.count() => r.str()]
+
+## A pack of `image`, which `hd` runs in a process of its own (`hd --run-pack`).
+pub fn pack!(image: List[u8], config: &Config) -> Result[List[u8], string] $ FsRead + Launcher:
+    let (frames, _) = own_images!(false)?
+    .Ok(appended(&[], &Parts { image, config: config.encode(), frames }))
+
+fn read!(path: Path) -> Result[List[u8], string] $ FsRead:
+    read_bytes!(path).map_err(fn(why): "$why")
+
+fn own_images!(served: bool) -> Result[(List[u8], List[u8]), string] $ FsRead + Launcher:
+    let mut w = job("own images")
+    w.u8(if served: 1 else: 0)
+    let (frames, serving) = asked!(w, fn(r): (r.str(), read_text(r)))?
+    frames_image := read!(Path(frames))?
+    serving_image := match serving:
+        .Some(path) => read!(Path(path))?
+        .None => []
+    .Ok((frames_image, serving_image))
+
+## Writes the file `path` at once, so that no one sees a part of it, which whoever may read it
+## may run if it `runs`. A program that runs of the last one there keeps that one.
+pub fn publish!(
+    path: string,
+    bytes: List[u8],
+    runs: bool,
+) -> Result[void, string] $ FsRead + FsWrite + Random:
+    # Another `hd` may write the same one now.
+    beside := Path("$path.pending-${$.use(Random).next_u64()}")
+    written := moved!(beside, Path(path), bytes, runs)
+    if written.is_err():
+        _ := remove_file!(beside)
+    written.map_err(fn(why): "$path: $why")
+
+fn moved!(
+    from: Path,
+    to: Path,
+    bytes: List[u8],
+    runs: bool,
+) -> Result[void, FsError] $ FsRead + FsWrite:
+    write_bytes!(from, bytes)?
+    if runs:
+        # The system took from these what the user's mask takes from each new file.
+        for mode in stat!(from)?.and_then(fn(found): found.mode):
+            set_permissions!(from, mode | ((mode & 0o444) >> 2))?
+    rename!(from, to)
+
+tests:
+    use pkg.types.wire.writer
+    use std.fs.{MemoryFs, create_dir_all, list_dir, read_text, write_text}
+    use std.random.SeededRandom
+    use std.testing.assert_equal
+
+    # A module that imports these functions, as `module.name`.
+    fn module(of: List[string]) -> BlobSlice:
+        let mut body: List[u8] = [u8(of.len())]
+        for one in of:
+            for text in one.split("."):
+                body.push(u8(text.to_utf8().len()))
+                body.extend(text.to_utf8())
+            # A function of type 0.
+            body.extend([0u8, 0u8])
+        let mut bytes: List[u8] = [0, 97, 115, 109, 1, 0, 0, 0, 2, u8(body.len())]
+        bytes.extend(body)
+        BlobSlice::from_list(bytes)
+
+    fn on(os: string, named: string? = .None) -> Runtimes:
+        Runtimes {
+            os,
+            folders: [(Path("/hd/lib"), false), (Path("/w/target/release"), true)],
+            named,
+            images: [],
+        }
+
+    it("a program is served if it may reach out and does not ask what it may"):
+        of := fn(imports: List[string]) -> (bool, bool):
+            needs := needs_of(&module(imports)).unwrap()
+            (needs.network, needs.served)
+        assert_equal(of([]), (false, false))
+        assert_equal(of(["hd:FsRead.read", "hd:prim.host_scope"]), (false, false))
+        assert_equal(of(["hd:Net.connect"]), (true, true))
+        assert_equal(of(["hd:Process.start"]), (false, true))
+        assert_equal(of(["hd:Process.start", "hd:prim.host_scope"]), (false, false))
+        assert_equal(of(["hd:prim.host_scope", "hd:Http.send"]), (true, false))
+
+    it("a package provides calls of a program that has a table of its host traits"):
+        for (name, provided) in [("hd.c", true), ("hd.capabilities", true), ("hd.cycles", false)]:
+            text := name.to_utf8()
+            let head: List[u8] = [
+                0,
+                97,
+                115,
+                109,
+                1,
+                0,
+                0,
+                0,
+                0,
+                u8(text.len() + 1),
+                u8(text.len()),
+            ]
+            needs := needs_of(&BlobSlice::from_list([head..., text...])).unwrap()
+            assert_equal(needs.provided, provided, name)
+
+    it("finds a runtime beside hd, then of a checkout, or the one that is named"):
+        files := MemoryFs::new()
+        $.with(FsRead=files, FsWrite=files):
+            for path in ["/hd/lib", "/w/target/release", "/my"]:
+                create_dir_all!(Path(path)).unwrap()
+            write_text!(Path("/w/target/release/hd-runtime-min-offline"), "").unwrap()
+            let found = on("linux").find!(OFFLINE).map(fn(path): "$path")
+            assert_equal(found, .Ok("/w/target/release/hd-runtime-min-offline"))
+            # A release has no smaller one that `hd_host` made.
+            write_text!(Path("/hd/lib/hd-runtime-min"), "").unwrap()
+            assert(on("linux").find!(RUNTIME).is_err())
+            write_text!(Path("/hd/lib/hd-runtime-offline"), "").unwrap()
+            write_text!(Path("/hd/lib/hd-runtime.exe"), "").unwrap()
+            found = on("linux").find!(OFFLINE).map(fn(path): "$path")
+            assert_equal(found, .Ok("/hd/lib/hd-runtime-offline"))
+            found = on("windows").find!(RUNTIME).map(fn(path): "$path")
+            assert_equal(found, .Ok("/hd/lib/hd-runtime.exe"))
+            # No folder is a runtime.
+            assert(on("linux", named=.Some("/my")).find!(RUNTIME).is_err())
+            write_text!(Path("/my/own"), "").unwrap()
+            found = on("linux", named=.Some("/my/own")).find!(RUNTIME).map(fn(path): "$path")
+            assert_equal(found, .Ok("/my/own"))
+
+    it("the key is of the runtimes' sizes"):
+        files := MemoryFs::new()
+        $.with(FsRead=files, FsWrite=files):
+            create_dir_all!(Path("/hd/lib")).unwrap()
+            write_text!(Path("/hd/lib/$RUNTIME"), "a").unwrap()
+            assert(on("linux").key!().is_err())
+            write_text!(Path("/hd/lib/$OFFLINE"), "b").unwrap()
+            key := on("linux").key!().unwrap()
+            assert_equal(on("linux").key!().unwrap(), key)
+            write_text!(Path("/hd/lib/$OFFLINE"), "bc").unwrap()
+            assert(on("linux").key!().unwrap() != key)
+
+    it("leaves nothing beside the file that it writes, or could not"):
+        files := MemoryFs::new()
+        $.with(FsRead=files, FsWrite=files, Random=SeededRandom::new(1)):
+            create_dir_all!(Path("/out/app")).unwrap()
+            for text in ["old", "new"]:
+                publish!("/out/a", text.to_utf8(), true).unwrap()
+                assert_equal(read_text!(Path("/out/a")).unwrap(), text)
+            write_text!(Path("/out/app/file"), "").unwrap()
+            why := publish!("/out/app", [1], true).err().unwrap_or("")
+            assert(why.starts_with("/out/app: "), why)
+            assert_equal(list_dir!(Path("/out")).unwrap().len(), 2)

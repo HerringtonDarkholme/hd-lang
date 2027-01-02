@@ -22,17 +22,16 @@
 use std::any::Any;
 
 use hd_base::{HashMap, HashSet};
-use hd_engine::Linker;
-use hd_host_abi::schema::{Contract, Imports, Interface, Part, Value};
+use hd_engine::{CCaller, Linker, ValType};
+use hd_host_abi::schema::{Contract, Imports, Interface, Method, Part, Value};
 use hd_run::{Consent, StartError};
 
 use super::boundary::{self, Data, Delivery, Form, Len, Parks, Region};
 use super::reply::{bytes, handle, int_arg, int_val, usize_arg};
 use super::{Host, Stop};
 use crate::native::c::{CTable, Library, Provider};
-use crate::native::c_trampoline::{CType, Sig, Trampoline};
 use crate::native::{Answer, Bindings, Dispatch, Failure, HostError, Unregistered};
-use hd_host_abi::c::{Num, Param, Ret, Table};
+use hd_host_abi::c::{Param, Ret, Table};
 use std::sync::Arc;
 
 /// A module's package host contract and the imports it describes, with
@@ -43,8 +42,7 @@ pub(crate) struct Package {
     /// Per contract interface, its C table and each method's slot by name,
     /// or `None` for an interface that no C provider serves.
     c: Vec<Option<CInterface>>,
-    /// Each C-bound handle trait's interface, by trait name, which a C
-    /// method's handle result names (`Ret::Handle`).
+    /// Each C-bound handle trait's interface, by its module.
     c_handles: HashMap<String, usize>,
 }
 
@@ -82,7 +80,7 @@ impl Package {
             .enumerate()
             .filter_map(|(n, i)| {
                 let i = i.as_ref().filter(|i| i.table.handle)?;
-                Some((i.table.trait_name.clone(), n))
+                Some((i.table.module.clone(), n))
             })
             .collect();
         Self {
@@ -96,6 +94,18 @@ impl Package {
     /// Interface `index`'s C table, when a C provider serves it.
     fn c_interface(&self, index: usize) -> Option<&CInterface> {
         self.c.get(index).and_then(Option::as_ref)
+    }
+
+    /// The interface of the handle that the C-bound method `row` returns, which
+    /// the contract has as `method`; none if no table of the module is of it.
+    fn returned(&self, method: &Method, row: &hd_host_abi::c::Method) -> Option<usize> {
+        let (Value::Handle(module), Ret::Handle(name)) = (&method.result, &row.result) else {
+            return None;
+        };
+        // The row's name is what the library's hash has.
+        let index = *self.c_handles.get(module)?;
+        let c = self.c_interface(index)?;
+        (c.table.trait_name == *name).then_some(index)
     }
 
     /// Whether any root interface is served by a C provider.
@@ -238,7 +248,9 @@ pub(crate) fn preflight(
             ));
         };
         let Some(registration) = registrations[n].take() else {
-            unreachable!("ruled out: contract identities are unique (Contract::validate)")
+            return Err(refused(format!(
+                "the module requires package host trait {name:?} twice"
+            )));
         };
         // The second key, in the same visit: the app's own decision, which
         // no registration and no `--cap` flag replaces
@@ -268,17 +280,19 @@ pub(crate) fn preflight(
 /// Opens and creates the C provider of each C-bound root interface from
 /// `libraries` before anything is linked or the guest starts, in contract
 /// interface order (`cli.host.c.entry`, `cli.host.c.check`,
-/// `cli.host.c.create`). A provider runs only with the app manifest's
-/// consent to its trait (`native-two-keys`). Each method must have a slot
-/// the library filled, and a suspending one its abort slot too, and each
-/// slot's C signature gets its trampoline. Every check comes before any
-/// `create` runs.
+/// `cli.host.c.create`). `libraries` has one for each interface that the run
+/// reaches, and a handle trait's is that of the trait which returns it: the
+/// command chose them (`selfhost/src/command/providers.hd`). A provider runs
+/// only with the app manifest's consent to its trait (`native-two-keys`). Each
+/// called method must have a slot the library filled, and a suspending one its
+/// abort slot too. Every check comes before any `create` runs.
 ///
 /// Cost: one library open, one symbol probe and one `create` per C-bound
-/// root, and one slot probe per called method.
-pub(crate) fn c_preflight<'a>(
-    package: Option<&'a Package>,
-    libraries: &'a [Library],
+/// root, one symbol probe per handle trait, and one slot probe per called
+/// method.
+pub(crate) fn c_preflight(
+    package: Option<&Package>,
+    libraries: &[Library],
     consent: &Consent,
 ) -> Result<CBound, StartError> {
     let Some(package) = package.filter(|p| p.has_c()) else {
@@ -291,164 +305,71 @@ pub(crate) fn c_preflight<'a>(
         providers: (0..interfaces.len()).map(|_| None).collect(),
         handles: (0..interfaces.len()).map(|_| None).collect(),
     };
-    // Each opened library, and the handle traits to check, each with the
-    // library of the trait that returns it, which it shares (decision 1).
     let mut opened: HashMap<&std::path::Path, std::mem::ManuallyDrop<libloading::Library>> =
         HashMap::default();
-    let mut todo: Vec<(usize, &Library)> = Vec::new();
-    // Each queued handle trait's library, and each library's entry names
-    // taken so far: a conflict the check could not see, as between two
-    // modules, refuses the run (`cli.host.c.handle-library`,
-    // `cli.host.c.handle-entry`).
-    let mut queued: HashMap<usize, &Library> = HashMap::default();
-    let mut entries: HashMap<(&std::path::Path, &str), String> = HashMap::default();
-    let check_slots = |index: usize, table: &CTable, library: &Library, name: &str| {
-        let interface = &interfaces[index];
-        let Some(c) = package.c_interface(index) else {
-            return Ok(());
-        };
-        // Each called method's slot, and a suspending one's abort slot
-        // after it (`cli.host.c.slot`, `cli.host.c.abort-slot`): the
-        // contract lists only the methods the module calls.
-        for m in &interface.methods {
-            let slot = c.slots.get(&m.name).map(|&(slot, _)| slot);
-            let empty = |at: Option<usize>| at.and_then(|at| table.slot(at)).is_none();
-            let what = if empty(slot) {
-                "slot"
-            } else if m.suspends && empty(slot.map(|slot| slot + 1)) {
-                "abort slot"
-            } else {
-                continue;
-            };
-            return Err(refused(format!(
-                "the C provider `{}` of package `{}` leaves the {what} of {name:?}'s method `{}` empty",
-                library.name, library.package, m.member
-            )));
-        }
-        // Each called slot's trampoline, and the abort slots' one, now: a
-        // host Cranelift cannot target, or a failed compile, refuses the
-        // run before any `create`. Linking finds them in the cache.
-        let mut suspends = false;
-        for m in &interface.methods {
-            let Some(&(_, row)) = c.slots.get(&m.name) else {
-                continue;
-            };
-            let row = &c.table.methods[row];
-            suspends |= row.suspends;
-            Trampoline::of(&c_sig(row)).map_err(|why| refused(format!("{name:?}: {why}")))?;
-        }
-        if suspends {
-            Trampoline::of(&abort_sig()).map_err(|why| refused(format!("{name:?}: {why}")))?;
-        }
-        Ok(())
-    };
-    let mut load_table = |index: usize,
-                          c: &'a CInterface,
-                          lib: &libloading::Library,
-                          library: &'a Library,
-                          name: &str,
-                          todo: &mut Vec<(usize, &'a Library)>|
-     -> Result<Arc<CTable>, StartError> {
-        claim(&mut entries, library, &c.table.trait_name, name)?;
-        let table = crate::native::c::table(lib, library, name, &c.table).map_err(refused)?;
-        check_slots(index, &table, library, name)?;
-        for m in &c.table.methods {
-            if let Ret::Handle(handle) = &m.result
-                && let Some(&h) = package.c_handles.get(handle)
-            {
-                queue(&mut queued, todo, h, library, &interfaces[h])?;
-            }
-        }
-        Ok(table)
-    };
-    // Roots first, in contract order, then their handle traits; every
-    // check and refusal comes before any `create` runs.
-    let mut checked = Vec::new();
+    let mut roots = Vec::new();
     for (index, interface) in interfaces.iter().enumerate() {
-        let Some(c) = package.c_interface(index).filter(|_| !interface.handle) else {
+        let Some(c) = package.c_interface(index) else {
             continue;
         };
         let name = interface.identity.to_string();
-        consent
-            .package(interface)
-            .map_err(|why| refused(why.message(interface)))?;
-        let library = *by_module.get(interface.module.as_str()).ok_or_else(|| {
-            refused(format!(
-                "no C provider library was selected for package host trait {name:?}"
-            ))
-        })?;
+        if !interface.handle {
+            consent
+                .package(interface)
+                .map_err(|why| refused(why.message(interface)))?;
+        }
+        let library = match by_module.get(interface.module.as_str()) {
+            Some(library) => *library,
+            // No trait that the run reaches returns it.
+            None if interface.handle => continue,
+            None => {
+                return Err(refused(format!(
+                    "no C provider library was selected for package host trait {name:?}"
+                )));
+            }
+        };
         let path = library.path.as_path();
         if !opened.contains_key(path) {
             let lib = crate::native::c::load(library, &name).map_err(refused)?;
             opened.insert(path, lib);
         }
-        let table = load_table(index, c, &opened[path], library, &name, &mut todo)?;
-        checked.push((index, table, library, name));
-    }
-    // Then each handle trait a checked trait returns, once, over a
-    // worklist: one visit per handle trait and per method that returns one.
-    // A handle trait no C-bound trait returns gets no table.
-    while let Some((index, library)) = todo.pop() {
-        let Some(c) = package.c_interface(index) else {
-            continue;
-        };
-        let name = interfaces[index].identity.to_string();
-        let Some(lib) = opened.get(library.path.as_path()) else {
-            unreachable!("ruled out: a handle trait's library opened with its root")
-        };
-        bound.handles[index] = Some(load_table(index, c, lib, library, &name, &mut todo)?);
+        let table =
+            crate::native::c::table(&opened[path], library, &name, &c.table).map_err(refused)?;
+        for m in &interface.methods {
+            // The contract lists only the methods the module calls
+            // (`cli.host.c.slot`, `cli.host.c.abort-slot`).
+            let slot = c.slots.get(&m.name).copied();
+            let empty = |more: usize| slot.and_then(|(at, _)| table.slot(at + more)).is_none();
+            if empty(0) || (m.suspends && empty(1)) {
+                let what = if empty(0) { "slot" } else { "abort slot" };
+                return Err(refused(format!(
+                    "the C provider `{}` of package `{}` leaves the {what} of {name:?}'s method `{}` empty",
+                    library.name, library.package, m.member
+                )));
+            }
+            let returned = slot.and_then(|(_, row)| package.returned(m, &c.table.methods[row]));
+            if let Some(handle) = returned.map(|at| &interfaces[at])
+                && !by_module.contains_key(handle.module.as_str())
+            {
+                return Err(refused(format!(
+                    "no C provider library was selected for package host trait {:?}",
+                    handle.identity.to_string()
+                )));
+            }
+        }
+        if interface.handle {
+            bound.handles[index] = Some(table);
+        } else {
+            roots.push((index, table, library, name));
+        }
     }
     // Every table checked: each root's provider is created
     // (`cli.host.c.create`).
-    for (index, table, library, name) in checked {
+    for (index, table, library, name) in roots {
         bound.providers[index] =
             Some(crate::native::c::create(table, library, &name).map_err(refused)?);
     }
     Ok(bound)
-}
-
-/// Takes `library`'s entry name `trait_name` for the trait `label`, or
-/// refuses the run when another C-bound trait took it
-/// (`cli.host.c.handle-entry`).
-fn claim<'a>(
-    entries: &mut HashMap<(&'a std::path::Path, &'a str), String>,
-    library: &'a Library,
-    trait_name: &'a str,
-    label: &str,
-) -> Result<(), StartError> {
-    if let Some(other) = entries.insert((library.path.as_path(), trait_name), label.to_owned()) {
-        return Err(refused(format!(
-            "{label:?} and {other:?} would both take the entry symbol `{}_{trait_name}` of the C provider `{}` of package `{}`",
-            library.name, library.name, library.package
-        )));
-    }
-    Ok(())
-}
-
-/// Queues the handle interface `h` with the library of the trait that
-/// returns it, once, or refuses the run when traits of two libraries
-/// return it (`cli.host.c.handle-library`).
-fn queue<'a>(
-    queued: &mut HashMap<usize, &'a Library>,
-    todo: &mut Vec<(usize, &'a Library)>,
-    h: usize,
-    library: &'a Library,
-    handle: &Interface,
-) -> Result<(), StartError> {
-    match queued.get(&h) {
-        Some(other) if other.path != library.path => Err(refused(format!(
-            "the handle trait {:?} is returned by C providers of two libraries, `{}` and `{}`",
-            handle.identity.to_string(),
-            other.name,
-            library.name
-        ))),
-        Some(_) => Ok(()),
-        None => {
-            queued.insert(h, library);
-            todo.push((h, library));
-            Ok(())
-        }
-    }
 }
 
 /// The C providers of an instance's C-bound root interfaces and the checked
@@ -457,60 +378,6 @@ fn queue<'a>(
 pub(crate) struct CBound {
     pub(crate) providers: Vec<Option<Provider>>,
     pub(crate) handles: Vec<Option<Arc<CTable>>>,
-}
-
-/// The C type of the number `n`.
-fn c_num(n: Num) -> CType {
-    match n {
-        Num::I8 => CType::I8,
-        Num::I16 => CType::I16,
-        Num::I32 => CType::I32,
-        Num::I64 => CType::I64,
-        Num::U8 => CType::U8,
-        Num::U16 => CType::U16,
-        Num::U32 => CType::U32,
-        Num::U64 => CType::U64,
-        Num::Usize => CType::Ptr,
-        Num::F32 => CType::F32,
-        Num::F64 => CType::F64,
-    }
-}
-
-/// A slot's C signature, `self` first, then a suspending slot's token, as
-/// its row of the C value table passes them
-/// (`module.host.package.c-references`). A suspending slot returns nothing.
-fn c_sig(row: &hd_host_abi::c::Method) -> Sig {
-    let mut params = vec![CType::Ptr];
-    if row.suspends {
-        params.push(CType::Ptr);
-    }
-    for (_, p) in &row.params {
-        match *p {
-            Param::Bool => params.push(CType::Bool),
-            Param::Num(n) => params.push(c_num(n)),
-            Param::Ref { .. } => params.push(CType::Ptr),
-            Param::List { .. } | Param::Str => params.extend([CType::Ptr, CType::Ptr]),
-        }
-    }
-    let result = match &row.result {
-        _ if row.suspends => None,
-        Ret::Void => None,
-        Ret::Bool => Some(CType::Bool),
-        Ret::Num(n) => Some(c_num(*n)),
-        Ret::Handle(_) => Some(CType::Ptr),
-        // ruled out: module.host.package.c-types gives a method that
-        // returns at once no bytes or `Result` row.
-        Ret::Bytes | Ret::Result(_) => None,
-    };
-    Sig { params, result }
-}
-
-/// The signature of every abort slot, `(self, token, completed)`.
-fn abort_sig() -> Sig {
-    Sig {
-        params: vec![CType::Ptr, CType::Ptr, CType::Bool],
-        result: None,
-    }
 }
 
 /// The guest heap's base address and size, which a C call's pointer
@@ -550,10 +417,10 @@ pub(crate) fn place_c_ptr(
     linear_heap: Option<(usize, usize)>,
     at: u64,
     bytes: u64,
-    align: u8,
+    align: u64,
     fail: impl FnOnce(&str) -> Stop,
 ) -> Result<u64, Stop> {
-    if !at.is_multiple_of(u64::from(align)) {
+    if !at.is_multiple_of(align) {
         return Err(Stop::Contract(
             crate::native::wire::fail("misaligned C pointer argument").0,
         ));
@@ -578,7 +445,9 @@ pub(crate) fn place_c_ptr(
 /// `at.checked_add(bytes)`, returning `at` directly with no `c_heap` lookup.
 #[cfg(feature = "testing")]
 pub fn place_c_ptr_native(at: u64, bytes: u64, align: u8) -> Result<u64, Stop> {
-    place_c_ptr(None, at, bytes, align, |why| Stop::Contract(why.into()))
+    place_c_ptr(None, at, bytes, align.into(), |why| {
+        Stop::Contract(why.into())
+    })
 }
 
 /// Borrows lent reference regions directly from 64-bit native pointers
@@ -678,9 +547,10 @@ pub(crate) fn borrow<'a>(
 }
 
 /// Defines the import of the C-bound method `row`, method `index` and
-/// slot `slot` of interface `interface`: each Wasm parameter becomes its C
-/// argument, a pointer offset by the guest heap's base after a bounds
-/// check, and the slot's result becomes the import's
+/// slot `slot` of interface `interface`. The compiler has made the code
+/// that calls such a slot ([`CCaller`]), which takes the import's own
+/// parameters after the slot's `self`; here each pointer among them is
+/// checked and moved by the guest heap's base
 /// (`module.host.package.c-types`). A suspending method's import is its
 /// `.start`: the slot takes a new token second and returns at once, and
 /// the call waits in the instance's reactor for the token's completion
@@ -690,28 +560,22 @@ fn define_c(
     linker: &mut Linker<Host>,
     defined: &mut HashSet<(String, String)>,
     (m, n): (&str, &str),
-    (ty, memory64): (hd_engine::FuncType, bool),
+    (ty, memory64, call): (hd_engine::FuncType, bool, CCaller),
     (interface, index, on_handle, slot, label): (usize, usize, bool, usize, String),
     (row, returned): (&hd_host_abi::c::Method, Option<usize>),
 ) -> Result<(), StartError> {
-    let sig = c_sig(row);
-    // A suspending slot's completion, and its abort slot's trampoline.
-    let suspends = if row.suspends {
-        let Some(expect) = crate::native::c_token::Expect::of(&row.result) else {
+    // A suspending slot's completion.
+    let suspends = row.suspends.then(|| {
+        crate::native::c_token::Expect::of(&row.result).unwrap_or_else(|| {
             unreachable!(
                 "ruled out: module.host.package.c-suspend (selfhost check/c_types.hd c_result)"
             )
-        };
-        Some((expect, Trampoline::of(&abort_sig()).map_err(refused)?))
-    } else {
-        None
-    };
-    // One trampoline per distinct signature, compiled at most once per
-    // process (`native::c_trampoline`).
-    let trampoline = Trampoline::of(&sig).map_err(refused)?;
+        })
+    });
     // A handle method's import takes the handle's number first; a
     // `.start` gives its status and the pending call's number.
-    let wasm_params = sig.params.len() - 1 - usize::from(row.suspends) + usize::from(on_handle);
+    let params_of = row.params.iter().map(|(_, p)| *p).collect::<Vec<_>>();
+    let wasm_params = plan_len(&params_of) + usize::from(on_handle);
     let gives = if row.suspends {
         2
     } else {
@@ -727,8 +591,7 @@ fn define_c(
             "the import `{m}` `{n}` of C provider method {label} has an unexpected signature"
         )));
     }
-    let params_of = row.params.iter().map(|(_, p)| *p).collect::<Vec<_>>();
-    let result = row.result.clone();
+    let result = ty.results().next();
     // The registry's interface number of this handle trait.
     let interface_index = u32::try_from(interface).unwrap_or(u32::MAX);
     let form = if row.suspends {
@@ -737,6 +600,7 @@ fn define_c(
         Form::Call
     };
     let regions = c_regions(&params_of, on_handle, memory64);
+    let pointers = regions.clone();
     boundary::define(
         linker,
         defined,
@@ -751,22 +615,12 @@ fn define_c(
             } else {
                 Some(heap(caller)?)
             };
-            // An integer or address argument's bits: a Wasm64 or native-pointer
-            // address / `usize` is an `i64` (`types.usize.targets`).
-            let word = |k: usize| match params.get(k) {
-                Some(hd_engine::Val::I32(v)) => u64::from(v.cast_unsigned()),
-                Some(hd_engine::Val::I64(v)) => v.cast_unsigned(),
-                // ruled out: the import's signature was checked above, and
-                // floats are read by their own arms.
-                _ => 0,
-            };
             let host = caller.data_mut();
             // The slot and its `self`: the root's provider, or the handle
             // object of a live number this instance issued for this trait
             // (`native-handle-check`).
             let (table, this) = if on_handle {
-                // The registry issues positive `i32` numbers only.
-                let number = u32::try_from(word(0)).unwrap_or(0);
+                let number = handle_number(params)?;
                 let handle = host
                     .handles
                     .host::<crate::native::c::Handle>(number, interface_index)
@@ -781,71 +635,44 @@ fn define_c(
                 };
                 (provider.table(), provider.this())
             };
-            // A suspending method's abort slot follows its own.
-            let f = table.slot(slot);
-            let abort = suspends.as_ref().and_then(|_| table.slot(slot + 1));
-            let Some(f) = f else {
+            let Some(f) = table.slot(slot) else {
                 unreachable!("ruled out: c_preflight refused an empty slot of a called method")
             };
-            let mut args = Vec::with_capacity(plan_len(&params_of) + 2);
-            args.push(this as u64);
-            let word = |k: usize| word(k + usize::from(on_handle));
-            let place = |at: u64, bytes: u64, align: u8| -> Result<u64, Stop> {
-                place_c_ptr(linear_heap, at, bytes, align, fail)
-            };
-            let mut k = 0;
-            for p in &params_of {
-                match *p {
-                    Param::Bool => args.push(u64::from(word(k) != 0)),
-                    Param::Num(Num::F32) => {
-                        // `Val::f32` gives the value; the trampoline reads
-                        // its bits from the low half of the word.
-                        let x = params.get(k).and_then(hd_engine::Val::f32).unwrap_or(0.0);
-                        args.push(u64::from(x.to_bits()));
-                    }
-                    Param::Num(Num::F64) => {
-                        let x = params.get(k).and_then(hd_engine::Val::f64).unwrap_or(0.0);
-                        args.push(x.to_bits());
-                    }
-                    Param::Num(num) => args.push(extend(num, word(k))),
-                    Param::Ref { num, .. } => {
-                        let bytes = num.bytes(memory64);
-                        args.push(place(word(k), u64::from(bytes), bytes)?);
-                    }
-                    Param::List { num, .. } => {
-                        let len = word(k + 1);
-                        let bytes = len
-                            .checked_mul(u64::from(num.bytes(memory64)))
-                            .ok_or_else(|| fail("a list argument leaves the guest heap"))?;
-                        args.push(place(word(k), bytes, num.bytes(memory64))?);
-                        args.push(len);
-                        k += 1;
-                    }
-                    Param::Str => {
-                        let len = word(k + 1);
-                        args.push(place(word(k), len, 1)?);
-                        args.push(len);
-                        k += 1;
-                    }
-                }
-                k += 1;
+            // `self`, then the import's parameters: in the place of a
+            // handle method's first, which is the handle's number.
+            let mut args = Vec::with_capacity(params.len() + 2);
+            if !on_handle {
+                args.push(0);
             }
-            if let Some((expect, abort_trampoline)) = &suspends {
-                let Some(abort) = abort else {
+            args.extend(params.iter().map(word));
+            let place = |param: usize| param + usize::from(!on_handle);
+            for region in &pointers {
+                let (bytes, align) = match region.len {
+                    Len::Fixed(size) => (Some(size as u64), size),
+                    Len::Count { count, width } => {
+                        (args[place(count)].checked_mul(width as u64), width)
+                    }
+                };
+                let bytes = bytes.ok_or_else(|| fail("a list argument leaves the guest heap"))?;
+                let at = &mut args[place(region.at)];
+                *at = place_c_ptr(linear_heap, *at, bytes, align as u64, fail)?;
+            }
+            args[0] = this as u64;
+            if let Some(expect) = suspends {
+                // A suspending method's abort slot follows its own.
+                let Some(abort) = table.slot(slot + 1) else {
                     unreachable!("ruled out: c_preflight refused an empty abort slot")
                 };
                 let slots = crate::native::c_token::Slots {
                     this,
                     call: f,
                     abort,
-                    abort_trampoline: Arc::clone(abort_trampoline),
                 };
                 // SAFETY: as the call below; a suspending slot takes only
                 // numbers (`module.host.package.c-suspend`), and its `self`
                 // lives until the call ends, since the reactor that holds
                 // the call drops before the providers and handles.
-                let call =
-                    unsafe { crate::native::c_token::start(slots, &trampoline, args, *expect) };
+                let call = unsafe { crate::native::c_token::start(slots, call, args, expect) };
                 let h = caller
                     .data_mut()
                     .reactor
@@ -858,10 +685,12 @@ fn define_c(
                 return Ok(Delivery::default());
             }
             // SAFETY: the table's contract hash matched the module's C
-            // table (`c_preflight`), so the slot takes these parameters and
-            // returns this result; each pointer lies inside the guest heap,
-            // which only this instance's thread grows (`cli.host.c.thread`).
-            let raw = unsafe { trampoline.call(f, &args) };
+            // table (`c_preflight`), of which the compiler made `call` for
+            // this import, so the slot takes these parameters and returns
+            // this result; each pointer lies inside the guest heap, which
+            // only this instance's thread grows (`cli.host.c.thread`). The
+            // module, whose code `call` is, is the running instance's.
+            let raw = unsafe { call(f, args.as_ptr()) };
             if let Some(handle) = returned {
                 // A returned handle object joins the registry under its
                 // trait; its last release runs its table's `destroy`.
@@ -888,14 +717,26 @@ fn define_c(
                 }
                 return Ok(Delivery::default());
             }
-            if let Some(slot) = out.first_mut() {
-                *slot = c_result(&result, raw, memory64);
+            if let (Some(slot), Some(ty)) = (out.first_mut(), &result) {
+                *slot = c_result(*ty, raw);
             }
             Ok(Delivery::default())
         },
     )
     .map_err(|error| StartError::Engine(error.to_string()))?;
     Ok(())
+}
+
+/// A parameter's bits, as an argument of C's in the low ones of its word.
+fn word(param: &hd_engine::Val) -> u64 {
+    match param {
+        hd_engine::Val::I32(v) => u64::from(v.cast_unsigned()),
+        hd_engine::Val::I64(v) => v.cast_unsigned(),
+        hd_engine::Val::F32(bits) => u64::from(*bits),
+        hd_engine::Val::F64(bits) => *bits,
+        // ruled out: a C method's import takes numbers only.
+        hd_engine::Val::V128(_) => 0,
+    }
 }
 
 /// Whether `module` uses 64-bit addresses and `usize` (either a native-pointer
@@ -957,49 +798,16 @@ fn plan_len(params: &[Param]) -> usize {
         .sum()
 }
 
-/// An integer argument, from its Wasm value's bits, extended to 64 bits by
-/// its type's signedness. Each cast keeps the bits of the narrow type, as
-/// meant.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn extend(num: Num, value: u64) -> u64 {
-    match num {
-        Num::I8 => i64::from(value as i8).cast_unsigned(),
-        Num::I16 => i64::from(value as i16).cast_unsigned(),
-        Num::I32 => i64::from(value as i32).cast_unsigned(),
-        Num::U8 => u64::from(value as u8),
-        Num::U16 => u64::from(value as u16),
-        // Unsigned and zero-extended already, or 64 bits wide.
-        _ => value,
-    }
-}
-
-/// A C slot's result register `raw` as its Wasm value: `bool` from its low
-/// byte, a narrow integer truncated and extended by its signedness, a
-/// 64-bit one, as a `usize` of a 64-bit heap is, whole, a
-/// float from its register's bits. Each cast keeps the
-/// bits of the result's type, as meant.
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::cast_possible_wrap
-)]
-fn c_result(result: &Ret, raw: u64, memory64: bool) -> hd_engine::Val {
-    let low = raw as u32;
-    match result {
-        Ret::Bool => hd_engine::Val::I32(i32::from(raw as u8 != 0)),
-        Ret::Num(Num::F32) => hd_engine::Val::F32(low),
-        Ret::Num(Num::F64) => hd_engine::Val::F64(raw),
-        Ret::Num(Num::I64 | Num::U64) => hd_engine::Val::I64(raw.cast_signed()),
-        Ret::Num(Num::Usize) if memory64 => hd_engine::Val::I64(raw.cast_signed()),
-        Ret::Num(Num::I8) => hd_engine::Val::I32(i32::from(raw as i8)),
-        Ret::Num(Num::I16) => hd_engine::Val::I32(i32::from(raw as i16)),
-        Ret::Num(Num::U8) => hd_engine::Val::I32(i32::from(raw as u8)),
-        Ret::Num(Num::U16) => hd_engine::Val::I32(i32::from(raw as u16)),
-        Ret::Num(_) => hd_engine::Val::I32(low.cast_signed()),
-        // ruled out: module.host.package.c-types gives a method that
-        // returns at once no bytes or `Result`, and `define_c` gives a
-        // `void` method no result.
-        Ret::Void | Ret::Bytes | Ret::Result(_) | Ret::Handle(_) => hd_engine::Val::I32(0),
+/// What a C provider's method gives, from the bits that its caller does
+/// (`hd_engine::CCaller`).
+fn c_result(ty: ValType, bits: u64) -> hd_engine::Val {
+    let [a, b, c, d, ..] = bits.to_le_bytes();
+    let low = u32::from_le_bytes([a, b, c, d]);
+    match ty {
+        ValType::I64 => hd_engine::Val::I64(bits.cast_signed()),
+        ValType::F64 => hd_engine::Val::F64(bits),
+        ValType::F32 => hd_engine::Val::F32(low),
+        _ => hd_engine::Val::I32(low.cast_signed()),
     }
 }
 
@@ -1087,15 +895,18 @@ pub(crate) fn define(
                 unreachable!("ruled out: a C table lists every method of its trait")
             };
             let row = &c.table.methods[row];
-            let returned = match &row.result {
-                Ret::Handle(name) => package.c_handles.get(name).copied(),
-                _ => None,
-            };
+            // The compiler makes one for each import that `hd.c` has, by its name.
+            let call = import.c_caller().ok_or_else(|| {
+                refused(format!(
+                    "the import `{m}` `{n}` of C provider method {label} is no call of one"
+                ))
+            })?;
+            let returned = package.returned(method, row);
             define_c(
                 &mut *linker,
                 defined,
                 (m, n),
-                (ty, memory64),
+                (ty, memory64, call),
                 (interface, index, declared.handle, slot, label),
                 (row, returned),
             )?;

@@ -74,17 +74,17 @@ impl[T] OnceLock[T]:
     pub fn get(&self) -> (&T)?:
         (*self.value).as_ref()
 
+    pub fn get_or_init(&self, init: fn() -> T) -> &T:
+        if (*self.value).is_none():
+            _ := self.set(init())
+        (*self.value).as_ref().unwrap()
+
     pub fn set(&self, value: T) -> Result[void, T]:
         if (*self.value).is_some():
             return .Err(value)
         let mut cell = self.value
         *cell = .Some(value)
         .Ok(())
-
-    pub fn get_or_init(&self, init: fn() -> T) -> &T:
-        if (*self.value).is_none():
-            _ := self.set(init())
-        (*self.value).as_ref().unwrap()
 
 pub struct Scope['s]:
     pass
@@ -100,12 +100,17 @@ pub fn scope['s, R](mut code: impl FnMut(&mut Scope['s]) -> R) -> R:
 pub fn background![T](_code: fn() -> T) -> T:
     panic("a compiler with one thread starts no other")
 
-pub struct Mapped:
-    bytes: List[u8]
-
-impl Mapped:
-    pub fn bytes(&self) -> &List[u8]:
-        &self.bytes
-
-pub fn mapped(_file: &dyn File, _len: usize) -> Mapped?:
+## The first thread puts the time into a trace.
+pub fn micros_now() -> u64?:
     .None
+
+## The one thread reads files by its capability.
+pub struct Opened:
+    pass
+
+impl Opened:
+    pub fn of(_file: &dyn File) -> Opened?:
+        .None
+
+    pub fn read(&self, _start: u64, _size: usize) -> List[u8]?:
+        .None

@@ -1,0 +1,139 @@
+## The host traits that a fixture of the conformance suite declares itself, under hd's own
+## engine, which asks here at each call of one (`crates/hd_host/src/given.rs`): the
+## runtime profiles of `spec/conformance/README.md`, as `host/profiles.ts` has them on
+## Node.
+##
+## Cost: a message each way over a pipe for a call.
+use std.convert.TryFrom
+use std.num.Integer
+
+# What a call gets, by its first byte, as `suite_engine.rs` reads it.
+let DONE: u8 = 0
+let BYTES: u8 = 1
+let ARGUMENT: u8 = 2
+let NEXT_POLL: u8 = 3
+let NEVER: u8 = 4
+let WRONG: u8 = 255
+
+## The imports that the runtime profile `profile` gives a program, by module and name.
+pub fn given(profile: string) -> Result[List[(string, string)], string]:
+    ticks := [("hd:Tick", "tick.start"), ("hd:Tick", "tick.finish")]
+    .Ok(
+        match profile:
+            "misbehaving-host" => [("hd:Gauge", "level")]
+            "raw-character-host" => [("hd:CharSource", "character")]
+            "special-float-host" => [("hd:Sensor", "reading")]
+            "serde-vault" => [("hd:Vault", "keep")]
+            "tick" => ticks
+            "pending-tick" => ticks
+            "pending-gate" => [("hd:Gate", "wait.start"), ("hd:Gate", "wait.finish")]
+            "disposed-file" =>
+                [
+                    ("hd:Files", "open.start"),
+                    ("hd:Files", "open.finish"),
+                    ("hd:FileHandle", "read.start"),
+                    ("hd:FileHandle", "read.finish"),
+                    ("hd:FileHandle", "close"),
+                ]
+            _ => return .Err("no runtime profile named $profile")
+    )
+
+## The providers of one run.
+pub struct Fixtures:
+    # The runtime profile, one that [`given`] knows.
+    profile: string
+    # How often `Sensor.reading` was called.
+    readings: usize = 0
+    # Whether each file that was opened still is, by its number less 1: numbers are never
+    # reused.
+    files: List[bool] = []
+
+impl Fixtures:
+    pub fn new(profile: string) -> Fixtures:
+        Fixtures { profile }
+
+    ## Answers a call of `name`, of the `params` that it has, or its `.start` had.
+    pub fn answer(&mut self, name: string, params: &List[i64]) -> List[u8]:
+        match name:
+            # 300 in LEB128, which no `u8` holds
+            # (`module.profile.host-result.contract-panic`).
+            "level" => [BYTES, 0xAC, 0x02]
+            # Each gives its argument as it is encoded: a guest checks what it gets.
+            "character" => [ARGUMENT]
+            "keep" => [ARGUMENT]
+            # A NaN, then infinity, then -0.0 at every later call, as its bits
+            # (`module.profile.host-float.special`).
+            "reading" =>
+                let specials: List[u64] = [0x7FF8_0000_0000_0000, 0x7FF0_0000_0000_0000]
+                bits := specials.get(self.readings).unwrap_or(1 << 63)
+                self.readings += 1
+                let mut out = [BYTES]
+                out.extend(bits.to_le_bytes())
+                out
+            "tick.start" =>
+                [if self.profile == "tick": DONE else: NEXT_POLL]
+            "tick.finish" => [DONE]
+            "wait.finish" => [DONE]
+            "wait.start" => [NEVER]
+            # Each completes at once, and its `.finish` decides.
+            "open.start" => [NEXT_POLL]
+            "read.start" => [NEXT_POLL]
+            "open.finish" =>
+                self.files.push(true)
+                let mut out = [BYTES]
+                let mut rest = self.files.len()
+                while rest >= 128:
+                    out.push(u8(rest & 127) | 128)
+                    rest >>= 7
+                out.push(u8(rest))
+                out
+            # `.Ok("")`, or `.Err(E.Closed)` once it is closed
+            # (`module.resource.closed.after`).
+            "read.finish" => self.on_file(params, [0, 0])
+            "close" =>
+                said := self.on_file(params, [0])
+                for file in place(params):
+                    for open in self.files.get_mut(file):
+                        *open = false
+                said
+            _ => wrong("no `$name` in the runtime profile ${self.profile}")
+
+    fn on_file(&self, params: &List[i64], ok: List[u8]) -> List[u8]:
+        # No list has so many.
+        match self.files.get(place(params).unwrap_or(usize::max_value())):
+            .Some(true) => [BYTES, ok...]
+            # `Err` is variant 1, and `Closed` is variant 1 of the fixture's enum.
+            .Some(false) => [BYTES, 1, 1]
+            .None => wrong("no disposed-file handle numbered ${params.first().unwrap_or(0)}")
+
+# Where the file that a handle's method names is in [`Fixtures.files`].
+fn place(params: &List[i64]) -> usize?:
+    params.first().and_then(fn(number): usize::try_from(number - 1).ok())
+
+fn wrong(why: string) -> List[u8]:
+    let mut out = [WRONG]
+    out.extend(why.to_utf8())
+    out
+
+tests:
+    use std.testing.assert_equal
+
+    it("closes a file once"):
+        let mut given = Fixtures::new("disposed-file")
+        for (name, params, said) in [
+            ("open.finish", [], [BYTES, 1]),
+            ("open.finish", [], [BYTES, 2]),
+            ("read.finish", [1], [BYTES, 0, 0]),
+            ("close", [1], [BYTES, 0]),
+            ("close", [1], [BYTES, 1, 1]),
+            ("read.finish", [1], [BYTES, 1, 1]),
+            ("read.finish", [2], [BYTES, 0, 0]),
+        ]:
+            assert_equal(given.answer(name, &params), said)
+        assert_equal(given.answer("close", &[3])[0], WRONG)
+        assert_equal(given.answer("close", &[0])[0], WRONG)
+
+    it("reads the special floats in turn"):
+        let mut given = Fixtures::new("special-float-host")
+        ends := [for _ in 0..4 => given.answer("reading", &[]).pop().unwrap()]
+        assert_equal(ends, [0x7F, 0x7F, 0x80, 0x80])

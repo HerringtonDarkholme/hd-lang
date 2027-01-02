@@ -5,6 +5,7 @@ pub use self.{
     function_names,
     line_table,
     lines,
+    profile,
     record,
     render,
     rows,

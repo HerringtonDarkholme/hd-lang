@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 #[cfg(windows)]
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -37,8 +37,15 @@ use tokio::task::AbortHandle;
 /// `lib/std/time.hd` reads too: a program may compare the two.
 #[cfg(unix)]
 #[must_use]
+#[allow(unsafe_code)]
 pub fn now_ns() -> i128 {
-    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the pointer is valid, and every system has this clock. This is the C library's
+    // call, so that no second reader of the kernel's vDSO is in a static executable.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) };
     i128::from(now.tv_sec) * 1_000_000_000 + i128::from(now.tv_nsec)
 }
 
@@ -128,12 +135,9 @@ pub enum Work {
     /// `ConsoleInput.read_line` or `read_all`: the line, or all the rest
     /// of the input, once it is delivered.
     Read(Option<Line>),
-    /// `disposed-file` `open!`: allocates its handle at `.finish`.
-    FixtureOpen,
-    /// `disposed-file` `read!` of the file handle: decided at `.finish`.
-    FixtureRead { file: i32 },
-    /// `pending-gate` `wait!`: never completes, dropped at cancel.
-    Gate,
+    /// A call that the host's embedder answers, with its parameters
+    /// (`given.rs`).
+    Given(Vec<i64>),
     /// A process signal subscription; dropping the operation releases it.
     Signal {
         _subscription: hd_run::signals::Subscription,
@@ -177,8 +181,8 @@ pub type Owner = (&'static str, i64);
 
 /// What does an offloaded operation.
 enum Task {
-    /// Whoever has the [`Answer`], which learns from this that one is wanted.
-    Answer { _wanted: Arc<()> },
+    /// Whoever has the [`Answer`].
+    Answer,
     #[cfg(windows)]
     Io {
         abort: AbortHandle,
@@ -197,7 +201,7 @@ enum Task {
 impl Task {
     fn abort(&self) {
         match self {
-            Task::Answer { .. } => {}
+            Task::Answer => {}
             #[cfg(windows)]
             Task::Io { abort, .. } => abort.abort(),
             #[cfg(unix)]
@@ -212,7 +216,7 @@ impl Task {
     fn ended(&self) {
         match self {
             // A call that blocks cannot be ended, and its answer comes too late.
-            Task::Answer { .. } => {}
+            Task::Answer => {}
             #[cfg(windows)]
             Task::Io { ended, .. } => {
                 let _ = ended.recv();
@@ -243,25 +247,10 @@ impl<F: Future> Future for Tracked<F> {
 /// What gives an operation its result, once, from any thread. An operation whose
 /// answer is dropped ends without one.
 pub struct Answer<T> {
-    wanted: Weak<()>,
     to: Option<Box<dyn FnOnce(Option<T>) + Send>>,
 }
 
 impl<T> Answer<T> {
-    /// What gives `to` the answer, which is wanted while `wanted` is there.
-    pub fn new(wanted: &Arc<()>, to: impl FnOnce(Option<T>) + Send + 'static) -> Answer<T> {
-        Answer {
-            wanted: Arc::downgrade(wanted),
-            to: Some(Box::new(to)),
-        }
-    }
-
-    /// Whether the operation still waits for it.
-    #[must_use]
-    pub fn is_wanted(&self) -> bool {
-        self.wanted.strong_count() != 0
-    }
-
     pub fn give(mut self, answer: T) {
         if let Some(to) = self.to.take() {
             to(Some(answer));
@@ -633,21 +622,10 @@ impl Reactor {
         }
     }
 
-    /// A `disposed-file` `open!` or `read!`: each completes at once, and
-    /// its `.finish` decides the result from the provider state.
-    pub fn fixture_open(&mut self) -> i32 {
-        self.start(Some(now_ns()), Work::FixtureOpen)
-    }
-
-    /// A `disposed-file` `read!` of the file handle.
-    pub fn fixture_read(&mut self, file: i32) -> i32 {
-        self.start(Some(now_ns()), Work::FixtureRead { file })
-    }
-
-    /// A `pending-gate` `wait!`: pending until its cancel drops it, so it
-    /// has no deadline and no delivery.
-    pub fn gate(&mut self) -> i32 {
-        self.start(None, Work::Gate)
+    /// A call of an import that is given (`given.rs`), which completes at the next
+    /// poll if it `ends`, and else when its abort drops it.
+    pub fn given(&mut self, params: Vec<i64>, ends: bool) -> i32 {
+        self.start(ends.then(now_ns), Work::Given(params))
     }
 
     /// A one-shot process notification uses the same inbox and wake path as
@@ -674,9 +652,8 @@ impl Reactor {
         done: impl FnOnce(Option<T>) -> Done + Send + 'static,
     ) -> (i32, Answer<T>) {
         let h = self.start(None, Work::Offloaded(None));
-        let wanted = Arc::new(());
         let inbox = Arc::clone(&self.inbox);
-        let answer = Answer::new(&wanted, move |answer| {
+        let to = Box::new(move |answer| {
             let done = done(answer);
             let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
             queue.done.push((h, done));
@@ -684,9 +661,9 @@ impl Reactor {
         });
         if let Some(op) = self.ops.get_mut(&h) {
             op.owner = owner;
-            op.task = Some(Task::Answer { _wanted: wanted });
+            op.task = Some(Task::Answer);
         }
-        (h, answer)
+        (h, Answer { to: Some(to) })
     }
 
     /// An operation whose `work` blocks, on a thread of its own (`pool.rs`), and ends

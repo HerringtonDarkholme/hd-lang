@@ -22,6 +22,10 @@ After (native on 64-bit OS pointers):
   hd build --target wasm32|wasm64 -> explicit Wasm linear-memory output.
 ```
 
+## Open Questions
+
+1. Does the switch wait for a bound on a REPL's replay after Ctrl-C? [Answer 2](#2-what-bounds-a-replay) gives what it costs: all that the kept inputs computed, and a record that no longer ends at 64 MiB, where a Wasm session writes a checkpoint (`cli.repl.checkpoint.continue`). Recommended: switch with replay, and add the image that bounds it after.
+
 ## Problems It Solves
 
 1. **4 GiB toy heap cap.** `let buf = List::with_capacity(5_000_000_000)` panics today on native because native defaults to `wasm32` (`usize` = 32-bit, `room_bytes()` = `0xFFFE_0000`, threaded `wasm64` capped at 16 GiB). With 64-bit OS pointers, programs use full OS virtual memory (up to 256 TiB on 48-bit VA).
@@ -33,7 +37,7 @@ After (native on 64-bit OS pointers):
 ### 1. Target Model
 - `Target::Native` (default on the `native` engine): 64-bit `usize`, direct OS pointers, no linear memory.
 - `Target::Wasm32` / `Target::Wasm64`: explicit Wasm linear-memory targets (`--target wasm32|wasm64`, `[build] target`).
-- Toolchain cache keys (`crates/hd_driver/src/toolchains.rs`) include the target name (`"native"`, `"wasm32"`, `"wasm64"`), so native and Wasm cache entries never collide.
+- The keys of the cache have the flags of the target (`selfhost/src/driver/request.hd`), so native and Wasm cache entries never collide.
 
 ### 2. Aligned-Segment OS Allocator & Lock-Free Radix Directory (`lib/std/rt/`)
 - Four minimal OS primitives in `std.rt.sys` (Linux, macOS, Windows), which calls the system's C functions. The engine only holds a list of what a program has mapped: `std` says each change to it by one call (`hd_segment`), and the end of the program or the session gives back what is left.
@@ -122,7 +126,7 @@ or a long sleep costs a replay nothing, and a long computation costs all of it.
 
 Three limits that follow, none of them fixed yet:
 
-- **The record has no cap on native.** `SESSION_CAP` (64 MiB) makes a Wasm
+- **The record has no cap on native.** 64 MiB make a Wasm
   session write a checkpoint. A native one writes none, and keeps each result
   that the host gave for as long as it lives.
 - **A replay can't be stopped.** It takes the interrupt away while it runs, so a

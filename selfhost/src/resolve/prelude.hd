@@ -2,6 +2,7 @@
 pub let CORE_MODULE: string = "std.core"
 pub let TESTING_MODULE: string = "std.testing"
 pub let RUNTIME_MODULE: string = "std.rt"
+pub let ENGINE_MODULE: string = "std.testing.engine"
 
 ## The prelude: each module and the names it gives.
 pub let PRELUDE: List[(string, List[string])] = [

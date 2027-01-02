@@ -30,9 +30,6 @@ pub(crate) struct Built {
     /// package directory as their working directory and a closed standard
     /// input (`cli.test.env.cwd`, `cli.test.env.stdin`).
     pub(crate) here: bool,
-    /// Its frame classes (`Positions::classes`), which a property failure's
-    /// origin reads (`std-testing.prop.origin`).
-    pub(crate) classes: Arc<str>,
 }
 
 impl Package {
@@ -54,7 +51,6 @@ pub(crate) fn handed(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             Ok(Built {
                 module,
                 here: flag(r),
-                classes: r.str().into(),
             })
         })
         .collect::<Result<_, String>>()?;

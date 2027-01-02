@@ -45,6 +45,7 @@ use pkg.program.protocol.{
 }
 use pkg.program.red_green.is_std_path
 use pkg.resolve.item.{Item, lazy_items}
+use pkg.resolve.prelude.ENGINE_MODULE
 use pkg.tir.body.KIND_FN
 use pkg.tir.wire.read_unmade
 use pkg.types.intern.{HIDDEN, NONE, Paths}
@@ -426,10 +427,8 @@ pub fn encode_collect_job(
     out.u8(if closed: 1 else: 0)
     out.bytes
 
-# The module that runs the property engine, whose own program starts at `step`.
-let ENGINE_MODULE: string = "std.testing.engine"
-
 ## What the program of `req` starts from: each a definition and its module's index.
+## That of the property engine alone starts at `step` of its module.
 pub fn resolve_cases(paths: &mut Paths, req: &BuildRequest) -> List[(u32, u32)]:
     if req.goal_kind == GOAL_ENGINE:
         at := req.modules.position(fn(m: &ModInfo): m.path == ENGINE_MODULE)

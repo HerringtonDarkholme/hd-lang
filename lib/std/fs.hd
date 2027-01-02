@@ -45,6 +45,7 @@ use std.mem.take
 use std.path_parts_internal.{parse_glob_component, glob_component_matches}
 use std.fs_grant_internal.{OsGrant, os_fault, os_grant, os_held, os_nul, os_path}
 use std.fs_sandbox_internal as sandbox
+use std.pipe_internal.{Pipe, drain, feed, meet, open_special, receive}
 use std.ready_internal.{quoted, system_text}
 use std.rt
 use std.rt.{AsSpan, Kept, Ptr, keep_alive, kept}
@@ -3217,10 +3218,14 @@ impl FsWrite for MemoryFs:
 #
 # A native program makes these calls itself, on Linux and macOS, and checks each
 # against the grant that it runs with (`host_scope`). A durable run's journal, a
-# session's replay and a test case's directory stay the host's, and so do special
-# files, whose calls wait on its threads while other tasks run
-# (r-std-fs.special-file), and Windows. The compiler puts these providers before the
-# host's (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
+# session's replay and a test case's directory stay the host's, and so does Windows. The
+# compiler puts these providers before the host's (`OWN_PROVIDERS` of
+# `selfhost/src/host_abi/table.hd`).
+#
+# The calls of a special file may wait for another process, and other tasks run meanwhile
+# (r-std-fs.special-file): `std.pipe_internal` does that, and each call here first looks at
+# what the path is. macOS says of a FIFO that it has ended when nobody has opened it to
+# write yet, so there the host's threads wait for those.
 
 fn os_reader[W < FsRead & 'static](wire: W) -> *mut dyn FsRead:
     # The provider outlives this call, which the program's entry makes once.
@@ -3300,8 +3305,8 @@ fn os_time(time: &rt.Moment) -> Timestamp?:
     millis := time.seconds.checked_mul(1000)?.checked_add(time.nanos / 1_000_000 + up)?
     .Some(Timestamp::from_unix_milliseconds(millis))
 
-fn os_entry(path: Path, name: string, at: &rt.Status) -> Entry:
-    let kind: EntryKind = match at.kind():
+fn os_kind(kind: u32) -> EntryKind:
+    match kind:
         bits if bits == rt.REGULAR => .File
         bits if bits == rt.DIRECTORY => .Directory
         bits if bits == rt.LINK => .Symlink
@@ -3310,6 +3315,14 @@ fn os_entry(path: Path, name: string, at: &rt.Status) -> Entry:
         bits if bits == rt.BLOCKS => .BlockDevice
         bits if bits == rt.CHARACTERS => .CharDevice
         _ => .Other
+
+# The name of its variant alone.
+fn os_kind_name(kind: u32) -> string:
+    name := debug(os_kind(kind))
+    name.split(".").last().unwrap_or(name)
+
+fn os_entry(path: Path, name: string, at: &rt.Status) -> Entry:
+    kind := os_kind(at.kind())
     Entry {
         path,
         name,
@@ -3337,19 +3350,46 @@ fn os_stat(reads: &OsGrant, path: Path, link: bool) -> Result[Entry?, FsError]:
         .Err(error) =>
             .Err(os_failed(error, path, if link: "lstat" else: "stat"))
 
-# Whether the calls on `path` are the host's because it is a special file, or a link
-# to one. One that cannot be seen is not: its open says why.
-fn os_special(at: &rt.Place) -> bool:
+# The kind of the special file that is at `at`, or that a link there leads to. One that
+# cannot be seen is none: its open says why.
+fn os_special(at: &rt.Place) -> u32?:
     match rt.file_status(at, false):
-        .Ok(at) => at.is_special()
-        .Err(_) => false
+        .Ok(at) if at.is_special() => .Some(at.kind())
+        _ => .None
+
+# Whether the program opens special files itself.
+fn os_waits() -> bool:
+    rt.platform() == rt.LINUX
+
+# The special file at `path`, which a call before has seen.
+fn os_waiting!(at: &rt.Place, path: Path, opening: rt.Opening) -> Result[*mut Pipe, FsError]:
+    kind := os_special(at).unwrap_or(0)
+    open_special!(at, kind, rt.Opening { ...opening, unwaiting: true })
+        .map_err(fn(error): os_failed(error, path, "open"))
+
+# All that the special file at `path` has to its end.
+fn os_read_waiting!(reads: &OsGrant, path: Path) -> Result[List[u8], FsError]:
+    from := os_waiting!(&reads.place(path)?, path, rt.Opening { read: true })?
+    drain!(.Some(from)).map_err(fn(error): os_failed(error, path, "read"))
+
+fn os_write_waiting!(
+    writes: &OsGrant,
+    path: Path,
+    bytes: List[u8],
+    append: bool,
+) -> Result[void, FsError]:
+    opening := rt.Opening { write: !append, append }
+    to := os_waiting!(&writes.place(path)?, path, opening)?
+    got := feed!(to, bytes)
+    to.file.close()
+    os_done(got.unwrap_or(0), path, "write")
 
 # The file open to read and its status, or `.None` for a special one.
 #
 # Cost: two system calls more than the reads, as the open of a FIFO would wait.
 fn os_opened(reads: &OsGrant, path: Path) -> Result[(i32, rt.Status)?, FsError]:
     at := reads.place(path)?
-    if os_special(&at):
+    if os_special(&at).is_some():
         return .Ok(.None)
     got := rt.open_file(&at, &rt.Opening { read: true })
     if got < 0:
@@ -3383,14 +3423,16 @@ impl[W < FsRead] FsRead for OsReader[W]:
     fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
         match os_read(&self.reads, path)?:
             .Some(bytes) => .Ok(bytes)
+            .None if os_waits() => os_read_waiting!(&self.reads, path)
             .None => self.wire.as_mut().read_bytes!(path)
 
     fn read_text!(&self, path: Path) -> Result[string, FsError]:
-        match os_read(&self.reads, path)?:
-            .Some(bytes) =>
-                # The text takes over the bytes, which are only checked.
-                string::from_utf8(bytes).map_err(fn(_error): FsError.InvalidUtf8(path))
-            .None => self.wire.as_mut().read_text!(path)
+        bytes := match os_read(&self.reads, path)?:
+            .Some(bytes) => bytes
+            .None if os_waits() => os_read_waiting!(&self.reads, path)?
+            .None => return self.wire.as_mut().read_text!(path)
+        # The text takes over the bytes, which are only checked.
+        string::from_utf8(bytes).map_err(fn(_error): FsError.InvalidUtf8(path))
 
     # Cost: the directory's own calls and one status for each name; O(n log n) to sort.
     fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
@@ -3436,15 +3478,43 @@ impl[W < FsRead] FsRead for OsReader[W]:
 
     fn open!(&self, path: Path) -> Result[*mut dyn File, FsError]:
         let .Some((opened, status)) = os_opened(&self.reads, path)? else:
-            return self.wire.as_mut().open!(path)
+            if !os_waits():
+                return self.wire.as_mut().open!(path)
+            return os_open_waiting!(&self.reads.place(path)?, path, rt.Opening { read: true })
         # The open file outlives this call.
         .Ok(box(OsFile { file: rt.Held::new(opened), path, kind: status.kind(), readable: true }))
+
+# The special file at `path` as a handle.
+fn os_open_waiting!(
+    at: &rt.Place,
+    path: Path,
+    opening: rt.Opening,
+) -> Result[*mut dyn File, FsError]:
+    # The open file outlives this call.
+    .Ok(box(os_waiting_file!(at, path, opening)?))
+
+fn os_waiting_file!(at: &rt.Place, path: Path, opening: rt.Opening) -> Result[OsFile, FsError]:
+    pipe := os_waiting!(at, path, opening)?
+    meet!(pipe)
+    kind := rt.file_status_of(pipe.file.number)
+        .map_err(fn(error): os_failed(error, path, "fstat"))?
+        .kind()
+    .Ok(
+        OsFile {
+            file: pipe.file,
+            pipe: .Some(pipe),
+            path,
+            kind,
+            readable: opening.read,
+            writable: opening.write || opening.append,
+        },
+    )
 
 # Opens `path` to write all of it, or after its end, or gives `.None` for a special
 # file.
 fn os_writable(writes: &OsGrant, path: Path, append: bool) -> Result[i32?, FsError]:
     at := writes.place(path)?
-    if os_special(&at):
+    if os_special(&at).is_some():
         return .Ok(.None)
     got := rt.open_file(
         &at,
@@ -3617,19 +3687,19 @@ fn os_make_below(path: Path, place: sandbox.Place[rt.Directory]) -> Result[void,
 impl[W < FsWrite] FsWrite for OsWriter[W]:
     fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]:
         at := self.to_open(path, &options)?
-        if os_special(&at):
-            return self.shared.as_mut().open_options!(path, options)
-        got := rt.open_file(
-            &at,
-            &rt.Opening {
-                read: options.read_access,
-                write: options.write_access,
-                append: options.append_access,
-                truncate: options.truncate_file,
-                create: options.create_file,
-                create_new: options.create_new_file,
-            },
-        )
+        opening := rt.Opening {
+            read: options.read_access,
+            write: options.write_access,
+            append: options.append_access,
+            truncate: options.truncate_file,
+            create: options.create_file,
+            create_new: options.create_new_file,
+        }
+        if os_special(&at).is_some():
+            if !os_waits():
+                return self.shared.as_mut().open_options!(path, options)
+            return os_open_waiting!(&at, path, opening)
+        got := rt.open_file(&at, &opening)
         if got < 0:
             return .Err(os_failed(got, path, "open"))
         # Its drop closes the file, if the status fails.
@@ -3652,30 +3722,43 @@ impl[W < FsWrite] FsWrite for OsWriter[W]:
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
         if os_write_bytes(&self.writes, path, &bytes, false)?:
             .Ok(())
+        else if os_waits():
+            os_write_waiting!(&self.writes, path, bytes, false)
         else:
             self.wire.as_mut().write_bytes!(path, bytes)
 
     fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
         if os_write_bytes(&self.writes, path, &bytes, true)?:
             .Ok(())
+        else if os_waits():
+            os_write_waiting!(&self.writes, path, bytes, true)
         else:
             self.wire.as_mut().append_bytes!(path, bytes)
 
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
         if os_write_text(&self.writes, path, text, false)?:
             .Ok(())
+        else if os_waits():
+            os_write_waiting!(&self.writes, path, text.to_utf8(), false)
         else:
             self.wire.as_mut().write_text!(path, text)
 
     fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
         if os_write_text(&self.writes, path, text, true)?:
             .Ok(())
+        else if os_waits():
+            os_write_waiting!(&self.writes, path, text.to_utf8(), true)
         else:
             self.wire.as_mut().append_text!(path, text)
 
     fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]:
         let .Some(opened) = os_writable(&self.writes, path, false)? else:
-            return self.wire.as_mut().create!(path)
+            if !os_waits():
+                return self.wire.as_mut().create!(path)
+            opening := rt.Opening { write: true }
+            made := os_waiting_file!(&self.writes.place(path)?, path, opening)?
+            # The open file outlives this call.
+            return .Ok(.Some(box(made)))
         # The open file outlives this call.
         .Ok(
             .Some(
@@ -3724,8 +3807,14 @@ impl[W < FsWrite] FsWrite for OsWriter[W]:
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
         source := self.reads.place(from, true, "source path")?
         target := self.writes.place(to, true, "destination path")?
-        if os_special(&source) || os_special(&target):
-            return self.wire.as_mut().copy!(from, to)
+        reads_waiting := os_special(&source).is_some()
+        if reads_waiting || os_special(&target).is_some():
+            if !os_waits():
+                return self.wire.as_mut().copy!(from, to)
+            if os_special(&target).is_some():
+                # A copy makes its file as long as the other, which a special one is not.
+                return .Err(os_failed(-rt.EINVAL, to, "copy"))
+            return os_copy_waiting!(from, &source, to, &target)
         os_copy(from, &source, to, &target)
 
     fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]:
@@ -3775,6 +3864,33 @@ fn os_directory(got: i64, at: &rt.Place, level: Path, path: Path) -> Result[void
             .Err(other) => error = other
     .Err(os_error(error, path, "mkdir", os_quoted(level)))
 
+# Copies what the special file `source` has to its end.
+fn os_copy_waiting!(
+    from: Path,
+    source: &rt.Place,
+    to: Path,
+    target: &rt.Place,
+) -> Result[void, FsError]:
+    input := os_waiting!(source, from, rt.Opening { read: true })?
+    status := rt.file_status_of(input.file.number)
+        .map_err(fn(error): os_failed(error, from, "fstat"))?
+    got := rt.open_file(target, &rt.Opening { write: true, truncate: true, create: true })
+    if got < 0:
+        return .Err(os_failed(got, to, "open"))
+    # Its drop closes the file.
+    output := rt.Held::new(i32(got))
+    while true:
+        bytes := match receive!(input, rt.READ_MOST):
+            .Some(.Ok(bytes)) => bytes
+            .Some(.Err(error)) => return .Err(os_failed(error, from, "copy"))
+            .None => break
+        if bytes.is_empty():
+            break
+        written := rt.file_write_all(output.number, bytes.span_base().address, bytes.len())
+        keep_alive(&bytes)
+        os_done(written, to, "copy")?
+    os_done(rt.file_set_mode_of(output.number, status.mode & 0o7777), to, "copy")
+
 fn os_copy(from: Path, source: &rt.Place, to: Path, target: &rt.Place) -> Result[void, FsError]:
     opened := rt.open_file(source, &rt.Opening { read: true })
     if opened < 0:
@@ -3807,10 +3923,12 @@ fn os_copy_into(input: i32, source: &rt.Status, output: i32, to: Path) -> Result
     os_done(got, to, "copy")?
     os_done(rt.file_set_mode_of(output, source.mode & 0o7777), to, "copy")
 
-# A file of the system that is no special one, open until it is disposed. Every call
-# is done when it returns: the kernel has no wait for such a file but the disk's.
+# A file of the system, open until it is disposed. Every call on one that is no special
+# file is done when it returns: the kernel has no wait for such a file but the disk's.
 struct OsFile:
     file: *mut rt.Held
+    # How a special file is read and written.
+    pipe: *mut Pipe? = .None
     path: Path
     kind: u32
     readable: bool = false
@@ -3834,6 +3952,13 @@ impl OsFile:
 impl Read for OsFile:
     fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
         opened := self.to_read()?
+        for pipe in self.pipe:
+            if max == 0:
+                return .Ok([])
+            return match receive!(pipe, max):
+                .Some(.Ok(bytes)) => .Ok(bytes)
+                .Some(.Err(error)) => .Err(os_io_error(error, "read: ${system_text(error)}"))
+                .None => .Err(.Closed)
         let mut out: List[u8] = []
         size := if max < 65536: max else: 65536
         got := rt.file_read_rest(opened, &mut out, size, max)
@@ -3853,7 +3978,12 @@ impl ReadAt for OsFile:
 
 impl Write for OsFile:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
-        got := rt.file_write_all(self.to_write()?, bytes.span_base().address, bytes.len())
+        opened := self.to_write()?
+        for pipe in self.pipe:
+            let .Some(got) = feed!(pipe, bytes) else:
+                return .Err(.Closed)
+            return if got < 0: .Err(os_io_error(got, "write: ${system_text(got)}")) else: .Ok(())
+        got := rt.file_write_all(opened, bytes.span_base().address, bytes.len())
         keep_alive(&bytes)
         if got < 0: .Err(os_io_error(got, "write: ${system_text(got)}")) else: .Ok(())
 
@@ -3872,7 +4002,7 @@ impl Seek for OsFile:
     fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
         opened := self.open()?
         if self.kind != rt.REGULAR:
-            return .Err(.Other("seek requires a regular File, got Directory"))
+            return .Err(.Other("seek requires a regular File, got ${os_kind_name(self.kind)}"))
         got := match from:
             .Start(position) =>
                 if position > 0x7FFF_FFFF_FFFF_FFFF:

@@ -22,6 +22,7 @@ use pkg.command.remove
 use pkg.command.repl
 use pkg.command.resume
 use pkg.command.run
+use pkg.command.symbols
 use pkg.command.test
 use pkg.command.update
 use pkg.deps.machine.Machine
@@ -64,6 +65,7 @@ let APART: List[string] = [
     "--help",
     "new",
     "remove",
+    "--symbols",
     "uninstall",
     "update",
     "--worker",
@@ -109,6 +111,8 @@ fn named!(
             0
         # It starts `hd` once more so when the user's program has ended.
         .Some("--epilogue") => epilogue.run!()
+        # And so for each module that a profiler of the system is to know.
+        .Some("--symbols") => symbols.run!()
         # The launcher of an installed program starts it so.
         .Some("--installed") => install.launched!(rest)
         # The launcher's word for no command line, and no terminal to type at.

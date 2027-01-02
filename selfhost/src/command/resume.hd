@@ -191,7 +191,7 @@ fn providers_of!(
             grants,
         },
     )?
-    identities := [for i in &found.contract.interfaces if libraries.iter()
+    identities := [for i in &found.contract.interfaces if !i.handle && libraries.iter()
         .any(fn(l): l.module == i.module) =>
     i.identity.text()]
     .Ok((identities, libraries))

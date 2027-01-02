@@ -178,7 +178,7 @@ pub(crate) fn call(
     let host = caller.data_mut();
     // A durable run syncs a regular file after each change through its
     // handle (`super::durable`).
-    let durable = host.durable.is_some();
+    let durable = host.is_durable();
     // A number that is not live was disposed: only unchecked code makes
     // one this instance never issued. Disposing it again does nothing.
     let open = host.handles.host::<Open>(number, access.interface());

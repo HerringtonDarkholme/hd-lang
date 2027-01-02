@@ -1,22 +1,17 @@
 //! One REPL session on `native` and on Node: the JS host's session
 //! (`host/core.ts`, `createSession`) runs the same session programs with
-//! the same transcript, and each engine's journal replays on the other
-//! (`hd_run::journal`'s row format).
+//! the same transcript.
 //!
-//! The session runs here first. Each input's session program, its text,
-//! transcript and the journal go to a scratch directory, where
-//! the hd `repl-parity` task checks them through the Node host adapter,
-//! rebuilds a Node session from the native journal and writes the Node
-//! session's own journal. A new native session is then rebuilt from
-//! that one. Each rebuild makes no host call, prints nothing, records a
-//! journal equal to the one it replayed but for the module hashes (a
-//! rebuild runs every input from one linked base), and goes on live: a
-//! later input reads the rebuilt bindings.
+//! The session runs here first. Each input's session program, its text and
+//! transcript go to a scratch directory, where the hd `repl-parity` task checks
+//! them through the Node host adapter. It then rebuilds the Node session over its
+//! own journal: the rebuild makes no host call, prints nothing, leaves its journal
+//! as it was but for the module hashes (it runs every input from one linked base),
+//! and goes on live: a later input reads the rebuilt bindings.
 
 use std::path::{Path, PathBuf};
 
-use super::{Repl, repl, text, with_session};
-use hd_host::internals::SessionExt;
+use super::{repl, text, with_session};
 use hd_run::Outcome;
 use hd_testkit::Scratch;
 
@@ -74,11 +69,6 @@ fn script() -> PathBuf {
 fn a_session_runs_and_replays_the_same_on_node() {
     let dir = Scratch::new(&std::env::temp_dir().to_string_lossy(), "hd-repl-parity");
     let mut numbers = Vec::new();
-    let mut base_wasm = Vec::new();
-    let mut texts = std::collections::BTreeMap::new();
-    // The rebuild's base: every input above in one linked module, and
-    // what it holds for the input after it.
-    let mut base_delta = Vec::new();
     with_session(|session, io| {
         let mut repl = repl(session);
         repl.engine = "dev";
@@ -94,13 +84,7 @@ fn a_session_runs_and_replays_the_same_on_node() {
                 (outcome, text(&io.out), text(&io.err)),
             );
             numbers.push(number);
-            texts.insert(number, input.to_owned());
         }
-        write(
-            &dir,
-            "native.journal",
-            repl.session.journal().expect("recording"),
-        );
         let after = repl.build(AFTER);
         let (number, wasm) = (after.number, after.wasm.clone());
         let outcome = repl.run(after);
@@ -113,12 +97,12 @@ fn a_session_runs_and_replays_the_same_on_node() {
         );
         write(&dir, "after", number.to_string().as_bytes());
         let last = *numbers.last().expect("inputs");
+        // The rebuild's base: every input above in one linked module, and
+        // what it holds for the input after it.
         let base = repl.build_from((1, last), &[]);
         write(&dir, "base.wasm", &base.wasm);
         let next = repl.build_from((number, number), std::slice::from_ref(&base.delta));
         write(&dir, "after-rebuilt.wasm", &next.wasm);
-        base_wasm = base.wasm;
-        base_delta = vec![base.delta];
     });
     let inputs: Vec<String> = numbers.iter().map(u32::to_string).collect();
     write(&dir, "inputs", inputs.join("\n").as_bytes());
@@ -144,46 +128,4 @@ fn a_session_runs_and_replays_the_same_on_node() {
     );
     let said = String::from_utf8_lossy(&node.stdout);
     assert!(said.starts_with("repl parity: 10 inputs"), "{said}");
-    let journal = std::fs::read(dir.join("node.journal")).expect("the Node journal");
-
-    with_session(|session, io| {
-        let mut repl: Repl<'_> = repl(session);
-        let sources: Vec<(u32, &str)> = texts.iter().map(|(n, t)| (*n, t.as_str())).collect();
-        let rebuilt = repl
-            .session
-            .run_from(&journal, &base_wasm, &sources)
-            .expect("the session rebuilds");
-        assert_eq!(rebuilt.kept, numbers, "{:?}", rebuilt.reason);
-        assert_eq!(repl.session.host_calls(), 0, "a host call repeated");
-        assert_eq!(text(&io.out), "");
-        assert_eq!(text(&io.err), "");
-        assert_eq!(
-            but_modules(repl.session.journal().expect("recording")),
-            but_modules(&journal),
-            "the rebuilt journal differs from the Node journal it replayed"
-        );
-        repl.engine = "dev";
-        repl.deltas.clone_from(&base_delta);
-        repl.next = *numbers.last().expect("inputs");
-        for (n, t) in &texts {
-            repl.files.insert(*n, (format!("repl#{}", *n), t.clone()));
-            // The panicking input stays, hidden from later inputs.
-            repl.kept.insert(*n, (t.clone(), !t.contains("[3]")));
-        }
-        assert_eq!(repl.input(AFTER), Outcome::Exit(0), "{}", text(&io.err));
-        assert_eq!(text(&io.out), "3\n");
-    });
-}
-
-/// What `journal` records, with each input's module hash left out.
-fn but_modules(journal: &[u8]) -> Vec<super::Event> {
-    let (_, rows) = super::decode_journal(journal);
-    rows.into_iter()
-        .map(|(_, mut event)| {
-            if let super::Event::Input { module, .. } = &mut event {
-                *module = 0;
-            }
-            event
-        })
-        .collect()
 }

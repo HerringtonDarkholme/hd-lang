@@ -3,13 +3,14 @@
 //! `hd_host_abi` and the specification's result contracts.
 //!
 //! - `kind.rs` resolves each import to what runs it, and `link.rs`
-//!   defines it in a linker, with a REPL journal's record and replay.
+//!   defines it in a linker.
 //! - `boundary.rs` is the one interception point every import, std's or
-//!   a package's, is defined behind: a durable engine sees each call.
+//!   a package's, is defined behind: the record of a durable run or a REPL's
+//!   session sees each call.
 //! - `call.rs` routes each call to its provider's one entry point:
 //!   `console`, `sys` (`Clock`, `Sys`, `Random`, `Args`, `Env`), `fs`,
 //!   `process`, `http`, `net`, `testing::provider`, and the conformance
-//!   fixtures of `profiles`.
+//!   imports of `given`.
 //! - `rt.rs` runs the imports no host trait owns. `hd:rt`: `block()` waits
 //!   for at least one completion and writes the completed handles to the
 //!   exchange buffer; `stderr(len)` writes the buffer's first `len` bytes
@@ -53,12 +54,12 @@ mod state;
 
 pub use kind::supported;
 
-/// The module and name of every import a run with `profile` defines, each
+/// The module and name of every import that a run has of this host, each
 /// behind the interception point (`boundary.rs`).
 #[cfg(feature = "testing")]
 #[must_use]
-pub fn imports(profile: crate::RuntimeProfile) -> Vec<(&'static str, String)> {
-    kind::Kind::imports(profile)
+pub fn imports() -> Vec<(&'static str, String)> {
+    kind::Kind::imports()
 }
 pub use boundary::Wrapped;
 #[cfg(feature = "testing")]
@@ -72,9 +73,9 @@ pub use link::{deadlock, define, unsupported_message};
 pub(crate) use link::{define_session, define_test};
 pub(crate) use output::OutputError;
 pub(crate) use reply::{Ret, deliver_batch, handle, int_arg, usize_arg};
-pub use reply::{bytes, complete, guest_heap_bytes, read_native_bytes, text, write_native_bytes};
+pub use reply::{bytes, complete, guest_heap_bytes, text, write_native_bytes};
 #[cfg(feature = "testing")]
-pub use reply::{heap_bytes, put_bytes};
+pub use reply::{heap_bytes, put_bytes, read_native_bytes};
 pub(crate) use state::StepHost;
 pub(crate) use state::working_directory;
 pub use state::{GuestMemory, Host, HostIo};
@@ -97,15 +98,11 @@ pub enum Stop {
     /// The program ends with this status where it is, which is no panic: a property has no
     /// more cases, or its provider says so (`native::Failure::Ended`).
     Ended(u8),
-    /// A replayed input asked the host for what its record does not hold;
-    /// the replay keeps the message.
-    Diverged,
     /// A durable run's engine refused the call: the `durable-unsupported`
     /// panic.
     Unsupported(String),
-    /// A durable resume asked for what its journal does not hold, as the
-    /// message says ("diverged at row N"). The run stops with no more
-    /// rows.
+    /// A replay asked for what its record does not hold, as the message says
+    /// ("diverged at row N"). The run stops with no more rows.
     Resume(String),
     /// A step instance's panic, which that instance reported: the program
     /// panics with it at the step's call (`cli.durable.step.panic`): the
@@ -127,7 +124,6 @@ impl std::fmt::Display for Stop {
             Stop::TimeLimit => f.write_str(messages::TIME_LIMIT),
             Stop::Interrupted => f.write_str("stopped"),
             Stop::Ended(status) => write!(f, "ended with status {status}"),
-            Stop::Diverged => f.write_str("the replay diverged from its record"),
         }
     }
 }

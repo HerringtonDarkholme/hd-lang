@@ -1,7 +1,7 @@
 //! The native session: inputs the driver builds each as one module
 //! run one after another. Each input's build is one linear module of the
 //! session's inputs (`pkg.emit.entry.Entry.Inputs`), and the session
-//! replays the earlier inputs from its journal before it runs the new one.
+//! replays the earlier inputs over its record before it runs the new one.
 //!
 //! These look at what a session records. What its inputs show and keep, also
 //! through a checkpoint, is `crates/hd_command/tests/command/tests/session.hd`
@@ -9,169 +9,15 @@
 
 use std::collections::BTreeMap;
 
-use hd_base::wire::Reader;
-use hd_run::durable::{NoHost, op};
-use hd_run::journal::{End, read_handles, tag};
+use hd_run::durable::End;
 use hd_run::{HostSetup, Outcome};
 
-use hd_host::internals::Shared;
+use hd_host::internals::{SessionExt, Shared};
 use hd_host::{EngineConfig, HostIo, NativeEngine, NativeSession, Ran, thread_stack};
 use hd_testkit::builds::{Goal, Wanted, build};
 
 #[path = "session_parity_tests.rs"]
 mod parity;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Value {
-    Void,
-    Int(i64),
-    F64(u64),
-    Pair(i32, i32),
-}
-
-fn read_reply(r: &mut Reader<'_>) -> (Value, Option<Vec<u8>>) {
-    let value = match r.u8() {
-        tag::VAL_VOID => Value::Void,
-        tag::VAL_INT => Value::Int(r.u64().cast_signed()),
-        tag::VAL_F64 => Value::F64(r.u64()),
-        tag::VAL_PAIR => Value::Pair(r.u32().cast_signed(), r.u32().cast_signed()),
-        other => panic!("unknown value tag {other}"),
-    };
-    let result = (r.u8() == 1).then(|| r.blob().to_vec());
-    (value, result)
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Request {
-    Args(Vec<u8>),
-    Digest { len: u64, digest: u64 },
-}
-
-impl Request {
-    fn of(args: &[u8]) -> Request {
-        if args.len() <= 8 {
-            Request::Args(args.to_vec())
-        } else {
-            Request::Digest {
-                len: args.len() as u64,
-                digest: hd_run::journal::request_digest(args),
-            }
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Event {
-    Header {
-        format: u64,
-        execution: u128,
-    },
-    Input {
-        number: u32,
-        source: u128,
-        module: u128,
-    },
-    Call {
-        module: String,
-        name: String,
-        request: Request,
-        value: Value,
-        result: Option<Vec<u8>>,
-    },
-    Finish {
-        handle: u32,
-        value: Value,
-        result: Option<Vec<u8>>,
-    },
-    Wake {
-        poll: u64,
-        handles: Vec<u32>,
-    },
-    Block {
-        handles: Vec<u32>,
-    },
-    Abort {
-        handle: u32,
-    },
-    Cancel {
-        poll: u64,
-    },
-    End(End),
-}
-
-/// Decodes a REPL journal through `durable` stage job `op::SESSION_DECODE`.
-pub(crate) fn decode_journal(bytes: &[u8]) -> (usize, Vec<(u32, Event)>) {
-    let stage = crate::durable_stage::of_session();
-    let mut job = Vec::with_capacity(1 + bytes.len());
-    job.push(op::SESSION_DECODE);
-    job.extend_from_slice(bytes);
-    let reply = stage
-        .lock()
-        .unwrap()
-        .ask(job, &mut NoHost)
-        .expect("session decode job runs");
-    let mut r = Reader::new(&reply);
-    assert_eq!(r.u8(), 1, "decode failed: {}", r.str());
-    let valid = usize::try_from(r.u64()).expect("valid length");
-    let count = r.count();
-    let mut events = Vec::with_capacity(count);
-    for _ in 0..count {
-        let framed_len = r.u32();
-        let event = match r.u8() {
-            0 => Event::Header {
-                format: r.u64(),
-                execution: r.hash().0,
-            },
-            1 => Event::Input {
-                number: r.u32(),
-                source: r.hash().0,
-                module: r.hash().0,
-            },
-            2 => {
-                let module = r.str().to_owned();
-                let name = r.str().to_owned();
-                let request = if r.u8() == 0 {
-                    Request::Args(r.blob().to_vec())
-                } else {
-                    Request::Digest {
-                        len: r.u64(),
-                        digest: r.u64(),
-                    }
-                };
-                let (value, result) = read_reply(&mut r);
-                Event::Call {
-                    module,
-                    name,
-                    request,
-                    value,
-                    result,
-                }
-            }
-            3 => {
-                let handle = r.u32();
-                let (value, result) = read_reply(&mut r);
-                Event::Finish {
-                    handle,
-                    value,
-                    result,
-                }
-            }
-            4 => Event::Wake {
-                poll: r.u64(),
-                handles: read_handles(&mut r),
-            },
-            5 => Event::Block {
-                handles: read_handles(&mut r),
-            },
-            6 => Event::Abort { handle: r.u32() },
-            7 => Event::Cancel { poll: r.u64() },
-            _ => Event::End(End::read(&mut r).expect("end")),
-        };
-        events.push((framed_len, event));
-    }
-    assert!(r.ok() && r.at_end(), "session decode reply did not read");
-    (valid, events)
-}
 
 /// A session's standard output and error, read after each input.
 pub(crate) struct Streams {
@@ -368,166 +214,94 @@ pub(crate) fn text(stream: &Shared) -> String {
     String::from_utf8(stream.take()).expect("UTF-8")
 }
 
-/// The journal's rows, decoded, as kind and method: what a test compares.
-fn journal_shape(session: &NativeSession) -> Vec<String> {
-    let bytes = session.journal().expect("recording");
-    let (valid, rows) = decode_journal(bytes);
-    assert_eq!(valid, bytes.len());
-    rows.iter()
-        .map(|(_, event)| match event {
-            Event::Header { .. } => "header".to_owned(),
-            Event::Input { number, .. } => format!("input {number}"),
-            Event::Call { module, name, .. } => format!("call {module} {name}"),
-            Event::Finish { .. } => "finish".to_owned(),
-            Event::Wake { .. } => "wake".to_owned(),
-            Event::Block { .. } => "block".to_owned(),
-            Event::Abort { .. } => "abort".to_owned(),
-            Event::Cancel { .. } => "cancel".to_owned(),
-            Event::End(end) => format!("end {end:?}"),
-        })
-        .collect()
-}
-
-/// The session's journal holds a row per host call of each input, between
-/// the input's `Input` and `End` rows, in the order they happened: its
-/// clock reading, the handle a sleep waits on, woken and then finished,
-/// its text and newline writes, then its panic report.
+/// A session records each host call of each input, in the order they happened:
+/// its clock reading, the handle a sleep waits on, woken and then finished, its
+/// text and newline write, then its panic report. A rebuild serves them again: it
+/// makes no call, so a clock reads what it read, prints nothing, and leaves the
+/// record as it was.
 #[test]
-fn a_session_journal_records_each_input_s_host_calls_in_order() {
-    use hd_host::internals::{
-        abi::Timestamp,
-        codec::{Dec, Wire},
-    };
+fn a_session_records_each_input_s_host_calls_and_a_rebuild_serves_them() {
     let inputs = [
-        include_str!(
-            "programs/repl/a_session_journal_records_each_input_s_host_calls_in_order_input_1.hd"
-        ),
-        include_str!(
-            "programs/repl/a_session_journal_records_each_input_s_host_calls_in_order_input_2.hd"
-        ),
-        include_str!(
-            "programs/repl/a_session_journal_records_each_input_s_host_calls_in_order_input_3.hd"
-        ),
-        include_str!(
-            "programs/repl/a_session_journal_records_each_input_s_host_calls_in_order_input_4.hd"
-        ),
-        include_str!(
-            "programs/repl/a_session_journal_records_each_input_s_host_calls_in_order_input_5.hd"
-        ),
+        "use std.time.{now, sleep, Duration}\n",
+        "started := now().unix_milliseconds()\n",
+        "sleep!(Duration.milliseconds(+1))\n",
+        "println(\"hi\")\n",
+        "x := [+1][3]\n",
     ];
+    let shown = "println(\"$started\")\n";
     with_session(|session, io| {
         let mut repl = repl(session);
-        let before = std::time::SystemTime::now();
         for input in &inputs[..4] {
             assert_eq!(repl.input(input), Outcome::Exit(0), "{}", text(&io.err));
         }
         assert!(matches!(repl.input(inputs[4]), Outcome::Panic { .. }));
         assert_eq!(text(&io.out), "hi\n");
-        let error_output = text(&io.err);
         assert_eq!(
-            error_output,
+            text(&io.err),
             "panic: index-out-of-bounds: list index out of bounds\n"
         );
-        // A console write is one call that never suspends.
-        let write: &[&str] = &["call hd:Console write_sync"];
-        let mut want = vec![
-            "header",
-            "input 1",
-            "end Exit(0)",
-            "input 2",
-            "call hd:Clock now",
-            "end Exit(0)",
-            "input 3",
-            "call hd:Clock sleep.start",
-            "wake",
-            "finish",
-            "end Exit(0)",
-            "input 4",
-        ];
-        // println writes its Display text and newline in one synchronous call.
-        want.extend_from_slice(write);
-        want.extend([
-            "end Exit(0)",
-            "input 5",
-            "call hd:rt panic",
-            // `List.index` panics with a category and a message, which a dev build
-            // writes with what stands between and after them.
-            "call hd:rt stderr",
-            "call hd:rt stderr",
-            "call hd:rt stderr",
-            "call hd:rt stderr",
-            "end Trapped",
-        ]);
-        assert_eq!(journal_shape(repl.session), want);
-        let (_, rows) = decode_journal(repl.session.journal().expect("recording"));
-        let events: Vec<_> = rows.into_iter().map(|(_, event)| event).collect();
-        let Event::Input { number, source, .. } = &events[3] else {
-            panic!("{:?}", events[3]);
-        };
+        let told = repl.session.told().expect("the record");
         assert_eq!(
-            (*number, *source),
-            (2, hd_base::hash128(inputs[1].as_bytes()).0)
+            told,
+            [
+                "input 1",
+                "it ended",
+                "input 2",
+                "a call of hd:Clock now",
+                "it ended",
+                "input 3",
+                "a call of hd:Clock sleep.start",
+                "a wake after 1 polls",
+                "the finish of operation 1",
+                "it ended",
+                "input 4",
+                // A console write is one call that never suspends, of the text
+                // and its newline.
+                "a call of hd:Console write_sync",
+                "it ended",
+                "input 5",
+                // `List.index` panics with a category and a message, which a dev
+                // build writes with what stands between and after them.
+                "a call of hd:rt panic",
+                "a call of hd:rt stderr",
+                "a call of hd:rt stderr",
+                "a call of hd:rt stderr",
+                "a call of hd:rt stderr",
+                "it panicked",
+            ]
         );
-        let since = |t: std::time::SystemTime| {
-            t.duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |delta| delta.as_nanos())
-        };
-        let Event::Call {
-            request,
-            value: Value::Int(length),
-            result: Some(bytes),
-            ..
-        } = &events[4]
-        else {
-            panic!("{:?}", events[4]);
-        };
-        assert_eq!(request, &Request::Args(Vec::new()));
-        assert_eq!(usize::try_from(*length).ok(), Some(bytes.len()));
-        assert!(Timestamp::dec(&mut Dec::new(bytes)).is_ok_and(|stamp| {
-            let total = i128::from(stamp.seconds) * 1_000_000_000 + i128::from(stamp.nanos);
-            stamp.nanos < 1_000_000_000
-                && u128::try_from(total).is_ok_and(|value| {
-                    (since(before)..=since(std::time::SystemTime::now())).contains(&value)
-                })
-        }));
-        let Event::Call {
-            value: Value::Pair(1, handle),
-            ..
-        } = &events[7]
-        else {
-            panic!("{:?}", events[7]);
-        };
-        let handle = u32::try_from(*handle).expect("a handle");
-        assert!(matches!(&events[8], Event::Wake { handles, .. } if handles == &[handle]));
-        assert!(matches!(&events[9], Event::Finish { handle: h, .. } if *h == handle));
-        // `println("hi")` records one request containing the whole line.
-        let Event::Call { request, .. } = &events[12] else {
-            panic!("{:?}", events[12]);
-        };
-        assert_eq!(request, &Request::Args(vec![3, b'h', b'i', b'\n']));
-        // The panic stub follows the line write; its report uses four stderr calls.
-        let panic_at = 14 + write.len();
-        assert!(matches!(
-            &events[panic_at],
-            Event::Call { request: Request::Args(args), .. } if args.is_empty()
-        ));
-        for (offset, chunk) in [
-            b"index-out-of-bounds".as_slice(),
-            b": ".as_slice(),
-            b"list index out of bounds".as_slice(),
-            b"\n".as_slice(),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let mut expected = vec![u8::try_from(chunk.len()).expect("short chunk")];
-            expected.extend_from_slice(chunk);
-            let Event::Call { request, .. } = &events[panic_at + 1 + offset] else {
-                panic!("the panic chunk is a host call");
-            };
-            // The journal stores long arguments as length/digest, short ones inline.
-            assert_eq!(request, &Request::of(&expected), "panic chunk {offset}");
-        }
+        let base = repl.build_from((1, 5), &[]);
+        let sources: Vec<(u32, &str)> = (1..).zip(inputs).collect();
+        let rebuilt = (repl.session.run(&base.wasm, &sources, None)).expect("it rebuilds");
+        assert_eq!(rebuilt.kept, [1, 2, 3, 4, 5], "{:?}", rebuilt.reason);
+        assert_eq!(
+            (text(&io.out), text(&io.err)),
+            <(String, String)>::default()
+        );
+        assert_eq!(repl.session.told().expect("the record"), told);
+
+        repl.deltas = vec![base.delta];
+        assert_eq!(repl.input(shown), Outcome::Exit(0), "{}", text(&io.err));
+        let first = text(&io.out);
+        let sources: Vec<(u32, &str)> = (1..).zip(inputs).chain([(6, shown)]).collect();
+        let base = repl.build_from((1, 6), &[]);
+        let rebuilt = (repl.session.run(&base.wasm, &sources, None)).expect("it rebuilds");
+        assert_eq!(rebuilt.kept, [1, 2, 3, 4, 5, 6], "{:?}", rebuilt.reason);
+        repl.deltas = vec![base.delta];
+        assert_eq!(repl.input(shown), Outcome::Exit(0), "{}", text(&io.err));
+        assert_eq!(text(&io.out), first);
+
+        // An input whose text changed is dropped with every later one.
+        let changed: Vec<(u32, &str)> = (1..)
+            .zip(inputs)
+            .map(|(n, text)| (n, if n == 3 { "+1\n" } else { text }))
+            .collect();
+        let rebuilt = (repl.session.run(&base.wasm, &changed, None)).expect("it rebuilds");
+        assert_eq!(
+            (rebuilt.kept, rebuilt.dropped),
+            (vec![1, 2], vec![3, 4, 5, 6, 7])
+        );
+        assert_eq!(repl.session.told().expect("the record"), told[..5]);
     });
 }
 

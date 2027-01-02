@@ -80,6 +80,9 @@ pub(crate) fn fail(message: &str) -> ExitCode {
 pub fn main() -> ExitCode {
     #[cfg(unix)]
     hd_host::served::offer(engine::served::opened);
+    if hd_run::profiled() {
+        hd_host::profiler(launcher::symbols::tell);
+    }
     if let Some(status) = engine::in_process::packed() {
         return status;
     }

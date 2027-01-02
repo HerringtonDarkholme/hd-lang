@@ -31,7 +31,6 @@ pub(crate) mod ops;
 pub(crate) mod sandbox;
 pub(crate) mod temp;
 
-pub(crate) use api::{read_file_until, write_file_until};
 pub(crate) use sandbox::Sandbox;
 
 /// An `FsRead` or `FsWrite` call's `.start`, or its `.finish` when
@@ -66,9 +65,9 @@ pub(crate) fn call(
     let b = bytes(caller, params, 0)?;
     let host = caller.data_mut();
     let deadline = host.deadline();
+    let durable = host.is_durable();
     let cwd = crate::host::working_directory(host.environment.as_ref(), &mut host.process_cwd)
         .map_err(|e| Stop::Internal(e.to_string()))?;
-    let durable = host.durable.is_some();
     let how = api::How {
         deadline,
         durable,
