@@ -45,7 +45,7 @@ use crate::host::{Host, HostIo, define};
 use crate::instance::NativeInstance;
 use crate::native::{Bindings, Dispatch};
 use crate::run::Shared;
-use crate::{Module, NativeEngine, RuntimeProfile};
+use crate::{Module, NativeEngine};
 
 /// The std host trait a stage may import besides its own package host
 /// trait: `Console`, for what it reports on standard error. Every other
@@ -123,7 +123,7 @@ impl Stage {
         let engine = crate::precompiled::stage_engine(1, false)?;
         let compiled =
             hd_engine::Module::new(&engine.engine, wasm).map_err(|e| format!("{e:#}"))?;
-        let package = engine.package(wasm).map_err(|e| match e {
+        let package = NativeEngine::package(wasm).map_err(|e| match e {
             hd_run::LoadError::NotHd(m) | hd_run::LoadError::Engine(m) => m,
         })?;
         let module = Module(Arc::new(compiled), package);
@@ -156,12 +156,7 @@ impl Stage {
             Parks::Resident,
         )
         .map_err(start_error)?;
-        define(
-            &mut linker,
-            &module.0,
-            RuntimeProfile::Default,
-            &mut defined,
-        )?;
+        define(&mut linker, &module.0, &mut defined)?;
         let heap = module.0.imports().any(|i| i.ty().memory().is_some());
         let prepared = if heap {
             Linked::Heap(linker)
@@ -225,7 +220,6 @@ impl Stage {
         host.workers.spawn = Some(crate::workers::Spawn {
             config: self.engine.config,
             engine: Arc::clone(&self.engine.engine),
-            profile: RuntimeProfile::Default,
             network: host.network,
             module: Arc::clone(&self.module.0),
             package: self.module.1.clone(),

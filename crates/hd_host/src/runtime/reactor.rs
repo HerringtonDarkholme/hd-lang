@@ -128,12 +128,9 @@ pub enum Work {
     /// `ConsoleInput.read_line` or `read_all`: the line, or all the rest
     /// of the input, once it is delivered.
     Read(Option<Line>),
-    /// `disposed-file` `open!`: allocates its handle at `.finish`.
-    FixtureOpen,
-    /// `disposed-file` `read!` of the file handle: decided at `.finish`.
-    FixtureRead { file: i32 },
-    /// `pending-gate` `wait!`: never completes, dropped at cancel.
-    Gate,
+    /// A call that the host's embedder answers, with its parameters
+    /// (`given.rs`).
+    Given(Vec<i64>),
     /// A process signal subscription; dropping the operation releases it.
     Signal {
         _subscription: hd_run::signals::Subscription,
@@ -633,21 +630,10 @@ impl Reactor {
         }
     }
 
-    /// A `disposed-file` `open!` or `read!`: each completes at once, and
-    /// its `.finish` decides the result from the provider state.
-    pub fn fixture_open(&mut self) -> i32 {
-        self.start(Some(now_ns()), Work::FixtureOpen)
-    }
-
-    /// A `disposed-file` `read!` of the file handle.
-    pub fn fixture_read(&mut self, file: i32) -> i32 {
-        self.start(Some(now_ns()), Work::FixtureRead { file })
-    }
-
-    /// A `pending-gate` `wait!`: pending until its cancel drops it, so it
-    /// has no deadline and no delivery.
-    pub fn gate(&mut self) -> i32 {
-        self.start(None, Work::Gate)
+    /// A call of an import that is given (`given.rs`), which completes at the next
+    /// poll if it `ends`, and else when its abort drops it.
+    pub fn given(&mut self, params: Vec<i64>, ends: bool) -> i32 {
+        self.start(ends.then(now_ns), Work::Given(params))
     }
 
     /// A one-shot process notification uses the same inbox and wake path as

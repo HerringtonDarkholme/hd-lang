@@ -12,6 +12,7 @@ use pkg.command.test_bodies.{Bodies, Ended as CaseEnded, Subject, message}
 use pkg.conformance.suite.{Done, Run, Work}
 use pkg.hash.xxh3.xxh3_128
 use pkg.suites.asks.{json, read}
+use pkg.suites.fixtures.{Fixtures, given}
 use pkg.suites.frames.{Messages, framed}
 use pkg.suites.freed.worded
 use pkg.types.wire.{reader, writer}
@@ -50,6 +51,10 @@ struct Header:
     wasmLen: usize
     profile: string? = .None
     scenario: string? = .None
+    # What hd's own engine has in place of these two: the imports that this program
+    # answers the calls of, by module and name, and the steps of the scenario.
+    given: List[(string, string)] = []
+    steps: List[string] = []
     args: List[string] = []
     stdinLen: usize = 0
     # Its test cases, as `test:init:kind` with commas between them, or none for its
@@ -65,11 +70,21 @@ struct Reply:
     # Of a program that runs: how long the message of a test case is that follows, of
     # hd's own engine, which another reply follows.
     saidLen: usize? = .None
+    # Or a call that [`Fixtures`] answers.
+    called: Called? = .None
+    # What the steps gave.
+    values: List[i32] = []
     stdoutLen: usize = 0
     stderrLen: usize = 0
 
-# What a program wrote, and its status.
+@derive(Deserialize)
+struct Called:
+    name: string
+    params: List[i64]
+
+# What a program wrote, what its steps gave, and its status.
 struct Ended:
+    values: List[i32] = []
     status: i32
     stdout: List[u8]
     stderr: List[u8]
@@ -83,10 +98,11 @@ struct Worker:
 impl Worker:
     fn run!(&mut self, asked: Header, wasm: List[u8]) -> Result[Ended, IoError] $ FsRead + FsWrite:
         cases := asked.`tests`.unwrap_or("")
+        let mut fixtures = Fixtures::new(asked.profile.unwrap_or(""))
         let mut out = framed(string::from_utf8_lossy(json(asked)))
         out.extend(wasm)
         self.stdin.write!(out)?
-        let mut reply = self.reply!()?
+        let mut reply = self.reply!(&mut fixtures)?
         let mut lines: List[u8] = []
         if reply.saidLen.is_some():
             numbers := [for case in cases.split(",") => number_of(case)]
@@ -101,21 +117,34 @@ impl Worker:
                 for ended in heard.ended:
                     lines.extend("${line_of(numbers[ended.case], ended)}\n".to_utf8())
                 for (_, answer) in heard.answer:
-                    let mut w = writer()
-                    w.blob(&answer)
-                    self.stdin.write!(w.bytes)?
-                reply = self.reply!()?
+                    self.answer!(&answer)?
+                reply = self.reply!(&mut fixtures)?
         self.uses += 1
         stdout := self.answers.take!(reply.stdoutLen)?
         .Ok(
             Ended {
+                values: reply.values,
                 status: reply.status + reply.exit,
                 stdout: if lines.is_empty(): stdout else: lines,
                 stderr: self.answers.take!(reply.stderrLen)?,
             }
         )
 
-    fn reply!(&mut self) -> Result[Reply, IoError]:
+    fn answer!(&mut self, answer: &List[u8]) -> Result[void, IoError]:
+        let mut w = writer()
+        w.blob(answer)
+        self.stdin.write!(w.bytes)
+
+    # The next reply that is no call of an import, which `fixtures` answers.
+    fn reply!(&mut self, fixtures: &mut Fixtures) -> Result[Reply, IoError]:
+        let mut reply = self.next!()?
+        while true:
+            let .Some(called) = reply.called else:
+                return .Ok(reply)
+            self.answer!(&fixtures.answer(called.name, &called.params))?
+            reply = self.next!()?
+
+    fn next!(&mut self) -> Result[Reply, IoError]:
         header := self.answers.header!()?.ok_or(IoError.UnexpectedEof)?
         reply := read::[Reply](header.to_utf8())
         # It answers in order, so another number means that the stream lost its
@@ -269,8 +298,15 @@ impl Engines:
             other => return .Err("no engine `$other`")
         started := monotonic()
         let mut header = Header { id: 0, wasmLen: 0, profile: run.profile }
+        if kind == .Native:
+            for profile in run.profile:
+                header.given = given(profile)?
         match run.work:
-            .Entry(scenario) => header.scenario = scenario
+            .Entry(scenario) =>
+                header.scenario = scenario
+                if kind == .Native:
+                    for name in scenario:
+                        header.steps = steps_of(name)?
             .Tests(cases) =>
                 let mut rows: List[string] = []
                 for case in &cases:
@@ -278,11 +314,13 @@ impl Engines:
                         rows.push("$test:$init:${case.kind}")
                 header.`tests` = .Some(rows.join(","))
                 header.file = cases.first().map(fn(case): case.file)
+        steps := header.steps.clone()
         ended := self.run!(kind, 2, header, &wasm)?
             .unwrap_or(Ended { status: 1, stdout: [], stderr: [] })
         # A program that the engine does not take.
         if ended.status == REFUSED:
             return .Err(string::from_utf8_lossy(ended.stderr))
+        status := if steps.is_empty(): ended.status else: judged(&steps, &ended)
         let mut wrote = writer()
         # The engines' modules number their descriptors each in its own way.
         let (stdout, stderr) = (worded(ended.stdout, &wasm), worded(ended.stderr, &wasm))
@@ -291,13 +329,33 @@ impl Engines:
         wrote.raw(&stderr)
         .Ok(
             Done {
-                status: ended.status,
+                status,
                 stdout: string::from_utf8_lossy(stdout),
                 stderr: string::from_utf8_lossy(stderr),
                 digest: xxh3_128(&wrote.bytes).hex(),
                 seconds: elapsed(started).as_secs_f64(),
             },
         )
+
+# The steps of a runtime scenario of `spec/conformance/README.md`, which
+# `host/conformance-worker.ts` takes on Node, and -1 is what a poll gives that is pending.
+fn steps_of(scenario: string) -> Result[List[string], string]:
+    .Ok(
+        match scenario:
+            "cancellation-cleanup" => ["poll 0", "cancel", "cleanup"]
+            # Another driver polls, and then the same one again: each has to panic.
+            "competing-drivers" => ["poll 0", "poll 1"]
+            "reentrant-poll" => ["poll 0", "poll 0"]
+            _ => return .Err("native drives no runtime scenario '$scenario'")
+    )
+
+# The status of a scenario: 0 when the cleanup ran and reports that it did, a trapped
+# run's when the second poll panicked, and 1 for any other end.
+fn judged(steps: &List[string], ended: &Ended) -> i32:
+    cancels := steps.contains(&"cancel")
+    if ended.status != 0:
+        return if cancels || ended.values == [-1]: ended.status else: 1
+    if cancels && ended.values == [-1, 1, 1]: 0 else: 1
 
 ## Runs the program of a stage case, or its test cases `chosen`.
 pub fn ran!(

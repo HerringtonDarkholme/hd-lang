@@ -5,7 +5,6 @@ use super::engine::EngineConfig;
 use super::engine::{NativeEngine, thread_stack};
 use crate::cancel::HostInterrupt;
 use crate::host::HostIo;
-use crate::profiles::RuntimeProfile;
 #[cfg(feature = "compiler")]
 use hd_run::LoadError;
 use hd_run::{HostSetup, Instance, RunEnd, StartError};
@@ -56,18 +55,6 @@ pub fn run_captured(
     wasm: &[u8],
     setup: &HostSetup,
 ) -> Result<Captured, String> {
-    run_captured_with_profile(config, RuntimeProfile::Default, wasm, setup)
-}
-
-/// Runs a module with explicitly selected conformance fixture providers.
-/// Standard streams are captured and standard input is closed.
-#[cfg(feature = "compiler")]
-pub fn run_captured_with_profile(
-    config: EngineConfig,
-    profile: RuntimeProfile,
-    wasm: &[u8],
-    setup: &HostSetup,
-) -> Result<Captured, String> {
     let (out, err) = (Shared::default(), Shared::default());
     let io = HostIo {
         out: Box::new(out.clone()),
@@ -75,11 +62,7 @@ pub fn run_captured_with_profile(
         input: None,
         process: false,
     };
-    let options = RunOptions {
-        profile,
-        ..RunOptions::default()
-    };
-    let outcome = run_wasm(config, wasm, setup, io, &options)?;
+    let outcome = run_wasm(config, wasm, setup, io, &RunOptions::default())?;
     let mut stderr = err.take();
     let status = outcome.report(|text| stderr.extend_from_slice(text.as_bytes()))?;
     Ok(Captured {
@@ -92,8 +75,6 @@ pub fn run_captured_with_profile(
 /// What a run adds to the plain one. `Default` is a plain run.
 #[derive(Clone, Copy, Default)]
 pub struct RunOptions<'a> {
-    /// The conformance fixture providers to bind.
-    pub profile: RuntimeProfile,
     /// An embedder's cancel request (`req.entry.cancel`): while the program
     /// waits on the host it cancels its entry, and the next one, or the
     /// bound after that cancel, abandons it; while Wasm runs it stops it
@@ -257,7 +238,7 @@ fn run_image_here(
     let (engine, module) = match image {
         #[cfg(feature = "compiler")]
         hd_run::artifact::Image::Wasm(wasm) => {
-            let engine = NativeEngine::new_with_profile(config, options.profile)?;
+            let engine = NativeEngine::new(config)?;
             let module = engine.load(wasm).map_err(|e| match e {
                 LoadError::NotHd(m) | LoadError::Engine(m) => m,
             })?;

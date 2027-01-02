@@ -155,7 +155,6 @@ pub struct Host {
     #[cfg(unix)]
     stop: Option<hd_run::signals::Subscription>,
     deadline: Option<Instant>,
-    pub(crate) fixture: crate::profiles::State,
     /// The embedder's native package providers, by contract interface
     /// (`host/package.rs`); empty for every other run.
     pub(crate) natives: Vec<Option<super::package::Native>>,
@@ -354,7 +353,6 @@ impl Host {
             #[cfg(unix)]
             stop: None,
             deadline,
-            fixture: crate::profiles::State::default(),
             natives: Vec::new(),
             c_libraries: empty_c_libraries(),
             c_providers: Vec::new(),

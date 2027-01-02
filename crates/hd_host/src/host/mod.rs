@@ -9,7 +9,7 @@
 //! - `call.rs` routes each call to its provider's one entry point:
 //!   `console`, `sys` (`Clock`, `Sys`, `Random`, `Args`, `Env`), `fs`,
 //!   `process`, `http`, `net`, `testing::provider`, and the conformance
-//!   fixtures of `profiles`.
+//!   imports of `given`.
 //! - `rt.rs` runs the imports no host trait owns. `hd:rt`: `block()` waits
 //!   for at least one completion and writes the completed handles to the
 //!   exchange buffer; `stderr(len)` writes the buffer's first `len` bytes
@@ -52,12 +52,12 @@ mod state;
 
 pub use kind::supported;
 
-/// The module and name of every import a run with `profile` defines, each
+/// The module and name of every import that a run has of this host, each
 /// behind the interception point (`boundary.rs`).
 #[cfg(feature = "testing")]
 #[must_use]
-pub fn imports(profile: crate::RuntimeProfile) -> Vec<(&'static str, String)> {
-    kind::Kind::imports(profile)
+pub fn imports() -> Vec<(&'static str, String)> {
+    kind::Kind::imports()
 }
 pub use boundary::Wrapped;
 #[cfg(feature = "testing")]

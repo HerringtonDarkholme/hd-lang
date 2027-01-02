@@ -41,7 +41,8 @@ run starts empty.
   over copies of itself (`HD_TEST_JOBS`), since a case may stop the process it
   compiles in. `bash scripts/hd-suites.sh COMMAND` builds and runs it. A built
   Wasm program runs on Node, and on `native` in the engine's process
-  (`crates/hd_host/src/bin/suite_engine.rs`).
+  (`crates/hd_host/src/bin/suite_engine.rs`), which asks the suites' program for the
+  host traits that a fixture declares itself (`selfhost/src/suites/fixtures.hd`).
 - **Portable conformance suite.** `hd-suites.sh conformance`
   (`selfhost/src/conformance`) runs every indexed case through the compiler.
   Every case must pass except a row of the root `KNOWN_FAILURES.tsv` (`path`,

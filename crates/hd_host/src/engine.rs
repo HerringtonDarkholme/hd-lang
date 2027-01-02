@@ -91,40 +91,28 @@ pub fn thread_stack(config: &EngineConfig) -> usize {
 pub struct NativeEngine {
     pub config: EngineConfig,
     pub(crate) engine: Arc<hd_engine::Engine>,
-    pub(crate) profile: crate::profiles::RuntimeProfile,
 }
 
 impl NativeEngine {
     /// The engine of `config`, or the reason the engine refused it.
     pub fn new(config: EngineConfig) -> Result<NativeEngine, String> {
-        Self::new_with_profile(config, crate::profiles::RuntimeProfile::Default)
-    }
-
-    /// Creates an engine with explicitly scoped conformance fixture providers.
-    /// Ordinary engines never accept the fixture-only imports.
-    pub fn new_with_profile(
-        config: EngineConfig,
-        profile: crate::profiles::RuntimeProfile,
-    ) -> Result<NativeEngine, String> {
         start_clock();
         let shared = cache::ondemand(&config)?;
         Ok(NativeEngine {
             config,
             engine: Arc::clone(&shared.engine),
-            profile,
         })
     }
 
-    pub(crate) fn package(&self, wasm: &[u8]) -> Result<Option<Arc<package::Package>>, LoadError> {
+    pub(crate) fn package(wasm: &[u8]) -> Result<Option<Arc<package::Package>>, LoadError> {
         let imports = hd_run::module_imports(wasm).map_err(LoadError::NotHd)?;
-        self.package_with_imports(wasm, imports.iter().map(|(m, n)| (m.as_str(), n.as_str())))
+        Self::package_with_imports(wasm, imports.iter().map(|(m, n)| (m.as_str(), n.as_str())))
     }
 
     /// Reads the package host contract from `wasm` (only when `summary` says
     /// `hd.capabilities` or `hd.c` is present) and validates every import of an
     /// already-loaded `hd_engine::Module`.
     pub(crate) fn package_for_summary(
-        &self,
         wasm: &[u8],
         summary: hd_run::StartupSummary,
         module: &hd_engine::Module,
@@ -133,17 +121,16 @@ impl NativeEngine {
             if let Some((m, n)) = module
                 .imports()
                 .map(|i| (i.module(), i.name()))
-                .find(|&(m, n)| !supported(m, n, self.profile))
+                .find(|&(m, n)| !supported(m, n))
             {
                 return Err(LoadError::Engine(unsupported_message(m, n)));
             }
             return Ok(None);
         }
-        self.package_with_imports(wasm, module.imports().map(|i| (i.module(), i.name())))
+        Self::package_with_imports(wasm, module.imports().map(|i| (i.module(), i.name())))
     }
 
     fn package_with_imports<'a>(
-        &self,
         wasm: &[u8],
         mut imports: impl Iterator<Item = (&'a str, &'a str)>,
     ) -> Result<Option<Arc<package::Package>>, LoadError> {
@@ -156,7 +143,7 @@ impl NativeEngine {
             .contract
             .map(|contract| Arc::new(package::Package::new(contract, c_tables)));
         if let Some((m, n)) = imports.find(|&(m, n)| {
-            !supported(m, n, self.profile) && !package.as_ref().is_some_and(|p| p.describes(m, n))
+            !supported(m, n) && !package.as_ref().is_some_and(|p| p.describes(m, n))
         }) {
             return Err(LoadError::Engine(unsupported_message(m, n)));
         }
@@ -336,7 +323,6 @@ impl NativeEngine {
         host.workers.spawn = Some(crate::workers::Spawn {
             config: self.config,
             engine: Arc::clone(&self.engine),
-            profile: self.profile,
             network: host.network,
             module: Arc::clone(&m.0),
             package: m.1.clone(),
@@ -383,15 +369,14 @@ impl NativeEngine {
                     crate::host::boundary::Parks::Never,
                 )?;
             }
-            define(linker, &m.0, self.profile, &mut defined).map_err(StartError::Engine)?;
+            define(linker, &m.0, &mut defined).map_err(StartError::Engine)?;
             if !native_os {
                 link_heap(linker, &mut store, &m.0).map_err(StartError::Engine)?;
             }
             linker.instantiate(&mut store, &m.0)
         } else {
-            let profile = self.profile;
             Linker::instantiate_direct(&mut store, &m.0, |ctx, import| {
-                crate::host::resolve_plain(ctx, &import, profile, native_os)
+                crate::host::resolve_plain(ctx, &import, native_os)
             })
         };
         let instance = match instantiated {
@@ -618,7 +603,7 @@ impl NativeEngine {
         if wasm.get(..4) != Some(b"\0asm") {
             return Err(LoadError::NotHd("not a Wasm module".into()));
         }
-        let package = self.package(wasm)?;
+        let package = Self::package(wasm)?;
         let shared = cache::ondemand(&self.config).map_err(LoadError::Engine)?;
         shared
             .cache

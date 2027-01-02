@@ -32,7 +32,6 @@ impl Spawn {
         let engine = crate::engine::NativeEngine {
             config: self.config,
             engine: Arc::clone(&self.engine),
-            profile: self.profile,
         };
         let module = crate::engine::Module(Arc::clone(&self.module), self.package.clone());
         (engine, module)
@@ -44,7 +43,6 @@ impl Spawn {
 pub(crate) struct Spawn {
     pub(crate) config: crate::engine::EngineConfig,
     pub(crate) engine: Arc<hd_engine::Engine>,
-    pub(crate) profile: crate::profiles::RuntimeProfile,
     pub(crate) network: crate::Network,
     pub(crate) module: Arc<hd_engine::Module>,
     /// The module's package contract, which a step instance binds its C
@@ -164,7 +162,6 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
     let engine = crate::engine::NativeEngine {
         config: spawn.config,
         engine: Arc::clone(&spawn.engine),
-        profile: spawn.profile,
     };
     let module = crate::engine::Module(Arc::clone(&spawn.module), spawn.package.clone());
     let network = spawn.network;
@@ -208,7 +205,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
     );
     #[cfg(feature = "compiler")]
     let test = spawn.test;
-    let (profile, network) = (spawn.profile, spawn.network);
+    let network = spawn.network;
     let epochs = spawn.config.epochs;
     let started = std::thread::Builder::new()
         .name("hd-thread".into())
@@ -248,7 +245,7 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
                             package.as_deref(),
                             &mut defined,
                         )?;
-                        crate::host::define(&mut linker, &module, profile, &mut defined)?;
+                        crate::host::define(&mut linker, &module, &mut defined)?;
                     }
                     crate::engine::link_heap(&mut linker, &mut store, &module)?;
                     let instance = linker
@@ -368,7 +365,7 @@ pub(crate) fn start_native_thread(
     );
     #[cfg(feature = "compiler")]
     let test = spawn.test;
-    let (profile, network) = (spawn.profile, spawn.network);
+    let network = spawn.network;
     let epochs = spawn.config.epochs;
     let started = std::thread::Builder::new()
         .name("hd-thread".into())
@@ -411,7 +408,7 @@ pub(crate) fn start_native_thread(
                             package.as_deref(),
                             &mut defined,
                         )?;
-                        crate::host::define(&mut linker, &module, profile, &mut defined)?;
+                        crate::host::define(&mut linker, &module, &mut defined)?;
                     }
                     // No `SharedMemory`, no `link_heap`: `module` uses
                     // `Instance::make_native` with a fresh compact `VmCtx`.

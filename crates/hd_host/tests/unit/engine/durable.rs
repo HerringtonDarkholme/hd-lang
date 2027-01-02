@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use hd_base::wire::{Reader, Writer};
 use hd_host::internals::Shared;
-use hd_host::{EngineConfig, HostIo, RunOptions, RuntimeProfile, Wrapped};
+use hd_host::{EngineConfig, HostIo, RunOptions, Wrapped};
 use hd_run::durable::{Pipe, Probe, Stage, op, tag};
 use hd_run::{Grants, HostSetup, Limits, Outcome};
 use wasm_encoder::{
@@ -125,7 +125,7 @@ impl Stage for Walk {
 }
 
 /// Runs `wasm` wrapped in `engine`: its outcome and standard error.
-fn run(wasm: &[u8], profile: RuntimeProfile, engine: &Wrapped) -> (Outcome, String) {
+fn run(wasm: &[u8], engine: &Wrapped) -> (Outcome, String) {
     let err = Shared::default();
     let io = HostIo {
         out: Box::new(Shared::default()),
@@ -140,7 +140,6 @@ fn run(wasm: &[u8], profile: RuntimeProfile, engine: &Wrapped) -> (Outcome, Stri
         program: "durable".into(),
     };
     let options = RunOptions {
-        profile,
         engine: Some(engine),
         ..RunOptions::default()
     };
@@ -151,45 +150,33 @@ fn run(wasm: &[u8], profile: RuntimeProfile, engine: &Wrapped) -> (Outcome, Stri
 
 #[test]
 fn every_import_a_run_defines_reaches_the_engine_before_its_provider() {
-    let profiles = [
-        RuntimeProfile::Default,
-        RuntimeProfile::MisbehavingHost,
-        RuntimeProfile::RawCharacterHost,
-        RuntimeProfile::SpecialFloatHost,
-        RuntimeProfile::SerdeVault,
-        RuntimeProfile::Tick,
-        RuntimeProfile::PendingTick,
-        RuntimeProfile::DisposedFile,
-        RuntimeProfile::PendingGate,
-    ];
-    for profile in profiles {
-        let imports = hd_host::internals::host::imports(profile);
-        assert!(
-            imports.len() > 100,
-            "{profile:?}: {} imports",
-            imports.len()
-        );
-        let seen_buf = Arc::new(Mutex::new(Vec::new()));
-        let walk = Walk {
-            sites: Vec::new(),
-            seen: Arc::clone(&seen_buf),
+    let mut imports = hd_host::internals::host::imports();
+    assert!(imports.len() > 100, "{} imports", imports.len());
+    // Those that an embedder answers, of each form.
+    let names = ["call", "wait.start", "wait.finish"];
+    imports.extend(names.map(|name| ("hd:Walked", name.to_owned())));
+    let given = names.map(|name| ("hd:Walked".to_owned(), name.to_owned()));
+    hd_host::given::give(&given, |_, name, _| Err(format!("{name} is called")));
+    let seen_buf = Arc::new(Mutex::new(Vec::new()));
+    let walk = Walk {
+        sites: Vec::new(),
+        seen: Arc::clone(&seen_buf),
+    };
+    let engine: Wrapped = Pipe::new(Box::new(walk)).into_shared();
+    let (outcome, error) = run(&module(&imports, &[]), &engine);
+    assert_eq!(outcome, Outcome::Exit(0), "{error}");
+    let seen = std::mem::take(&mut *seen_buf.lock().unwrap());
+    assert_eq!(seen.len(), imports.len());
+    for ((module, name, part, handle), (m, n)) in seen.iter().zip(&imports) {
+        assert_eq!((module.as_str(), name.as_str()), (*m, n.as_str()));
+        let expected = match (module.as_str(), name.rsplit_once('.')) {
+            ("hd:rt", None) if name == "block" => (tag::PART_WAIT, None),
+            ("hd:rt", None) if name == "abort" => (tag::PART_ABORT, Some(0)),
+            (_, Some((_, "finish"))) => (tag::PART_FINISH, Some(0)),
+            (_, Some((_, "start"))) => (tag::PART_START, None),
+            _ => (tag::PART_CALL, None),
         };
-        let engine: Wrapped = Pipe::new(Box::new(walk)).into_shared();
-        let (outcome, error) = run(&module(&imports, &[]), profile, &engine);
-        assert_eq!(outcome, Outcome::Exit(0), "{profile:?}: {error}");
-        let seen = std::mem::take(&mut *seen_buf.lock().unwrap());
-        assert_eq!(seen.len(), imports.len(), "{profile:?}");
-        for ((module, name, part, handle), (m, n)) in seen.iter().zip(&imports) {
-            assert_eq!((module.as_str(), name.as_str()), (*m, n.as_str()));
-            let expected = match (module.as_str(), name.rsplit_once('.')) {
-                ("hd:rt", None) if name == "block" => (tag::PART_WAIT, None),
-                ("hd:rt", None) if name == "abort" => (tag::PART_ABORT, Some(0)),
-                (_, Some((_, "finish"))) => (tag::PART_FINISH, Some(0)),
-                (_, Some((_, "start"))) => (tag::PART_START, None),
-                _ => (tag::PART_CALL, None),
-            };
-            assert_eq!((*part, *handle), expected, "{module} {name}");
-        }
+        assert_eq!((*part, *handle), expected, "{module} {name}");
     }
 }
 
@@ -198,7 +185,7 @@ fn a_thread_outside_a_step_ends_the_run_before_it_starts() {
     let tier1 = Run::fresh(usize::MAX, false);
     let imports = [("hd:rt", "thread_spawn".to_owned())];
     let wasm = module(&imports, &[ValType::I32]);
-    let (outcome, error) = run(&wasm, RuntimeProfile::Default, &tier1.engine);
+    let (outcome, error) = run(&wasm, &tier1.engine);
     assert!(matches!(outcome, Outcome::Panic { .. }));
     let message = "a durable run cannot start a thread outside a step (`hd:rt` `thread_spawn`)";
     assert!(
@@ -221,7 +208,7 @@ fn a_recorded_std_call_is_an_intent_and_its_reply_before_the_guest_sees_it() {
     let tier1 = Run::fresh(usize::MAX, false);
     let imports = [("hd:rt", "hash_seed".to_owned())];
     let wasm = module(&imports, &[ValType::I64]);
-    let (outcome, error) = run(&wasm, RuntimeProfile::Default, &tier1.engine);
+    let (outcome, error) = run(&wasm, &tier1.engine);
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
     let rows = tier1.journal().rows();
     let [_, intent, result, end] = rows.as_slice() else {

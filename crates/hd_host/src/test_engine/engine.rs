@@ -4,24 +4,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_engine::{InstancePre, Linker};
 
+use crate::EngineConfig;
 use crate::host::{Host, define_test};
-use crate::{EngineConfig, RuntimeProfile};
 
 /// Test-only providers are explicit, and never accepted by ordinary engines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TestHostKind {
     Unit,
     Integration,
-    Doc(RuntimeProfile),
-}
-
-impl TestHostKind {
-    pub(crate) fn profile(self) -> RuntimeProfile {
-        match self {
-            Self::Doc(profile) => profile,
-            Self::Unit | Self::Integration => RuntimeProfile::Default,
-        }
-    }
+    Doc,
 }
 
 pub(crate) struct Inner {

@@ -137,9 +137,10 @@ fixture's `Gauge`, `Sensor` or `Vault`
 `selfhost/src/emit` derives its row from the declaration: imports from
 `hd:<Trait>` by method name, a wait when the method suspends, and every
 argument and result in the exchange buffer, so each result gets the
-checks of its declared type. Their providers are fixture code:
-`host/profiles.ts` on Node, `hd_host/src/profiles.rs` on
-`native`, never enabled by the default host.
+checks of its declared type. Their providers are fixture code, never
+enabled by the default host: `host/profiles.ts` on Node, and on `native`
+`selfhost/src/suites/fixtures.hd`, in the suites' own process, which
+`suite-engine` asks at each call (`hd_host/src/given.rs`).
 
 ### 17.2 Import Shapes
 
@@ -460,7 +461,7 @@ the variant index and the path.
   provider handles it. Each provider is one module with one `call` entry
   (`console`, `sys` for `Clock`, `Sys`, `Random`, `Args` and `Env`, `fs`,
   `process`, `http`, `net`, `server::provider` for `HttpServer`,
-  `workers`, `testing::provider`, and `profiles` for the fixtures); the plumbing they share is `runtime/` (the reactor and its
+  `workers`, `testing::provider`, and `given` for what the host's embedder answers itself); the plumbing they share is `runtime/` (the reactor and its
   handles, the threads for calls that block, the epoch ticker) and
   `host/offload.rs` (the `.start` and `.finish` of what something else does). A provider decodes its arguments and encodes its result with the
   generated std types. It decodes every argument before any grant or

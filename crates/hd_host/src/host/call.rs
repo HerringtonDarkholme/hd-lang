@@ -12,7 +12,7 @@ use super::{Host, rt};
 use crate::abi::{HostMethod, Trait};
 #[cfg(feature = "compiler")]
 use crate::testing;
-use crate::{console, fs, process, profiles, sys, workers};
+use crate::{console, fs, given, process, sys, workers};
 
 pub(crate) fn call(
     kind: Kind,
@@ -22,7 +22,7 @@ pub(crate) fn call(
     caller.data().check_deadline()?;
     let result = match kind {
         Kind::Host { method, finish } => host(method, finish, caller, params)?,
-        Kind::Fixture { method, finish } => profiles::call(method, finish, caller, params)?,
+        Kind::Given(import) => given::call(import, caller, params)?,
         Kind::Rt(import) => rt::rt(import, caller, params)?,
         Kind::Prim(import) => rt::prim(import, caller, params)?,
     };

@@ -9,13 +9,12 @@
 //! case's worker says goes before the answer, in answers of its own.
 
 use std::io::{self, Read, Write};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 
-use hd_host::scenario::{Scenario, drive_scenario};
+use hd_host::given::{self, Answer};
+use hd_host::scenario::{Step, drive_steps};
 use hd_host::testing::{Talk, TestCase};
-use hd_host::{
-    EngineConfig, NativeBodyRunner, RuntimeProfile, TestEngine, TestEnvironment, TestHostKind,
-};
+use hd_host::{EngineConfig, NativeBodyRunner, TestEngine, TestEnvironment, TestHostKind};
 use hd_run::{Grants, HostSetup, Limits};
 use serde::{Deserialize, Serialize};
 
@@ -25,10 +24,10 @@ use serde::{Deserialize, Serialize};
 struct Header {
     id: u64,
     wasm_len: usize,
-    /// The fixture hosts that it has beside the built-in ones.
-    profile: Option<String>,
-    /// How a host other than the built-in one drives the entry.
-    scenario: Option<String>,
+    /// The imports that the suites' program answers itself, each a module and a name.
+    given: Vec<(String, String)>,
+    /// What to do in place of a run of the entry: `poll N`, `cancel` or `cleanup`.
+    steps: Vec<String>,
     /// The test cases to run, `test:init:kind` with commas between them; the entry
     /// without.
     tests: Option<String>,
@@ -44,13 +43,30 @@ struct Reply {
     /// after it.
     #[serde(skip_serializing_if = "Option::is_none")]
     said_len: Option<usize>,
+    /// A call of an import that the suites' program gives. Another reply comes after
+    /// its answer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    called: Option<Called>,
+    /// What the steps gave.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    values: Vec<i32>,
     status: i32,
     stdout_len: usize,
     stderr_len: usize,
 }
 
-/// What a program wrote, and its status.
+#[derive(Serialize)]
+struct Called {
+    module: String,
+    name: String,
+    /// Its parameters, which a `.finish` has of its `.start`.
+    params: Vec<i64>,
+}
+
+/// What a program wrote, what its steps gave, and its status.
+#[derive(Default)]
 struct Ran {
+    values: Vec<i32>,
     status: i32,
     stdout: Vec<u8>,
     stderr: Vec<u8>,
@@ -88,15 +104,16 @@ fn serve() -> io::Result<()> {
         input.read_exact(&mut wasm)?;
         let ran = run(&wasm, &header).unwrap_or_else(|why| Ran {
             status: REFUSED,
-            stdout: Vec::new(),
             stderr: why.into_bytes(),
+            ..Ran::default()
         });
         let reply = Reply {
             id: header.id,
-            said_len: None,
+            values: ran.values,
             status: ran.status,
             stdout_len: ran.stdout.len(),
             stderr_len: ran.stderr.len(),
+            ..Reply::default()
         };
         answer(&reply, &[&ran.stdout, &ran.stderr])?;
     }
@@ -115,33 +132,68 @@ fn answer(reply: &Reply, parts: &[&[u8]]) -> io::Result<()> {
     output.flush()
 }
 
+/// Writes `reply` and `parts`, and reads what the suites' program answers: its length in
+/// four bytes, the lowest first, and the answer. A program's threads ask one at a time.
+fn asked(reply: &Reply, parts: &[&[u8]]) -> Result<Vec<u8>, String> {
+    static ASKING: Mutex<()> = Mutex::new(());
+    let _one = ASKING.lock().unwrap_or_else(PoisonError::into_inner);
+    let ask = || {
+        answer(reply, parts)?;
+        let mut input = io::stdin();
+        let mut length = [0; 4];
+        input.read_exact(&mut length)?;
+        let mut answer = vec![0; u32::from_le_bytes(length) as usize];
+        input.read_exact(&mut answer)?;
+        Ok(answer)
+    };
+    ask().map_err(|why: io::Error| format!("no answer: {why}"))
+}
+
+/// What the suites' program (`selfhost/src/suites/fixtures.hd`) answers a call.
+fn given(module: &str, name: &str, params: Vec<i64>) -> Result<Answer, String> {
+    let called = Called {
+        module: module.to_owned(),
+        name: name.to_owned(),
+        params,
+    };
+    let mut answer = asked(
+        &Reply {
+            called: Some(called),
+            ..Reply::default()
+        },
+        &[],
+    )?;
+    Ok(match answer.first() {
+        Some(0) => Answer::Done,
+        Some(1) => Answer::Bytes(answer.split_off(1)),
+        Some(2) => Answer::Argument,
+        Some(3) => Answer::NextPoll,
+        Some(4) => Answer::Never,
+        _ => return Err(String::from_utf8_lossy(answer.get(1..).unwrap_or_default()).into()),
+    })
+}
+
 /// The program that started this one has the state of the test cases of the run `.0`.
 struct Suite(u64);
 
-impl Talk for Suite {
-    fn tell(&mut self, message: Vec<u8>) {
-        let reply = Reply {
+impl Suite {
+    fn saying(&self, message: &[u8]) -> Reply {
+        Reply {
             id: self.0,
             said_len: Some(message.len()),
             ..Reply::default()
-        };
+        }
+    }
+}
+
+impl Talk for Suite {
+    fn tell(&mut self, message: Vec<u8>) {
         // ruled out: that program waits for the answer.
-        answer(&reply, &[&message]).expect("the suites' program hears");
+        answer(&self.saying(&message), &[&message]).expect("the suites' program hears");
     }
 
     fn ask(&mut self, message: Vec<u8>) -> Result<Vec<u8>, String> {
-        self.tell(message);
-        let mut input = io::stdin();
-        let mut length = [0; 4];
-        let mut answer = Vec::new();
-        input
-            .read_exact(&mut length)
-            .and_then(|()| {
-                answer.resize(u32::from_le_bytes(length) as usize, 0);
-                input.read_exact(&mut answer)
-            })
-            .map_err(|why| format!("no answer: {why}"))?;
-        Ok(answer)
+        asked(&self.saying(&message), &[&message])
     }
 }
 
@@ -156,16 +208,17 @@ fn setup() -> HostSetup {
 
 /// Runs `wasm` as `header` says. A failure of the engine is an error.
 fn run(wasm: &[u8], header: &Header) -> Result<Ran, String> {
-    let named = header.profile.as_deref();
-    let profile = || RuntimeProfile::from_name(named.unwrap_or("default"));
+    given::give(&header.given, given);
     let failed = |why| format!("native: {why}");
     let linked = |config| EngineConfig {
         linked: true,
         ..config
     };
     if let Some(tests) = &header.tests {
-        let profile = named.map(RuntimeProfile::from_name).transpose()?;
-        let kind = host_kind(profile, header.file.as_deref().unwrap_or_default());
+        let kind = host_kind(
+            !header.given.is_empty(),
+            header.file.as_deref().unwrap_or_default(),
+        );
         run_cases(
             wasm,
             linked(EngineConfig::default()),
@@ -174,34 +227,34 @@ fn run(wasm: &[u8], header: &Header) -> Result<Ran, String> {
             &cases(tests)?,
         )
         .map_err(|why| format!("native tests: {why}"))?;
-        return Ok(Ran {
-            status: 0,
-            stdout: Vec::new(),
-            stderr: Vec::new(),
-        });
+        return Ok(Ran::default());
     }
-    let Some(name) = &header.scenario else {
+    if header.steps.is_empty() {
         // Compiled as `hd run` compiles it, without the epoch checks that a
         // scenario's deadline and a test's time limit need.
         let config = linked(EngineConfig::run(None, false));
-        let ran = hd_host::run_captured_with_profile(config, profile()?, wasm, &setup());
+        let ran = hd_host::run_captured(config, wasm, &setup());
         let ran = ran.map_err(failed)?;
         return Ok(Ran {
             status: i32::from(ran.status),
             stdout: ran.stdout,
             stderr: ran.stderr,
+            ..Ran::default()
         });
+    }
+    let step = |step: &String| match step.split_once(' ') {
+        Some(("poll", driver)) => driver.parse().ok().map(Step::Poll),
+        None if step == "cancel" => Some(Step::Cancel),
+        None if step == "cleanup" => Some(Step::Cleanup),
+        _ => None,
     };
-    let scenario = match name.as_str() {
-        "cancellation-cleanup" => Scenario::CancellationCleanup,
-        "competing-drivers" => Scenario::CompetingDrivers,
-        "reentrant-poll" => Scenario::ReentrantPoll,
-        _ => return Err(format!("native drives no runtime scenario '{name}'")),
-    };
+    let steps: Option<Vec<Step>> = header.steps.iter().map(step).collect();
+    let steps = steps.ok_or_else(|| format!("native has no such steps: {:?}", header.steps))?;
     let config = linked(EngineConfig::default());
-    let ran = drive_scenario(config, profile()?, wasm, &setup(), scenario).map_err(failed)?;
+    let ran = drive_steps(config, wasm, &setup(), &steps).map_err(failed)?;
     Ok(Ran {
-        status: ran.status,
+        values: ran.values,
+        status: ran.trapped.unwrap_or_default().into(),
         stdout: ran.stdout,
         stderr: ran.stderr,
     })
@@ -227,14 +280,11 @@ fn cases(tests: &str) -> Result<Vec<TestCase>, String> {
         .ok_or_else(|| format!("no test cases: {tests}"))
 }
 
-/// The host that a case's kind has. A fixture's profile binds its integration
-/// tests' rows as it binds a doc test's, the one kind that the engine takes a
-/// profile for.
-fn host_kind(profile: Option<RuntimeProfile>, file: &str) -> TestHostKind {
-    if let Some(profile) = profile {
-        TestHostKind::Doc(profile)
-    } else if file.starts_with("tests/$doc") {
-        TestHostKind::Doc(RuntimeProfile::Default)
+/// The host that a case's kind has: a unit test would get none of the imports that are
+/// `given`.
+fn host_kind(given: bool, file: &str) -> TestHostKind {
+    if given || file.starts_with("tests/$doc") {
+        TestHostKind::Doc
     } else if file.starts_with("tests/") {
         TestHostKind::Integration
     } else {

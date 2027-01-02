@@ -140,8 +140,9 @@ browser does not provide is refused before it starts.
 - **Host traits.** The host has the default profile's `Console`,
   `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`, `FsWrite`, `Process`,
   `Random`, `Sys`, `Http`, `Net` and their handle traits, the `hd:rt` and
-  `hd:prim` imports, `TestRunner`, `TestExecution`, and the conformance
-  runtime profiles (`profiles.rs`). A module that imports any other trait
+  `hd:prim` imports, `TestRunner` and `TestExecution`, and those that its
+  embedder gives (`given.rs`), as the suites give the conformance runtime
+  profiles (`selfhost/src/suites/fixtures.hd`). A module that imports any other trait
   is refused at load with a message naming it, except a package host trait
   its `hd.capabilities` contract describes: instantiation refuses that one
   unless an embedder registered a native provider for it.

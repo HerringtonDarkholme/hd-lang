@@ -1,159 +1,107 @@
-//! The conformance runtime scenarios a host drives by hand: the same
-//! steps the Node worker drives, over the same scenario exports, so both
-//! engines judge a scenario fixture alike.
+//! Drives a program step by step where a run would drive it to its end, for the scenarios of
+//! the conformance suite, which judges what the steps give
+//! (`selfhost/src/suites/engines.hd`).
 
 use hd_run::{HostSetup, Instance, RunEnd};
 
 use crate::engine::{NativeEngine, thread_stack};
-use crate::{EngineConfig, RuntimeProfile};
+use crate::{EngineConfig, HostInterrupt, HostIo, RunOptions, Shared};
 
-/// A runtime scenario the host drives instead of running to completion.
+/// One step, after the program's `hd.init`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scenario {
-    /// Poll pending, cancel the root as the host cancels the entry, drive
-    /// its cleanup under the fixture bound until the run ends cancelled,
-    /// and read the cleanup: passes when the cleanup reports true.
-    CancellationCleanup,
-    /// Poll pending as one driver, then poll as another: passes when the
-    /// second poll raises `suspension-competing-driver`.
-    CompetingDrivers,
-    /// Poll pending, then poll again as the same driver: the held root
-    /// stayed active, so the second poll raises
-    /// `suspension-reentrant-poll`.
-    ReentrantPoll,
+pub enum Step {
+    /// A poll by the driver of this number: -1 while it is pending.
+    Poll(i32),
+    /// The host's cancel, as a Ctrl-C makes it, and the drive of the cleanup: 1 if the
+    /// run ends cancelled.
+    Cancel,
+    /// What `hd.scenario.cleanup` gives.
+    Cleanup,
 }
 
-/// What a scenario drive captured: the streams, and the status the
-/// verdict reads (0 for a cleanup that ran, 3 for a competing or
-/// reentrant poll's trap as a trapped run reports, 1 for any other failure).
-pub struct ScenarioRan {
+/// What the steps gave: as many values as were done, and the status of the trap that
+/// ended them, if one did.
+#[derive(Default)]
+pub struct Stepped {
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
-    pub status: i32,
+    pub values: Vec<i32>,
+    pub trapped: Option<u8>,
 }
 
 /// The fixture runtime's cleanup bound for a host's cancellation of the
 /// entry (`spec/conformance/README.md`, Runtime Scenarios), as
 /// `host/conformance-worker.ts` has it.
-const SCENARIO_CLEANUP: std::time::Duration = std::time::Duration::from_millis(500);
+const CLEANUP: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// Drives `scenario` over `wasm`'s scenario exports, with the fixture's
-/// runtime profile, and returns what the run captured.
-pub fn drive_scenario(
+/// Does `steps` in an instance of `wasm`: none if its `hd.init` fails.
+pub fn drive_steps(
     config: EngineConfig,
-    profile: RuntimeProfile,
     wasm: &[u8],
     setup: &HostSetup,
-    scenario: Scenario,
-) -> Result<ScenarioRan, String> {
-    let (out, err) = (crate::Shared::default(), crate::Shared::default());
-    let status = std::thread::scope(|scope| {
-        let (io_out, io_err) = (out.clone(), err.clone());
+    steps: &[Step],
+) -> Result<Stepped, String> {
+    std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("hd-native-scenario".into())
             .stack_size(thread_stack(&config))
-            .spawn_scoped(scope, move || {
-                drive(config, profile, wasm, setup, &io_out, &io_err, scenario)
-            })
+            .spawn_scoped(scope, move || drive(config, wasm, setup, steps))
             .map_err(|e| format!("a scenario drive did not start: {e}"))?
             .join()
             .map_err(|_| "a scenario drive panicked".to_owned())?
-    })?;
-    Ok(ScenarioRan {
-        stdout: out.take(),
-        stderr: err.take(),
-        status,
     })
 }
 
 fn drive(
     config: EngineConfig,
-    profile: RuntimeProfile,
     wasm: &[u8],
     setup: &HostSetup,
-    out: &crate::Shared,
-    err: &crate::Shared,
-    scenario: Scenario,
-) -> Result<i32, String> {
+    steps: &[Step],
+) -> Result<Stepped, String> {
     use hd_run::{LoadError, StartError};
 
-    let engine = NativeEngine::new_with_profile(config, profile)?;
+    let (out, err) = (Shared::default(), Shared::default());
+    let engine = NativeEngine::new(config)?;
     let module = engine.load(wasm).map_err(|e| match e {
         LoadError::NotHd(m) | LoadError::Engine(m) => m,
     })?;
-    let io = crate::HostIo {
+    let io = HostIo {
         out: Box::new(out.clone()),
         err: Box::new(err.clone()),
         input: None,
         process: false,
     };
-    let interrupt = crate::HostInterrupt::new();
-    let started = if scenario == Scenario::CancellationCleanup {
-        engine.instantiate_run(
-            &module,
-            setup,
-            io,
-            &crate::RunOptions {
-                cancel: Some((&interrupt, SCENARIO_CLEANUP)),
-                ..crate::RunOptions::default()
-            },
-        )
-    } else {
-        engine.instantiate_with(&module, setup, io)
+    let interrupt = HostInterrupt::new();
+    let options = RunOptions {
+        cancel: (steps.contains(&Step::Cancel)).then_some((&interrupt, CLEANUP)),
+        ..RunOptions::default()
     };
+    let started = engine.instantiate_run(&module, setup, io, &options);
     let mut inst = started.map_err(|e| match e {
         StartError::Refused(m) | StartError::Engine(m) => m,
     })?;
-    if !matches!(inst.init(), RunEnd::Exit(0)) {
-        return Ok(1);
-    }
-    match scenario {
-        Scenario::CancellationCleanup => {
-            match inst.poll_with(0) {
-                Ok(-1) => {}
-                Ok(_) => return Ok(1),
-                Err(e) => return Ok(trapped(&mut inst, &e)),
-            }
-            // The host's cancel, as a Ctrl-C makes it, and its drive of
-            // the cleanup: the run must end cancelled.
-            interrupt.request();
-            if hd_run::drive(&mut inst, usize::MAX) != RunEnd::Cancelled || inst.cancelled.is_none()
-            {
-                return Ok(1);
-            }
-            match inst.cleanup_call() {
-                Ok(1) => Ok(0),
-                Ok(_) => Ok(1),
-                Err(e) => Ok(trapped(&mut inst, &e)),
-            }
-        }
-        Scenario::CompetingDrivers => {
-            match inst.poll_with(0) {
-                Ok(-1) => {}
-                Ok(_) => return Ok(1),
-                Err(e) => return Ok(trapped(&mut inst, &e)),
-            }
-            match inst.poll_with(1) {
-                Ok(_) => Ok(1),
-                Err(e) => Ok(trapped(&mut inst, &e)),
-            }
-        }
-        Scenario::ReentrantPoll => {
-            match inst.poll_with(0) {
-                Ok(-1) => {}
-                Ok(_) => return Ok(1),
-                Err(e) => return Ok(trapped(&mut inst, &e)),
-            }
-            match inst.poll_with(0) {
-                Ok(_) => Ok(1),
-                Err(e) => Ok(trapped(&mut inst, &e)),
+    let mut did = Stepped::default();
+    if matches!(inst.init(), RunEnd::Exit(0)) {
+        for step in steps {
+            let value = match step {
+                Step::Poll(driver) => inst.poll_with(*driver),
+                Step::Cancel => {
+                    interrupt.request();
+                    let end = hd_run::drive(&mut inst, usize::MAX);
+                    Ok((end == RunEnd::Cancelled && inst.cancelled.is_some()).into())
+                }
+                Step::Cleanup => inst.cleanup_call(),
+            };
+            match value {
+                Ok(value) => did.values.push(value),
+                // The guest's report is on its standard error.
+                Err(error) => {
+                    did.trapped = Some(inst.trapped(&error).status());
+                    break;
+                }
             }
         }
     }
-}
-
-/// Ends a trapped drive as a trapped run ends: the guest's report is
-/// already on standard error, and the status is 3.
-fn trapped(inst: &mut crate::NativeInstance, e: &hd_engine::Error) -> i32 {
-    i32::from(inst.trapped(e).status())
+    (did.stdout, did.stderr) = (out.take(), err.take());
+    Ok(did)
 }

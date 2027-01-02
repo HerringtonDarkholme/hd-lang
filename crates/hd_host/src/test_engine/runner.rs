@@ -81,7 +81,6 @@ fn instantiate(
             store.data_mut().workers.spawn = Some(crate::workers::Spawn {
                 config: engine.config,
                 engine: Arc::clone(&engine.engine),
-                profile: kind.profile(),
                 network,
                 module: Arc::clone(module),
                 package: None,

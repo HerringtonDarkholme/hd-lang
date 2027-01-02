@@ -485,7 +485,6 @@ fn run(
     // Each field by name: `RunOptions::default()` names the network's providers,
     // and the linker would keep them in the stub without them.
     let options = crate::RunOptions {
-        profile: crate::RuntimeProfile::Default,
         cancel: None,
         #[cfg(feature = "compiler")]
         sample: None,
@@ -955,8 +954,7 @@ pub unsafe fn format_panic_frames(
     let raw_module = unsafe { hd_engine::Module::deserialize(&engine.engine, parts.code) }
         .map_err(|e| format!("cannot load frames stage: {e:#}"))?;
     let summary = hd_run::validate_startup_metadata(parts.startup)?;
-    let package = engine
-        .package_for_summary(parts.startup, summary, &raw_module)
+    let package = crate::NativeEngine::package_for_summary(parts.startup, summary, &raw_module)
         .map_err(|e| format!("cannot bind frames stage: {e:?}"))?;
     let module = crate::Module(std::sync::Arc::new(raw_module), package);
 

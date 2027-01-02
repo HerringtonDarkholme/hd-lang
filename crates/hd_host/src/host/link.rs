@@ -14,7 +14,6 @@ use super::call::call;
 use super::kind::{Kind, Record};
 use super::reply::{Ret, Value, bytes, int_val};
 use super::state::Host;
-use crate::profiles::RuntimeProfile;
 
 /// Reports the deadlock, the `suspension-deadlock` panic
 /// (`req.entry.deadlock`), and stops the instance.
@@ -143,11 +142,10 @@ fn dispatch_call(
 pub(crate) fn resolve_plain(
     ctx: &mut StoreContextMut<'_, Host>,
     import: &ImportType<'_>,
-    profile: RuntimeProfile,
     native_mem: bool,
 ) -> hd_engine::Result<DirectImport<Host>> {
     let (m, n) = (import.module(), import.name());
-    let Some(kind) = Kind::with_profile(m, n, profile) else {
+    let Some(kind) = Kind::of(m, n) else {
         return Err(hd_engine::Error::msg(unsupported_message(m, n)));
     };
     if matches!(kind, Kind::Rt(super::kind::Rt::Heap)) {
@@ -179,7 +177,6 @@ pub(crate) fn resolve_plain(
 pub fn define(
     linker: &mut Linker<Host>,
     module: &hd_engine::Module,
-    profile: RuntimeProfile,
     defined: &mut HashSet<(String, String)>,
 ) -> Result<(), String> {
     define_with(
@@ -187,7 +184,7 @@ pub fn define(
         module.imports(),
         module.is_native_mem(),
         defined,
-        |module, name| Kind::with_profile(module, name, profile),
+        Kind::of,
     )
 }
 
@@ -196,17 +193,10 @@ pub fn define(
 pub(crate) fn define_session(
     linker: &mut Linker<Host>,
     module: &hd_engine::Module,
-    profile: RuntimeProfile,
     defined: &mut HashSet<(String, String)>,
 ) -> Result<(), String> {
     let host = module.imports();
-    define_with(
-        linker,
-        host,
-        module.is_native_mem(),
-        defined,
-        |module, name| Kind::with_profile(module, name, profile),
-    )
+    define_with(linker, host, module.is_native_mem(), defined, Kind::of)
 }
 
 #[cfg(feature = "compiler")]
