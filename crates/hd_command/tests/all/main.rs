@@ -597,17 +597,12 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
         !refused.status.success() && why.contains("has none of them"),
         "{why}"
     );
-    // A label of TLS's keys, for which Windows and macOS have rustls: hd's providers open
-    // the system's TLS elsewhere.
+    // A label of TLS's keys.
     let has_tls = |exe: &std::path::Path| {
         let bytes = std::fs::read(exe).expect("read exe");
         bytes.windows(6).any(|at| at == b"tls13 ")
     };
-    assert_eq!(
-        has_tls(&net_exe),
-        cfg!(any(windows, target_os = "macos")),
-        "the whole runtime"
-    );
+    assert!(has_tls(&net_exe), "the whole runtime");
     assert!(!has_tls(&exe), "a runtime without the network has TLS");
     // A program over a Wasm memory takes along the program that serves its sockets.
     let wasm = ["--engine", "native", "--target", "wasm32"];

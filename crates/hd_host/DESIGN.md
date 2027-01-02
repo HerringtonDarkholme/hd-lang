@@ -253,7 +253,7 @@ tells the host of each child's start and end (`hd:rt/child`), since only the hos
 outlives the program's code: it kills the groups that are left when the program ends
 or an interrupt does (`crates/hd_host/src/process/own.rs`). The host still starts a
 child that has a file of the host's own, which only macOS has (a special file). The HTTP client of Linux and macOS is hd over those sockets (`OwnHttp` of `lib/std/http_client_internal.hd`, whose messages
-`lib/std/http1_internal.hd` reads and writes), with TLS by the system's own library
+`lib/std/http1_internal.hd` reads and writes), with TLS by rustls and Mozilla's roots, which hd holds
 (`crates/hd_engine/src/os/tls.rs`). It checks each hop's host against the grant before it
 looks the name up. An `Http` that a method of the host returns, such as the HTTP
 server's `client`, stays the host's. So is the HTTP server (`OwnServer` of
@@ -487,10 +487,10 @@ the variant index and the path.
   program that imports none of the three and needs nothing else of the other
   (`selfhost/src/unified/executables.hd`). Code that every runtime reaches
   must take the run's `Network` and never name `ALL`; a test looks for
-  TLS in the stub. Only Windows has these providers. On Linux and macOS a
-  program calls the system itself, and the executable of one over a Wasm
-  memory that imports any of the three, or `Process`, carries the serving program
-  (§17.2).
+  TLS in the stub. Only Windows has these providers in Rust. On Linux and macOS
+  `ALL` holds TLS alone: a program calls the system itself, and the executable of
+  one over a Wasm memory that imports any of the three, or `Process`, carries the
+  serving program (§17.2).
 - **The small runtime holds no second way to do a thing.** The host also
   runs programs over a Wasm memory, those of a package with `@host` traits,
   and those that are recorded, replayed or tested, whose files, children and

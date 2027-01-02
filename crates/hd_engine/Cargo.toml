@@ -19,22 +19,15 @@ compiler = [
     "dep:wasmparser",
 ]
 testing = []
-# TLS by rustls, as macOS has it, in place of the system's library, for its test:
-# `cargo test -p hd_native_engine --features tls-rustls --test tls`.
-tls-rustls = ["dep:rustls", "dep:webpki-roots"]
 
 [dependencies]
 hd_base = { workspace = true }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 wasmparser = { version = "0.261.0", default-features = false, features = ["features", "simd", "std", "validate"], optional = true }
-webpki-roots = { version = "=1.0.9", optional = true }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-webpki-roots = "=1.0.9"
 
 [target.'cfg(unix)'.dependencies]
 libc = "=0.2.190"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "=1.0.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "=1.1.6", default-features = false, features = ["fs", "mm", "param", "std", "thread"] }

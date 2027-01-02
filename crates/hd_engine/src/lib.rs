@@ -45,7 +45,7 @@ pub use code::{Module, NativeExport, NativeModuleSpec};
 #[cfg(feature = "compiler")]
 pub use compile::{StageFiles, check, keep_stage};
 pub use engine::{Config, Engine, Loaded, Profiler};
-pub use error::{Error, OutOfMemory, Result};
+pub use error::{Error, OtherEngine, OutOfMemory, Result};
 pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};
 pub use layout::{REQUEST, Request, beside};
 pub use linker::{DirectImport, InstancePre, Linker};
