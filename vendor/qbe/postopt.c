@@ -412,27 +412,31 @@ cs_coalesce(Fn *fn, int base, const uint8_t *touch, const int *s2id,
 	}
 }
 
+/* notes the word w before its first bit; a single word needs no list */
 static inline void
-cs_use(int u, uint64_t *use, const uint64_t *def, int *lo, int *hi)
+cs_name(int w, const uint64_t *use, const uint64_t *def, int *list, int *n)
+{
+	if (list && !(use[w] | def[w]))
+		list[(*n)++] = w;
+}
+
+static inline void
+cs_use(int u, uint64_t *use, const uint64_t *def, int *list, int *n)
 {
 	int w = u / 64;
 	uint64_t bit = 1ULL << (u % 64);
 
-	if (!lo) {
-		use[0] |= bit & ~def[0];
+	if (def[w] & bit)
 		return;
-	}
-	if (!(def[w] & bit)) {
-		use[w] |= bit;
-		if (w < *lo) *lo = w;
-		if (w > *hi) *hi = w;
-	}
+	cs_name(w, use, def, list, n);
+	use[w] |= bit;
 }
 
-/* Single-word sets need no sparse word bounds. */
+/* The slots that b reads before it writes them, those that it writes whole,
+ * and a list of the words that hold any. */
 static inline void
 cs_use_def(Blk *b, int base, const int *s2id, const uint8_t *units,
-	uint64_t *use, uint64_t *def, int *lo, int *hi)
+	uint64_t *use, uint64_t *def, int *list, int *n)
 {
 	for (uint k = 0; k < b->nins; k++) {
 		Ins *i = &b->ins[k];
@@ -443,15 +447,17 @@ cs_use_def(Blk *b, int base, const int *s2id, const uint8_t *units,
 		if (rtype(i->to) != RSlot && rtype(i->arg[0]) != RSlot && rtype(i->arg[1]) != RSlot)
 			continue;
 		if (cs_spill(i->arg[0], base))
-			cs_use(s2id[rsval(i->arg[0]) - base], use, def, lo, hi);
+			cs_use(s2id[rsval(i->arg[0]) - base], use, def, list, n);
 		if (!isstore(i->op) && cs_spill(i->arg[1], base))
-			cs_use(s2id[rsval(i->arg[1]) - base], use, def, lo, hi);
+			cs_use(s2id[rsval(i->arg[1]) - base], use, def, list, n);
 		d = cs_write(i, base, s2id, units, &full);
-		if (d >= 0 && full && !req(i->arg[0], isstore(i->op) ? i->arg[1] : i->to))
+		if (d >= 0 && full && !req(i->arg[0], isstore(i->op) ? i->arg[1] : i->to)) {
+			cs_name(d / 64, use, def, list, n);
 			def[d / 64] |= 1ULL << (d % 64);
+		}
 	}
 	if (cs_spill(b->jmp.arg, base))
-		cs_use(s2id[rsval(b->jmp.arg) - base], use, def, lo, hi);
+		cs_use(s2id[rsval(b->jmp.arg) - base], use, def, list, n);
 }
 
 static inline void
@@ -500,20 +506,72 @@ cs_conflicts(Blk *b, int base, const int *s2id, const uint8_t *units,
 	}
 }
 
-static inline void
-cs_join(Blk *succ, int nwords, const uint64_t *in, const int *in_lo,
-	const int *in_hi, uint64_t *out, int *lo, int *hi)
+/* The slots that are live at the end of each block, as sets that share their
+ * nodes (pset.c), since a function can have many of both.
+ * cost: as filllive() */
+static PSet **
+cs_live(Fn *fn, int base, const uint8_t *touch, const int *s2id,
+	const uint8_t *units, int nwords)
 {
-	uint sid = succ->id;
-	int first = in_lo[sid], last = in_hi[sid];
-	const uint64_t *row = in + (size_t)sid * nwords;
+	typedef struct { uint w; uint64_t use, def; } Word;
+	PEdit e = {0};
+	PSet **in, **out, *s;
+	Word **word;
+	uint *nword, bi, k;
+	uint64_t *use, *def;
+	int *list, n, w, round, changed;
+	Blk *b;
 
-	if (first > last)
-		return;
-	for (int w = first; w <= last; w++)
-		out[w] |= row[w];
-	if (first < *lo) *lo = first;
-	if (last > *hi) *hi = last;
+	in = alloc((size_t)fn->nblk * sizeof in[0]);
+	out = alloc((size_t)fn->nblk * sizeof out[0]);
+	word = alloc((size_t)fn->nblk * sizeof word[0]);
+	nword = alloc((size_t)fn->nblk * sizeof nword[0]);
+	use = alloc((size_t)nwords * sizeof use[0]);
+	def = alloc((size_t)nwords * sizeof def[0]);
+	list = alloc((size_t)nwords * sizeof list[0]);
+	for (bi = 0; bi < fn->nblk; bi++) {
+		if (!(touch[bi] & 1))
+			continue;
+		n = 0;
+		cs_use_def(fn->rpo[bi], base, s2id, units, use, def, list, &n);
+		nword[bi] = n;
+		word[bi] = alloc((size_t)n * sizeof word[bi][0]);
+		while (n-- > 0) {
+			w = list[n];
+			word[bi][n] = (Word){w, use[w], def[w]};
+			use[w] = def[w] = 0;
+		}
+	}
+	round = 0;
+	do {
+		changed = 0;
+		for (bi = fn->nblk; bi-- > 0;) {
+			b = fn->rpo[bi];
+			e.own++;
+			s = 0;
+			if (b->s1)
+				s = psunion(&e, s, in[b->s1->id]);
+			if (b->s2)
+				s = psunion(&e, s, in[b->s2->id]);
+			if (b->jmp.type == Jjtbl)
+				for (k = 0; k < b->njtbl; k++)
+					s = psunion(&e, s, in[b->jtbl[k]->id]);
+			/* it only grows, so the count says if it did */
+			if (round > 0 && (!s || (out[bi] && s->n[0] == out[bi]->n[0])))
+				continue;
+			out[bi] = s;
+			e.own++;
+			for (k = 0; k < nword[bi]; k++) {
+				Word *u = &word[bi][k];
+				s = psput(&e, s, u->w,
+					(psword(out[bi], u->w) & ~u->def) | u->use);
+			}
+			in[bi] = s;
+			changed = 1;
+		}
+		round++;
+	} while (changed);
+	return out;
 }
 
 static inline void
@@ -563,6 +621,7 @@ color_spill_slots(Fn *fn)
 	uint64_t *def_bs = NULL;
 	uint64_t *in_bs = NULL;
 	uint64_t *out_bs = NULL;
+	PSet **outs = NULL;
 	uint64_t *live = NULL;
 	uint64_t *adj = NULL;
 	int *order = NULL;
@@ -824,16 +883,11 @@ color_spill_slots(Fn *fn)
 		/* 2. Exact backward liveness dataflow over nsp slots. */
 		nwords = (nsp + 63) / 64;
 		if (nblk > 1) {
-			uint64_t *cs_sc_bs;
-			size_t bw_tot = (size_t)nblk * (size_t)nwords;
-			size_t need_u64 = bw_tot * 4;
-			cs_sc_bs = alloc(need_u64 * sizeof *cs_sc_bs);
-			use_bs = cs_sc_bs;
-			def_bs = cs_sc_bs + bw_tot;
-			in_bs  = cs_sc_bs + bw_tot * 2;
-			out_bs = cs_sc_bs + bw_tot * 3;
-
 			if (nwords == 1) {
+				use_bs = alloc((size_t)nblk * 4 * sizeof *use_bs);
+				def_bs = use_bs + nblk;
+				in_bs  = def_bs + nblk;
+				out_bs = in_bs + nblk;
 				for (bi = 0; bi < nblk; bi++) {
 					if (!(blk_touch[bi] & 1))
 						continue;
@@ -863,59 +917,7 @@ color_spill_slots(Fn *fn)
 					}
 				} while (changed);
 			} else {
-				int *u_lo = alloc((size_t)nblk * sizeof *u_lo);
-				int *u_hi = alloc((size_t)nblk * sizeof *u_hi);
-				int *in_lo = alloc((size_t)nblk * sizeof *in_lo);
-				int *in_hi = alloc((size_t)nblk * sizeof *in_hi);
-				for (bi = 0; bi < nblk; bi++) {
-					u_lo[bi] = nwords;
-					u_hi[bi] = -1;
-					in_lo[bi] = nwords;
-					in_hi[bi] = -1;
-				}
-				for (bi = 0; bi < nblk; bi++) {
-					if (!(blk_touch[bi] & 1))
-						continue;
-					uint64_t *ub = use_bs + (size_t)bi * (size_t)nwords;
-					uint64_t *db = def_bs + (size_t)bi * (size_t)nwords;
-					cs_use_def(fn->rpo[bi], base, s2id, units, ub, db, &u_lo[bi], &u_hi[bi]);
-				}
-				do {
-					changed = 0;
-					for (bi = nblk; bi > 0; ) {
-						uint64_t *ob, *ib, *ub, *db;
-						int lo, hi;
-						bi--;
-						b = fn->rpo[bi];
-						ob = out_bs + (size_t)bi * (size_t)nwords;
-						ib = in_bs + (size_t)bi * (size_t)nwords;
-						ub = use_bs + (size_t)bi * (size_t)nwords;
-						db = def_bs + (size_t)bi * (size_t)nwords;
-						lo = u_lo[bi];
-						hi = u_hi[bi];
-						if (b->s1)
-							cs_join(b->s1, nwords, in_bs, in_lo, in_hi, ob, &lo, &hi);
-						if (b->s2)
-							cs_join(b->s2, nwords, in_bs, in_lo, in_hi, ob, &lo, &hi);
-						if (b->jmp.type == Jjtbl)
-							for (uint32_t jk = 0; jk < b->njtbl; jk++)
-								cs_join(b->jtbl[jk], nwords, in_bs, in_lo, in_hi, ob, &lo, &hi);
-						if (lo <= hi) {
-							int ilo = in_lo[bi], ihi = in_hi[bi];
-							for (w = lo; w <= hi; w++) {
-								uint64_t ni = ub[w] | (ob[w] & ~db[w]);
-								if (ni != ib[w]) {
-									ib[w] = ni;
-									if (w < ilo) ilo = w;
-									if (w > ihi) ihi = w;
-									changed = 1;
-								}
-							}
-							in_lo[bi] = ilo;
-							in_hi[bi] = ihi;
-						}
-					}
-				} while (changed);
+				outs = cs_live(fn, base, blk_touch, s2id, units, nwords);
 			}
 		}
 
@@ -941,15 +943,18 @@ color_spill_slots(Fn *fn)
 				}
 			}
 		} else {
+			PWord *lw = alloc((size_t)nwords * sizeof *lw);
+			uint nlw;
+
 			live = alloc((size_t)nwords * sizeof *live);
 			for (bi = 0; bi < nblk; bi++) {
 				if (!(blk_touch[bi] & 1))
 					continue;
 				b = fn->rpo[bi];
-				if (out_bs)
-					memcpy(live, out_bs + (size_t)bi * (size_t)nwords, (size_t)nwords * sizeof *live);
-				else
-					memset(live, 0, (size_t)nwords * sizeof *live);
+				memset(live, 0, (size_t)nwords * sizeof *live);
+				nlw = outs ? pswords(outs[bi], 0, PNot, lw) : 0;
+				while (nlw)
+					nlw--, live[lw[nlw].w] = lw[nlw].b;
 				cs_conflicts(b, base, s2id, units, adj, nwords, live);
 			}
 			for (id = 0; id < nsp; id++) {

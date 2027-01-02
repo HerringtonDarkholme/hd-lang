@@ -60,6 +60,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   (`FsError.Other`, `Invalid argument`), as to a device (#3384). Before, it waited until
   another process read the FIFO, and then gave that error. To write into a FIFO, open it:
   `write_bytes!(Path("pipe"), read_bytes!(file)?)`.
+- `Request.send!` no longer sends the `Authorization` and `Cookie` headers to another
+  hostname that a redirect names (`std-http.send.redirect.cross-host`, #3384), as
+  `Client.send!` already did not. A redirect that makes a request a `Get` also removes
+  `Content-Type`, `Content-Length` and `Transfer-Encoding`. To send them there, follow
+  the redirect yourself: `request.send!(0)`, then a request to its `Location`.
 - Native builds on the `native` engine now default to the `native` target
   (direct 64-bit OS virtual memory and 64-bit `usize`) instead of `wasm32`
   (`types.usize.width`, `types.usize.targets`, `cli.target.select`, #3384).

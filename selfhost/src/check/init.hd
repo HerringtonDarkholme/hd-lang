@@ -34,9 +34,10 @@ use pkg.check.writable.write_elsewhere
 use pkg.resolve.const_eval.{ConstName, ConstScope, Width, const_initializer}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.item.Field
+use pkg.resolve.names.Names
 use pkg.resolve.scope.ITEM
 use pkg.resolve.src.{Src, is_type}
-use pkg.resolve.state.{Gen, top_bindings as constant_bindings}
+use pkg.resolve.state.{Constant, Gen, top_bindings as constant_bindings}
 use pkg.syntax.kind.{
     LITERAL_EXPR,
     ARGUMENT,
@@ -207,7 +208,7 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
     earlier := ck.m.before.bindings.get(&name).map(fn(b): b.short)
     let short = earlier.unwrap_or(false)
     match ck.m.tops.get(&name).copied():
-        .Some(stmt) => short = ck.src.kind(stmt) != LET_STMT
+        .Some(stmt) => short = ck.src.is_fixed(stmt)
         .None if earlier.is_none() =>
             local := ck.m.locals.at(ck.names.sym(name), ck.src.span(lhs).lo).is_some()
             if !local && names_global(ck, name):
@@ -218,7 +219,8 @@ pub fn assign_global(ck: &mut Ck, s: usize, lhs: usize, rhs: usize) -> Result[u3
             return .Ok(VOID)
         .None => pass
     if short:
-        report_short(ck, name, lhs)
+        constant := ck.m.tops.get(&name).is_some_and(fn(s): ck.src.kind(*s) == LET_STMT)
+        report_short(ck, name, lhs, constant)
     if is_unseen(ck, name):
         # `op=` reads the name too.
         if !short || ck.assign_op(lhs) != EQ:
@@ -766,16 +768,26 @@ fn top_binding(
     store_global(ck, def, t, r, s, annot.is_none())
     .Ok(())
 
-# The names of a constant initializer: the module's `:=` bindings, and any
+# The names of a constant initializer: the module's `:=` and `const` bindings, and any
 # other is a value of the run.
 struct Constants:
     src: *Src
-    tops: *Map[string, usize]
+    tops: *Map[string, Constant]
+    names: *mut Names
+    globals: *mut Map[string, (u32, u32)?]
 
 impl ConstScope for Constants:
     fn const_name(&mut self, name: string, top: bool) -> ConstName:
         match self.tops.get(&name).copied():
-            .Some(init) => .Binding(self.src, init)
+            .Some(known) =>
+                # A binding that writes its type was checked before this one.
+                let prim: u8? = .None
+                if known.ty.is_some():
+                    for (_, ty) in self.globals.get(&name).copied().flatten():
+                        match self.names.pool.get(ty):
+                            .Prim(p) => prim = .Some(p)
+                            _ => pass
+                .Binding(self.src, known.init, prim)
             .None => .Runtime
 
 # Whether binding `def` of type `t` is constant-initialized by `rhs`; the body
@@ -895,7 +907,12 @@ fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
     if is_float(want) || want == STRING:
         return .Ok(.None)
     m := ck.m
-    let mut scope = Constants { src: m.src, tops: m.constants }
+    let mut scope = Constants {
+        src: m.src,
+        tops: m.constants,
+        names: m.u.names,
+        globals: m.globals,
+    }
     read := m.u.const_read(m.path)
     world := &mut m.u.r.world
     let mut width = Width { bits: world.usize_bits }

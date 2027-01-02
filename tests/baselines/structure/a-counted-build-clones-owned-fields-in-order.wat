@@ -158,11 +158,10 @@
     i64.add
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i64]"
-    ;; 14 |     row := Row { a: 1, b: 2, items: [3], c: 4, d: 5 }
     local.get $t0
     i32.const 56
     i32.add
     global.set $stack
+    return_call $"println[i64]"
   )
 )

@@ -866,6 +866,6 @@
     i32.load $heap offset=24
     local.get $env
     i32.load $heap offset=28
-    call $"println[string]"
+    return_call $"println[string]"
   )
 )

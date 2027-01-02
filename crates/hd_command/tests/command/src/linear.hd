@@ -88,7 +88,7 @@ fn fuel!(
 ## Holds each shape to its bound, in a dev and in an optimized build: `4n` more
 ## units add at most `Shape.most` times the work that `n` more do.
 ##
-## cost: four builds per shape and mode, a tenth of a second to a second each,
+## cost: five builds per shape and mode, a tenth of a second to a second each,
 ## and a copy of the store that has std's own bodies.
 pub fn linear!(shapes: List[Shape]) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
     at := place!(
@@ -109,8 +109,9 @@ pub fn linear!(shapes: List[Shape]) -> void $ Env + FsRead + FsWrite + Process +
         for shape in &shapes:
             let (from, n) = (shape.from, shape.n)
             # The first build owns the std bodies that the cache had not, which
-            # the others take from it.
-            _ := fuel!(&at, shape, from + 1, release, "4")
+            # the others take from it, and the second packs what it left there.
+            for more in [1, 2]:
+                _ := fuel!(&at, shape, from + more, release, "4")
             base := fuel!(&at, shape, from, release)
             small := fuel!(&at, shape, from + n, release).saturating_sub(base)
             large := fuel!(&at, shape, from + 4 * n, release).saturating_sub(base)

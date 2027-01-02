@@ -195,6 +195,18 @@ fn token_byte(byte: u8) -> bool:
 fn names(headers: &List[(string, string)], name: string) -> bool:
     headers.any(fn(pair): pair._0.eq_ignore_ascii_case(name))
 
+# The headers that say who asks, which another host must not learn.
+let CREDENTIALS: List[string] = ["authorization", "cookie"]
+# The headers of a body, which goes when a redirect makes a request a GET.
+let OF_BODY: List[string] = ["content-type", "content-length", "transfer-encoding"]
+
+fn without(headers: List[(string, string)], names: &List[string]) -> List[(string, string)]:
+    headers.into_iter()
+        .filter(fn(pair):
+            !names.any(fn(name): pair._0.eq_ignore_ascii_case(*name))
+        )
+        .collect()
+
 fn method_text(method: &Method) -> string:
     match method:
         .Get => "GET"
@@ -493,12 +505,17 @@ impl WireHttp for OwnHttp:
         let url = request.url
         let method = method_text(&request.method)
         let mut body = request.body
+        let headers = request.headers
+        let host: string? = .None
         let left = request.redirects
         while true:
             target := self.granted(url)?
+            if host.is_some_and(fn(host): host != target.host):
+                headers = without(headers, &CREDENTIALS)
+            host = .Some(target.host)
             # The next hop may send it again.
             sent := if left == 0: replace(&mut body, []) else: body.clone()
-            hop := sending(target, method, &request.headers, sent)?
+            hop := sending(target, method, &headers, sent)?
             response := exchange!(hop, &limits, &secrets)?
             location := response.headers.find(fn(pair): pair._0 == "location").map(fn(p): p._1)
             let .Some(to) = location else:
@@ -517,4 +534,5 @@ impl WireHttp for OwnHttp:
             if response.status == 303 || (response.status <= 302 && method == "POST"):
                 method = "GET"
                 body = []
+                headers = without(headers, &OF_BODY)
             url = next

@@ -27,6 +27,6 @@ b0:
   # 28 |     println(First::ready())
   call println[bool](1, $provider0, $provider0.vtable)
   # 29 |     println(Stopped::ready())
-  call println[bool](0, $provider0, $provider0.vtable)
+  call println[bool](0, $provider0, $provider0.vtable) !tail
   # 28 |     println(First::ready())
   return

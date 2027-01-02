@@ -158,17 +158,14 @@ pub fn report_constant(ck: &mut Ck, l: u32, param: bool, lhs: usize) -> void:
             "`$name` is bound with `using`, so it cannot be reassigned",
         )
         return
-    report_short(ck, name, lhs)
+    report_short(ck, name, lhs, false)
     let_fix(ck, l, decl)
 
-## The name `name`, which `:=` binds, is assigned at `lhs`.
-pub fn report_short(ck: &mut Ck, name: string, lhs: usize) -> void:
-    report(
-        ck,
-        "non-reassignable-binding",
-        lhs,
-        "`$name` is bound with `:=`; use `let` to reassign it",
-    )
+## The name `name`, which `:=` binds, or a top-level `const` if `constant`, is assigned
+## at `lhs`.
+pub fn report_short(ck: &mut Ck, name: string, lhs: usize, constant: bool) -> void:
+    form := if constant: "a `const`" else: "bound with `:=`"
+    report(ck, "non-reassignable-binding", lhs, "`$name` is $form; use `let` to reassign it")
 
 ## The node of the parameter `name`, whose local names `decl`: it or its
 ## function.

@@ -263,11 +263,10 @@
     end
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
-    ;; 12 |     m := box({ "a": [box(Item { n: 1 })], "b": [box(Item { n: 42 })] })
     local.get $t0
     i32.const 40
     i32.add
     global.set $stack
+    return_call $"println[i32]"
   )
 )

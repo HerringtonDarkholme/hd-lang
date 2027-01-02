@@ -1,7 +1,7 @@
 # café keeps all edit offsets in UTF-8 bytes.
-const LIMIT: i32 = 10
-
-fn limit() -> i32: LIMIT
+fn limit() -> i32:
+    const LIMIT: i32 = 10
+    LIMIT
 
 fn narrow(number: i32) -> u8:
     (number as u8)

@@ -197,7 +197,7 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
             continue
         _ := own[stmt].insert(def)
         let flags: u8 = 0
-        if m.src.kind(*node) == EXPR_STMT:
+        if m.src.is_fixed(*node):
             flags += SHORT
         if m.mutable_tops.contains(name):
             flags += MUTABLE

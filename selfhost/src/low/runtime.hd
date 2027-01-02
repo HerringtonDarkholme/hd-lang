@@ -16,6 +16,7 @@ use pkg.low.build.{Build, new_build}
 use pkg.low.counted.Counts
 use pkg.low.func.{COLD, Func, Op, SELDOM, TAIL, Ty}
 use pkg.low.stored.stored
+use pkg.low.tail
 use pkg.low.variant.{class_of, class_ty}
 use pkg.low.wide
 use pkg.low.wasm.{Names, Note, write}
@@ -86,7 +87,8 @@ impl Rt:
     ##
     ## Cost: O(instructions).
     pub fn built(self) -> (Func, Names, Code):
-        b := self.ended()
+        let mut b = self.ended()
+        tail.keep(&mut b.f)
         (b.Build.f, b.names, b.code)
 
     ## The unit, whose function is what was built.
@@ -94,6 +96,7 @@ impl Rt:
     ## Cost: O(instructions).
     pub fn finish(self) -> Unit:
         let mut b = self.ended()
+        tail.keep(&mut b.f)
         if b.program.native && wide.needed(&b.f):
             b.f = wide.run(&b.f)
         if !b.program.native:

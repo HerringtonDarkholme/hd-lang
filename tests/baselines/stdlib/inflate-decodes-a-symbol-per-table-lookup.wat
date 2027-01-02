@@ -170,14 +170,11 @@
       local.get $result.1
       local.get $provider0
       local.get $provider0.vtable
-      call $"println[usize]"
-    ;; 16 |     let stream: List[u8] = [
       local.get $t0
       i32.const 24 ;; &""
       i32.add
       global.set $stack
-      return
-    ;; 39 |     println(decompress(stream, .Deflate, 100).unwrap().len())
+      return_call $"println[usize]"
     end
     local.get $t0
     local.get $t1

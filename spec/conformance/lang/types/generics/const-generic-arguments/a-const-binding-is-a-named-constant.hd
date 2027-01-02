@@ -1,0 +1,24 @@
+# test: a const binding is a const argument, by its own type or an alias of it
+# Spec 04 Const Generic Arguments: types.generic.const.named.
+type Size = usize
+
+const WIDTH: usize = 4
+const HALF: Size = WIDTH / 2
+
+struct Fixed[N < const usize]:
+    id: i32
+
+struct Flag[B < const bool]:
+    id: i32
+
+# An `i64` holds the sum, which an `i32` does not.
+const LARGE: i64 = 2147483647
+
+fn same(value: Fixed[HALF * 2]) -> Fixed[WIDTH]:
+    value
+
+fn other(value: Fixed[4]) -> Fixed[4]:
+    same(value)
+
+fn flag(value: Flag[LARGE + 1 > 5]) -> Flag[true]:
+    value

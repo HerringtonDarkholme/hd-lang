@@ -17,7 +17,7 @@
     i32.const 0
     local.get $f
     i32.load $heap
-    call_indirect $table0 (param i32 i32 i32 i32)
+    return_call_indirect $table0 (param i32 i32 i32 i32)
   )
   (func $through_reference (param $text i32) (param $suffix.0 i32) (param $suffix.1 i32)
     ;; 16 |     *text += suffix

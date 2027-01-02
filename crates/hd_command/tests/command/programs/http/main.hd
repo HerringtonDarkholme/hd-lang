@@ -94,8 +94,8 @@ fn answer(code: i32, headers: List[string], body: List[u8]) -> List[u8]:
     head := "HTTP/1.1 $code Test\r\n${lines}Content-Length: ${body.len()}\r\n\r\n"
     [head.to_utf8()..., body...]
 
-fn to(place: string) -> List[u8]:
-    answer(302, ["Location: $place"], [])
+fn to(place: string, code: i32 = 302) -> List[u8]:
+    answer(code, ["Location: $place"], [])
 
 fn request(url: string) -> Request:
     Request::get(Url::parse(url).unwrap())
@@ -237,6 +237,21 @@ fn redirects!() -> void $ Clock + Console + Http + Net:
         println(
             "  ${seen[0].line}, ${seen[1].line} ${debug(string::from_utf8_lossy(seen[1].body.clone()))}",
         )
+    # Who asks goes to the same host alone, and the headers of a body with the body.
+    let (_, port) = server.at.split_once(":").unwrap()
+    for (what, code, next) in [
+        ("same host", 307, "/final"),
+        ("other host", 307, "http://localhost:$port/final"),
+        ("to a get", 303, "/final"),
+    ]:
+        request := Request::new(.Post, Url::parse(url).unwrap())
+            .set_json("payload")
+            .set_header(.Authorization, "Bearer secret")
+            .set_header(.Cookie, "a=1")
+            .set_header(.Other("X-Keep"), "kept")
+        seen := asks!(what, &server, request, [to(next, code), last.clone()])
+        for name in ["authorization", "cookie", "content-type", "x-keep"]:
+            println("  $name ${seen[0].values(name)}, ${seen[1].values(name)}")
     ten := [for hop in 1..11 => to("/$hop")]
     _ := asks!("ten", &server, request(url), [ten.clone()..., last.clone()])
     # The limit is looked at before the grant of the next place.

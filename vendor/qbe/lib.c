@@ -196,9 +196,10 @@ compile(Fn *fn, FILE *outf)
 	filluse(fn);
 	T.isel(fn);
 	fillcfg(fn);
+	n = fillloop(fn);
 	if (T.gpr0 == 1 || T.arm64)
 		sinkvalues(fn);
-	if (fillloop(fn)) {
+	if (n) {
 		filldom(fn);
 		if (T.gpr0 == 1 && !T.arm64)
 			amd64_hoist_consts(fn);
@@ -208,8 +209,8 @@ compile(Fn *fn, FILE *outf)
 	filllive(fn);
 	if (loopsplit(fn)) {
 		fillcfg(fn);
-		filllive(fn);
 		fillloop(fn);
+		filllive(fn);
 	}
 	fillcost(fn);
 	spill(fn);

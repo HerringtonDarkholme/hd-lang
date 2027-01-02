@@ -51,6 +51,8 @@ with `_ := expr`. Mark your own struct, enum or function the same way with
 `@must_use`, or `@must_use("what to do with it")`. A number or string needs only `let` (`hd lint` reports
 `redundant-let-mut`). A public binding writes its type, as in
 `pub let LIMIT: usize = 3`; importing modules may read it but never write it.
+At the top level, `const LIMIT: usize = 3` (or `pub const`) is a binding that
+nothing reassigns; its type is required.
 
 ## Numbers and conversion
 

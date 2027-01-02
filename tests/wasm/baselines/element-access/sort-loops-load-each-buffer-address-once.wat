@@ -69,7 +69,7 @@
   (func $run (param $xs i32)
     ;; 12 |     xs.sort()
     local.get $xs
-    call $"impl[T < Ord] List[T].sort[u32]"
+    return_call $"impl[T < Ord] List[T].sort[u32]"
   )
   (func $"drift_merge[u32, std.collections.sort.DriftByOrd]" (param $t0 i32) (param $t2 i32) (param $t1 i32) (param $t4 i32) (param $t3 i32) (param $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)

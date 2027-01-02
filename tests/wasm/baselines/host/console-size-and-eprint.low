@@ -8,7 +8,7 @@ b0:
 function progress(i64 $text.0, i64 $text.1, i64 $provider0, i64 $provider0.vtable)
 b0:
   # 11 |     eprint(text)
-  call eprint[string]($text.0, $text.1, $provider0, $provider0.vtable)
+  call eprint[string]($text.0, $text.1, $provider0, $provider0.vtable) !tail
   return
 function eprint[string](i64 $p0, i64 $p1, i64 $provider0, i64 $provider0.vtable)
 b0:

@@ -96,9 +96,10 @@ let CONST_STRING: usize = 65536
 pub enum ConstName:
     ## A const parameter in scope (`types.generic.const.type-position`).
     Param(owner: u32, index: u16)
-    ## A top-level `:=` binding (`types.generic.const.named`): its
-    ## initializer in its module's source.
-    Binding(src: *Src, init: usize)
+    ## A top-level `:=` or `const` binding (`types.generic.const.named`): its
+    ## initializer in its module's source, and the primitive type that a `const`
+    ## writes. The use types a `:=` binding of an unsuffixed integer.
+    Binding(src: *Src, init: usize, prim: u8?)
     ## A value known only at run time: a local, a parameter, a function.
     Runtime
     ## No value of that name is in scope.
@@ -523,7 +524,8 @@ impl Eval:
                             continue
                         top := !self.active.is_empty() || !typing.is_empty()
                         match s.const_name(name, top):
-                            .Binding(bound, init) =>
+                            .Binding(_, _, .Some(prim)) => found = .Some(prim)
+                            .Binding(bound, init, .None) =>
                                 key := (bound.file, init)
                                 match self.read.naturals.get(&key).copied():
                                     .Some(known) => found = known
@@ -747,9 +749,10 @@ impl Eval:
                         },
                     ),
                 )
-            # The use's type types the initializer
+            # The use's type types the initializer of a binding that writes none
             # (`types.generic.const.evaluate`).
-            .Binding(bound, init) =>
+            .Binding(bound, init, prim) =>
+                want := prim.or(want)
                 match self.read.values.get(&(bound.file, init, want.unwrap_or(NO_PRIM))):
                     .Some(v) =>
                         vals.push(v.clone())
@@ -998,18 +1001,21 @@ pub fn const_initializer[S < ConstScope](
         _ => .Ok(.None)
 
 tests:
-    use pkg.resolve.state.top_bindings
+    use pkg.resolve.state.{Constant, top_bindings}
     use pkg.types.pool.{I64, U64}
     use std.testing.assert_equal
 
     struct Tops:
         src: *Src
-        tops: Map[string, usize]
+        tops: Map[string, Constant]
 
     impl ConstScope for Tops:
         fn const_name(&mut self, name: string, top: bool) -> ConstName:
             match self.tops.get(&name).copied():
-                .Some(init) => .Binding(self.src, init)
+                .Some(known) =>
+                    src := self.src
+                    prim := known.ty.and_then(fn(t: usize): prim_named(src.node_text(t)))
+                    .Binding(self.src, known.init, prim)
                 .None => .Unknown
 
     # The value of the binding `x` of `text` at type `want`, and how many
@@ -1017,7 +1023,7 @@ tests:
     fn read(text: string, want: u8) -> (string, usize):
         src := box(Src::new(0, [for b in text.bytes() => b]))
         tops := top_bindings(src)
-        node := tops[&"x"]
+        node := tops[&"x"].init
         let mut s = Tops { src, tops }
         let mut ev = Eval { read: new_const_read(), width: Width { bits: 32 } }
         shown := match ev.run(&mut s, src, node, .Some(want)):
@@ -1089,7 +1095,7 @@ tests:
     fn of_one_width(text: string, want: u8, bits: u32) -> bool:
         src := box(Src::new(0, [for b in text.bytes() => b]))
         tops := top_bindings(src)
-        node := tops[&"x"]
+        node := tops[&"x"].init
         let mut s = Tops { src, tops }
         let mut width = Width { bits }
         _ := const_initializer(&mut s, src, node, want, &mut width, new_const_read())

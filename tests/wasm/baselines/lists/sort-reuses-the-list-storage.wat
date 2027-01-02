@@ -10,7 +10,7 @@
   (func $ordinary (param $items i32)
     ;; 8 |     items.sort()
     local.get $items
-    call $"impl[T < Ord] List[T].sort[u32]"
+    return_call $"impl[T < Ord] List[T].sort[u32]"
   )
   (func $"impl[T] List[T].sort_by[(i64, string, List[i32]), counted#closure1]" (param $t1 i32) (param $t3 i32) (local $t0 i32) (local $t2 i32)
     ;; (no span)

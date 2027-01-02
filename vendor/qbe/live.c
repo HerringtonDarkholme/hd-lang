@@ -1,497 +1,330 @@
+/* Liveness: which temporaries hold a value that is read later, at the start
+ * and at the end of each block, as sets that share their nodes (pset.c).
+ *
+ * A way into a block needs what is live at the block's start, without its
+ * phis.  The end of a block is live with what its ways out need and the
+ * arguments that they give to phis.  The start has the same set but for the
+ * words that the block itself names, so a block that names few temporaries
+ * adds few nodes, however many values live through it.  The sets only grow,
+ * and a count says if one did.
+ *
+ * cost: O(I) and for each block O(log) nodes for each word that it names,
+ * again in each of the at most depth+2 rounds over the blocks of loops. */
 #include "all.h"
 
-void
-liveon(BSet *v, Blk *b, Blk *s)
-{
-	Phi *p;
-	uint a;
+typedef struct Named Named;
+typedef struct Flow Flow;
+typedef struct Live Live;
 
-	bscopy(v, s->in);
-	for (p=s->phi; p; p=p->link)
-		if (rtype(p->to) == RTmp)
-			bsclr(v, p->to.val);
-	for (p=s->phi; p; p=p->link)
-		for (a=0; a<p->narg; a++)
-			if (p->blk[a] == b)
-			if (rtype(p->arg[a]) == RTmp) {
-				bsset(v, p->arg[a].val);
-				bsset(b->gen, p->arg[a].val);
-			}
-}
-
-static inline void
-bset_live(Ref r, Blk *b, int *nlv, Tmp *tmp)
-{
+/* a word of temporaries that a block names */
+struct Named {
 	uint w;
+	bits use; /* read before the block writes them */
+	bits def;
+};
 
-	if (rtype(r) != RTmp)
-		return;
-	bsset(b->gen, r.val);
-	if (!bshas(b->in, r.val)) {
-		nlv[KBASE(tmp[r.val].cls)]++;
-		bsset(b->in, r.val);
-		w = (uint)r.val / NBit;
-		if (w < b->in_lo)
-			b->in_lo = w;
-		if (w > b->in_hi)
-			b->in_hi = w;
-	}
-}
+struct Flow {
+	PSet *args; /* what the block gives to phis */
+	PSet *way;  /* what a way into it needs */
+	Named *word;
+	uint nword;
+	char dirty; /* a way out needs more than before */
+	char grew;
+};
 
-static inline void
-bset_nlive(Ref r, BSet *u, int *nlv, Tmp *tmp)
+struct Live {
+	Fn *fn;
+	PEdit e;
+	bits *cls;  /* temporaries in floating point registers */
+	Flow *flow;
+	PSet *out;  /* at the end of the block that scan() is in */
+	Named *word;
+	uint nword;
+	uint *at;   /* by number, one more than a word's place in word */
+	bits reg;   /* registers live at this point */
+	int nlv[2]; /* members live at this point, by class */
+};
+
+static Named *
+named(Live *l, uint w)
 {
-	if (rtype(r) != RTmp)
-		return;
-	if (!bshas(u, r.val)) {
-		nlv[KBASE(tmp[r.val].cls)]++;
-		bsset(u, r.val);
+	uint n;
+
+	n = l->at[w];
+	if (!n) {
+		l->word[l->nword] = (Named){w, 0, 0};
+		n = l->at[w] = ++l->nword;
 	}
-}
-
-static inline void
-out_set(Blk *b, int t)
-{
-	uint w = (uint)t / NBit;
-
-	bsset(b->out, t);
-	if (w < b->out_lo)
-		b->out_lo = w;
-	if (w > b->out_hi)
-		b->out_hi = w;
+	return &l->word[n-1];
 }
 
 static void
-seed_phi_edge(Blk *b, Blk *s)
+reads(Live *l, Ref r)
 {
-	Phi *p;
-	uint a;
+	Named *n;
+	bits b;
 
-	for (p=s->phi; p; p=p->link)
-		for (a=0; a<p->narg; a++)
-			if (p->blk[a] == b)
-			if (rtype(p->arg[a]) == RTmp) {
-				out_set(b, p->arg[a].val);
-				bsset(b->gen, p->arg[a].val);
-			}
-}
-
-/* Union (s->in \ phi_defs(s)) into b->out; return 1 if b->out gained any bit. */
-static int
-union_succ_in(Blk *b, Blk *s, BSet *scratch)
-{
-	Phi *p;
-	uint w, lo, hi;
-	int chg = 0;
-
-	if (s->in_lo > s->in_hi)
-		return 0;
-	lo = s->in_lo;
-	hi = s->in_hi;
-
-	if (!s->phi) {
-		for (w=lo; w<=hi; w++) {
-			bits sw = s->in->t[w];
-			if (!sw)
-				continue;
-			bits ow = b->out->t[w];
-			bits nw = ow | sw;
-			if (nw != ow) {
-				b->out->t[w] = nw;
-				chg = 1;
-				if (w < b->out_lo)
-					b->out_lo = w;
-				if (w > b->out_hi)
-					b->out_hi = w;
-			}
-		}
-		return chg;
+	if (rtype(r) != RTmp)
+		return;
+	b = BIT(r.val % NBit);
+	if (r.val < Tmp0) {
+		if (!(l->reg & b))
+			l->nlv[KBASE(l->fn->tmp[r.val].cls)]++;
+		l->reg |= b;
+		return;
 	}
-
-	int saved[64];
-	int nsav = 0;
-	for (p=s->phi; p; p=p->link) {
-		if (rtype(p->to) != RTmp)
-			continue;
-		int tv = p->to.val;
-		if (!bshas(s->in, tv))
-			continue;
-		if (nsav == 64) {
-			/* Fallback for rare >64 live phis on one block. */
-			for (int k=0; k<nsav; k++)
-				bsset(s->in, saved[k]);
-			for (w=lo; w<=hi; w++)
-				scratch->t[w] = s->in->t[w];
-			for (p=s->phi; p; p=p->link)
-				if (rtype(p->to) == RTmp) {
-					uint pw = (uint)p->to.val / NBit;
-					if (pw >= lo && pw <= hi)
-						bsclr(scratch, p->to.val);
-				}
-			for (w=lo; w<=hi; w++) {
-				bits sw = scratch->t[w];
-				if (!sw)
-					continue;
-				bits ow = b->out->t[w];
-				bits nw = ow | sw;
-				if (nw != ow) {
-					b->out->t[w] = nw;
-					chg = 1;
-					if (w < b->out_lo)
-						b->out_lo = w;
-					if (w > b->out_hi)
-						b->out_hi = w;
-				}
-			}
-			return chg;
-		}
-		bsclr(s->in, tv);
-		saved[nsav++] = tv;
-	}
-	for (w=lo; w<=hi; w++) {
-		bits sw = s->in->t[w];
-		if (!sw)
-			continue;
-		bits ow = b->out->t[w];
-		bits nw = ow | sw;
-		if (nw != ow) {
-			b->out->t[w] = nw;
-			chg = 1;
-			if (w < b->out_lo)
-				b->out_lo = w;
-			if (w > b->out_hi)
-				b->out_hi = w;
-		}
-	}
-	for (int k=0; k<nsav; k++)
-		bsset(s->in, saved[k]);
-	return chg;
+	n = named(l, r.val / NBit);
+	if (n->use & b)
+		return;
+	if ((n->def & b) || !pshas(l->out, r.val))
+		l->nlv[KBASE(l->fn->tmp[r.val].cls)]++;
+	n->use |= b;
 }
 
 static void
-recompute_nlive(Fn *f, Blk *b, BSet *u, BSet *fp_mask)
+writes(Live *l, Ref r)
+{
+	Named *n;
+	bits b;
+
+	assert(rtype(r) == RTmp);
+	b = BIT(r.val % NBit);
+	if (r.val < Tmp0) {
+		if (l->reg & b)
+			l->nlv[KBASE(l->fn->tmp[r.val].cls)]--;
+		l->reg &= ~b;
+		return;
+	}
+	n = named(l, r.val / NBit);
+	if ((n->use & b) || (!(n->def & b) && pshas(l->out, r.val)))
+		l->nlv[KBASE(l->fn->tmp[r.val].cls)]--;
+	n->use &= ~b;
+	n->def |= b;
+}
+
+static void
+most(Live *l, Blk *b)
+{
+	int k;
+
+	for (k=0; k<2; k++)
+		if (l->nlv[k] > b->nlive[k])
+			b->nlive[k] = l->nlv[k];
+}
+
+/* From the end of b to its start: the words that it names, and how many
+ * values live at once.  No register but the global ones lives from block to
+ * block. */
+static void
+scan(Live *l, Blk *b)
 {
 	Ins *i;
-	Mem *ma;
-	int k, t, m[2], nlv[2];
-	uint w;
+	Mem *m;
+	int k, n[2];
 
-	memset(nlv, 0, sizeof nlv);
-	bszero(u);
-	if (b->out_lo <= b->out_hi) {
-		for (w=b->out_lo; w<=b->out_hi; w++) {
-			bits word = b->out->t[w];
-			u->t[w] = word;
-			if (!word)
-				continue;
-			bits fp = word & fp_mask->t[w];
-			nlv[0] += (int)bs_popcnt(word ^ fp);
-			nlv[1] += (int)bs_popcnt(fp);
-		}
-	}
-	if (rtype(b->jmp.arg) == RCall) {
-		u->t[0] |= T.retregs(b->jmp.arg, nlv);
-	} else
-		bset_nlive(b->jmp.arg, u, nlv, f->tmp);
+	while (l->nword)
+		l->at[l->word[--l->nword].w] = 0;
+	l->out = b->out;
+	l->reg = T.rglob;
 	for (k=0; k<2; k++)
-		b->nlive[k] = nlv[k];
+		l->nlv[k] = b->out ? b->out->n[k] : 0;
+	n[1] = bs_popcnt(l->reg & l->cls[0]);
+	l->nlv[0] += bs_popcnt(l->reg) - n[1];
+	l->nlv[1] += n[1];
+	if (rtype(b->jmp.arg) == RCall) {
+		assert(!b->out);
+		l->reg |= T.retregs(b->jmp.arg, l->nlv);
+	} else
+		reads(l, b->jmp.arg);
+	for (k=0; k<2; k++)
+		b->nlive[k] = l->nlv[k];
 	for (i=&b->ins[b->nins]; i!=b->ins;) {
 		if ((--i)->op == Ocall && rtype(i->arg[1]) == RCall) {
-			u->t[0] &= ~T.retregs(i->arg[1], m);
-			for (k=0; k<2; k++) {
-				nlv[k] -= m[k];
-				nlv[k] += T.nrsave[k];
-				if (nlv[k] > b->nlive[k])
-					b->nlive[k] = nlv[k];
-			}
-			u->t[0] |= T.argregs(i->arg[1], m);
-			for (k=0; k<2; k++) {
-				nlv[k] -= T.nrsave[k];
-				nlv[k] += m[k];
-			}
+			l->reg &= ~T.retregs(i->arg[1], n);
+			for (k=0; k<2; k++)
+				l->nlv[k] += T.nrsave[k] - n[k];
+			most(l, b);
+			l->reg |= T.argregs(i->arg[1], n);
+			for (k=0; k<2; k++)
+				l->nlv[k] += n[k] - T.nrsave[k];
 		}
-		if (!req(i->to, R)) {
-			t = i->to.val;
-			if (bshas(u, t))
-				nlv[KBASE(f->tmp[t].cls)]--;
-			bsclr(u, t);
-		}
+		if (!req(i->to, R))
+			writes(l, i->to);
 		for (k=0; k<2; k++)
-			switch (rtype(i->arg[k])) {
-			case RMem:
-				ma = &f->mem[i->arg[k].val];
-				bset_nlive(ma->base, u, nlv, f->tmp);
-				bset_nlive(ma->index, u, nlv, f->tmp);
-				break;
-			default:
-				bset_nlive(i->arg[k], u, nlv, f->tmp);
-				break;
-			}
-		for (k=0; k<2; k++)
-			if (nlv[k] > b->nlive[k])
-				b->nlive[k] = nlv[k];
+			if (rtype(i->arg[k]) == RMem) {
+				m = &l->fn->mem[i->arg[k].val];
+				reads(l, m->base);
+				reads(l, m->index);
+			} else
+				reads(l, i->arg[k]);
+		most(l, b);
 	}
+	b->livein_r = l->reg;
+}
+
+/* what is live at the end of b */
+static PSet *
+ends(Live *l, Blk *b)
+{
+	PSet *s;
+	uint32_t n;
+
+	l->e.own++;
+	s = l->flow[b->id].args;
+	if (b->s1)
+		s = psunion(&l->e, s, l->flow[b->s1->id].way);
+	if (b->s2)
+		s = psunion(&l->e, s, l->flow[b->s2->id].way);
+	if (b->jmp.type == Jjtbl)
+		for (n=0; n<b->njtbl; n++)
+			s = psunion(&l->e, s, l->flow[b->jtbl[n]->id].way);
+	return s;
+}
+
+/* what is live at the start of b, from its end and the words it names */
+static void
+starts(Live *l, Blk *b)
+{
+	Flow *f;
+	Named *n;
+	PSet *s;
+	Phi *p;
+	uint w;
+
+	l->e.own++;
+	f = &l->flow[b->id];
+	s = b->out;
+	for (n=f->word; n<&f->word[f->nword]; n++)
+		s = psput(&l->e, s, n->w, (psword(b->out, n->w) & ~n->def) | n->use);
+	b->in = s;
+	l->e.own++;
+	for (p=b->phi; p; p=p->link) {
+		w = p->to.val / NBit;
+		s = psput(&l->e, s, w, psword(s, w) & ~BIT(p->to.val % NBit));
+	}
+	f->way = s;
+}
+
+static void
+dumpset(char *what, PSet *s, Fn *fn, PWord *w)
+{
+	uint n, k;
+	bits b;
+
+	fprintf(stderr, "\t%-10s[", what);
+	n = pswords(s, 0, PNot, w);
+	for (k=0; k<n; k++)
+		for (b=w[k].b; b; b&=b-1)
+			fprintf(stderr, " %s", fn->tmp[w[k].w*NBit + bs_firstbit(b)].name);
+	fprintf(stderr, " ]\n");
 }
 
 /* liveness analysis
- * requires rpo computation
+ * requires rpo, preds and loops
  */
 void
-filllive(Fn *f)
+filllive(Fn *fn)
 {
+	Live l[1];
+	PWord *pw;
+	Flow *f;
+	PSet *out;
 	Blk *b;
-	Ins *i;
-	int k, t, m[2], n, chg, nlv[2];
-	uint w, tot_ins = 0, kill_cur = 0;
-	BSet u[1], v[1], fp_mask[1];
-	uchar *dirty = alloc(f->nblk * sizeof *dirty);
-	uchar *out_dirty_nlive = alloc(f->nblk * sizeof *out_dirty_nlive);
-	uint *kill_off = alloc(f->nblk * sizeof *kill_off);
-	uint *kill_len = alloc(f->nblk * sizeof *kill_len);
-	bits *kill_w0 = alloc(f->nblk * sizeof *kill_w0);
-	int *kill_buf;
-	Mem *ma;
+	Phi *p;
+	uint a, k, nw, t;
+	int n, again;
 
-	bsinit(u, f->ntmp);
-	bsinit(v, f->ntmp);
-	bsinit(fp_mask, f->ntmp);
-	for (t=0; t<f->ntmp; t++)
-		if (KBASE(f->tmp[t].cls))
-			bsset(fp_mask, t);
-	uint bnt = (f->ntmp + NBit - 1) / NBit;
-	size_t pool_words = 0;
-	if (bnt > 0 && f->nblk > 0) {
-		if ((size_t)f->nblk > SIZE_MAX / 3 / (size_t)bnt / sizeof(bits))
-			die("filllive: bitset pool overflow");
-		pool_words = (size_t)f->nblk * 3 * (size_t)bnt;
-	}
-	bits *bpool = pool_words ? alloc(pool_words * sizeof *bpool) : 0;
-	bits *bp = bpool;
-	for (b=f->start; b; b=b->link) {
-		b->in->nt = bnt;
-		b->in->t = bp;
-		bp += bnt;
-		b->out->nt = bnt;
-		b->out->t = bp;
-		bp += bnt;
-		b->gen->nt = bnt;
-		b->gen->t = bp;
-		bp += bnt;
-		b->in_lo = bnt;
-		b->in_hi = 0;
-		b->out_lo = bnt;
-		b->out_hi = 0;
-		tot_ins += b->nins;
-	}
-	kill_buf = alloc((tot_ins ? tot_ins : 1) * sizeof *kill_buf);
+	nw = (fn->ntmp + NBit-1) / NBit;
+	*l = (Live){.fn = fn};
+	l->cls = alloc(nw * sizeof l->cls[0]);
+	l->at = alloc(nw * sizeof l->at[0]);
+	l->word = alloc(nw * sizeof l->word[0]);
+	l->flow = alloc(fn->nblk * sizeof l->flow[0]);
+	for (t=0; t<(uint)fn->ntmp; t++)
+		if (KBASE(fn->tmp[t].cls))
+			l->cls[t/NBit] |= BIT(t%NBit);
+	l->e.cls = l->cls;
 
-	/* Static outgoing phi edge uses enter b->out and b->gen once. */
-	for (b=f->start; b; b=b->link) {
-		if (b->s1 && b->s1->phi)
-			seed_phi_edge(b, b->s1);
-		if (b->s2 && b->s2->phi)
-			seed_phi_edge(b, b->s2);
-		if (b->jmp.type == Jjtbl) {
-			uint32_t jk;
-			for (jk = 0; jk < b->njtbl; jk++)
-				if (b->jtbl[jk]->phi)
-					seed_phi_edge(b, b->jtbl[jk]);
-		}
-	}
-
-	/* Pass 1 (reverse RPO): full transfer + nlive + static kill_list. */
-	chg = 0;
-	for (n=f->nblk-1; n>=0; n--) {
-		b = f->rpo[n];
-		if (b->s1)
-			union_succ_in(b, b->s1, v);
-		if (b->s2)
-			union_succ_in(b, b->s2, v);
-		if (b->jmp.type == Jjtbl) {
-			uint32_t jk;
-			for (jk = 0; jk < b->njtbl; jk++)
-				union_succ_in(b, b->jtbl[jk], v);
-		}
-		memset(nlv, 0, sizeof nlv);
-		if (T.rglob) {
-			b->out->t[0] |= T.rglob;
-			b->out_lo = 0;
-		}
-		if (b->out_lo <= b->out_hi) {
-			b->in_lo = b->out_lo;
-			b->in_hi = b->out_hi;
-			for (w=b->out_lo; w<=b->out_hi; w++) {
-				bits word = b->out->t[w];
-				b->in->t[w] = word;
-				if (!word)
+	/* the arguments of phis, each block's in a change of its own */
+	for (b=fn->start; b; b=b->link)
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++) {
+				if (rtype(p->arg[a]) != RTmp)
 					continue;
-				bits fp = word & fp_mask->t[w];
-				nlv[0] += (int)bs_popcnt(word ^ fp);
-				nlv[1] += (int)bs_popcnt(fp);
+				t = p->arg[a].val;
+				assert(t >= Tmp0);
+				f = &l->flow[p->blk[a]->id];
+				l->e.own = p->blk[a]->id + 1;
+				f->args = psput(&l->e, f->args, t/NBit,
+					psword(f->args, t/NBit) | BIT(t%NBit));
 			}
-		}
-		if (rtype(b->jmp.arg) == RCall) {
-			assert((int)bscount(b->in) == T.nrglob &&
-				b->in->t[0] == T.rglob);
-			b->in->t[0] |= T.retregs(b->jmp.arg, nlv);
-			if (b->in->t[0])
-				b->in_lo = 0;
-		} else
-			bset_live(b->jmp.arg, b, nlv, f->tmp);
-		for (k=0; k<2; k++)
-			b->nlive[k] = nlv[k];
+	l->e.own = fn->nblk + 1;
 
-		uint kstart = kill_cur;
-		bits kw0 = 0;
-		for (i=&b->ins[b->nins]; i!=b->ins;) {
-			if ((--i)->op == Ocall && rtype(i->arg[1]) == RCall) {
-				bits retm = T.retregs(i->arg[1], m);
-				kw0 |= retm;
-				b->in->t[0] &= ~retm;
-				for (k=0; k<2; k++) {
-					nlv[k] -= m[k];
-					nlv[k] += T.nrsave[k];
-					if (nlv[k] > b->nlive[k])
-						b->nlive[k] = nlv[k];
-				}
-				bits argm = T.argregs(i->arg[1], m);
-				b->in->t[0] |= argm;
-				if (argm)
-					b->in_lo = 0;
-				for (k=0; k<2; k++) {
-					nlv[k] -= T.nrsave[k];
-					nlv[k] += m[k];
-				}
-			}
-			if (!req(i->to, R)) {
-				assert(rtype(i->to) == RTmp);
-				t = i->to.val;
-				if (bshas(b->in, t))
-					nlv[KBASE(f->tmp[t].cls)]--;
-				bsset(b->gen, t);
-				bsclr(b->in, t);
-				if (t < Tmp0)
-					kw0 |= BIT(t);
-				else
-					kill_buf[kill_cur++] = t;
-			}
-			for (k=0; k<2; k++)
-				switch (rtype(i->arg[k])) {
-				case RMem:
-					ma = &f->mem[i->arg[k].val];
-					bset_live(ma->base, b, nlv, f->tmp);
-					bset_live(ma->index, b, nlv, f->tmp);
-					break;
-				default:
-					bset_live(i->arg[k], b, nlv, f->tmp);
-					break;
-				}
-			for (k=0; k<2; k++)
-				if (nlv[k] > b->nlive[k])
-					b->nlive[k] = nlv[k];
+	/* each block once, after those that it goes on to, but for loops */
+	again = 0;
+	for (n=fn->nblk-1; n>=0; n--) {
+		b = fn->rpo[n];
+		f = &l->flow[n];
+		b->out = ends(l, b);
+		scan(l, b);
+		f->nword = l->nword;
+		f->word = alloc(l->nword * sizeof f->word[0]);
+		if (l->nword)
+			memcpy(f->word, l->word, l->nword * sizeof f->word[0]);
+		starts(l, b);
+		b->gen = 0;
+		if (b->loop > 1) {
+			l->e.own++;
+			for (k=0; k<f->nword; k++)
+				b->gen = psput(&l->e, b->gen, f->word[k].w,
+					f->word[k].use | f->word[k].def);
+			b->gen = psunion(&l->e, b->gen, f->args);
 		}
-
-		/* Keep only truly killed defs (not upward-exposed in b). */
-		uint kw = kstart;
-		for (uint kr=kstart; kr<kill_cur; kr++) {
-			int kt = kill_buf[kr];
-			if (!bshas(b->in, kt))
-				kill_buf[kw++] = kt;
-		}
-		kill_off[b->id] = kstart;
-		kill_len[b->id] = kw - kstart;
-		kill_cur = kw;
-		kill_w0[b->id] = kw0 & ~b->in->t[0];
-
-		/* In reverse RPO, forward preds (id < b->id) haven't run yet;
-		 * only back-edge preds (id >= b->id) need Pass 2+. */
-		for (uint j=0; j<b->npred; j++) {
-			uint pid = b->pred[j]->id;
-			if (pid >= b->id) {
-				dirty[pid] = 1;
-				chg = 1;
+		for (a=0; a<b->npred; a++)
+			if (b->pred[a]->id >= (uint)n) {
+				l->flow[b->pred[a]->id].dirty = 1;
+				again = 1;
 			}
-		}
 	}
 
-	/* Pass 2+: monotone bitset propagation using precomputed kill_list. */
-	while (chg) {
-		chg = 0;
-		for (n=f->nblk-1; n>=0; n--) {
-			b = f->rpo[n];
-			if (!dirty[b->id])
+	/* what loops add */
+	while (again) {
+		again = 0;
+		for (n=fn->nblk-1; n>=0; n--) {
+			f = &l->flow[n];
+			if (!f->dirty)
 				continue;
-			dirty[b->id] = 0;
-
-			int ochg = 0;
-			if (b->s1)
-				ochg |= union_succ_in(b, b->s1, v);
-			if (b->s2)
-				ochg |= union_succ_in(b, b->s2, v);
-			if (b->jmp.type == Jjtbl) {
-				uint32_t jk;
-				for (jk = 0; jk < b->njtbl; jk++)
-					ochg |= union_succ_in(b, b->jtbl[jk], v);
-			}
-			if (!ochg)
+			f->dirty = 0;
+			b = fn->rpo[n];
+			out = ends(l, b);
+			if (!out || (b->out
+			&& out->n[0] + out->n[1] == b->out->n[0] + b->out->n[1]))
 				continue;
-			out_dirty_nlive[b->id] = 1;
-
-			int ichg = 0;
-			bits add0 = b->out->t[0] & ~kill_w0[b->id];
-			if ((b->in->t[0] | add0) != b->in->t[0]) {
-				b->in->t[0] |= add0;
-				b->in_lo = 0;
-				ichg = 1;
-			}
-			if (b->out_hi >= 1) {
-				uint ks = kill_off[b->id];
-				uint ke = ks + kill_len[b->id];
-				/* Temporarily set killed bits (all guaranteed 0 in b->in)
-				 * so delta = out & ~in automatically masks them out. */
-				for (uint ki=ks; ki<ke; ki++)
-					bsset(b->in, kill_buf[ki]);
-				uint wlo = b->out_lo > 0 ? b->out_lo : 1;
-				for (w=wlo; w<=b->out_hi; w++) {
-					bits delta = b->out->t[w] & ~b->in->t[w];
-					if (delta) {
-						b->in->t[w] |= delta;
-						ichg = 1;
-						if (w < b->in_lo)
-							b->in_lo = w;
-						if (w > b->in_hi)
-							b->in_hi = w;
-					}
-				}
-				for (uint ki=ks; ki<ke; ki++)
-					bsclr(b->in, kill_buf[ki]);
-			}
-			if (ichg) {
-				chg = 1;
-				for (uint j=0; j<b->npred; j++)
-					dirty[b->pred[j]->id] = 1;
-			}
+			b->out = out;
+			f->grew = 1;
+			a = b->in ? b->in->n[0] + b->in->n[1] : 0;
+			starts(l, b);
+			if (!b->in || b->in->n[0] + b->in->n[1] == a)
+				continue;
+			for (a=0; a<b->npred; a++)
+				l->flow[b->pred[a]->id].dirty = 1;
+			again = 1;
 		}
 	}
-
-	/* Recompute exact nlive[2] only for blocks whose b->out grew in Pass 2+. */
-	for (n=0; n<(int)f->nblk; n++) {
-		b = f->rpo[n];
-		if (out_dirty_nlive[b->id])
-			recompute_nlive(f, b, u, fp_mask);
-	}
+	for (n=0; n<(int)fn->nblk; n++)
+		if (l->flow[n].grew)
+			scan(l, fn->rpo[n]);
 
 	if (debug['L']) {
+		pw = alloc(nw * sizeof pw[0]);
 		fprintf(stderr, "\n> Liveness analysis:\n");
-		for (b=f->start; b; b=b->link) {
-			fprintf(stderr, "\t%-10sin:   ", b->name);
-			dumpts(b->in, f->tmp, stderr);
-			fprintf(stderr, "\t          out:  ");
-			dumpts(b->out, f->tmp, stderr);
-			fprintf(stderr, "\t          gen:  ");
-			dumpts(b->gen, f->tmp, stderr);
-			fprintf(stderr, "\t          live: ");
-			fprintf(stderr, "%d %d\n", b->nlive[0], b->nlive[1]);
+		for (b=fn->start; b; b=b->link) {
+			fprintf(stderr, "%s\n", b->name);
+			dumpset("in:", b->in, fn, pw);
+			dumpset("out:", b->out, fn, pw);
+			dumpset("gen:", b->gen, fn, pw);
+			fprintf(stderr, "\t%-10s%d %d\n", "live:",
+				b->nlive[0], b->nlive[1]);
 		}
 	}
 }

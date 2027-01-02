@@ -180,12 +180,11 @@
     i32.add
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
-    ;; 35 |     let mut down = Down { left: 3, items: ["d${1}"] }
     local.get $t0
     i32.const 24 ;; &""
     i32.add
     global.set $stack
+    return_call $"println[usize]"
   )
   (func $counted (param $items.0 i32) (param $items.1 i32) (result i32)
     ;; 32 |     Steps::count(items)

@@ -505,7 +505,7 @@
     ;; (no span)
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $"impl Tail for S.t" (param $self i32) (result i32)
     ;; 28 |         2
@@ -630,11 +630,11 @@
     ;; (no span)
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
     local.get $t0
     i32.const 8
     i32.add
     global.set $stack
+    return_call $"println[i32]"
   )
   (func $"impl Tail for S.t" (param $self i32) (result i32)
     ;; 28 |         2
