@@ -140,63 +140,50 @@
     i32.add
     global.set $stack
   )
-  (func $by_ref (param $m i32) (result i32) (local $t0 i32) (local $n i32) (local $t1 i32) (local $t2 i32) (local $key i32)
+  (func $by_ref (param $m i32) (result i32) (local $t0 i32) (local $n i32) (local $t1 i32) (local $key i32)
     ;; 14 |     for (_, v) in m:
     local.get $m
     i32.load $heap offset=28
     local.set $t0
-    loop
-      local.get $m
-      i32.load $heap offset=24
-      local.set $t1
-      local.get $m
-      i32.load $heap
-      local.set $t2
-      block
-        block
-          loop
-            local.get $t0
-            local.get $t1
-            i32.ge_u
-            br_if 1
-            local.get $t0
-            local.set $key
-            local.get $t0
-            i32.const 1
-            i32.add
-            local.set $t0
-            local.get $t2
-            local.get $key
-            i32.const 20
-            i32.mul
-            i32.add
-            local.tee $key
-            i32.load $heap
-            i32.eqz
-            br_if 0
-          end
-          local.get $key
-          i32.const 8
+    local.get $m
+    i32.load $heap offset=24
+    local.set $t1
+    local.get $m
+    i32.load $heap
+    local.set $m
+    block
+      loop
+        loop
+          local.get $t0
+          local.get $t1
+          i32.ge_u
+          br_if 2
+          local.get $t0
+          local.set $key
+          local.get $t0
+          i32.const 1
           i32.add
-          local.set $t1
-          br 1
+          local.set $t0
+          local.get $m
+          local.get $key
+          i32.const 20
+          i32.mul
+          i32.add
+          local.tee $key
+          i32.load $heap
+          i32.eqz
+          br_if 0
         end
-        i32.const 0
-        local.tee $key
-        local.set $t1
-      end
-      local.get $key
-      if
     ;; 15 |         n += v.len()
         local.get $n
     ;; 14 |     for (_, v) in m:
-        local.get $t1
+        local.get $key
+        i32.load $heap offset=12
     ;; 15 |         n += v.len()
-        i32.load $heap offset=4
         i32.add
         local.set $n
     ;; 14 |     for (_, v) in m:
-        br 1
+        br 0
       end
     end
     ;; 13 |     let n: usize = 0

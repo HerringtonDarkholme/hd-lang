@@ -108,6 +108,7 @@ pub let INTRINSICS: Map[string, List[string]] = {
     "mem_fill": ["0 usize u8 usize -> void"],
     "mem_grow": ["0 usize -> ?"],
     "mem_is_os": ["0 -> bool"],
+    "mem_keep": ["1 & -> void"],
     "mem_load_u16": ["0 usize -> u16"],
     "mem_load_u32": ["0 usize -> u32"],
     "mem_load_u64": ["0 usize -> u64"],

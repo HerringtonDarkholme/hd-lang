@@ -34,7 +34,7 @@
 # by name. The default profile binds a host `ConsoleInput` to standard input, and
 # `println` calls the provider's `write_sync`, so a `MemoryConsole` records it too.
 use std.rt.{copy, new_string, string_bytes}
-use std.rt.{AsSpan, Kept, Ptr, host_scope, kept}
+use std.rt.{AsSpan, Kept, Ptr, host_scope, keep_alive, kept}
 use std.rt.file
 use std.text.StringBuilder
 
@@ -836,6 +836,7 @@ fn os_rest(number: i32, text: string) -> Result[string?, ConsoleError]:
     # It may start inside a character: the host of a native program passes on the bytes.
     rest := new_string(size - done)
     copy(string_bytes(rest).address, from + done, size - done)
+    keep_alive(&text)
     .Ok(.Some(rest))
 
 # A stream's bytes.

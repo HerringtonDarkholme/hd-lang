@@ -25,8 +25,91 @@ getalias(Alias *a, Ref r, Fn *fn)
 		a->slot = 0;
 		a->heap = HNone;
 		a->more = 0;
+		a->unit = 1;
+		a->bits = 64;
 		break;
 	}
+}
+
+static uint
+gcd(uint a, uint b)
+{
+	uint t;
+
+	while (b) {
+		t = a % b;
+		a = b;
+		b = t;
+	}
+	return a;
+}
+
+/* Two elements of one list are a multiple of its elements' size apart, so a
+ * field of one is not another field of the other, whatever their indices are. */
+static int
+fieldsapart(Alias *a, int sa, Alias *b, int sb)
+{
+	uint g;
+	int64_t d;
+
+	if (a->heap != HIn || b->heap != HIn || a->base != b->base)
+		return 0;
+	g = gcd(a->more ? a->unit : 0, b->more ? b->unit : 0);
+	d = (int64_t)((uint64_t)a->offset - (uint64_t)b->offset);
+	if (g < 2 || d != (int32_t)d)
+		return 0;
+	d %= (int64_t)g;
+	if (d < 0)
+		d += g;
+	return d >= sb && d + sa <= g;
+}
+
+/* What the result of i is a multiple of, and how large it can be.  A product
+ * that can go past its 64 or 32 bits is one of its powers of two alone. */
+static void
+unit(Alias *a, Ins *i, Fn *fn)
+{
+	Alias x, y, t;
+	uint64_t u;
+	int n;
+
+	a->unit = 1;
+	a->bits = KWIDE(i->cls) ? 64 : 32;
+	if (KBASE(i->cls) != 0
+	|| (i->op != Oextuw && i->op != Omul && i->op != Oshl))
+		return;
+	getalias(&x, i->arg[0], fn);
+	if (i->op == Oextuw) {
+		if (x.type == AUnk && x.heap == HNone && x.offset == 0)
+			a->unit = x.bits > 32 ? x.unit & -x.unit : x.unit;
+		a->bits = 32;
+		return;
+	}
+	getalias(&y, i->arg[1], fn);
+	if (x.type == ACon && i->op == Omul) {
+		t = x;
+		x = y;
+		y = t;
+	}
+	if (x.type != AUnk || (x.heap != HNone && (x.heap != HPos || x.more))
+	|| x.offset != 0 || y.type != ACon)
+		return;
+	if (i->op == Oshl && 0 <= y.offset && y.offset < 31)
+		u = BIT(y.offset);
+	else if (i->op == Omul && 0 < y.offset && y.offset <= INT32_MAX)
+		u = y.offset;
+	else
+		return;
+	for (n=x.bits; BIT(n-x.bits) < u; n++)
+		;
+	u *= x.unit;
+	if (n > (KWIDE(i->cls) ? 62 : 32))
+		u &= -u;
+	else
+		a->bits = n;
+	if (u > INT32_MAX)
+		u = u & (BIT(30)-1) ? u & -u : BIT(30);
+	a->unit = u;
 }
 
 /* what hd keeps below its heap is apart from all that addresses into the
@@ -61,6 +144,7 @@ heapsum(Alias *a, Alias *h, Alias *p, Ref r)
 	&& p->type == AUnk) {
 		*a = *h;
 		a->more = p->heap == HPos ? r.val : (uint)p->base;
+		a->unit = p->heap == HPos && (p->more || p->offset) ? 1 : p->unit;
 		if (p->heap == HNone)
 			a->offset = offadd(h->offset, p->offset);
 		return 1;
@@ -114,7 +198,8 @@ alias(Ref p, int op, int sp, Ref q, int sq, int *delta, Fn *fn)
 		return NoAlias;
 	}
 
-	if (apart(&ap, sp, &aq) || apart(&aq, sq, &ap))
+	if (apart(&ap, sp, &aq) || apart(&aq, sq, &ap)
+	|| fieldsapart(&ap, sp, &aq, sq))
 		return NoAlias;
 
 	/* if one of the two is unknown
@@ -200,6 +285,8 @@ fillalias(Fn *fn)
 			a->slot = 0;
 			a->heap = HNone;
 			a->more = 0;
+			a->unit = 1;
+			a->bits = 64;
 		}
 		for (i=b->ins; i<&b->ins[b->nins]; ++i) {
 			a = 0;
@@ -213,6 +300,7 @@ fillalias(Fn *fn)
 				a->slot = 0;
 				a->heap = HNone;
 				a->more = 0;
+				unit(a, i, fn);
 			}
 			switch (i->op) {
 			case Oloadsb: case Oloadub: case Oloadsh: case Oloaduh:

@@ -31,7 +31,7 @@ use pkg.link.write.{STARTS, starts_of}
 use pkg.types.bytes_out.bytes_out
 use pkg.types.wire.{Reader, Writer, cursor, reader, writer}
 use pkg.unified.blobs.{BlobArena, BlobSlice}
-use pkg.unified.wat.wat
+use pkg.wat.wat
 
 ## A native image that the host has open.
 pub struct Native:
@@ -401,7 +401,7 @@ fn text_of(linked: &BlobSlice, names: &List[(u32, string)]) -> Result[List[u8], 
     all := spans(held, linked.start, linked.start + linked.len)?
     naming := name_section(&pick(held, &all, &[IMPORTS, FUNCTIONS], &["name"]), names)?
     named := rebuilt(linked, &all, &["name"], &BlobSlice::empty(), &naming)
-    wat(named.bytes.get())
+    wat(named.bytes.get(), .Flat)
 
 # `module` without the custom sections `cut`, and with `lines` and `naming`
 # after the others.

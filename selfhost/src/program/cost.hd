@@ -184,6 +184,7 @@ pub let LOWERINGS: List[(string, u32)] = [
     ("mem_fill", 2),
     ("mem_grow", 3),
     ("mem_is_os", FREE),
+    ("mem_keep", FREE),
     ("mem_load_u16", 1),
     ("mem_load_u32", 1),
     ("mem_load_u64", 1),

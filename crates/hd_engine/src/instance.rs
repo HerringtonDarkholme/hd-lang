@@ -648,14 +648,15 @@ impl Instance {
                 tables.push(table.table);
             }
         }
-        let shared = match tables.first() {
-            Some(table) if inner.meta.is_beside() => {
-                let context = core.tables[*table as usize].context;
-                Some(context.ok_or_else(|| {
-                    Error::msg("a module for OS memory has the table of one for a memory")
-                })?)
-            }
-            _ => None,
+        let shared = if let Some(table) = tables.first()
+            && inner.meta.is_beside()
+        {
+            let context = core.tables[*table as usize].context;
+            Some(context.ok_or_else(|| {
+                Error::msg("a module for OS memory has the table of one for a memory")
+            })?)
+        } else {
+            None
         };
         let vmctx_idx = if let Some(vmctx_idx) = shared {
             core.vmctxs[vmctx_idx as usize].open(vmctx_layout)?;

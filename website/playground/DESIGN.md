@@ -101,9 +101,9 @@ interface CompileResult {
   build.
 - The WAT view compiles as `run`, then gives the program's bytes back to the
   compiler, whose printer (`selfhost/src/wat`) writes folded text. Its names are
-  those of the name section that `selfhost/src/link` writes. The printer walks an
-  expression's extent twice and recurses on nothing, so its time is linear in the
-  module and deep nesting takes no stack.
+  those of the name section that `selfhost/src/link` writes. `HD_WAT` has the same
+  printer write flat text. It reads the module once and recurses on nothing, so its
+  time is linear in the text and deep nesting takes no stack.
 - `Root::of` of `selfhost/src/modules/paths.hd` maps `src/`, `tests/` and `tasks/` paths, so
   playground paths pass through unchanged.
 - Diagnostics are those of `pkg.driver.done.reports`, the shape the

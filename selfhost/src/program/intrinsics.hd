@@ -89,7 +89,7 @@ pub fn lends_all(key: string) -> bool:
     if key == "thread_spawn":
         return false
     match memory_of(key):
-        .None => measures(key) || key == "bytes_len" || key == "bytes_at"
+        .None => measures(key) || key == "bytes_len" || key == "bytes_at" || key == "mem_keep"
         _ => true
 
 ## What a call of intrinsic `key` is to the byte buffers (`Action`). `byte`
@@ -121,6 +121,8 @@ tests:
             assert(written(key).is_none() && !reads_only(key) && !lends_all(key), reason=key)
         for key in ["mem_load_u16", "ptr_offset", "ptr_size_of"]:
             assert(reads_only(key) && lends_all(key), reason=key)
+        # A use of its argument that no pass may remove (`std.rt.keep_alive`).
+        assert(lends_all("mem_keep") && !reads_only("mem_keep"))
         # Each gives back what it is given in a form no table follows.
         assert(reads_only("ptr_mut") && !lends_all("ptr_mut") && !lends_all("thread_spawn"))
 

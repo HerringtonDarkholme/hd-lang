@@ -30,8 +30,7 @@ test("a std may be a view of a larger buffer", () => {
   assert.equal(compiler.compile(check("x := 1\n")).status, STATUS.ok);
 });
 
-test("a request that ends the instance is refused, and the next one starts another", () => {
-  // A module whose code is cut short traps the printer, as a panic does.
+test("a request that ends the instance is refused, and the next one starts another", (context) => {
   const head = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
   const cut = Uint8Array.from([...head, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10, 9, 1, 7, 0, 0x41]);
   const compiler = startCompiler(module, std);
@@ -39,7 +38,17 @@ test("a request that ends the instance is refused, and the next one starts anoth
   const warm = compiler.compile(check("x := 1\n"));
   assert.deepEqual(warm.checked, ["playground.main"]);
   assert.deepEqual(compiler.compile(check("x := 1\n")).checked, [], "its entry is there");
-  assert.throws(() => compiler.wat(cut));
+  // A module whose code is cut short is refused, and the session stays.
+  assert.throws(() => compiler.wat(cut), /^Error: the module ends early$/);
+  assert.equal(compiler.compile(encodeReplInput("1\n")).status, STATUS.ok);
+  // The stack runs out while the program gives its answer.
+  const spent = new RangeError("Maximum call stack size exceeded");
+  const decode = context.mock.method(TextDecoder.prototype, "decode", () => {
+    throw spent;
+  });
+  const ended = compiler.compile(check("x := 2\n"));
+  decode.mock.restore();
+  assert.deepEqual([ended.status, ended.json], [STATUS.malformed, { error: String(spent) }]);
   // The REPL's session went with the instance, and so did the entries.
   const input = compiler.compile(encodeReplInput("1\n"));
   assert.deepEqual(

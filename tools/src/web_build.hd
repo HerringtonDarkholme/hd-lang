@@ -167,6 +167,7 @@ pub fn build!(
         .arg("src/bin/page_stage.hd")
         .current_dir(work)
         .env("HD_CACHE", string(work.join("cache")))
+        .env("HD_BOOTSTRAP", "1")
     # As many threads as the caller gives, and not as few as this task has.
     match env("HD_TOOLS_JOBS").filter(fn(count): !count.is_empty()):
         .Some(count) => command.env("HD_JOBS", count)
