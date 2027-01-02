@@ -201,17 +201,27 @@ tests:
                 assert_equal(release_acyclic(addr), 0)
         verify_clean_teardown()
 
-    it("all 32 size classes and block_size match std.rt.alloc exact geometry"):
+    it("a block takes the size of the first of the 39 classes that holds it"):
         start()
         assert_equal(small_class_of(0), 0)
-        assert_equal(small_class_of(1), 1)
+        assert_equal(small_class_of(8), 0)
+        assert_equal(small_class_of(9), 1)
         assert_equal(small_class_of(16), 1)
         assert_equal(small_class_of(17), 2)
-        assert_equal(small_class_of(128), 8)
+        assert_equal(small_class_of(24), 2)
+        assert_equal(small_class_of(25), 3)
+        assert_equal(small_class_of(128), 15)
         assert_equal(small_class_of(129), 0)
         assert_equal(block_size(0), 16)
+        assert_equal(block_size(8), 16)
+        for size in [0, 1, 8, 9]:
+            p := alloc(size)
+            assert_equal(block_bytes(p), 16)
+            free_sized(p, size)
         assert_equal(block_size(16), 16)
-        assert_equal(block_size(17), 32)
+        assert_equal(block_size(17), 24)
+        assert_equal(block_size(25), 32)
+        assert_equal(block_size(121), 128)
         assert_equal(block_size(128), 128)
         assert_equal(block_size(129), 160)
         assert_equal(block_size(1601), 2048)
@@ -225,15 +235,15 @@ tests:
             let five_gib: usize = usize(5368709120u64)
             assert_equal(block_size(five_gib), five_gib)
         let sizes: List[usize] = [
-            16, 32, 48, 64, 80, 96, 112, 128, 160, 208, 256, 320, 400, 512, 640, 800, 1024, 1280,
-            1600, 2048, 2560, 3200, 4096, 5120, 6400, 8192, 10240, 12800, 16384, 20480, 25600,
-            32768,
+            16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 160, 208, 256, 320, 400,
+            512, 640, 800, 1024, 1280, 1600, 2048, 2560, 3200, 4096, 5120, 6400, 8192, 10240, 12800,
+            16384, 20480, 25600, 32768,
         ]
         for i in 0..sizes.len():
             bytes := sizes[i]
             assert_equal(block_size(bytes), bytes)
             p := alloc(bytes)
-            assert(p % 16 == 0, "block is 16-byte aligned")
+            assert(p % 8 == 0, "a block starts on 8 bytes")
             assert_equal(block_bytes(p), bytes)
             assert_equal(block_of(p), p)
             assert_equal(block_of(p + bytes - 1), p)
@@ -251,7 +261,9 @@ tests:
 
     it("every class-span offset resolves via exact reciprocal quotient"):
         start()
-        let test_sizes: List[usize] = [16, 48, 128, 160, 400, 2048, 2560, 6400, 25600, 32768]
+        let test_sizes: List[usize] = [
+            16, 24, 40, 48, 120, 128, 160, 400, 2048, 2560, 6400, 25600, 32768,
+        ]
         hdr := 4 * word()
         for size in test_sizes:
             first := alloc(size)
@@ -260,7 +272,7 @@ tests:
             assert_equal(block_of(span + hdr - 1), 0)
             span_bytes := if size <= 2048: PAGE else: 4 * PAGE
             let off: usize = 0
-            # Step by 17 (coprime to 16 and all power-of-2 boundaries) plus exact slot ends.
+            # Step by 17 (coprime to 8 and all power-of-2 boundaries) plus exact slot ends.
             while off < span_bytes - hdr:
                 expected := span + hdr + (off / size) * size
                 assert_equal(block_of(span + hdr + off), expected)
@@ -284,19 +296,19 @@ tests:
 
     it("empty non-head spans and full empty segments return to os_free with radix cleared"):
         start()
-        # Allocate 32 pages of 2 KiB (class 20, 31 slots per page -> 31*32 = 992 blocks).
+        # Allocate 32 pages of 2 KiB (class 27, 31 slots per page -> 31*32 = 992 blocks).
         # A 2 MiB segment has 31 usable pages, so page 32 MUST spill into segment 2!
         let mut ptrs = Notes.new()
         for _ in 0..992:
-            ptrs.push(alloc_class(2048, 20))
-        assert(live_segment_count() >= 2, "32 pages of class 20 span at least 2 segments")
+            ptrs.push(alloc_class(2048, 27))
+        assert(live_segment_count() >= 2, "32 pages of class 27 span at least 2 segments")
         seg1 := ptrs.get(0) & ~(SEG_SIZE - 1)
         seg2 := ptrs.get(991) & ~(SEG_SIZE - 1)
         assert(seg1 != seg2, "last block sits in a second 2 MiB segment")
         let (first, last) = (ptrs.get(0), ptrs.get(991))
         for k in 0..ptrs.len:
             p := ptrs.get(k)
-            free_class(p, 20)
+            free_class(p, 27)
         reclaim()
         # Segment 2 had no cached head span (or only 1 head span stays cached),
         # so at most 1 segment remains live; the freed segment was returned to os_free!
@@ -313,7 +325,7 @@ tests:
         start()
         let mut blocks = Notes.new()
         for _ in 0..8:
-            blocks.push(alloc_class(32768, 32))
+            blocks.push(alloc_class(32768, 39))
         assert_equal(live_segment_count(), 1)
         for k in 0..blocks.len:
             b := blocks.get(k)
@@ -321,7 +333,7 @@ tests:
             assert_equal(block_of(b + 32767), b)
         for k in 0..blocks.len:
             b := blocks.get(k)
-            free_class(b, 32)
+            free_class(b, 39)
         reclaim()
         for k in 0..blocks.len:
             b := blocks.get(k)

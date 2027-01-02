@@ -1,14 +1,14 @@
 //! OS-specific runtime primitives: page size, the addresses of C's functions
 //! (`c_function`), direct process-address futex wait/wake
 //! (`os_wait_u32`/`os_notify`), virtual memory mappings, shared memory
-//! backing, and hardware trap handling. Every other module in `hd_engine` is
-//! OS-neutral.
+//! backing, and what stops compiled code (`trap.c`). Every other module in
+//! `hd_engine` is OS-neutral.
 #![allow(unsafe_code)]
 
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicU32;
 
-use crate::layout::TRAPS;
-use crate::switch::Activation;
+use crate::switch::{Activation, switch_to};
 use crate::{Result, Trap};
 
 #[cfg(target_os = "linux")]
@@ -34,8 +34,7 @@ pub mod tls;
 
 pub use platform::page_size;
 pub(crate) use platform::{
-    Map, Running, SharedBacking, futex_wait, futex_wake, prepare_stack, prepare_traps,
-    reset_stack_guard,
+    Map, SharedBacking, futex_wait, futex_wake, prepare_stack, reset_stack_guard,
 };
 pub(crate) use segments::{Mapping, Segments};
 
@@ -165,19 +164,106 @@ fn valid_wait(addr: *const AtomicU32) -> Result<()> {
     Ok(())
 }
 
-/// The trap of a memory fault at `address`, for code whose memory/context
-/// register holds `heap`.
-pub(crate) fn fault(address: usize, heap: usize, activation: &Activation) -> u64 {
-    if activation.native_mem == 0 {
-        let from = address.wrapping_sub(heap).cast_signed() as i64 - TRAPS;
-        if (0..256 * 16).contains(&from) {
-            return from.cast_unsigned() / 16;
+// ---------------------------------------------------------------------------
+// What stops compiled code (`trap.c`)
+// ---------------------------------------------------------------------------
+
+unsafe extern "C" {
+    fn hd_trap_install(leave: usize) -> i32;
+    safe fn hd_trap_running() -> *mut *mut Activation;
+}
+
+/// Prepares the thread to run compiled code.
+pub(crate) fn prepare_traps() {
+    static INSTALLED: OnceLock<()> = OnceLock::new();
+    INSTALLED.get_or_init(|| {
+        // SAFETY: the handler leaves alone what is not of a running activation.
+        let installed = unsafe { hd_trap_install(switch_to as *const () as usize) };
+        assert!(installed != 0, "the system takes no handler of faults");
+    });
+    #[cfg(unix)]
+    SIGNAL_STACK.with(|_| ());
+}
+
+/// Says that this thread runs the code of `activation` until the result goes.
+///
+/// Cost: one call and two stores, for an entry of the code.
+pub(crate) struct Running {
+    of_thread: *mut *mut Activation,
+    before: *mut Activation,
+}
+
+impl Running {
+    pub fn new(activation: *mut Activation) -> Running {
+        let of_thread = hd_trap_running();
+        // SAFETY: it is this thread's, which the result does not leave.
+        let before = unsafe { of_thread.replace(activation) };
+        Running { of_thread, before }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        // SAFETY: as in `new`.
+        unsafe { self.of_thread.write(self.before) };
+    }
+}
+
+#[cfg(unix)]
+thread_local! {
+    static SIGNAL_STACK: SignalStack = SignalStack::new();
+}
+
+/// The stack that the thread's signals are handled on, as the program's may be
+/// full, unless it has one as large. Windows handles them on the program's
+/// (`prepare_stack`).
+#[cfg(unix)]
+struct SignalStack(Option<Map>);
+
+#[cfg(unix)]
+impl SignalStack {
+    fn new() -> SignalStack {
+        // Room for the signal frames of SVE, on pages of 64 KiB too.
+        let size = (64 << 10).max(2 * page_size());
+        let mut old = Self::off();
+        // SAFETY: it writes `old` alone.
+        unsafe { libc::sigaltstack(std::ptr::null(), &raw mut old) };
+        if old.ss_flags & libc::SS_DISABLE == 0 && old.ss_size >= size {
+            return SignalStack(None);
+        }
+        let made = Map::reserve(size).and_then(|map| map.open(0, size).map(|()| map));
+        let Ok(map) = made else {
+            return SignalStack(None);
+        };
+        let new = libc::stack_t {
+            ss_sp: map.first().cast(),
+            ss_flags: 0,
+            ss_size: size,
+        };
+        // SAFETY: the stack stays mapped until the thread ends (`drop`).
+        unsafe { libc::sigaltstack(&raw const new, std::ptr::null_mut()) };
+        SignalStack(Some(map))
+    }
+
+    /// No stack. macOS wants a size that could be one.
+    fn off() -> libc::stack_t {
+        libc::stack_t {
+            ss_sp: std::ptr::null_mut(),
+            ss_flags: libc::SS_DISABLE,
+            ss_size: 64 << 10,
         }
     }
-    if activation.low <= address && address < activation.high {
-        return Trap::StackOverflow as u64;
+}
+
+#[cfg(unix)]
+impl Drop for SignalStack {
+    fn drop(&mut self) {
+        if self.0.is_some() {
+            let off = Self::off();
+            // SAFETY: nothing runs on the stack, which goes after this.
+            unsafe { libc::sigaltstack(&raw const off, std::ptr::null_mut()) };
+        }
     }
-    Trap::MemoryOutOfBounds as u64
 }
 
 /// Address of the bulk memory copy helper called by compiled code.

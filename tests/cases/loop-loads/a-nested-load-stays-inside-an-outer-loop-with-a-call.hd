@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # #2374, #2909: mix cannot write the list. The length leaves both
 # loops. The inner loop may never execute, so keep the buffer pointer

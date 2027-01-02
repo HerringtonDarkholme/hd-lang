@@ -145,39 +145,3 @@
     i32.load $heap
   )
 )
-== @build: native release
-(module
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Node.child_value" (param $self i32) (result i32)
-    ;; 15 |         self.value += 1
-    local.get $self
-    local.get $self
-    i32.load $heap
-    i32.const 1
-    i32.add
-    i32.store $heap
-    ;; 16 |         self.next.expect("child").value # panic: borrow-conflict for a self link
-    local.get $self
-    i32.load $heap offset=4
-    local.tee $self
-    i32.eqz
-    if
-      call $rt:panic'1
-      unreachable
-    end
-    local.get $self
-    local.get $self
-    i32.const 4
-    i32.sub
-    i32.load $heap
-    i32.const 2097152
-    i32.and
-    if
-      call $rt:panic'2
-      unreachable
-    end
-    i32.load $heap
-  )
-)

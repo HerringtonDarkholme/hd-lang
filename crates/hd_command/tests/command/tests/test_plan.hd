@@ -100,14 +100,15 @@ fn shape!(cases: usize) -> (List[string], usize) $ Env + FsRead + FsWrite + Proc
 
 # An engine that builds the exports of each instance, and its functions, does
 # constant work for a case's exports: a test program exports two entries however
-# many cases it has, which dispatch by number, and each case adds one function,
+# many cases it has, which dispatch by number, and std's reader of a fault, which
+# this engine calls. Each case adds one function,
 # its body (#1902). The dispatch splits into functions of at most `ARMS` cases,
 # which their number shows, so no function grows with the cases, in which an
 # engine's optimizing compile is superlinear (#2049).
-it("exports two entries and defines a function for each case", timeout=5minutes):
+it("exports the same entries and defines a function for each case", timeout=5minutes):
     let (small, at_small) = shape!(1_000)
     let (large, at_large) = shape!(10_000)
-    assert_equal(&small, &["hd.test", "hd.test.init"])
+    assert_equal(&small, &["hd.test", "hd.test.init", "hd.trap"])
     assert_equal(large, small)
     assert_equal(
         at_large - at_small,

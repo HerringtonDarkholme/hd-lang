@@ -1,0 +1,18 @@
+# @dump: low
+# @build: native release
+# @helper: app/main/derive Eq for Outer.eq
+# #2993: a member of enum type is read in place through the outer
+# variant's getter, then compared by its own derived `Eq`, which is copied
+# into the outer one: no call is left in that.
+@derive(Eq)
+enum Inner:
+    A(i64)
+    B
+
+@derive(Eq)
+enum Outer:
+    Wrap(inner: Inner)
+    Empty
+
+fn same(a: &Outer, b: &Outer) -> bool:
+    a == b

@@ -3,7 +3,7 @@
 ##
 ## | job | holds | answer |
 ## | --- | --- | --- |
-## | `target` | | whether the processor is an AArch64, the size of a page, and what an image names as its engine, without and with checks of the time |
+## | `target` | | whether the processor is an AArch64, and what an image names as its engine, without and with checks of the time |
 ## | `code` | a key | 0 if no code is kept, 1 if none is there, or 2 and the entry |
 ## | `keep code` | a key and the entry | |
 ## | `check module` | Wasm that hd's link did not write | nothing, or why it is none |
@@ -37,12 +37,7 @@ pub struct Engine:
 pub fn engine!() -> Result[Engine, string] $ Launcher:
     asked!(
         job("target"),
-        fn(r):
-            Engine {
-                target: Target { arm64: r.u8() == 1, page: usize(r.u64()) },
-                plain: r.u64(),
-                timed: r.u64(),
-            }
+        fn(r): Engine { target: Target { arm64: r.u8() == 1 }, plain: r.u64(), timed: r.u64() }
     )
 
 ## What names the code that a module leaves for the next one in its place.

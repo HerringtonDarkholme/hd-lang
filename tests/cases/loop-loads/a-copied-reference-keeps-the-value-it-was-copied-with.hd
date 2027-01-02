@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # #2374: `k` copies `r` before `r` is reassigned to `ys`, so the loop
 # reads `xs`. That read moves `r`'s value into `k` (#2463), so its

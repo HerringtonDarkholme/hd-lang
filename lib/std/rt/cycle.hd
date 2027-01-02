@@ -354,8 +354,8 @@ fn scan(s: usize, trace: fn(usize) -> void) -> void:
     stack = push(stack, s + SCAN)
     while length(stack) > 0:
         e := pop(stack)
-        b := e - e % 16
-        if e % 16 == RESTORE:
+        b := e - e % 8
+        if e % 8 == RESTORE:
             mode = RESTORE
             trace(b)
             mode = IDLE

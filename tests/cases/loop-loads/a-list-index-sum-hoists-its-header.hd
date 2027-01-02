@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # #2368: the loop only reads through `xs`, so the list's buffer pointer
 # loads once before it, and the test `i < xs.len()` decides the index's

@@ -16,8 +16,8 @@
 ## - What costs nothing is not on a line of its own but where it is used: a number,
 ##   a parameter, the address of a function or of static data, `heap[R]` for the
 ##   address of reference `R`, and a number that an address is past another.
-## - `%N` is a value, by its place among those that the text names, and `$NAME` a
-##   parameter or a variable.
+## - `%N` is a value, by its place among those that the text names, or `%NAME` if it is
+##   all that a variable holds. `$NAME` is a parameter, or a variable that changes.
 ## - The backend makes SSA of the variables and joins the blocks, so what goes then is
 ##   not here either: a variable that is set once is its value wherever it is read, a
 ##   block that only goes on to another is that other, and one that a single jump leads
@@ -127,13 +127,18 @@ struct Show['a]:
     # The block that a jump to each one comes to, and its number in the text.
     target: List[u32]
     number: List[u32]
-    # The number of each value that a line names, and the name of each parameter and
-    # variable, the variables after the parameters.
-    values: Map[u32, usize] = {}
+    # The variable, past the parameters, that each value is the only one of, if it has
+    # a name.
+    is_of: Map[u32, usize] = {}
+    # The name of each value that a line names, and of each parameter and variable, the
+    # variables after the parameters.
+    values: Map[u32, string] = {}
     locals: Map[usize, string] = {}
     # How many have each name.
     taken: Map[string, usize] = {}
     unnamed: usize = 0
+    # How many values have a number.
+    count: usize = 0
 
 ## The function `f`, with the instructions that `keep` has, and of a block that has one
 ## of them how it ends.
@@ -219,6 +224,10 @@ impl['a] Show['a]:
         for x in 0..sets.len():
             if sets[x] != NO_VALUE && !read[x]:
                 self.placed[usize(sets[x])] = true
+                k := f.params.len() + x
+                if self.known.locals.get(k).unwrap_or(.None).is_some():
+                    v := self.same[usize(f.args[usize(f.first[usize(sets[x])])])]
+                    _ := self.is_of.get_or_insert(v, k)
 
     # Operand `k` of the function's.
     fn arg(&self, k: usize) -> u32:
@@ -351,15 +360,26 @@ impl['a] Show['a]:
             self.unnamed += 1
             "v${self.unnamed - 1}"
         )
-        count := self.taken.get(&name).copied().unwrap_or(0) + 1
-        self.taken[name] = count
-        shown := if count == 1: "\$$name" else: "\$$name'$count"
+        shown := self.apart("\$$name")
         self.locals[k] = shown
         shown
 
+    # `name`, with a number if something else has it.
+    fn apart(&mut self, name: string) -> string:
+        count := self.taken.get(&name).copied().unwrap_or(0) + 1
+        self.taken[name] = count
+        if count == 1: name else: "$name'$count"
+
+    # The name of value `v`: that of the variable that it is, or else the next number.
     fn value(&mut self, v: u32) -> string:
-        next := self.values.len()
-        "%${*self.values.get_or_insert(v, next)}"
+        for name in self.values.get(&v).copied():
+            return name
+        let shown = "%${self.count}"
+        match self.is_of.get(&v).copied():
+            .Some(k) => shown = self.apart("%${self.known.locals[k].unwrap_or("")}")
+            .None => self.count += 1
+        self.values[v] = shown
+        shown
 
     fn named(&self, name: u64) -> string:
         match self.known.names.get_ref(usize(name)):
@@ -645,19 +665,19 @@ tests:
         _ := f.add(.Return, .None, &[sum])
         _ := f.block()
         _ := f.add(.Stop, .None, &[])
-        let locals: List[string?] = [.Some("xs")]
+        let locals: List[string?] = [.Some("xs"), .None, .Some("byte")]
         assert_equal(
             whole(&f, &Known { name: "first", locals }),
             [
                 "function first(i32 \$xs, i32 \$p1) -> i32",
                 "b0:",
                 "%0 = load.i32 heap[\$xs] + 12 !frozen",
-                "%1 = load8_u.i32 heap[\$xs]",
-                "%2 = less_u.i32 \$p1, %0",
-                "branch %2, b1, b2",
+                "%byte = load8_u.i32 heap[\$xs]",
+                "%1 = less_u.i32 \$p1, %0",
+                "branch %1, b1, b2",
                 "b1:",
-                "%3 = add.i32 %1, -1",
-                "return %3",
+                "%2 = add.i32 %byte, -1",
+                "return %2",
                 "b2:",
                 "stop",
             ],

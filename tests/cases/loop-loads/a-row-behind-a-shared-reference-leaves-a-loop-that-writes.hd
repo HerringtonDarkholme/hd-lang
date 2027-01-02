@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # Borrowed formal parameters are disjoint, and what a `&T` parameter
 # refers to is frozen for the call (`ref.excl.shared`).
@@ -10,6 +10,8 @@
 # `count` keeps no header or length load and no bounds check in its loop:
 # the opaque `observe` call can not write `xs`, as an alias would panic
 # (`ref.excl.alias.conflict`).
+# expected: `mark` reads its row once. Today its loop is unrolled before the loads
+# leave it, and each copy reads and checks the row again.
 use std.meta.inline
 
 struct Table:

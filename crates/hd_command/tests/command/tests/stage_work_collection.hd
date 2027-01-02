@@ -19,13 +19,13 @@ it("does linear work on dispatch tables", timeout=15minutes):
         ]
     )
 
-# A type is hashed and measured once, by its parts' results: the chain's last
+# A type is hashed and measured once, by its parts' results: a chain's last
 # type is a tree of 2^29 leaves (#1915).
 it("does linear work on nested types", timeout=10minutes):
     linear!(
         [
             shape("list-type-nest", list_type_nest, 30).nested(),
-            shape("doubling-chain", doubling_chain, 7).nested(),
+            shape("doubling-chains", doubling_chains, 7).nested(),
         ],
     )
 
@@ -139,17 +139,22 @@ fn list_type_nest(n: usize) -> string:
         + "    t = i32(xs.len())\n    println(\"\$t\")\n"
     )
 
-# A chain of `levels` generic calls, each at a pair of its own type argument:
-# the last instance's argument has 2^levels leaves, but the chain has only
-# `levels + 1` distinct types. No value has such a type, whose fields the
-# program would have to hold.
-fn doubling_chain(levels: usize) -> string:
-    (
-        "struct Pair[A, B]:\n    a: A\n    b: B\n\n"
-        + each(levels, fn(i): "fn d$i[T](x: i32) -> i32:\n    d${i + 1}::[Pair[T, T]](x)\n\n")
-        + "fn d$levels[T](x: i32) -> i32:\n    x\n\n"
-        + "pub fn main() -> void:\n    _ := d0::[i32](1)\n"
-    )
+# Eight chains of `levels` generic calls, each call at a pair of its own type argument:
+# a chain's last instance has an argument of 2^levels leaves, but the chain has only
+# `levels + 1` distinct types. No value has such a type, whose fields the program
+# would have to hold. A build's own work changes by some levels of one chain with the
+# program's text, which eight outweigh.
+fn doubling_chains(levels: usize) -> string:
+    chain := fn(k: usize) -> string:
+        (
+            "struct P$k[A, B]:\n    a: A\n    b: B\n\n"
+            + each(
+                levels,
+                fn(i): "fn c${k}_$i[T](x: i32) -> i32:\n    c${k}_${i + 1}::[P$k[T, T]](x)\n\n"
+            )
+            + "fn c${k}_$levels[T](x: i32) -> i32:\n    x\n\n"
+        )
+    each(8, chain) + "pub fn main() -> void:\n" + each(8, fn(k): "    _ := c${k}_0::[i32](1)\n")
 
 # `n` calls of one function that `reads` its facts, each call's a list of
 # `beside` and a value of a type of its own.

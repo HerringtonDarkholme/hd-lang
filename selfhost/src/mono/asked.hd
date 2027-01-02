@@ -87,6 +87,8 @@ pub struct Start:
     prelude: Map[u32, string]
     checked: bool
     report: bool
+    # Whether the memory is the system's, as a native program's is.
+    os_memory: bool
     # The root package, as paths name it, and how each package prints.
     root: string
     printed: Printed
@@ -195,12 +197,14 @@ fn omitted(b: &Body, into: &mut List[Item]) -> void:
                 .Some(def) => into.push((def, EMPTY_LIST))
                 .None => pass
 
-# Whether the build is checked, and whether it reports; its packages, the root
+# Whether the build is checked, whether it reports, and whether its memory is
+# the system's; its packages, the root
 # first, each by the root of its modules' paths and its manifest's name; whether
 # the root is one file.
 fn read_start(r: &mut Reader, paths: &mut Paths) -> Start:
     checked := r.u8() != 0
     report := r.u8() != 0
+    os_memory := r.u8() != 0
     let mut printed = Printed {}
     let mut root = ""
     for k in 0..r.count():
@@ -212,7 +216,15 @@ fn read_start(r: &mut Reader, paths: &mut Paths) -> Start:
             printed.packages[path] = ident
     if r.u8() != 0:
         printed.single = root
-    Start { std: std_items(paths), prelude: prelude_items(paths), checked, report, root, printed }
+    Start {
+        std: std_items(paths),
+        prelude: prelude_items(paths),
+        checked,
+        report,
+        os_memory,
+        root,
+        printed,
+    }
 
 ## The program `build`'s driver answers for, or `.None` where it did not say
 ## what a collection starts from.
@@ -241,6 +253,7 @@ pub fn std_start(paths: &mut Paths) -> Start:
         prelude: {},
         checked: false,
         report: false,
+        os_memory: false,
         root: "",
         printed: Printed {},
         alone: true,
@@ -644,7 +657,7 @@ impl Asked:
     ## runtime's functions that the build's emitted code calls.
     pub fn runtime(&self) -> (string, List[(string, string)]):
         let (checked, report) = (self.start.checked, self.start.report)
-        (first_module(checked, report), runtime_items(checked, report))
+        (first_module(checked, report), runtime_items(checked, report, self.start.os_memory))
 
 impl Declarations for Asked:
     fn data_fields(&self, def: u32) -> List[u32]?:
@@ -1209,6 +1222,7 @@ impl Asked:
         links := Links {
             checked: self.start.checked,
             report: self.start.report,
+            os_memory: self.start.os_memory,
             floats: [pow64, rem, pow32],
         }
         let (runtime, floats) = runtime_of(out, paths, &links)

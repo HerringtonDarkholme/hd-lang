@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # #3172: one check, one element load, one store. Both the comparison
 # and the conditional assignment use the stored value.

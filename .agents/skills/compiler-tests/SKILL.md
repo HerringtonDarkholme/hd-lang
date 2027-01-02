@@ -59,8 +59,9 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
     (defaults `v8`, `dev`); `|` lists several builds
     (`# @build: dev | checked | release | release checked`), and each
     view then shows every build's output under a `== @build: ...`
-    header. A dev-profile test compiler always verifies the ownership
-    passes' output, as `F_VERIFY_OWN` asks;
+    header (`low` the `native` ones, `wat` the others). A dev-profile test
+    compiler always verifies the ownership passes' output, as `F_VERIFY_OWN`
+    asks;
   - add `std` to `@build` to compile the case as a std test module that
     may import internal runtime code;
   - `# @helpers: enc std/hash/hash_integer` prints the named runtime
@@ -110,7 +111,7 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
 | `tir` | the subject's TIR instructions, locals by name, type and flags (`[param read]`), fields by name |
 | `own` | the subject's TIR after the ownership passes: read modes (`Read copy [$1]`), `Drop` statements, and the body's exit set |
 | `wat` | the Wasm instructions that came from the subject: calls by name (`rt:retain_known`, `identity[i32]`, `println`), locals by source name or field path (`bodies`, `b.vx`), temporaries `t0`, `t1`... |
-| `low` | the low-level IR that native machine code is made from, of the same functions, for `native` builds alone: `%2 = load.i32 heap[$p0] + 8`, `branch %3, b1, b2`, calls, static data and table slots by name (`call rt:retain_known(%2)`, `&"hi"`, `slot(half)`). `$p0` is a parameter, `$v0` a variable, `b1` a block |
+| `low` | the low-level IR that native machine code is made from, of the same functions, for the `native` builds of the case, where `wat` shows the others: `%2 = load.i32 heap[$p0] + 8`, `branch %3, b1, b2`, calls, static data and table slots by name (`call rt:retain_known(%2)`, `&"hi"`, `slot(half)`), parameters and variables by source name (`$xs`, and `%size` for a value that is all `size` holds). `$p0` is a parameter with no name, `$v0` such a variable, `b1` a block |
 | `counts` | only the retains, releases and frees inside the subject, with what they count and why (`last use`, `conservative: copy read`) |
 | `layout` | a type's fields, offsets, sizes, counted parts and cycle-capable bit |
 | `diagnostics` | every diagnostic of the case's check, `severity: file:line:column: code: message`, each followed by its fix-its: `fix (exact)` or `fix (suggestion)` and the title, then each edit as `edit file:line:column lo..hi: "text"` |
@@ -121,9 +122,13 @@ fn place(bodies: &mut List[Body], i: usize, x: f64) -> void:
 
 Pick the narrowest view for the topic: `counts` for reference counting,
 `layout` for representation, `wat` or `low` only when the instructions
-themselves are the point. A case about native code dumps `low`, as native
-never runs the Wasm that `wat` shows; one about Wasm builds for `v8`. Never
-snapshot a whole module.
+themselves are the point. A case about native code, or about a pass that both
+backends share, builds for `native` and dumps `low`; one about Wasm builds for
+`v8` and dumps `wat`. A case that lists builds of both kinds dumps `wat low`,
+and a build that no view shows is an error. `low` is not the last word on
+native code: the QBE stage then copies small functions into their callers and
+joins tests. Look at the machine code before you write in `# expected:` that
+native has a call or a test too many. Never snapshot a whole module.
 
 ## Running And Blessing
 

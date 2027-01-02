@@ -1,10 +1,9 @@
 //! Windows implementation of OS primitives: `VirtualAlloc2` placeholders and
 //! `MapViewOfFile3` mappings, `SEC_RESERVE` pagefile-backed shared memory,
-//! `WaitOnAddress`/`WakeByAddressSingle` wait table for atomic wait/notify,
-//! and Vectored Exception Handler (`AddVectoredExceptionHandler`) trap handling.
+//! and a `WaitOnAddress`/`WakeByAddressSingle` wait table for atomic
+//! wait/notify.
 #![allow(unsafe_code)]
 
-use std::cell::Cell;
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::fs::File;
@@ -17,14 +16,9 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_TIMEOUT, EXCEPTION_ACCESS_VIOLATION, EXCEPTION_GUARD_PAGE,
-    EXCEPTION_ILLEGAL_INSTRUCTION, EXCEPTION_INT_DIVIDE_BY_ZERO, EXCEPTION_INT_OVERFLOW,
-    EXCEPTION_STACK_OVERFLOW, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
+    CloseHandle, ERROR_TIMEOUT, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
 };
-use windows_sys::Win32::System::Diagnostics::Debug::{
-    AddVectoredExceptionHandler, CONTEXT, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH,
-    EXCEPTION_POINTERS, FlushInstructionCache,
-};
+use windows_sys::Win32::System::Diagnostics::Debug::FlushInstructionCache;
 use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExA,
 };
@@ -40,9 +34,9 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, INFINITE, WaitOnAddress, WakeByAddressAll, WakeByAddressSingle,
 };
 
-use super::{Protect, fault};
+use super::Protect;
 use crate::memory::WaitResult;
-use crate::switch::{Activation, leave_trapped};
+use crate::switch::Activation;
 use crate::{Error, Result};
 
 /// The host's memory protection granularity, queried once (4 KiB on Windows x86-64).
@@ -812,112 +806,4 @@ pub fn futex_wait(
     }
     // Already popped by a concurrent wake.
     Ok(WaitResult::Ok)
-}
-
-// ---------------------------------------------------------------------------
-// Hardware trap handling (`AddVectoredExceptionHandler`)
-// ---------------------------------------------------------------------------
-
-thread_local! {
-    /// The activation whose code this thread runs, or null.
-    static RUNNING: Cell<*mut Activation> = const { Cell::new(null_mut()) };
-}
-
-static INSTALLED: OnceLock<()> = OnceLock::new();
-
-/// Prepares the process to run compiled code by installing our first-chance
-/// vectored exception handler once.
-pub fn prepare_traps() {
-    INSTALLED.get_or_init(|| {
-        // SAFETY: `handle` only redirects exceptions on an active compiled-code stack.
-        let registered = unsafe { AddVectoredExceptionHandler(1, Some(handle)) };
-        assert!(
-            !registered.is_null(),
-            "failed to install Windows vectored exception handler"
-        );
-    });
-}
-
-/// Says that this thread runs the code of `activation` until the result goes.
-pub struct Running(*mut Activation);
-
-impl Running {
-    pub fn new(activation: *mut Activation) -> Running {
-        Running(RUNNING.replace(activation))
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        RUNNING.set(self.0);
-    }
-}
-
-/// Returns general-purpose register `n` in x86-64 encoding order (`0 = rax .. 15 = r15`).
-fn gpr(ctx: &CONTEXT, n: u8) -> i64 {
-    let val = match n {
-        0 => ctx.Rax,
-        1 => ctx.Rcx,
-        2 => ctx.Rdx,
-        3 => ctx.Rbx,
-        4 => ctx.Rsp,
-        5 => ctx.Rbp,
-        6 => ctx.Rsi,
-        7 => ctx.Rdi,
-        8 => ctx.R8,
-        9 => ctx.R9,
-        10 => ctx.R10,
-        11 => ctx.R11,
-        12 => ctx.R12,
-        13 => ctx.R13,
-        14 => ctx.R14,
-        15 => ctx.R15,
-        _ => 0,
-    };
-    val.cast_signed()
-}
-
-unsafe extern "system" fn handle(info: *mut EXCEPTION_POINTERS) -> i32 {
-    let activation = RUNNING.get();
-    if activation.is_null() || info.is_null() {
-        return EXCEPTION_CONTINUE_SEARCH;
-    }
-    // SAFETY: Windows passes valid `EXCEPTION_POINTERS`, and `activation` is
-    // live on this thread while `Running` is active.
-    unsafe {
-        let record = &*(*info).ExceptionRecord;
-        let ctx = &mut *(*info).ContextRecord;
-        let stack = ctx.Rsp as usize;
-        if !((*activation).low..=(*activation).high).contains(&stack) {
-            return EXCEPTION_CONTINUE_SEARCH;
-        }
-        let rip = ctx.Rip as usize;
-        let activation = &mut *activation;
-        let trap = match record.ExceptionCode {
-            EXCEPTION_ACCESS_VIOLATION => {
-                let address = if record.NumberParameters >= 2 {
-                    record.ExceptionInformation[1]
-                } else {
-                    0
-                };
-                fault(address, ctx.R15 as usize, activation)
-            }
-            EXCEPTION_ILLEGAL_INSTRUCTION => crate::arch::decode_trap_sigill(rip, activation),
-            EXCEPTION_INT_DIVIDE_BY_ZERO if crate::arch::divides_by_zero(rip, |n| gpr(ctx, n)) => {
-                crate::Trap::IntegerDivisionByZero as u64
-            }
-            EXCEPTION_INT_DIVIDE_BY_ZERO | EXCEPTION_INT_OVERFLOW => {
-                crate::Trap::IntegerOverflow as u64
-            }
-            EXCEPTION_GUARD_PAGE | EXCEPTION_STACK_OVERFLOW => crate::Trap::StackOverflow as u64,
-            _ => return EXCEPTION_CONTINUE_SEARCH,
-        };
-        activation.trap = trap;
-        activation.pc = rip;
-        activation.stack = stack;
-        activation.fp = ctx.Rbp as usize;
-        ctx.Rcx = std::ptr::from_mut(activation) as u64;
-        ctx.Rip = leave_trapped as *const () as u64;
-        EXCEPTION_CONTINUE_EXECUTION
-    }
 }

@@ -1,8 +1,8 @@
 ## std's functions that emitted code and the finished module call, by
 ## instance: the allocator and the counts, the cycle collector, the spill of
-## shared loans, and what a checked build audits with. [`runtime_items`] names
-## them for the program's collection, whose roots they are, and
-## [`Runtime.of`] finds their instances there.
+## shared loans, what a checked build audits with, and what reads a fault.
+## [`runtime_items`] names them for the program's collection, whose roots they
+## are, and [`Runtime.of`] finds their instances there.
 ##
 ## Cost: constant; the lists are short.
 use pkg.emit.codec.{Coded, In, Out, read}
@@ -18,6 +18,7 @@ let LOAN: string = "std.rt.loan"
 let SCAN: string = "std.rt.scan"
 let TAIL: string = "std.rt.tail"
 let TEXT: string = "std.rt.text"
+let TRAP: string = "std.rt.trap"
 
 # The functions of the allocator, or of the checked module over it.
 let COUNTS: List[string] = [
@@ -72,10 +73,11 @@ let LOANS: List[string] = ["loan_share", "loan_unshare", "loan_shared"]
 let SCANS: List[string] = ["bytes_index", "bytes_index_pair", "bytes_index_set", "bytes_mismatch"]
 let TAILS: List[string] = ["text_after"]
 let TEXTS: List[string] = ["str_eq", "str_append", "fmt_i64", "fmt_u64"]
+let TRAPS: List[string] = ["on_trap"]
 
 ## The functions, each by its module and name, which a `checked` build calls,
 ## with those of its `report`.
-pub fn runtime_items(checked: bool, report: bool) -> List[(string, string)]:
+pub fn runtime_items(checked: bool, report: bool, os_memory: bool) -> List[(string, string)]:
     counts := if checked: CHECKED else: ALLOC
     let mut out: List[(string, string)] = [
         (counts, if checked: "allocate" else: "alloc"),
@@ -96,6 +98,8 @@ pub fn runtime_items(checked: bool, report: bool) -> List[(string, string)]:
             (TEXT, &TEXTS),
         ],
     )
+    if os_memory:
+        all.push((TRAP, &TRAPS))
     for (module, names) in all:
         for name in names:
             out.push((module, *name))
@@ -197,14 +201,16 @@ pub struct Runtime:
     pub bytes_index_pair: Hash128
     pub bytes_index_set: Hash128
     pub bytes_mismatch: Hash128
+    ## Which trap a fault of a program on the system's memory is, for the engine.
+    pub on_trap: Hash128? = .None
     pub checked: Checked? = .None
 
 impl Runtime:
     ## The runtime whose functions' instances are `keys`, in the order of
-    ## [`runtime_items`]`(checked, report)`; `.None` when they are not all
-    ## there.
-    pub fn of(checked: bool, report: bool, keys: &List[Hash128?]) -> Runtime?:
-        names := runtime_items(checked, report)
+    ## [`runtime_items`]`(checked, report, os_memory)`; `.None` when they are not
+    ## all there.
+    pub fn of(checked: bool, report: bool, os_memory: bool, keys: &List[Hash128?]) -> Runtime?:
+        names := runtime_items(checked, report, os_memory)
         if keys.len() != names.len():
             return .None
         let mut at: Map[(string, string), Hash128] = {}
@@ -247,6 +253,7 @@ impl Runtime:
             bytes_index_pair: at[&(SCAN, "bytes_index_pair")],
             bytes_index_set: at[&(SCAN, "bytes_index_set")],
             bytes_mismatch: at[&(SCAN, "bytes_mismatch")],
+            on_trap: at.get(&(TRAP, "on_trap")).copied(),
         }
         if !checked:
             return .Some(out)
@@ -283,8 +290,8 @@ impl Runtime:
     ## A runtime whose functions have no instance, for a test that calls none.
     pub fn unset() -> Runtime:
         none := Hash128 { lo: 0, hi: 0 }
-        keys := List::filled(runtime_items(false, false).len(), .Some(none))
-        Runtime::of(false, false, &keys).unwrap()
+        keys := List::filled(runtime_items(false, false, false).len(), .Some(none))
+        Runtime::of(false, false, false, &keys).unwrap()
 
     # The instances every build calls, in the order of the stored form.
     fn keys(&self) -> List[Hash128]:
@@ -327,6 +334,7 @@ impl Coded for Runtime:
     fn put(&self, o: &mut Out) -> void:
         for key in self.keys():
             key.put(o)
+        self.on_trap.put(o)
         self.checked.put(o)
 
     fn get(i: &mut In) -> Runtime?:
@@ -362,6 +370,7 @@ impl Coded for Runtime:
             bytes_index_pair: read(i)?,
             bytes_index_set: read(i)?,
             bytes_mismatch: read(i)?,
+            on_trap: read(i)?,
             checked: read(i)?,
         }
         if i.r.ok(): .Some(out) else: .None
@@ -430,14 +439,19 @@ tests:
     fn key(n: usize) -> Hash128:
         Hash128 { lo: u64(n), hi: 1 }
 
-    fn found(checked: bool, report: bool) -> Runtime?:
-        keys := [for k in 0..runtime_items(checked, report).len() => .Some(key(k))]
-        Runtime::of(checked, report, &keys)
+    # Whether a build is checked, whether it reports, and whether its memory is the
+    # system's.
+    fn kinds() -> List[(bool, bool, bool)]:
+        [(false, false, false), (false, false, true), (true, false, false), (true, true, true)]
+
+    fn found(checked: bool, report: bool, os_memory: bool) -> Runtime?:
+        keys := [for k in 0..runtime_items(checked, report, os_memory).len() => .Some(key(k))]
+        Runtime::of(checked, report, os_memory, &keys)
 
     it("each function has its own instance, by its name"):
-        for (checked, report) in [(false, false), (true, false), (true, true)]:
-            names := runtime_items(checked, report)
-            of := found(checked, report).unwrap()
+        for (checked, report, os_memory) in kinds():
+            names := runtime_items(checked, report, os_memory)
+            of := found(checked, report, os_memory).unwrap()
             at := fn(module: string, name: string) -> Hash128:
                 key(names.position(fn(n): n == (module, name)).unwrap())
             assert_equal(of.release, at(if checked: CHECKED else: ALLOC, "release"))
@@ -453,6 +467,7 @@ tests:
             assert_equal(of.bytes_index_pair, at(SCAN, "bytes_index_pair"))
             assert_equal(of.bytes_index_set, at(SCAN, "bytes_index_set"))
             assert_equal(of.bytes_mismatch, at(SCAN, "bytes_mismatch"))
+            assert_equal(of.on_trap, if os_memory: .Some(at(TRAP, "on_trap")) else: .None)
             assert_equal(of.checked.is_some(), checked)
             match &of.checked:
                 .Some(c) =>
@@ -464,13 +479,13 @@ tests:
                 .None => pass
 
     it("a runtime reads back as it was, and is none when a function is absent"):
-        for (checked, report) in [(false, false), (true, false), (true, true)]:
-            of := found(checked, report).unwrap()
+        for (checked, report, os_memory) in kinds():
+            of := found(checked, report, os_memory).unwrap()
             let mut o = new_out()
             of.put(&mut o)
             again := Runtime::get(&mut new_in(o.w.bytes.clone(), []))
             assert_equal(again.unwrap(), of)
-            let mut keys: List[Hash128?] = [for k in 0..runtime_items(checked, report)
+            let mut keys: List[Hash128?] = [for k in 0..runtime_items(checked, report, os_memory)
                 .len() => .Some(key(k))]
             keys[3] = .None
-            assert(Runtime::of(checked, report, &keys).is_none())
+            assert(Runtime::of(checked, report, os_memory, &keys).is_none())

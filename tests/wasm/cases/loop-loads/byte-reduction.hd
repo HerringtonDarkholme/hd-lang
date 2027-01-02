@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: native release | v8 release
 # Updating a cursor advances its index, leaving the borrowed row unchanged.
 # Each row's base belongs before the inner loop, including for empty rows.
