@@ -141,9 +141,7 @@ pub fn make(
     program: &Program,
 ) -> Result[Made, string]:
     emits := is_emit(goal)
-    let mut on = Drive {
-        wasm_target: if *goal == Goal.Bodies: "wasm32" else: program.wasm_target
-    }
+    let mut on = Drive { wasm_target: if *goal == Goal.Bodies: "wasm32" else: program.wasm_target }
     let mut req = request(driver, goal, build, program, &mut on)?
     let .Some(last) = program.repl.filter(fn(_it): emits || *goal == Goal.Bodies) else:
         return run(driver, on, &req)

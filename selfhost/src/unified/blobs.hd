@@ -6,8 +6,10 @@
 ##
 ## Cost: each request takes the lock once, for as long as it takes to copy the
 ## handles it names. Bytes are read, compared, hashed, copied and freed outside.
+use std.cmp.min
 use std.mem.take
-use pkg.unified.sync.{Arc, Mutex}
+use pkg.cache.entry.{Place, block_at, block_count, plain_len, unpacked, unpacked_block}
+use pkg.unified.sync.{Arc, Mutex, OnceLock}
 use pkg.driver.protocol.{
     GATHER_BLOB,
     GATHER_BLOB_IF_CHANGED,
@@ -24,30 +26,119 @@ use pkg.driver.protocol.{
 }
 use pkg.hash.le.u32_at
 use pkg.hash.xxh3.xxh3_128
-use pkg.types.bytes_out.byte_slice
+use pkg.types.bytes_out.bytes_out
 use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## A section that its entry has packed. Each block of it is unpacked when a
+## reader first looks at it, and all holders of the section share that: an edit
+## reads the entries of the whole program, and looks at little of them. RocksDB
+## and squashfs read their packed blocks so.
+struct Packed:
+    entry: Arc[List[u8]]
+    place: Place
+    len: usize
+    blocks: List[OnceLock[List[u8]]]
+    whole: OnceLock[List[u8]]
+
+impl Packed:
+    fn whole(&self) -> &List[u8]:
+        for bytes in self.whole.get():
+            return bytes
+        let .Some(bytes) = unpacked(self.entry.get(), self.place) else:
+            damaged()
+        # Another thread may have been first, with the same bytes.
+        _ := self.whole.set(bytes)
+        self.whole.get().unwrap()
+
+    # Block `n`, and a few bytes after it.
+    fn block(&self, n: usize) -> &List[u8]:
+        cell := &self.blocks[n]
+        for bytes in cell.get():
+            return bytes
+        let .Some(bytes) = unpacked_block(self.entry.get(), self.place, n) else:
+            damaged()
+        _ := cell.set(bytes)
+        cell.get().unwrap()
+
+# ruled out: the sum of an entry is checked before its sections are made.
+fn damaged() -> never:
+    panic("a packed section of a whole entry is damaged")
+
+@derive(Clone)
+enum Buffer:
+    Plain(Arc[List[u8]])
+    Packed(Arc[Packed])
 
 ## Bytes `start..start + len` of a buffer that threads share.
 @derive(Clone)
 pub struct BlobSlice:
-    pub bytes: Arc[List[u8]]
+    buffer: Buffer
     pub start: usize
     pub len: usize
 
 impl BlobSlice:
     pub fn empty() -> BlobSlice:
-        BlobSlice { bytes: Arc::new([]), start: 0, len: 0 }
+        BlobSlice::from_list([])
 
     pub fn whole(bytes: Arc[List[u8]]) -> BlobSlice:
         len := bytes.get().len()
-        BlobSlice { bytes, start: 0, len }
+        BlobSlice::part(bytes, 0, len)
+
+    pub fn part(bytes: Arc[List[u8]], start: usize, len: usize) -> BlobSlice:
+        BlobSlice { buffer: .Plain(bytes), start, len }
 
     pub fn from_list(bytes: List[u8]) -> BlobSlice:
         BlobSlice::whole(Arc::new(bytes))
 
+    ## The plain bytes of the packed section at `place` of this buffer, which has a
+    ## whole entry there; `.None` when its length cannot be. Cost: a cell for each
+    ## block.
+    pub fn unpacked(&self, place: Place) -> BlobSlice?:
+        entry := match &self.buffer:
+            .Plain(bytes) => bytes.clone()
+            .Packed(_) => Arc::new(self.backing().clone())
+        len := plain_len(entry.get(), place)?
+        blocks := [for _ in 0..block_count(len) => OnceLock::new()]
+        packed := Packed { entry, place, len, blocks, whole: OnceLock::new() }
+        .Some(BlobSlice { buffer: .Packed(Arc::new(packed)), start: 0, len })
+
+    ## The buffer that this is `start..start + len` of. Who reads a part of it asks
+    ## [`BlobSlice.run`], or for a copy. Cost: nothing, or unpacking the section that it
+    ## is of, once.
+    pub fn backing(&self) -> &List[u8]:
+        match &self.buffer:
+            .Plain(bytes) => bytes.get()
+            .Packed(packed) => packed.get().whole()
+
+    ## That buffer, when this is all of it, and otherwise a copy of this.
+    pub fn shared(&self) -> Arc[List[u8]]:
+        match &self.buffer:
+            .Plain(bytes) if self.is_whole() => bytes.clone()
+            _ => Arc::new(self.to_list())
+
+    ## Bytes `start..start + len` of the buffer that this is of.
+    pub fn beside(&self, start: usize, len: usize) -> BlobSlice:
+        BlobSlice { buffer: self.buffer.clone(), start, len }
+
+    ## Bytes of this from `at` on, which is in it, as many as lie in one list: that,
+    ## and where they start and end there. Cost: nothing, or unpacking a block, once.
+    pub fn run(&self, at: usize) -> (&List[u8], usize, usize):
+        match &self.buffer:
+            .Plain(bytes) => (bytes.get(), self.start + at, self.start + self.len)
+            .Packed(packed) =>
+                packed := packed.get()
+                for bytes in packed.whole.get():
+                    return (bytes, self.start + at, self.start + self.len)
+                let (n, start, end) = block_at(packed.len, self.start + at)
+                to := min(end, self.start + self.len)
+                (packed.block(n), self.start + at - start, to - start)
+
     ## Whether it is all of its buffer.
     pub fn is_whole(&self) -> bool:
-        self.start == 0 && self.len == self.bytes.get().len()
+        size := match &self.buffer:
+            .Plain(bytes) => bytes.get().len()
+            .Packed(packed) => packed.get().len
+        self.start == 0 && self.len == size
 
     pub fn is_empty(&self) -> bool:
         self.len == 0
@@ -56,45 +147,63 @@ impl BlobSlice:
     pub fn sub(&self, off: usize, len: usize) -> BlobSlice?:
         if off > self.len || len > self.len - off:
             return .None
-        .Some(BlobSlice { bytes: self.bytes.clone(), start: self.start + off, len })
+        .Some(self.beside(self.start + off, len))
 
     ## Copies this slice's bytes out into an owned `List[u8]`.
     pub fn to_list(&self) -> List[u8]:
-        if self.len == 0:
-            return []
-        byte_slice(self.bytes.get(), self.start, self.start + self.len)
+        let mut out = bytes_out(self.len)
+        let at: usize = 0
+        while at < self.len:
+            let (bytes, from, to) = self.run(at)
+            out.bytes(bytes, from, to)
+            at += to - from
+        out.done()
 
     ## Appends this slice's bytes directly into `w` with zero intermediate list.
     pub fn write_into(&self, w: &mut Writer) -> void:
-        if self.len == 0:
-            return
-        w.raw_span(self.bytes.get(), self.start, self.start + self.len)
+        let at: usize = 0
+        while at < self.len:
+            let (bytes, from, to) = self.run(at)
+            w.raw_span(bytes, from, to)
+            at += to - from
+
+    ## The number of four bytes at `at`, which are in this.
+    pub fn word(&self, at: usize) -> usize:
+        let (bytes, from, to) = self.run(at)
+        if to - from >= 4:
+            return usize(u32_at(bytes, from))
+        # ruled out: the four bytes are in this.
+        usize(u32_at(&self.sub(at, 4).unwrap().to_list(), 0))
 
     ## Byte-for-byte equality without allocating.
     pub fn eq_slice(&self, other: &BlobSlice) -> bool:
         if self.len != other.len:
             return false
-        a := self.bytes.get()
-        b := other.bytes.get()
-        for i in 0..self.len:
-            if a[self.start + i] != b[other.start + i]:
-                return false
+        let at: usize = 0
+        while at < self.len:
+            let (a, from, to) = self.run(at)
+            let (b, start, end) = other.run(at)
+            n := min(to - from, end - start)
+            for i in 0..n:
+                if a[from + i] != b[start + i]:
+                    return false
+            at += n
         true
 
     ## Whether any byte in this slice is non-zero.
     pub fn any_nonzero(&self) -> bool:
-        b := self.bytes.get()
-        for i in 0..self.len:
-            if b[self.start + i] != 0:
-                return true
+        let at: usize = 0
+        while at < self.len:
+            let (bytes, from, to) = self.run(at)
+            for i in from..to:
+                if bytes[i] != 0:
+                    return true
+            at += to - from
         false
 
     ## First `min(len, max_bytes)` bytes of this slice.
     pub fn head(&self, max_bytes: usize) -> List[u8]:
-        n := if self.len < max_bytes: self.len else: max_bytes
-        if n == 0:
-            return []
-        byte_slice(self.bytes.get(), self.start, self.start + n)
+        self.beside(self.start, min(self.len, max_bytes)).to_list()
 
 ## The slices of one run.
 pub struct BlobArena:
@@ -234,8 +343,7 @@ impl BlobArena:
         if len == READ_LEN_PREFIXED:
             if blob.len - off < 4:
                 return .Ok([])
-            n := usize(u32_at(blob.bytes.get(), blob.start + off))
-            let .Some(s) = blob.sub(off + 4, n) else:
+            let .Some(s) = blob.sub(off + 4, blob.word(off)) else:
                 return .Ok([])
             return .Ok(s.to_list())
         let .Some(s) = blob.sub(off, usize(len)) else:
@@ -360,7 +468,7 @@ impl BlobArena:
             let .Some(part) = blob.sub(off, if len == READ_ALL: rest else: usize(len)) else:
                 return .Err("out-of-range slice $off..+$len in OP_BLOB_HASH")
             if part.is_whole():
-                w.hash(xxh3_128(part.bytes.get()))
+                w.hash(xxh3_128(part.backing()))
             else:
                 w.hash(xxh3_128(&part.to_list()))
         .Ok(w.bytes)
@@ -381,13 +489,12 @@ impl BlobArena:
 
 # The sections that fill `slice`, each after its length, or none when they do not.
 fn sections_of(slice: &BlobSlice) -> List[BlobSlice]?:
-    bytes := slice.bytes.get()
     let mut out: List[BlobSlice] = []
     let pos: usize = 0
     while pos < slice.len:
         if slice.len - pos < 4:
             return .None
-        n := usize(u32_at(bytes, slice.start + pos))
+        n := slice.word(pos)
         out.push(slice.sub(pos + 4, n)?)
         pos += 4 + n
     .Some(out)
@@ -400,13 +507,19 @@ fn scan(w: &mut Writer, blob: &BlobSlice, prefix: usize) -> void:
         w.u8(1)
         w.u32(0)
         return
-    bytes := blob.bytes.get()
     row := prefix + 8
-    n := if blob.len < 4: 0usize else: usize(u32_at(bytes, blob.start))
+    n := if blob.len < 4: 0usize else: blob.word(0)
     if blob.len < 4 || n > (blob.len - 4) / row:
         w.u8(0)
         return
-    table := blob.start + 4
+    # ruled out: the table is in the blob.
+    rows := blob.sub(4, n * row).unwrap()
+    let copied: List[u8]? = match &rows.buffer:
+        .Plain(_) => .None
+        .Packed(_) => .Some(rows.to_list())
+    let (bytes, table) = match &copied:
+        .Some(copy) => (copy, 0)
+        .None => (rows.backing(), rows.start)
     let heads: u64 = 0
     let rests: u64 = 0
     for k in 0..n:
@@ -463,6 +576,9 @@ pub fn write_sections(
 
 tests:
     use std.testing.{assert, assert_equal}
+    use pkg.cache.entry.{entry_out, places_of}
+    use pkg.cache.key.Key
+    use pkg.hash.xxh3.Hash128
     use pkg.types.wire.reader
 
     fn bytes(n: usize, v: u8) -> List[u8]:
@@ -481,6 +597,58 @@ tests:
             assert(arena.free(&ids).is_err())
             for k in 0..8usize:
                 assert_equal(held[k].to_list(), bytes(k * 9, round))
+
+    # How many blocks of the section that `slice` is of are unpacked, and whether
+    # the whole is.
+    fn opened(slice: &BlobSlice) -> (usize, bool):
+        match &slice.buffer:
+            .Plain(_) => (0, false)
+            .Packed(packed) =>
+                packed := packed.get()
+                blocks := packed.blocks.iter().filter(fn(b): b.get().is_some()).count()
+                (blocks, packed.whole.get().is_some())
+
+    it("unpacks the blocks of a packed section that are read, and no others"):
+        # Sections of their lengths, as a module's functions are.
+        let mut w = writer()
+        for n in 0..3000usize:
+            w.blob(&List::filled(n % 90, u8(n % 7)))
+        plain := w.bytes
+        key := Key { kind: .Check, hash: Hash128 { lo: 1, hi: 2 } }
+        let mut out = entry_out(key, 1, Hash128 { lo: 3, hi: 4 }, 0, 1, plain.len())
+        out.section(&plain, 0, plain.len())
+        # The entry lies among others.
+        let mut around: List[u8] = [1, 2, 3]
+        around.extend(out.done())
+        all := Arc::new(around)
+        place := places_of(all.get(), 3, all.get().len()).unwrap()[0]
+        assert(place.packed)
+        fresh := fn() -> BlobSlice: BlobSlice::whole(all.clone()).unpacked(place).unwrap()
+        one := fresh()
+        assert(one.is_whole() && one.len == plain.len() && opened(&one) == (0, false))
+        # Over the edges of blocks, and within one.
+        for (at, len, blocks) in [
+            (0usize, 9usize, 1usize),
+            (4094, 4, 2),
+            (4095, 1, 2),
+            (8190, 40_000, 5),
+        ]:
+            part := one.sub(at, len).unwrap()
+            assert_equal(part.to_list(), plain.slice(at, at + len))
+            assert_equal(opened(&one), (blocks, false))
+        assert_equal(one.word(4094), usize(u32_at(&plain, 4094)))
+        two := fresh()
+        whole := BlobSlice::from_list(plain.clone())
+        assert(two.eq_slice(&whole) && whole.eq_slice(&two) && !opened(&two)._1)
+        assert(!two.sub(1, 9).unwrap().eq_slice(&whole.sub(0, 9).unwrap()))
+        assert_equal(two.backing(), &plain)
+        assert(opened(&two)._1)
+        let mut written = writer()
+        two.sub(7, 50_000).unwrap().write_into(&mut written)
+        assert_equal(written.bytes, plain.slice(7, 50_007))
+        parts := sections_of(&fresh()).unwrap()
+        assert_equal(parts.len(), 3000)
+        assert_equal(parts[2999].to_list(), List::filled(2999 % 90, u8(2999 % 7)))
 
     it("gathers pieces, and says whether they changed"):
         arena := BlobArena::new()

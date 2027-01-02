@@ -479,6 +479,8 @@ pub(crate) async fn pipes(
 pub(crate) struct Group {
     child: Option<ProcessChild>,
     completed: Option<(i32, Option<i32>)>,
+    /// Whether hd ended the child while it ran (`std-process.output.signal.windows`).
+    killed: bool,
     relays: super::streams::Relays,
 }
 
@@ -487,6 +489,7 @@ impl Group {
         Group {
             child: Some(child),
             completed: None,
+            killed: false,
             relays,
         }
     }
@@ -497,6 +500,8 @@ impl Group {
     /// descendants.
     pub(crate) fn kill(&mut self) {
         if let Some(child) = &mut self.child {
+            // A child that ended by itself keeps its own status.
+            self.killed |= matches!(child.inner_mut().try_wait(), Ok(None));
             let _ = child.start_kill();
         }
     }
@@ -515,7 +520,7 @@ impl Group {
         let Some(status) = status else {
             return Ok(None);
         };
-        let status = status_value(status);
+        let status = status_value(status, self.killed);
         self.completed = Some(status);
         self.child = None;
         Ok(Some(status))
@@ -535,7 +540,7 @@ impl Group {
         let status = wait_child(child).await?;
         self.relays.finish().await?;
         self.child = None;
-        let status = status_value(status);
+        let status = status_value(status, self.killed);
         self.completed = Some(status);
         Ok(status)
     }
@@ -547,9 +552,17 @@ async fn wait_child(child: &mut ProcessChild) -> io::Result<ExitStatus> {
     child.inner_mut().wait().await
 }
 
-/// The status a program sees: the exit code. Windows ends no child by a signal.
-fn status_value(status: ExitStatus) -> (i32, Option<i32>) {
-    (status.code().unwrap_or(128), None)
+/// The exit code that the Job wrapper gives the processes it ends.
+const ENDED_BY_JOB: i32 = 1;
+
+/// The status a program sees: the exit code. Windows ends no child by a signal, so one
+/// that hd `killed` is reported as SIGKILL's. Any code but the Job's is the child's own:
+/// it ended just before.
+fn status_value(status: ExitStatus, killed: bool) -> (i32, Option<i32>) {
+    match status.code() {
+        Some(ENDED_BY_JOB) if killed => (128 + 9, Some(9)),
+        code => (code.unwrap_or(128), None),
+    }
 }
 
 impl Drop for Group {

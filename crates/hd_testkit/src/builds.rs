@@ -176,6 +176,7 @@ mod tests {
         };
         let alone: Vec<_> = (0..6).map(input).collect();
         let beside: Vec<_> = std::thread::scope(|scope| {
+            // cost: six threads, a fixed number.
             let all: Vec<_> = (0..6).map(|n| scope.spawn(move || input(n))).collect();
             (all.into_iter().map(|one| one.join().expect("a session"))).collect()
         });

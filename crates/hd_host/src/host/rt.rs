@@ -64,10 +64,16 @@ pub(super) fn rt(
             caller.data_mut().abort(handle(h));
             Ret::void()
         }
+        // No program waits, starts a child or hears of its stop itself on Windows
+        // (`Host::ambient`, `Host::scope`).
+        #[cfg(not(unix))]
+        Rt::Idle | Rt::Child | Rt::Stop => Ret::int(0),
+        #[cfg(unix)]
         Rt::Idle => {
             let watch = i32::try_from(int_arg(params, 0)?).unwrap_or(-1);
             Ret::int(caller.data_mut().idle(watch))
         }
+        #[cfg(unix)]
         Rt::Child => {
             let process = i32::try_from(int_arg(params, 0)?).unwrap_or(0);
             let runs = int_arg(params, 1)? != 0;
@@ -88,6 +94,7 @@ pub(super) fn rt(
         Rt::Served if crate::WHOLE => Ret::int(crate::served::served(caller, params)?),
         // No run serves another's calls: an ordinary one is told so.
         Rt::Served => Ret::int(-2),
+        #[cfg(unix)]
         Rt::Stop => {
             let to = i32::try_from(int_arg(params, 0)?).unwrap_or(-1);
             caller.data_mut().tell_stop(to)?;

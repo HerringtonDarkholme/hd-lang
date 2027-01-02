@@ -5,11 +5,10 @@ mod store {
     use hd_host::internals::code_store::windows;
     use hd_host::{LockFile, LooseStore};
     use std::path::PathBuf;
-    use std::sync::Arc;
     use std::time::{Duration, SystemTime};
 
     /// What `store` has for `key`, of this user's own.
-    fn get(store: &LooseStore, key: &Hash128) -> Option<Arc<[u8]>> {
+    fn get(store: &LooseStore, key: &Hash128) -> Option<Vec<u8>> {
         #[cfg(unix)]
         return store.get_private(key, rustix::process::geteuid().as_raw());
         #[cfg(windows)]
@@ -65,6 +64,9 @@ mod store {
             let copy = file.try_clone().unwrap();
             let probe = LockFile::from(std::fs::File::open(&path).unwrap());
             assert!(probe.try_lock().is_err(), "the lock is held");
+            // A lock file says who has it, to whoever finds it locked.
+            std::io::Write::write_all(&mut &*file, b"12").unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), b"12");
             drop(file);
             assert!(probe.try_lock().is_ok(), "the copy keeps no lock");
             drop((probe, copy));

@@ -196,12 +196,7 @@ let CLOSED: u8 = 4
 ## happens.
 pub fn batch!(outer: *mut dyn Launcher, site: string, root: string) -> Result[*mut Batch?, string]:
     at := Path(site)
-    words := [
-        flags()...,
-        "${at.join("test.js")}",
-        "--batch",
-        "${at.join("batch.json")}",
-    ]
+    words := [flags()..., "${at.join("test.js")}", "--batch", "${at.join("batch.json")}"]
     if !child.is_ours():
         let mut w = job("node test")
         put_texts(&mut w, &words)

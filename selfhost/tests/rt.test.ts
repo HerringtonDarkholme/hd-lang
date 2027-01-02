@@ -165,6 +165,8 @@ each("a drop asks std for no block", ALL, (kind) => {
 test("a pending block's header names any block below 2^48 (wasm64)", () => {
   const ends = [
     0x10n,
+    0x3_ffff_fff8n,
+    0x4_0000_0008n,
     0xffff_fff0n,
     0x3_ffff_fff8n,
     0x4_0000_0020n,

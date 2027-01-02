@@ -27,7 +27,7 @@ use pkg.native.module.{Shape, section, shape_of, wants_place}
 use pkg.native.object.{Slice, object_at, whole}
 use pkg.native.pack.{Pack, no_pack}
 use pkg.native.qbe.{code_of, end_thread}
-use pkg.native.unit.{KEY_SIZE, Key, NO_KEY, Unit, hash_of, key_at, key_of, place_size}
+use pkg.native.unit.{KEY_SIZE, Key, NO_KEY, Unit, hash_in, key_at, key_of, place_size}
 use pkg.qbe.jobs.{Open, open}
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 
@@ -62,6 +62,8 @@ pub struct Asked:
     pub threads: usize
     ## Where a module goes that shares another's context ([`wants_place`]).
     pub place: i64? = .None
+    ## How many bytes the caller puts after the image, whose list then has the room.
+    pub room: usize = 0
 
 ## What became of it.
 pub struct Made:
@@ -91,32 +93,32 @@ struct Work:
 # The code of some parts, by their numbers, or why there is none.
 type Parts = Result[List[(usize, List[Unit])], string]
 
-## The image of a module. `pack` is what a store has of its program, or none if no store
-## keeps it.
-pub fn compiled(asked: Asked, pack: Pack?) -> Result[Made, string]:
+## The image of a module, after what `before` has. `pack` is what a store has of its program,
+## or none if no store keeps it.
+pub fn compiled(asked: Asked, pack: Pack?, before: List[u8] = []) -> Result[Made, string]:
     let engine: u64? = if pack.is_some(): .Some(asked.compatibility) else: .None
     pack := Arc::new(pack.unwrap_or_else(no_pack))
     let name = NO_KEY
-    let before: List[Before]? = .None
+    let was: List[Before]? = .None
     let old: Facts = no_facts()
     if engine.is_some():
-        name = hash_of(asked.module.get().clone())
+        name = hash_in(asked.module.get())
         for last in last_of(pack.get(), asked.compatibility):
             if last.name == name:
                 for units in units_of(pack.get(), &last.units):
-                    return relinked(&asked, last.rest, units)
+                    return relinked(&asked, last.rest, units, before)
             else:
                 old = last.facts
-                before = .Some(last.units)
+                was = .Some(last.units)
     program := asked.module.get()
     let (at, _) = section(program, PROGRAM).ok_or("hd's link did not write the module")?
     shape := shape_of(program, at, asked.place)?
     let (from, to) = section(program, "name").unwrap_or((0, 0))
     rest := with_names(program, at, program, from, to)
     job := Arc::new(job_of(&asked, &shape, program, at))
-    found := translated(&asked, &shape, job, pack.clone(), engine, old, before)?
+    found := translated(&asked, &shape, job, pack.clone(), engine, old, was)?
     let Found { facts, units } = found
-    image := linked(&linking(&asked, &shape, rest.clone()), &units)?
+    image := linked(&linking(&asked, &shape, rest.clone()), &units, before, asked.room)?
     last := engine.map(fn(engine): written(name, engine, &rest, &facts, &units))
     hits := units.iter().filter(fn(unit): unit.kept).count()
     .Ok(
@@ -130,9 +132,14 @@ pub fn compiled(asked: Asked, pack: Pack?) -> Result[Made, string]:
         },
     )
 
-fn relinked(asked: &Asked, rest: List[u8], units: List[Unit]) -> Result[Made, string]:
+fn relinked(
+    asked: &Asked,
+    rest: List[u8],
+    units: List[Unit],
+    before: List[u8],
+) -> Result[Made, string]:
     shape := shape_of(&rest, 0, asked.place)?
-    image := linked(&linking(asked, &shape, rest), &units)?
+    image := linked(&linking(asked, &shape, rest), &units, before, asked.room)?
     .Ok(Made { image, last: .None, hits: units.len(), compiled: 0, translated: 0, units })
 
 fn linking(asked: &Asked, shape: &Shape, rest: List[u8]) -> Linking:
@@ -266,11 +273,13 @@ fn work_of(
         },
     )
 
-# Lets `threads` threads with this one, which goes on, take the parts.
+# Lets `threads` threads with this one, which goes on, take the parts. Another thread reads all
+# of the program before its first one, so it is worth it for a part of its own alone: the code
+# of no function, which a store nearly always has, is none.
 fn start(s: &mut Scope, work: &Arc[Work], threads: usize, others: &mut List[Handle[Parts]]) -> void:
-    for _ in 1..min(threads, work.get().parts.len() + 1):
+    for _ in 1..min(threads, work.get().parts.len()):
         mine := work.clone()
-        # cost: a thread for each core, at most one for each part.
+        # cost: a thread for each core, and with this one at most one for each part.
         others.push(s.spawn(fn() -> Parts: run(mine.get(), .None)))
 
 # Has the threads take no more parts.

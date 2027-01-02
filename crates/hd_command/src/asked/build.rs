@@ -63,19 +63,33 @@ pub(crate) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
 /// A module that the program `hd` has for the engine: the image that it made of it
 /// (`selfhost/src/unified/images.hd`).
 ///
-/// cost: its bytes once.
-pub(super) fn module(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+/// cost: one move of its bytes to the start of `job`, which stays.
+pub(super) fn module(mut job: Vec<u8>) -> Result<Vec<u8>, String> {
+    let r = &mut Reader::new(&job);
+    r.str();
     let at = number(r);
-    let native = image(r)?;
+    let size = r.blob().len();
+    let end = r.pos();
+    made(r);
     whole(r)?;
-    kept().put(at, native)?;
+    job.truncate(end);
+    job.drain(..end - size);
+    kept().put(at, Native::from_bytes(job)?)?;
     Ok(Vec::new())
 }
 
-/// The image that the program `hd` made of a module, as the bytes of a `.native` file.
-/// Before it is what a trace says of that, as of the engine's own compiles: the threads that
-/// it had, and how many functions it compiled, reused and translated.
+/// The image that the program `hd` made of a module, as the bytes of a `.native` file, and
+/// after it how it was [`made`].
 pub(crate) fn image(r: &mut Reader<'_>) -> Result<Native, String> {
+    let bytes = r.blob().to_vec();
+    made(r);
+    Native::from_bytes(bytes)
+}
+
+/// What a trace says of an image that the program `hd` made, as of the engine's own
+/// compiles: the threads that it had, and how many functions it compiled, reused and
+/// translated.
+fn made(r: &mut Reader<'_>) {
     let jobs = r.u32();
     let [compiled, reused, translated] = [r.u32(), r.u32(), r.u32()];
     let tell = |what: String| drop(hd_base::trace::span("phase", || what));
@@ -87,7 +101,6 @@ pub(crate) fn image(r: &mut Reader<'_>) -> Result<Native, String> {
     tell(format!(
         "native: compiled {compiled}, reused {reused}, translated {translated}"
     ));
-    Native::from_bytes(r.blob().to_vec())
 }
 
 /// Opens the native image at a path, or the one in an executable there, under a

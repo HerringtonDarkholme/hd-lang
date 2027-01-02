@@ -27,7 +27,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { cachedDataVersionTag, setFlagsFromString } from "node:v8";
-import { constants, Script } from "node:vm";
+import { Script } from "node:vm";
 
 declare const __module: string;
 declare const __host: string;
@@ -85,15 +85,13 @@ function keep(script: Script): void {
 const filename = `${__dirname}/host.js`;
 const cachedData = readKept();
 // The host is ASCII. What stands before it adds no line.
-const text = `(function (require, module, __dirname) {${readFileSync(filename, "latin1")}\n})`;
-const script = new Script(text, {
-  filename,
-  cachedData,
-  importModuleDynamically: constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,
-});
+const text = `(function (require, module, __dirname, load) {${readFileSync(filename, "latin1")}\n})`;
+const script = new Script(text, { filename, cachedData });
 if (cachedData === undefined || script.cachedDataRejected) {
   process.on("exit", () => keep(script));
 }
 const host = { exports: (name: string): unknown => name };
-script.runInThisContext()(require, host, __dirname);
+// A script has no `import` of its own without a warning that it is experimental.
+const load = (name: string): Promise<unknown> => import(name);
+script.runInThisContext()(require, host, __dirname, load);
 module.exports = host.exports(__module);

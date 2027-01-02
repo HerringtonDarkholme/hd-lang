@@ -4,3 +4,48 @@
 ## `std.sync` and `std.thread` it takes from here.
 pub use std.sync.{Arc, Atomic, Condvar, Mutex, OnceLock}
 pub use std.thread.{Scope, background, scope}
+use std.fs.File
+use std.num.Integer
+use std.rt.Drop
+use std.rt.cycle.marking
+use std.rt.file.{close_file, read_rest_at, routed}
+use std.rt.memory.is_os_memory
+use std.rt.sys.{LINUX, monotonic, platform}
+
+## The microseconds of the host's clock, if the program is one on the system's memory, which
+## asks the system itself.
+pub fn micros_now() -> u64?:
+    if is_os_memory(): .Some(u64(monotonic() / 1000)) else: .None
+
+@extern("c", fixed=2)
+fn fcntl(file: i32, command: i32, argument: usize) -> i32:
+    panic("extern")
+
+## An open file that any thread reads, which needs no capability: whoever made it had the
+## file from one. It stays open until the last holder goes, whatever becomes of that file.
+pub struct Opened:
+    number: i32
+
+impl !Copy for Opened
+
+impl Drop for Opened:
+    fn drop(&mut self) -> void:
+        if !marking():
+            close_file(self.number)
+
+impl Opened:
+    ## The file that `file` has open, or none where the program does not read files itself:
+    ## on Windows, and on Wasm.
+    pub fn of(file: &dyn File) -> Opened?:
+        if !is_os_memory():
+            return .None
+        held := routed(file.host_handle()?)?
+        # `F_DUPFD_CLOEXEC`: no child process has it.
+        number := fcntl(held.number, if platform() == LINUX: 1030 else: 67, 0)
+        if number < 0: .None else: .Some(Opened { number })
+
+    ## The `size` bytes from `start` on, or none if it has fewer.
+    pub fn read(&self, start: u64, size: usize) -> List[u8]?:
+        let mut out: List[u8] = List::with_capacity(size)
+        wrong := read_rest_at(self.number, &mut out, start, size)
+        if wrong == 0 && out.len() == size: .Some(out) else: .None

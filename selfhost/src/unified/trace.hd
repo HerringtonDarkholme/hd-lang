@@ -3,9 +3,10 @@
 ## stages tell of, by the thread that it ran on. And how much work of each kind,
 ## for the file that `HD_WORK` names (`crates/hd_base/src/work.rs`).
 ##
-## The threads of a run have no clock. The command's first thread, which has one,
-## puts the time here with each request for the cache that it serves, and each
-## millisecond between them ([`Trace.tell`]). So a short span may have no length.
+## The threads of a run hold no `Clock`. A native program asks the system for the time, which
+## is that of the host's clock. Elsewhere the command's first thread, which has one, puts it
+## here with each request for the cache that it serves, and each millisecond between them
+## ([`Trace.tell`]), so a short span may have no length there.
 ##
 ## Cost: without either there is no trace, and a look for it is a branch. With
 ## `HD_TRACE`, a locked push for each span; with `HD_WORK`, an atomic add for what
@@ -13,7 +14,7 @@
 use std.mem.take
 use std.time.Instant
 use pkg.types.wire.{Writer, writer}
-use pkg.unified.sync.{Arc, Atomic, Mutex}
+use pkg.unified.sync.{Arc, Atomic, Mutex, micros_now}
 
 ## What a span is of, as `RT_TRACE_EVENT` numbers them.
 pub let PHASE: u8 = 0
@@ -63,9 +64,9 @@ impl Trace:
             work: [for _ in 0..WORK_KINDS => Atomic::new(0u64)],
         }
 
-    ## Whether it notes when things happen, and so has to hear the time.
-    pub fn times(&self) -> bool:
-        self.times
+    ## Whether it notes when things happen, and has to hear the time.
+    pub fn listens(&self) -> bool:
+        self.times && micros_now().is_none()
 
     ## Counts `n` more of the work `kind`.
     pub fn count(&self, kind: u8, n: u64) -> void:
@@ -76,7 +77,8 @@ impl Trace:
         self.now.store(now, .Relaxed)
 
     pub fn now(&self) -> u64:
-        self.now.load(.Relaxed)
+        let system: u64? = if self.times: micros_now() else: .None
+        system.unwrap_or_else(fn(): self.now.load(.Relaxed))
 
     ## The number of a thread that starts.
     pub fn thread(&self) -> u32:

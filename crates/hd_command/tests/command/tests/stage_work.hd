@@ -42,7 +42,7 @@ it("does linear work on moves and matches", timeout=15minutes):
         [
             shape("fn-items", fn_items, 100),
             shape("closure-items", closure_items, 100),
-            shape("local-instances", local_instances, 100),
+            shape("local-instances", local_instances, 200),
             shape("reference-match-nest", reference_match_nest, 32).nested(),
             shape("forwarded-copies", forwarded_copies, 500),
             # Two tuples of `n` strings, compared: each part is moved.

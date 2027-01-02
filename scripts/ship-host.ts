@@ -135,8 +135,11 @@ function functionBody(name: string, javascript: string, use: (module: string) =>
     )
     .replace(/\bimport\((["'])(\.[^"']*\.js)\1\)/g, (text, _, reference: string) => {
       const target = named(name, reference);
-      return target === null ? text : `(async () => ${use(target)})()`;
+      // After the module that asks has run, which the target may need.
+      return target === null ? text : `Promise.resolve().then(() => ${use(target)})`;
     })
+    // Of a package host's modules, or one that is not shipped (`host/start.ts`).
+    .replace(/\bimport\(/g, name === "start.js" ? "import(" : "load(")
     .replaceAll("import.meta.url", `urlOf(${JSON.stringify(thread(name))})`);
   const left = /^(?:import|export)\b.*|\bimport\.meta\b.*/m.exec(body);
   if (left !== null) {
@@ -225,7 +228,10 @@ const made = new Map();
 const use = (name) => {
   let exported = made.get(name);
   if (exported === undefined) {
+    made.set(name, null);
     made.set(name, (exported = parts[name]()));
+  } else if (exported === null) {
+    throw new Error(\`\${name} is needed while it starts\`);
   }
   return exported;
 };

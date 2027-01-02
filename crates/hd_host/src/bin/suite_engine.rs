@@ -90,6 +90,7 @@ fn main() -> io::Result<()> {
     hd_host::served::offer(serving);
     // The guest's stack is this thread's.
     let stack = hd_host::thread_stack(&EngineConfig::default());
+    // cost: one thread for the process.
     let runs = std::thread::Builder::new().stack_size(stack).spawn(serve)?;
     runs.join().expect("a program does not stop the engine")
 }
@@ -108,6 +109,7 @@ fn serving() -> Result<hd_run::artifact::Native, String> {
         let kept = Path::new(&property).parent().unwrap_or(Path::new("."));
         let at = kept.join(format!("serving-{}.wasm", std::process::id()));
         let why = |e: io::Error| format!("the program that serves: {e}");
+        // cost: one process for the process, at the first test that needs it.
         let made = std::process::Command::new(suites)
             .arg("serving")
             .arg(&at)

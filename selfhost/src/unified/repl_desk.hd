@@ -31,7 +31,6 @@ use pkg.types.wire.{Reader, Writer, reader, writer}
 use pkg.unified.{Asked, Std}
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.host.Shared
-use pkg.unified.images.Image
 use pkg.unified.package_sources.text_of
 use pkg.unified.sources.{SourceFile, SourceSet, listed_set, source_file}
 use std.fs.{FsWrite, write_bytes}
@@ -160,7 +159,7 @@ impl ReplDesk:
     pub fn guest!(
         &mut self,
         r: &mut Reader,
-        image: fn!(BlobSlice) -> Result[Image, string],
+        put_image: fn!(&mut Writer, BlobSlice) -> Result[void, string],
     ) -> Result[List[u8], string]:
         self.told(r)
         kind := r.str()
@@ -184,7 +183,7 @@ impl ReplDesk:
             w.u32(n)
             # ruled out: an input is no file on the disk.
             w.blob(file.held().unwrap().get())
-        image!(built.program.clone())?.write(&mut w)
+        put_image!(&mut w, built.program.clone())?
         .Ok(w.bytes)
 
     # Takes what changed since the last job, which each one starts with.

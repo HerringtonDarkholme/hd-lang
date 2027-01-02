@@ -41,7 +41,11 @@ impl Key:
 
 ## The hash of `bytes`.
 pub fn hash_of(bytes: List[u8]) -> Key:
-    let (a, b, c, d) = hash(&bytes)
+    hash_in(&bytes)
+
+## The same of bytes that the caller has still.
+pub fn hash_in(bytes: &List[u8]) -> Key:
+    let (a, b, c, d) = hash(bytes)
     Key { a, b, c, d }
 
 ## The key of the function whose words are in `from[start..end]`. `engine` stands for

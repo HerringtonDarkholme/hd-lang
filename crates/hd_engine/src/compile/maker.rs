@@ -274,5 +274,6 @@ fn spawned(talk: &Talk, block: usize) -> bool {
         Ok(())
     };
     let thread = std::thread::Builder::new().name("hd-compile".into());
+    // cost: a thread for each that the program which makes images asks for, by `HD_JOBS`.
     thread.stack_size(STACK + (8 << 20)).spawn(run).is_ok()
 }
