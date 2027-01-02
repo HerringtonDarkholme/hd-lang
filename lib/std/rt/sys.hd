@@ -142,8 +142,8 @@ fn windows_alloc(bytes: usize, align: usize) -> usize:
     # This process; reserve and commit, to read and write.
     VirtualAlloc2(MAP_FAILED, 0, bytes, 0x3000, 4, address_of(&wants.kind), 1)
 
-## Maps `bytes` of zeros at a multiple of `align`, a power of two: both are multiples
-## of 64 KiB, which every system's pages divide. Gives 0 if there is no room.
+## Maps `bytes` of zeros, a multiple of 64 KiB, which every system's pages divide, at a
+## multiple of `align`, a power of two of 4 KiB or more. Gives 0 if there is no room.
 ##
 ## On Linux a mapping of 16 MiB or more asks for pages of 2 MiB, as jemalloc's `thp` and
 ## mimalloc's `allow_thp` do: a first write then clears 2 MiB for one fault, not 512. A
