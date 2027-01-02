@@ -339,12 +339,15 @@ bash scripts/build-stages.sh
   system's memory, where that release cannot run a compiler on threads. So it
   builds `selfhost/src/bin/bootstrap.hd`, this commit's compiler on one thread
   (`selfhost/src/unified/alone.hd`), and that compiles the program: 3 minutes and
-  6 GB after an edit of a source of it. Its module is the same for every machine, and
-  the same bytes as the program makes of itself on any number of threads. Go's
-  toolchain1 builds its toolchain2 so. With
-  `HD_STAGES_HD=target/release/hd`, the `hd` that cargo built before the edit
-  builds the bootstrap program instead, on all threads: 1.6 minutes, and the
-  same bytes.
+  6 GB. Go's toolchain1 builds its toolchain2 so. Its module is the same for every
+  machine, and the same bytes as the program makes of itself on any number of threads.
+- After an edit of the compiler or of std, the `hd` that cargo built before it
+  (`target/release/hd`, or else `target/debug/hd`) builds the bootstrap program instead,
+  on all threads: 54 seconds on four cores, and the same bytes. The script keeps what
+  that `hd` runs in `target/stages/given/` (72 MB at most, shared with `target/stages/`
+  until the next build). `HD_STAGES_HD=PATH` names another `hd`. CI, a checkout without
+  one, and `HD_STAGES_HD= bash scripts/build-stages.sh`, where the variable is empty,
+  take stage0. Run that last one before you hand over a change of the compiler.
 - The code in `selfhost/` and `tools/` must compile with that `hd`: it uses a
   new feature only after a release has it and the pin has moved. CI builds
   every stage with it on each push.
