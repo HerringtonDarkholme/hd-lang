@@ -12,7 +12,7 @@ app/main/lookup_size
   local $12 key: &string [read]
   local $13 gmask: usize [:= read assigned]
   local $14 base: usize [:= read assigned]
-  local $15 hash: usize [:= read assigned]
+  local $15 hash: u32 [:= read assigned]
   local $16 pattern: u64 [:= read assigned]
   local $17 g: usize [read assigned mutated]
   local $18 at: usize [:= read assigned]
@@ -20,7 +20,7 @@ app/main/lookup_size
   local $20 v: u64 [:= read assigned]
   local $21 m: u64 [read assigned mutated]
   local $22 entry: usize [:= read assigned]
-  local $23 found_hash: usize [read assigned]
+  local $23 found_hash: u32 [read assigned]
   local $24 found: &string [read assigned]
   local $31 index: usize [read]
   local $32 value: &string [read captured]
@@ -616,15 +616,15 @@ app/main/lookup_size
   %524 = Break L24 %523 : never
   %525 = Block - : u32
   %526 = Scope %525 [] : u32
-  %527 = Prim Conv [%526] : usize
-  %528 = Store [$15] %527 : ()
-  %529 = Read copy [$15] : usize
-  %530 = Prim BitAnd [%529 127:usize] : usize
-  %531 = Prim Conv [%530] : u64
-  %532 = Prim Mul wraps [%531 72340172838076673:u64] : u64
-  %533 = Store [$16] %532 : ()
-  %534 = Read copy [$15] : usize
-  %535 = Prim Shr proven [%534 7:u32] : usize
+  %527 = Store [$15] %526 : ()
+  %528 = Read copy [$15] : u32
+  %529 = Prim BitAnd [%528 127:u32] : u32
+  %530 = Prim Conv [%529] : u64
+  %531 = Prim Mul wraps [%530 72340172838076673:u64] : u64
+  %532 = Store [$16] %531 : ()
+  %533 = Read copy [$15] : u32
+  %534 = Prim Shr proven [%533 7:u32] : u32
+  %535 = Prim Conv [%534] : usize
   %536 = Read copy [$13] : usize
   %537 = Prim BitAnd [%535 %536] : usize
   %538 = Store [$17] %537 : ()
@@ -673,8 +673,8 @@ app/main/lookup_size
   %581 = Scope %580 [] : Ptr[MapSlot[string, string]]
   %582 = Call std/rt.memory/impl[T] Ptr[T].as_ref[MapSlot[string, string]] (%581) : &MapSlot[string, string]
   %583 = Block - : ()
-  %584 = Read copy [$23] : usize
-  %585 = Read copy [$15] : usize
+  %584 = Read copy [$23] : u32
+  %585 = Read copy [$15] : u32
   %586 = Prim Eq [%584 %585] : bool
   %587 = Read borrow [$24] : &string
   %588 = Block - : ()
@@ -720,7 +720,7 @@ app/main/lookup_size
   %628 = Read borrow [*%582] : MapSlot[string, string]
   %630 = Block - : never
   %631 = Ref local [*%582 as #1 .1] : &string
-  %632 = Read copy [*%582 as #1 .0] : usize
+  %632 = Read copy [*%582 as #1 .0] : u32
   %633 = Store [$23] %632 : ()
   %634 = Store [$24] %631 : ()
   %637 = SwitchTag %628 [#0 %630 %636] : never

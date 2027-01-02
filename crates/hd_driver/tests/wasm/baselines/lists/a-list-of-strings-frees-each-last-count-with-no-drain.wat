@@ -6,7 +6,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $count (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $parts.len i32)
     ;; 8 |     parts := text.split(",").collect::[List[string]]()
-    i32.const 533 ;; &","
+    i32.const 549 ;; &","
     i32.load8_u $heap
     local.tee $parts.len
     local.set $t0

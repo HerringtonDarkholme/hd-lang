@@ -53,8 +53,9 @@ pub fn cold(l: &mut Lower, i: u32, c: &Cold) -> Result[void, string]:
     of := l.b.ty[usize(i)]
     t := inner(l.cx(), of)?
     g := got(l, t)?
-    args := suspend.cold_args(l, i, &c.transfers)?
+    let mut args = suspend.cold_args(l, i, &c.transfers)?
     frame := if c.ready:
+        suspend.told(l, &g, &mut args)?
         vs := l.given(.Part(c.key, Part.Body), &given(l, &g), &args)
         take(l, &g, &vs)?
         null(l)

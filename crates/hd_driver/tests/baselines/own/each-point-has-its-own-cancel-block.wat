@@ -860,7 +860,7 @@
     i64.const 6502919983801278103
     call $rt:ctx_find
     local.set $env
-    i32.const 720 ;; &"cleanup"
+    i32.const 728 ;; &"cleanup"
     i32.const 7
     local.get $env
     i32.load $heap offset=24

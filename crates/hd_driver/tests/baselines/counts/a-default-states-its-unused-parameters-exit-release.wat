@@ -66,7 +66,7 @@
     i32.add
     global.set $forbid
     local.get $log
-    i32.const 501 ;; &"first"
+    i32.const 510 ;; &"first"
     i32.const 5
     call $join.second
     local.set $t0
@@ -80,12 +80,12 @@
     local.get $t1
     call $retain
     local.get $log
-    i32.const 501 ;; &"first"
+    i32.const 510 ;; &"first"
     i32.const 5
     local.get $t1
     local.get $t0
     local.get $log
-    i32.const 501 ;; &"first"
+    i32.const 510 ;; &"first"
     i32.const 5
     local.get $t1
     local.get $t0
@@ -98,7 +98,7 @@
   (func $join.second (param $log i32) (param $first.0 i32) (param $first.1 i32) (result i32 i32)
     ;; 12 |     second: string = note(log, "second"),
     local.get $log
-    i32.const 506 ;; &"second"
+    i32.const 515 ;; &"second"
     i32.const 6
     call $note
     local.get $first.0
@@ -280,7 +280,7 @@
     call $"impl StringBuilder.room_first"
     local.get $t9
     local.get $t4
-    i32.const 512 ;; &" "
+    i32.const 521 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t9
@@ -290,7 +290,7 @@
     call $"impl StringBuilder.room_text"
     local.get $t9
     local.get $t1
-    i32.const 512 ;; &" "
+    i32.const 521 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t9

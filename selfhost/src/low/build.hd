@@ -21,6 +21,8 @@ pub struct Build:
     pub f: Func = Func {}
     ## Whether a reference in memory has 64 bits.
     pub wasm64: bool
+    ## Whether references are direct 64-bit OS pointers (no linear heap base).
+    pub os_memory: bool = false
     ## Whether code may run here: not after what ends a block.
     pub open: bool = true
     # The block of each label, once it has one, and in how many places code goes
@@ -30,8 +32,8 @@ pub struct Build:
     # What each variable was set to last, and how many blocks there were then.
     held: List[(u32, u32)] = []
 
-pub fn new_build(wasm64: bool) -> Build:
-    let mut b = Build { wasm64 }
+pub fn new_build(wasm64: bool, os_memory: bool = false) -> Build:
+    let mut b = Build { wasm64, os_memory }
     _ := b.f.block()
     b
 
@@ -207,8 +209,10 @@ impl Build:
     pub fn address(&mut self, at: u32) -> u32:
         if self.ty(at) == .Ptr:
             return at
-        heap := self.f.add(.Heap, .Some(.Ptr), &[])
         wide := if self.ty(at) == .I32: self.f.add(.WidenU, .Some(.I64), &[at]) else: at
+        if self.os_memory:
+            return self.f.add(.PtrOf, .Some(.Ptr), &[wide])
+        heap := self.f.add(.Heap, .Some(.Ptr), &[])
         self.f.add(.Offset, .Some(.Ptr), &[heap, wide])
 
     ## The address in the exchange buffer that is `at`, an `I32`, from its start.

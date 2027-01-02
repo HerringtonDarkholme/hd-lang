@@ -136,7 +136,7 @@
     if
       local.get $actual.1
       local.get $actual.0
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -167,7 +167,7 @@
     if
       local.get $actual.0
       local.get $actual.1
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
@@ -191,7 +191,7 @@
     if
       local.get $actual
       local.get $expected
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 3
       call_indirect $table0 (param i64 i64 i32 i32)
@@ -210,7 +210,7 @@
     if
       local.get $actual
       i64.const 98
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 3
       call_indirect $table0 (param i64 i64 i32 i32)
@@ -328,7 +328,7 @@
     local.get $actual.0
     call $"impl Debug for Direct.debug"
     local.get $actual.0
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $expected.1
@@ -372,7 +372,7 @@
           call $rt:release_ref
         end
     ;; 65 |     println("fieldwise Eq Hash Debug")
-        i32.const 828 ;; &"fieldwise Eq Hash Debug"
+        i32.const 836 ;; &"fieldwise Eq Hash Debug"
         i32.const 23
         local.get $provider0
         local.get $provider0.vtable
@@ -390,7 +390,7 @@
     local.get $actual.1
     local.get $expected.0
     local.get $expected.1
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     i32.const 4
     call_indirect $table0 (param i32 i32 i32 i32 i32 i32)
@@ -443,20 +443,20 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 24 ;; &""
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 24 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
     local.get $t0
     local.get $out
-    i32.const 851 ;; &"Pair"
+    i32.const 859 ;; &"Pair"
     i32.const 4
     call $"impl DebugWriter.debug_struct"
     local.set $out
@@ -474,7 +474,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 855 ;; &"first"
+    i32.const 863 ;; &"first"
     i32.const 5
     local.get $self
     call $"impl DebugStruct.field[&u64]"
@@ -482,7 +482,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 860 ;; &"second"
+    i32.const 868 ;; &"second"
     i32.const 6
     local.get $self
     i32.const 8
@@ -507,7 +507,7 @@
       end
     end
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     global.set $stack
   )
@@ -529,7 +529,7 @@
     global.set $stack
     local.get $t0
     local.get $out
-    i32.const 851 ;; &"Pair"
+    i32.const 859 ;; &"Pair"
     i32.const 4
     call $"impl DebugWriter.debug_struct"
     local.set $out
@@ -548,7 +548,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 855 ;; &"first"
+    i32.const 863 ;; &"first"
     i32.const 5
     local.get $self
     call $"impl DebugStruct.field[&u64]"
@@ -557,7 +557,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 860 ;; &"second"
+    i32.const 868 ;; &"second"
     i32.const 6
     local.get $self
     i32.const 8

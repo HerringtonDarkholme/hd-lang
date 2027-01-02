@@ -1,0 +1,19 @@
+# test: a Cursor write that ends past a 32-bit address space is a typed error with no mutation
+# Spec std/io: std-io.cursor.write-overflow.
+# fixture-target: wasm32
+use std.io.{Cursor, Write}
+use std.testing.{assert, assert_equal}
+
+tests:
+    it("positions that only 64 bits address are refused"):
+        for position in [4294967295u64, 4294967296u64]:
+            let mut target = Cursor::new([7, 8])
+            target.set_position(position)
+            assert(target.write!([9]).is_err())
+            assert_equal(target.position(), position)
+            assert_equal(target.clone().into_inner(), [7u8, 8])
+        let mut target = Cursor::new([7, 8])
+        target.set_position(4294967296u64)
+        assert(target.write!([]).is_err())
+        assert_equal(target.position(), 4294967296u64)
+        assert_equal(target.clone().into_inner(), [7u8, 8])

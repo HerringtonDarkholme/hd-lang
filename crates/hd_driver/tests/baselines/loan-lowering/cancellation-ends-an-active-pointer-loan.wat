@@ -64,7 +64,7 @@
       end
       local.get $alias
       local.set $change
-      i32.const 1000 ;; &"alias"
+      i32.const 1008 ;; &"alias"
       local.set $value.0'1
       i32.const 5
       local.set $value.1
@@ -340,7 +340,7 @@
         local.get $t3
         call $rt:release_ref
       end
-      i32.const 1005 ;; &"quick"
+      i32.const 1013 ;; &"quick"
       local.set $t9
       i32.const 5
       local.set $t10
@@ -656,7 +656,7 @@
               local.get $t1
               i32.const 24
               i32.add
-              i32.const 1010 ;; &"held"
+              i32.const 1018 ;; &"held"
               i32.const 4
               call $"push_in_room[string]"
               local.get $t1
@@ -936,7 +936,7 @@
       end
       local.get $p
       local.set $provider0.vtable
-      i32.const 1014 ;; &"after"
+      i32.const 1022 ;; &"after"
       local.set $provider0
       i32.const 5
       local.set $provider1
@@ -1917,7 +1917,7 @@
       i32.mul
       i32.add
       local.tee $t0
-      i32.const 940 ;; &"alias"
+      i32.const 948 ;; &"alias"
       i32.store $heap
       local.get $t0
       i32.const 5
@@ -2143,7 +2143,7 @@
           call $rt:release_ref
         end
       end
-      i32.const 945 ;; &"quick"
+      i32.const 953 ;; &"quick"
       local.set $t7
       i32.const 5
       local.set $t8
@@ -2458,7 +2458,7 @@
               i32.const 8
               i32.add
               local.tee $t3
-              i32.const 950 ;; &"held"
+              i32.const 958 ;; &"held"
               i32.store $heap
               local.get $t3
               i32.const 4
@@ -2803,7 +2803,7 @@
       i32.mul
       i32.add
       local.tee $provider1.vtable
-      i32.const 954 ;; &"after"
+      i32.const 962 ;; &"after"
       i32.store $heap
       local.get $provider1.vtable
       i32.const 5

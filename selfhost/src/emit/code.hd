@@ -62,10 +62,8 @@ pub let F32: u8 = 2
 pub let F64: u8 = 3
 pub let V128: u8 = 4
 
-## The data symbol of absolute addresses (`module::DataId::ABS`), and the
-## address of the one empty string (`module::EMPTY`).
+## The data symbol of absolute addresses (`module::DataId::ABS`).
 pub let ABSOLUTE: u32 = 0x3FFF_FFFF
-pub let EMPTY_STRING: u32 = 16
 
 ## The Wasm memory of the program's heap (`module::HEAP`).
 pub let HEAP: u32 = 0
@@ -112,6 +110,8 @@ pub struct Code:
     object_at: Map[u32, u64]
     ## The static data of each string of the instance's body, by its index.
     literal_at: Map[u64, DataAddr]
+    ## The static empty string symbol, cached once per unit.
+    empty_text_at: DataAddr? = .None
     ## The values of each binding that has them for good and that the unit's code
     ## read (`pkg.emit.constant.known`).
     pub known: Map[Hash128, Kept]
@@ -523,15 +523,30 @@ impl Code:
                 self.literal_at[index] = at
                 at
 
+    ## The address of the static empty string: an 8-byte zero header followed
+    ## by a zero byte, with its payload address at offset 8 (past the header).
+    ## Deduplicated across the program by `Data.bytes`.
+    pub fn empty_string_data(&mut self) -> DataAddr:
+        match self.empty_text_at:
+            .Some(at) =>
+                self.f.mark_static(at)
+                at
+            .None =>
+                at := DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: 8 }
+                self.unit.statics.push(.Bytes(List::filled(9, 0), 8))
+                if self.f.origins.is_some():
+                    self.unit.labels.push((at, "\"\""))
+                self.empty_text_at = .Some(at)
+                self.f.mark_static(at)
+                at
+
     ## Asks for string literal `text` in the static data: its address,
-    ## whose symbol is [`ABSOLUTE`] for the empty one.
+    ## using the deduplicated zero-header empty string symbol when empty.
     pub fn string_data(&mut self, text: List[u8]) -> DataAddr:
-        at := if text.is_empty():
-            DataAddr { data: ABSOLUTE, offset: EMPTY_STRING }
-        else:
-            DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: 0 }
-        if at.data != ABSOLUTE:
-            self.unit.statics.push(.Bytes(text, 1))
+        if text.is_empty():
+            return self.empty_string_data()
+        at := DataAddr { data: LOCAL | u32(self.unit.statics.len()), offset: 0 }
+        self.unit.statics.push(.Bytes(text, 1))
         self.f.mark_static(at)
         at
 

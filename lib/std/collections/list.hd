@@ -2346,12 +2346,13 @@ tests:
         assert_equal(units.len(), 1)
 
     it("growth sizing handles the address-space boundary without allocating"):
+        half := usize(1) << (8 * size_of::[usize]() - 1)
         for (current, minimum, expected) in [
             (0, 1, 4),
             (8, 9, 16),
             (8, 1000, 1000),
-            (0x80000000, 0x80000001, 0x80000001),
-            (0xfffffffe, 0xffffffff, 0xffffffff),
+            (half, half + 1, half + 1),
+            (half + (half - 2), half + (half - 1), half + (half - 1)),
         ]:
             assert_equal(growth_capacity(current, minimum), expected)
 

@@ -60,7 +60,7 @@
       i32.or
       i32.store $heap offset=12
     end
-    i32.const 588 ;; &"offline"
+    i32.const 600 ;; &"offline"
     i32.const 7
     i32.const 0
   )
@@ -938,7 +938,7 @@
               local.get $frame
               if
                 local.get $t1
-                i32.const 24
+                i32.const 24 ;; &""
                 i32.add
                 local.set $t2
                 local.get $frame
@@ -1006,7 +1006,7 @@
               i32.const 0
               i32.const 10
               i32.const 40
-              i32.const 548 ;; &vtable[main#2]
+              i32.const 560 ;; &vtable[main#2]
               i32.const 0
               call $"apply[Result[i32, string], Result[i32, string], {open row}, {open row}, ((), std.task.Fallback[main#closure1])]"
               local.set $t3
@@ -1048,7 +1048,7 @@
             local.get $t1
             local.get $t1
             i32.load $heap offset=12
-            i32.const 24
+            i32.const 24 ;; &""
             i32.or
             i32.store $heap offset=12
           end
@@ -1104,7 +1104,7 @@
         i32.eqz
         if
           local.get $t1
-          i32.const 24
+          i32.const 24 ;; &""
           i32.add
           local.tee $t6
           local.get $t2
@@ -1197,7 +1197,7 @@
       i32.add
       local.tee $frame
       local.tee $provider0
-      i32.const 16
+      i32.const 24 ;; &""
       local.set $provider0.vtable
       if
         local.get $provider0

@@ -5,7 +5,7 @@
   (import "fixture" "table0" (table $table0 4 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32)
     ;; 13 |     println("before")
-    i32.const 616 ;; &"before"
+    i32.const 624 ;; &"before"
     i32.const 6
     local.get $provider0
     local.get $provider0.vtable

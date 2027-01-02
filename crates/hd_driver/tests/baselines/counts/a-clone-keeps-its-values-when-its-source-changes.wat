@@ -8,7 +8,7 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $replace_list (param $values i32) (local $value.0 i32) (local $value.1'1 i32) (local $key i32) (local $previous.0 i32) (local $value.1'2 i32)
     ;; 13 |     values[0] = "changed"
-    i32.const 813 ;; &"changed"
+    i32.const 821 ;; &"changed"
     local.set $value.0
     i32.const 7
     local.set $value.1'1
@@ -17,9 +17,9 @@
     i32.const 0
     i32.le_u
     if
-      i32.const 313 ;; &"index-out-of-bounds"
+      i32.const 322 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 332 ;; &"list index out of bounds"
+      i32.const 341 ;; &"list index out of bounds"
       i32.const 24
       call $rt:panic_with
       unreachable
@@ -80,7 +80,7 @@
     local.get $values
     i32.load $heap
     local.tee $values
-    i32.const 877 ;; &"changed"
+    i32.const 885 ;; &"changed"
     i32.store $heap
     local.get $values
     i32.const 7
@@ -119,7 +119,7 @@
     local.get $values
     i32.load $heap
     local.tee $values
-    i32.const 1309 ;; &"changed"
+    i32.const 1317 ;; &"changed"
     i32.store $heap
     local.get $values
     i32.const 7
@@ -155,7 +155,7 @@
     local.get $values
     i32.load $heap
     local.tee $values
-    i32.const 877 ;; &"changed"
+    i32.const 885 ;; &"changed"
     i32.store $heap
     local.get $values
     i32.const 7

@@ -53,7 +53,7 @@
     i32.add
     call $make
     local.get $t0
-    i32.const 328 ;; &"n"
+    i32.const 344 ;; &"n"
     i32.store $heap offset=152
     local.get $t0
     i32.const 1
@@ -160,7 +160,7 @@
     call $"impl StringBuilder.room_signed"
     local.get $t14
     local.get $t7
-    i32.const 329 ;; &" "
+    i32.const 345 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t14
@@ -170,7 +170,7 @@
     call $"impl StringBuilder.room_signed"
     local.get $t14
     local.get $t10
-    i32.const 329 ;; &" "
+    i32.const 345 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t14

@@ -84,11 +84,11 @@
     ;; 39 |         println("${is_less(o)} ${is_less_deep(.Some(o))} ${rank(.Some(o))} ${says(o)}")
         i32.eqz
         if (result i32)
-          i32.const 405 ;; &"true"
+          i32.const 414 ;; &"true"
           local.set $at
           i32.const 4
         else
-          i32.const 409 ;; &"false"
+          i32.const 418 ;; &"false"
           local.set $at
           i32.const 5
         end
@@ -101,14 +101,14 @@
             local.get $o
             i32.eqz
             if
-              i32.const 405 ;; &"true"
+              i32.const 414 ;; &"true"
               local.set $t2
               i32.const 4
               local.set $t3
               br 2
             end
           end
-          i32.const 409 ;; &"false"
+          i32.const 418 ;; &"false"
           local.set $t2
           i32.const 5
           local.set $t3
@@ -226,7 +226,7 @@
         local.get $o
         i32.add
         local.tee $t9
-        i32.const 16
+        i32.const 24 ;; &""
         local.set $t10
         if
           local.get $t9
@@ -400,7 +400,7 @@
     local.get $t1
     i32.add
     local.tee $destination
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t0
     if
       local.get $destination
@@ -520,7 +520,7 @@
     local.get $width
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $result.0
     if
       local.get $result.1

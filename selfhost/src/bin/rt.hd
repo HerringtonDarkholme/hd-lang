@@ -310,6 +310,7 @@ tests:
             let mut all = roots(&p)
             for h in [
                 Helper.ReleaseDrain,
+                .FarLink,
                 .FreeClassLoaded,
                 .AllocClass(2, 32),
                 .CycleTrace,

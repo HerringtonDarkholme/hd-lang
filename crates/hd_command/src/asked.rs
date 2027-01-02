@@ -379,7 +379,7 @@ pub(crate) fn run(run: CommandRun<'_>, store: &dyn CacheStore) -> Result<RawDriv
 
 /// A run that `hd` asks for (`put_run` of `selfhost/src/command/compile.hd`).
 pub(crate) struct AskedRun {
-    pub(crate) wide: bool,
+    pub(crate) target: WasmTarget,
     /// Whether it reads what the last runs for an editor wrote.
     recent: bool,
     sets: Vec<ResolvedSet>,
@@ -390,12 +390,12 @@ pub(crate) struct AskedRun {
 
 impl AskedRun {
     fn read(r: &mut Reader<'_>) -> Result<AskedRun, String> {
-        let (wide, recent) = (flag(r), flag(r));
+        let (target, recent) = (target(r)?, flag(r));
         let start = r.pos();
         let sets = read_set_refs(r, None)?;
         let sets_raw = r.whole()[start..r.pos()].to_vec();
         Ok(AskedRun {
-            wide,
+            target,
             recent,
             sets,
             sets_raw,
@@ -406,7 +406,7 @@ impl AskedRun {
     /// A run that an earlier command kept, whose registered sets are places in
     /// `ids`.
     pub(crate) fn kept(
-        wide: bool,
+        target: WasmTarget,
         sets_rel: &[u8],
         ids: &[usize],
         job: &[u8],
@@ -415,7 +415,7 @@ impl AskedRun {
         let sets = read_set_refs(&mut r, Some(ids))?;
         whole(&r)?;
         Ok(AskedRun {
-            wide,
+            target,
             recent: false,
             sets,
             sets_raw: Vec::new(),
@@ -432,7 +432,7 @@ impl AskedRun {
             std: stdlib::package()?,
             sets: self.sets.iter().map(ResolvedSet::as_set).collect(),
             listed: self.sets.iter().map(ResolvedSet::listed).collect(),
-            target: target_of(self.wide),
+            target: self.target,
             deltas: &[],
             positions,
             job: &self.job,
@@ -441,12 +441,10 @@ impl AskedRun {
     }
 }
 
-pub(crate) fn target_of(wide: bool) -> WasmTarget {
-    if wide {
-        WasmTarget::Wasm64
-    } else {
-        WasmTarget::Wasm32
-    }
+/// What a request says that its modules are for (`target_byte` of
+/// `selfhost/src/driver/request.hd`).
+pub(crate) fn target(r: &mut Reader<'_>) -> Result<WasmTarget, String> {
+    WasmTarget::of_byte(r.u8()).ok_or_else(|| "a run for an unknown target".to_owned())
 }
 
 /// `"driver"`: runs one job of the driver and gives its answer to its sink

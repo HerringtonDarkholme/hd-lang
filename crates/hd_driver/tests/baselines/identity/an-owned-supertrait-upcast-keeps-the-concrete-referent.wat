@@ -19,7 +19,7 @@
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
     local.get $t0
     ;; 14 |     original
-    i32.const 516 ;; &vtable[]
+    i32.const 528 ;; &vtable[]
     i32.load $heap offset=4
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
     local.get $t0
@@ -46,7 +46,7 @@
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
     local.get $t0
     ;; 14 |     original
-    i32.const 948 ;; &vtable[]
+    i32.const 960 ;; &vtable[]
     i32.load $heap offset=4
     ;; 13 |     let original: *dyn Error = box(UserError { count: 3 })
     local.get $t0

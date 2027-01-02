@@ -34,9 +34,9 @@
     local.get $t1
     i32.lt_u
     if
-      i32.const 296 ;; &"heap-exhausted"
+      i32.const 305 ;; &"heap-exhausted"
       i32.const 14
-      i32.const 345 ;; &"collection capacity does not fit the address space"
+      i32.const 354 ;; &"collection capacity does not fit the address space"
       i32.const 50
       call $rt:panic_with
       unreachable
@@ -85,9 +85,9 @@
     local.get $t1
     i32.lt_u
     if
-      i32.const 296 ;; &"heap-exhausted"
+      i32.const 305 ;; &"heap-exhausted"
       i32.const 14
-      i32.const 573 ;; &"collection capacity does not fit the address space"
+      i32.const 582 ;; &"collection capacity does not fit the address space"
       i32.const 50
       call $rt:panic_with
       unreachable

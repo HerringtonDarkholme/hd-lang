@@ -15,7 +15,7 @@
 ## | `keep` | results, each with its place and source sets | nothing |
 ## | `sets` | disk source sets and optional file hashes | each set's handle, optional identity, and stamps |
 ## | `single` | a file or a text | its handle and optional identity |
-## | `driver` | sink, whether the target is wasm64, threads, sets, and [`CmdReq`] | the sink's answer |
+## | `driver` | sink, the target ([`target_byte`]), threads, sets, and [`CmdReq`] | the sink's answer |
 ## | `driver-batch` | width and a DAG of works of [`CmdReq`] roles | each role's answer |
 ## | `write`, `native` | a module and a path | nothing |
 ## | `prebuilt` | a path, and whether it is a native image | the sections of the module that say what it is ([`pkg.host_abi.module`]) and its number, or why the file cannot be read |
@@ -77,7 +77,6 @@ use pkg.driver.request.{
     F_VERIFY_OWN,
     F_VERIFY_TIR,
     F_WANTS_POSITIONS,
-    F_WASM64,
     HostPkgWire,
     PkgWire,
     REQ_GOAL_ANALYZE,
@@ -90,6 +89,8 @@ use pkg.driver.request.{
     encode_cmd_req,
     put_set_ref,
     put_set_refs,
+    target_byte,
+    target_flags,
 }
 use pkg.durable.runs.Config
 use pkg.graph.owners.{Owners, read_owners}
@@ -320,8 +321,7 @@ impl DriverProgram:
         let mut f: u32 = checks_of(self.compiler_flags)
         if self.single_file:
             f |= F_SINGLE_FILE
-        if self.target == "wasm64":
-            f |= F_WASM64
+        f |= target_flags(self.target)
         if release_profile:
             f |= F_RELEASE_PROFILE
         if self.has_hosts():
@@ -427,7 +427,7 @@ pub fn driver_one![T](
 ## A run of the driver, as `read_run` of `crates/hd_command/src/asked.rs` reads
 ## it: its target, its source sets and its request.
 pub fn put_run(w: &mut Writer, sets: &List[SetRef], req: &CmdReq, recent: bool = false) -> void:
-    w.u8(if req.flags & F_WASM64 != 0: 1 else: 0)
+    w.u8(target_byte(req.flags))
     w.u8(if recent: 1 else: 0)
     put_set_refs(w, sets)
     w.blob(&encode_cmd_req(req))
@@ -663,13 +663,23 @@ pub fn number_of(ask: &Ask) -> u8:
 pub struct Builds:
     pub target: string? = .None
     pub jobs: usize? = .None
+    ## The default target when neither `--target` nor `[build] target` is set
+    ## (`cli.target.select`): `"native"` on the `native` engine, `"wasm32"` on
+    ## Wasm-only engines and portable `.wasm` builds.
+    pub default: string = "wasm32"
+    ## Whether `--engine` was explicitly named on the command line.
+    pub named_engine: bool = false
 
 impl Builds:
-    ## The Wasm target of a program whose manifest names `manifest`
+    ## The build target of a program whose manifest names `manifest`
     ## (`cli.target.select`). A name that is no target, of which the manifest's
-    ## reports tell, is wasm32.
+    ## reports tell, falls back to `self.default`.
     pub fn wasm(&self, manifest: string? = .None) -> string:
-        if self.target.or(manifest) == .Some("wasm64"): "wasm64" else: "wasm32"
+        match self.target.or(manifest):
+            .Some("native") => "native"
+            .Some("wasm32") => "wasm32"
+            .Some("wasm64") => "wasm64"
+            _ => self.default
 
 ## A program that `hd` compiles, and what its reports need.
 pub struct Subject:
@@ -766,7 +776,7 @@ pub fn owned!(loaded: &Loaded) -> Result[Result[List[Owners], List[Report]], str
     let mut owners: List[Owners] = []
     for program in &loaded.programs:
         program := program.clone()?
-        target := if program.target == .Some("wasm64"): "wasm64" else: "wasm32"
+        target := program.target.unwrap_or("wasm32")
         dp := driver_program_of(&program, &loaded.files, &reg, target, comp_flags)
         sets := dp.set_refs(false, false, &[], &[], true, true)
         pkgs := dp.pkgs_wire(false, false, &[], &[])
@@ -1303,6 +1313,7 @@ pub fn resume!(
     cwd: string,
     setup: List[u8],
     libraries: List[Library],
+    artifact: u8 = 0,
 ) -> Result[Refusal?, string] $ Launcher:
     let mut w = job("resume")
     w.str(root)
@@ -1317,6 +1328,7 @@ pub fn resume!(
     w.str(cwd)
     w.blob(&setup)
     put_libraries(&mut w, &libraries)
+    w.u8(artifact)
     asked!(w, read_refusal)
 
 ## Syncs the directory `path` (`fsync` on Unix, no-op on Windows).
@@ -1333,7 +1345,14 @@ tests:
 
     it_each("the command line's target wins over the manifest's", [
         ("", "", "wasm32"),
+        ("", "native", "native"),
+        ("", "wasm32", "wasm32"),
         ("", "wasm64", "wasm64"),
+        ("native", "", "native"),
+        ("native", "wasm32", "native"),
+        ("native", "wasm64", "native"),
+        ("wasm32", "native", "wasm32"),
+        ("wasm64", "native", "wasm64"),
         ("wasm32", "wasm64", "wasm32"),
         ("wasm64", "", "wasm64"),
         # The manifest's reports have this one.

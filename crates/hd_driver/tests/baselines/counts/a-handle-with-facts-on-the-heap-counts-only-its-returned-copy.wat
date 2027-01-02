@@ -14,33 +14,33 @@
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $second i32) (local $t0 i32) (local $first i32) (local $t1 i32) (local $t2 i32) (local $offset i32) (local $result.1 i32)
     ;; 45 |     first := inspect_field()
-    i32.const 735 ;; &"name"
+    i32.const 751 ;; &"name"
     i32.const 4
     call $"impl HasFacts for Record by Structure.has_facts"
     ;; 46 |     second := inspect_field()
-    i32.const 735 ;; &"name"
+    i32.const 751 ;; &"name"
     i32.const 4
     call $"impl HasFacts for Record by Structure.has_facts"
     local.set $second
     ;; 47 |     println("$first $second")
     if (result i32)
-      i32.const 739 ;; &"true"
+      i32.const 755 ;; &"true"
       local.set $t0
       i32.const 4
     else
-      i32.const 743 ;; &"false"
+      i32.const 759 ;; &"false"
       local.set $t0
       i32.const 5
     end
     local.set $first
     local.get $second
     if
-      i32.const 739 ;; &"true"
+      i32.const 755 ;; &"true"
       local.set $second
       i32.const 4
       local.set $t1
     else
-      i32.const 743 ;; &"false"
+      i32.const 759 ;; &"false"
       local.set $second
       i32.const 5
       local.set $t1
@@ -52,7 +52,7 @@
     local.get $t1
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $t2
     if
       local.get $result.1
@@ -126,47 +126,47 @@
     i32.const -1
     i32.add
     global.set $forbid
-    i32.const 680
-    i32.const 735 ;; &"name"
+    i32.const 696
+    i32.const 751 ;; &"name"
     i32.store $heap offset=16
-    i32.const 680
+    i32.const 696
     i32.const 4
     i32.store $heap offset=20
-    i32.const 680
+    i32.const 696
     i32.const 0
     i32.store $heap offset=24
-    i32.const 680
+    i32.const 696
     local.get $t0
     i32.store $heap offset=28
-    i32.const 680
+    i32.const 696
     i32.const 0
     i32.store $heap offset=8
-    i32.const 680
+    i32.const 696
     i32.const 0
     i32.store $heap offset=12
-    i32.const 680
+    i32.const 696
     i32.const 0
     i32.store8 $heap offset=33
-    i32.const 680
+    i32.const 696
     i32.const 0
     i32.store8 $heap offset=34
-    i32.const 680
+    i32.const 696
     i32.const 0
     i32.store8 $heap offset=32
-    i32.const 680
-    i32.const 620 ;; &vtable[impl HasFacts for Record by Structure.structure handle 0 0#1]
+    i32.const 696
+    i32.const 632 ;; &vtable[impl HasFacts for Record by Structure.structure handle 0 0#1]
     i32.store $heap
-    i32.const 680
+    i32.const 696
     i32.const 0
     i32.store8 $heap offset=36
-    i32.const 680
-    i32.const 632 ;; &vtable[impl HasFacts for Record by Structure.structure handle 0 0#2]
+    i32.const 696
+    i32.const 644 ;; &vtable[impl HasFacts for Record by Structure.structure handle 0 0#2]
     i32.store $heap offset=4
-    i32.const 680
+    i32.const 696
     global.set $binding
     i32.const 1
     global.set $binding.1
-    i32.const 680
+    i32.const 696
   )
   (func $"impl HasFacts for Record by Structure.structure handle 0 0#1" (param $env i32) (param $p0 i32) (param $ctx i32) (result i32)
     ;; (no span)

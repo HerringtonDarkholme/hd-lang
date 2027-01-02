@@ -33,6 +33,8 @@ pub enum WasmTarget {
     Wasm32,
     /// 64-bit addresses, Wasm memory64 (`types.usize.width.wasm64`).
     Wasm64,
+    /// 64-bit direct OS pointers on `hd_engine` (no Wasm linear memory).
+    Native,
 }
 
 impl WasmTarget {
@@ -43,6 +45,29 @@ impl WasmTarget {
         match self {
             Self::Wasm32 => "wasm32",
             Self::Wasm64 => "wasm64",
+            Self::Native => "native",
+        }
+    }
+
+    /// The target that `byte` of a request names (`target_byte` of
+    /// `selfhost/src/driver/request.hd`).
+    #[must_use]
+    pub const fn of_byte(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Wasm32),
+            1 => Some(Self::Wasm64),
+            2 => Some(Self::Native),
+            _ => None,
+        }
+    }
+
+    /// The byte that [`WasmTarget::of_byte`] reads.
+    #[must_use]
+    pub const fn byte(self) -> u8 {
+        match self {
+            Self::Wasm32 => 0,
+            Self::Wasm64 => 1,
+            Self::Native => 2,
         }
     }
 }

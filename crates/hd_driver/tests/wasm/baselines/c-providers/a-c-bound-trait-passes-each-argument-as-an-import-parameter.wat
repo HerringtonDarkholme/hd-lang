@@ -42,7 +42,7 @@
               local.get $frame
               if
                 local.get $t0
-                i32.const 24
+                i32.const 24 ;; &""
                 i32.add
                 local.set $t1
                 local.get $frame
@@ -99,7 +99,7 @@
                 i32.const 128
                 i32.store $heap offset=12
                 local.get $t0
-                i32.const 24
+                i32.const 24 ;; &""
                 i32.add
                 local.set $t1
               end
@@ -204,12 +204,12 @@
               local.get $t2
               i32.store $heap offset=32
               local.get $t9
-              i32.const 24
+              i32.const 24 ;; &""
               i32.add
               i32.const 1
               call $"push_in_room[u8]"
               local.get $t9
-              i32.const 24
+              i32.const 24 ;; &""
               i32.add
               i32.const 2
               call $"push_in_room[u8]"
@@ -351,7 +351,7 @@
               i32.store $heap offset=28
     ;; 22 |     n := disk.write("a.txt", &data, &mut at, 1.5)
               local.get $provider1
-              i32.const 920 ;; &"a.txt"
+              i32.const 928 ;; &"a.txt"
               i32.const 5
               local.get $t8
               local.get $t12
@@ -489,7 +489,7 @@
             local.get $t0
             local.get $t0
             i32.load $heap offset=12
-            i32.const 24
+            i32.const 24 ;; &""
             i32.or
             i32.store $heap offset=12
           end
@@ -732,11 +732,11 @@
         local.tee $t15
         i32.load8_u $heap
         if (result i32)
-          i32.const 280 ;; &"true"
+          i32.const 289 ;; &"true"
           local.set $t15
           i32.const 4
         else
-          i32.const 284 ;; &"false"
+          i32.const 293 ;; &"false"
           local.set $t15
           i32.const 5
         end
@@ -779,10 +779,10 @@
         local.get $t15
         i32.le_u
         if
-          i32.const 193 ;; &"index-out-of-bounds"
+          i32.const 202 ;; &"index-out-of-bounds"
           i32.const 19
-          i32.const 212 ;; &"list index out of bounds"
-          i32.const 24
+          i32.const 221 ;; &"list index out of bounds"
+          i32.const 24 ;; &""
           call $rt:panic_with
           unreachable
         end
@@ -923,7 +923,7 @@
         end
         local.get $t26
         local.set $t15
-        i32.const 16
+        i32.const 24 ;; &""
         local.set $t16
         local.get $t15
         if
@@ -971,7 +971,7 @@
         call $write_signed_sized
         local.get $t28
         local.get $t12
-        i32.const 931 ;; &" "
+        i32.const 939 ;; &" "
         i32.const 1
         call $"impl StringBuilder.room_text"
         local.get $t28
@@ -981,7 +981,7 @@
         call $"impl StringBuilder.room_text"
         local.get $t28
         local.get $t1
-        i32.const 931 ;; &" "
+        i32.const 939 ;; &" "
         i32.const 1
         call $"impl StringBuilder.room_text"
         local.get $t28
@@ -1012,7 +1012,7 @@
         call $write_unsigned_sized
         local.get $t28
         local.get $t5
-        i32.const 931 ;; &" "
+        i32.const 939 ;; &" "
         i32.const 1
         call $"impl StringBuilder.room_text"
         local.get $t28
@@ -1043,7 +1043,7 @@
         call $write_unsigned_sized
         local.get $t28
         local.get $t9
-        i32.const 931 ;; &" "
+        i32.const 939 ;; &" "
         i32.const 1
         call $"impl StringBuilder.room_text"
         local.get $t28
@@ -1119,7 +1119,7 @@
         local.get $t26
         i32.add
         local.set $t15
-        i32.const 16
+        i32.const 24 ;; &""
         local.set $t16
         local.get $t15
         if
@@ -1141,7 +1141,7 @@
         local.get $t15
         local.tee $t4
         i32.const 0
-        i32.const 925 ;; &"error "
+        i32.const 933 ;; &"error "
         i32.const 6
         call $"impl StringBuilder.room_text"
         local.get $t4

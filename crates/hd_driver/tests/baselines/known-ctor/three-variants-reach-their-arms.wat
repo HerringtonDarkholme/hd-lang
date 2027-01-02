@@ -56,7 +56,7 @@
     i64.const 20
     i64.store $heap offset=16
     local.get $at'1
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i64.const 0
     i64.store $heap
@@ -184,7 +184,7 @@
     local.get $width
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $result.0
     if
       local.get $result.1

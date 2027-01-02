@@ -33,6 +33,7 @@ use pkg.link.number.{
     function_types,
     named_by,
     reports,
+    vtable_parents_offset,
 }
 use pkg.link.origins
 use pkg.link.origin_map.FunctionOrigins
@@ -245,7 +246,7 @@ pub fn write(
     let mut w = Writer {}
     imports := outside(l, &s, previous)
     keeps := s.spaced && base.is_some()
-    let mut native: Bodies? = if l.p.native: .Some(bodies()) else: .None
+    let mut native: Bodies? = if l.p.native: .Some(bodies(l.p.os_memory)) else: .None
     let mut code = code_of(l, &s, keeps, native.as_mut())?
     if s.start.is_some():
         start := heap_start(&s.segments, s.memory.pages, l.p.memory64, l.p.native)
@@ -254,20 +255,31 @@ pub fn write(
             .None => code.body(&start)
 
     w.custom(&"hd.build", [1, if l.p.optimized: 1 else: 0])
-    if l.p.threads && l.p.memory64:
+    if l.p.threads && l.p.memory64 && !l.p.os_memory:
         w.custom(&"hd.memory64", [])
     for (name, bytes) in &options.sections:
         w.custom(&name, bytes.clone())
     if options.epoch.is_some():
-        w.custom(&"hd.session", session_section(&s, previous))
+        w.custom(&"hd.session", session_section(&s, previous, l.p.os_memory))
     match native:
         .Some(native) =>
             # What a host reads of any module, in Wasm's own form.
             w.imports(&imports)
             w.exports(&s.exports)
             w.custom(&STARTS, starts_of(&native.starts))
-            data := previous.map(fn(_p): n.global[n.session_data])
-            program := native.program(&s, &imports, data, l.p.threads, l.p.memory64, l.p.checked())?
+            let data: u32? = if l.p.os_memory:
+                .None
+            else:
+                previous.map(fn(_p): n.global[n.session_data])
+            program := native.program(
+                &s,
+                &imports,
+                data,
+                l.p.threads,
+                l.p.memory64,
+                l.p.checked(),
+                l.p.os_memory,
+            )?
             w.custom(&PROGRAM, program)
         .None => w.program(l, &s, &imports, previous, replace(&mut code.bytes, bytes_out(0)).done())
     if !code.lines.is_empty():
@@ -285,6 +297,7 @@ pub fn write(
         .Some(base) =>
             base.module = w.out.clone()
             base.memory64 = l.p.memory64
+            base.os_memory = l.p.os_memory
             base.threads = l.p.threads
             base.pages = s.memory.pages
             base.first = u32(s.imports.len())
@@ -353,14 +366,17 @@ fn folded(order: &List[u32], same: &List[u32]) -> List[u32]:
 # The spaced data as the next link of the program finds it.
 fn statics_of(l: &Linker, w: &mut Numbers, layout: &Layout) -> Statics:
     let (blocks, pointers) = l.data.blocks(layout)
+    pw := if l.p.memory64: 8u32 else: 4
     let mut parents: List[(u32, u32, u32)] = []
     for k in 0..l.m.vtables.len():
         let (header, table) = w.shelves[k]
         if table != NONE:
             v := &l.m.vtables[k]
+            p0 := vtable_parents_offset(v.slots.len(), l.p.memory64)
             for (n, p) in v.parents.iter().enumerate():
-                parents.push((table, header + 4 * u32(v.slots.len() + n), *p))
+                parents.push((table, header + p0 + pw * u32(n), *p))
     Statics {
+        memory64: l.p.memory64,
         blocks,
         pointers,
         tables: replace(&mut w.tables, []),
@@ -381,7 +397,7 @@ fn outside(l: &Linker, s: &Settled, previous: (&Session)?) -> List[Outside]:
                 what := What.Function(n.functions[n.index[*id]])
                 out.push(Outside { module: i.module.clone(), name: i.name.clone(), what })
             _ => pass
-    if l.p.threads:
+    if l.p.threads && !l.p.os_memory:
         # All the pages that its addresses reach; an engine sets a lower limit.
         what := if l.p.memory64: What.Memory(7, 1, 262_144) else: .Memory(3, 1, 65_536)
         out.push(Outside { module: "hd:rt", name: "heap", what })
@@ -395,12 +411,13 @@ fn outside(l: &Linker, s: &Settled, previous: (&Session)?) -> List[Outside]:
         let (module, name) = match places.get(global):
             .Some(place) => ("hd:session:${place._0}", place._1.clone())
             .None => ("hd:session", "data")
-        fixed := *global == Global.SessionData || *global == Global.HeapFloor
+        fixed := [Global.SessionData, .HeapFloor, .StaticData].contains(global)
         what := What.Variable(global_class(global, l.p.memory64), !fixed)
         out.push(Outside { module, name, what })
     first := fn(name: string, what: What) -> Outside: Outside { module: "hd:session:0", name, what }
-    out.push(first("hd.session.heap", .Memory(if l.p.memory64: 4 else: 0, 1, 0)))
-    out.push(first("hd.x", .Memory(0, 1, 0)))
+    if !l.p.os_memory:
+        out.push(first("hd.session.heap", .Memory(if l.p.memory64: 4 else: 0, 1, 0)))
+        out.push(first("hd.x", .Memory(0, 1, 0)))
     out.push(first("hd.session.table", .Table))
     out
 
@@ -415,16 +432,17 @@ pub fn starts_of(starts: &List[u32]) -> List[u8]:
         last = *start
     out
 
-# What a host reads to place this module: the form's version, the module's
-# number, the size of its data, the table's length, and where in the data
-# there are addresses, which the host moves with it.
-fn session_section(s: &Settled, previous: (&Session)?) -> List[u8]:
+# What a host reads to place this module: the form's version, which is 2 on the
+# system's memory, the module's number, the size of its data, the table's length,
+# and where in the data there are addresses, which the host moves with it. The
+# engine does that on the system's memory, where data is no part of the heap.
+fn session_section(s: &Settled, previous: (&Session)?, os_memory: bool) -> List[u8]:
     let mut moved: List[u32] = []
-    if previous.is_some():
+    if previous.is_some() && !os_memory:
         moved = s.layout.pointers.clone()
         moved.extend(s.words.clone())
     let mut all: List[u32] = [
-        1,
+        if os_memory: 2 else: 1,
         previous.map_or(0u32, fn(p): p.modules),
         u32(s.layout.bytes.len()),
         s.numbers.table_start + u32(s.numbers.slots.len()),
@@ -604,6 +622,7 @@ impl Code:
 ## The numbers that a module's code has for what a relocation names.
 pub trait Numbered:
     fn memory64(&self) -> bool
+    fn os_memory(&self) -> bool
     fn function(&self, id: u32) -> u32
     fn global(&self, id: u32) -> u32
     fn ty(&mut self, signature: u32) -> u32
@@ -646,6 +665,9 @@ struct Written['a]:
 impl['a] Numbered for Written['a]:
     fn memory64(&self) -> bool:
         self.l.p.memory64
+
+    fn os_memory(&self) -> bool:
+        self.l.p.os_memory
 
     fn function(&self, id: u32) -> u32:
         self.s.numbers.index[id]

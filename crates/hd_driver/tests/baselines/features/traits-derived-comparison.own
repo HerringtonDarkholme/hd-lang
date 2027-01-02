@@ -83,7 +83,7 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   local $11 key: &Key [read]
 >   local $12 gmask: usize [:= read assigned]
 >   local $13 base: usize [:= read assigned]
->   local $14 hash: usize [:= read assigned]
+>   local $14 hash: u32 [:= read assigned]
 >   local $15 pattern: u64 [:= read assigned]
 >   local $16 g: usize [read assigned mutated]
 >   local $17 at: usize [:= read assigned]
@@ -91,7 +91,7 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   local $19 v: u64 [:= read assigned]
 >   local $20 m: u64 [read assigned mutated]
 >   local $21 entry: usize [:= read assigned]
->   local $22 found_hash: usize [read assigned]
+>   local $22 found_hash: u32 [read assigned]
 >   local $23 found: &Key [read assigned]
 >   local $25 index: usize [read]
 >   local $26 value: &Key [read captured]
@@ -246,15 +246,15 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   %131 = Break L10 %130 : never
 >   %132 = Block - : u32
 >   %133 = Scope %132 [] : u32
->   %134 = Prim Conv [%133] : usize
->   %135 = Store [$14] %134 : ()
->   %136 = Read copy [$14] : usize
->   %137 = Prim BitAnd [%136 127:usize] : usize
->   %138 = Prim Conv [%137] : u64
->   %139 = Prim Mul wraps [%138 72340172838076673:u64] : u64
->   %140 = Store [$15] %139 : ()
->   %141 = Read copy [$14] : usize
->   %142 = Prim Shr proven [%141 7:u32] : usize
+>   %134 = Store [$14] %133 : ()
+>   %135 = Read copy [$14] : u32
+>   %136 = Prim BitAnd [%135 127:u32] : u32
+>   %137 = Prim Conv [%136] : u64
+>   %138 = Prim Mul wraps [%137 72340172838076673:u64] : u64
+>   %139 = Store [$15] %138 : ()
+>   %140 = Read copy [$14] : u32
+>   %141 = Prim Shr proven [%140 7:u32] : u32
+>   %142 = Prim Conv [%141] : usize
 >   %143 = Read copy [$12] : usize
 >   %144 = Prim BitAnd [%142 %143] : usize
 >   %145 = Store [$16] %144 : ()
@@ -301,8 +301,8 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   %186 = Scope %185 [] : Ptr[MapSlot[Key, string]]
 >   %187 = Call std/rt.memory/impl[T] Ptr[T].as_ref[MapSlot[Key, string]] (%186) : &MapSlot[Key, string]
 >   %188 = Block - : ()
->   %189 = Read copy [$22] : usize
->   %190 = Read copy [$14] : usize
+>   %189 = Read copy [$22] : u32
+>   %190 = Read copy [$14] : u32
 >   %191 = Prim Eq [%189 %190] : bool
 >   %192 = Read borrow [$23] : &Key
 >   %193 = Read borrow [$11] : &Key
@@ -321,7 +321,7 @@ fn lookup(m: Map[Key, string], k: Key) -> usize:
 >   %206 = Read borrow [*%187] : MapSlot[Key, string]
 >   %208 = Block - : never
 >   %209 = Ref local [*%187 as #1 .1] : &Key
->   %210 = Read copy [*%187 as #1 .0] : usize
+>   %210 = Read copy [*%187 as #1 .0] : u32
 >   %211 = Store [$22] %210 : ()
 >   %212 = Store [$23] %209 : ()
 >   %215 = SwitchTag %206 [#0 %208 %214] : never
@@ -445,7 +445,7 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   local $15 key: &(string, i32) [read]
 >   local $16 gmask: usize [:= read assigned]
 >   local $17 base: usize [:= read assigned]
->   local $18 hash: usize [:= read assigned]
+>   local $18 hash: u32 [:= read assigned]
 >   local $19 pattern: u64 [:= read assigned]
 >   local $20 g: usize [read assigned mutated]
 >   local $21 at: usize [:= read assigned]
@@ -453,7 +453,7 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   local $23 v: u64 [:= read assigned]
 >   local $24 m: u64 [read assigned mutated]
 >   local $25 entry: usize [:= read assigned]
->   local $26 found_hash: usize [read assigned]
+>   local $26 found_hash: u32 [read assigned]
 >   local $27 found: &(string, i32) [read assigned]
 >   local $29 index: usize [read]
 >   local $30 value: &(string, i32) [read captured]
@@ -609,15 +609,15 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   %133 = Break L11 %132 : never
 >   %134 = Block - : u32
 >   %135 = Scope %134 [] : u32
->   %136 = Prim Conv [%135] : usize
->   %137 = Store [$18] %136 : ()
->   %138 = Read copy [$18] : usize
->   %139 = Prim BitAnd [%138 127:usize] : usize
->   %140 = Prim Conv [%139] : u64
->   %141 = Prim Mul wraps [%140 72340172838076673:u64] : u64
->   %142 = Store [$19] %141 : ()
->   %143 = Read copy [$18] : usize
->   %144 = Prim Shr proven [%143 7:u32] : usize
+>   %136 = Store [$18] %135 : ()
+>   %137 = Read copy [$18] : u32
+>   %138 = Prim BitAnd [%137 127:u32] : u32
+>   %139 = Prim Conv [%138] : u64
+>   %140 = Prim Mul wraps [%139 72340172838076673:u64] : u64
+>   %141 = Store [$19] %140 : ()
+>   %142 = Read copy [$18] : u32
+>   %143 = Prim Shr proven [%142 7:u32] : u32
+>   %144 = Prim Conv [%143] : usize
 >   %145 = Read copy [$16] : usize
 >   %146 = Prim BitAnd [%144 %145] : usize
 >   %147 = Store [$20] %146 : ()
@@ -664,8 +664,8 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   %188 = Scope %187 [] : Ptr[MapSlot[(string, i32), i32]]
 >   %189 = Call std/rt.memory/impl[T] Ptr[T].as_ref[MapSlot[(string, i32), i32]] (%188) : &MapSlot[(string, i32), i32]
 >   %190 = Block - : ()
->   %191 = Read copy [$26] : usize
->   %192 = Read copy [$18] : usize
+>   %191 = Read copy [$26] : u32
+>   %192 = Read copy [$18] : u32
 >   %193 = Prim Eq [%191 %192] : bool
 >   %194 = Read borrow [$27] : &(string, i32)
 >   %195 = Read borrow [$15] : &(string, i32)
@@ -684,7 +684,7 @@ fn tuple_key(m: Map[(string, i32), i32], s: string) -> i32:
 >   %208 = Read borrow [*%189] : MapSlot[(string, i32), i32]
 >   %210 = Block - : never
 >   %211 = Ref local [*%189 as #1 .1] : &(string, i32)
->   %212 = Read copy [*%189 as #1 .0] : usize
+>   %212 = Read copy [*%189 as #1 .0] : u32
 >   %213 = Store [$26] %212 : ()
 >   %214 = Store [$27] %211 : ()
 >   %217 = SwitchTag %208 [#0 %210 %216] : never

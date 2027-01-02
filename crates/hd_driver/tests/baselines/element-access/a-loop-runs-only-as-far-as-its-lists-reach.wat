@@ -71,7 +71,7 @@
     local.get $t0
     i32.const 3
     i32.store $heap offset=248
-    i32.const 24
+    i32.const 24 ;; &""
     call $alloc
     local.tee $t1
     i32.const 1
@@ -131,7 +131,7 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=200
-    i32.const 16 ;; &""
+    i32.const 16
     call $alloc
     local.tee $t3
     i32.const 1
@@ -185,7 +185,7 @@
     local.get $t3
     i32.add
     local.tee $t3
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     local.set $t6
     if
       local.get $t3
@@ -451,7 +451,7 @@
     local.get $t3
     call $"impl[T < Debug] Debug for List[T].debug[bool]"
     local.get $t3
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $t2
@@ -504,7 +504,7 @@
     i64.const 7
     i64.store $heap offset=16
     local.get $t2
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i64.const 2
     i64.store $heap
@@ -524,7 +524,7 @@
     i32.store $heap offset=32
     ;; 58 |     println("${find(&a, 7, 9)} ${find(&a, 8, 4)} ${find(&[], 8, 0)}")
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i64.const 7
     i32.const 9
@@ -534,7 +534,7 @@
     call $unsigned_width
     local.tee $t2
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i64.const 8
     i32.const 4
@@ -584,7 +584,7 @@
     local.get $t3
     i32.add
     local.tee $t7
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     local.set $t8
     if
       local.get $t7
@@ -702,7 +702,7 @@
     end
     ;; 59 |     println("${skip(&a, 9)} ${skip(&a, 2)}")
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i32.const 9
     call $skip
@@ -711,7 +711,7 @@
     call $unsigned_width
     local.tee $t1
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i32.const 2
     call $skip
@@ -726,7 +726,7 @@
     local.get $t2
     i32.add
     local.tee $t5
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $t5
@@ -813,7 +813,7 @@
     end
     ;; 60 |     println("${sum_while(&a, 4, 9)} ${sum_while(&a, 9, 3)}")
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i32.const 4
     i32.const 9
@@ -841,7 +841,7 @@
     i32.add
     local.set $t1
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i32.const 9
     i32.const 3
@@ -876,7 +876,7 @@
     local.get $t2
     i32.add
     local.tee $t5
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $t5
@@ -1011,7 +1011,7 @@
     end
     ;; 61 |     let mut b = a.clone()
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i32.const 0
     local.get $t0
@@ -1153,7 +1153,7 @@
     local.get $t3
     call $"impl[T < Debug] Debug for List[T].debug[i64]"
     local.get $t3
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"impl[T < Display] List[T].join[string]"
     local.set $t2
@@ -1210,13 +1210,13 @@
     call $"impl[T] Drop for Buffer[T].drop[f64]"
     ;; 66 |     println("${find(&a, 8, 5)}")
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i64.const 8
     i32.const 5
     call $find
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[f64]"
     i64.extend_i32_u
@@ -1224,7 +1224,7 @@
     call $unsigned_width
     local.tee $t1
     local.tee $t3
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     local.set $t2
     if
       local.get $t3

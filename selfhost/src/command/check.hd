@@ -8,6 +8,7 @@
 ## and one after a change of `hd.toml` loads the package again.
 use pkg.command.check_plan.{Check, Target, checked, command_policy}
 use pkg.command.compile.Builds
+use pkg.command.engine.chosen as chosen_engine
 use pkg.command.loaded.{Means, Package as Loaded, alone, load, no_package, one, whose}
 use pkg.command.places.here
 use pkg.command.report.{HD_FAILURE, fail}
@@ -55,7 +56,7 @@ fn at_least_one(value: string) -> Result[u64, string]:
         .Ok(n) if n >= 1 => .Ok(n)
         _ => .Err("`--max-errors` takes a whole number of at least 1, not `$value`")
 
-fn options(command: string, args: List[string]) -> Result[Options, string]:
+fn options(command: string, args: List[string]) -> Result[Options, string] $ Env + Launcher:
     let mut words = Words::new(args)
     let mut flags = Flags {}
     let mut out = Options {}
@@ -86,9 +87,13 @@ fn options(command: string, args: List[string]) -> Result[Options, string]:
             _ if word.starts_with("-") => return .Err("`hd $command` has no option `$word`")
             _ if out.file.is_some() => return .Err("`hd $command` takes at most one FILE")
             _ => out.file = .Some(word)
+    default := if chosen_engine(.None).is_ok_and(fn(c): c.engine.in_process()):
+        "native"
+    else:
+        "wasm32"
     out.json = flags.json
     out.packages = flags.packages
-    out.builds = Builds { target: flags.target, jobs: flags.jobs }
+    out.builds = Builds { target: flags.target, jobs: flags.jobs, default }
     if lint:
         out.levels = .Some(levels)
     some := out.file.is_some() || !out.packages.is_empty()

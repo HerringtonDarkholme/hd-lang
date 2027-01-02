@@ -1,10 +1,21 @@
 # A list owns its buffer and drops each live element. These probes use
 # std runtime access to check allocation reuse and transfer to strings.
-use std.rt.memory.{Buffer, Ptr, grow, load_u32, pages, string_bytes}
+use std.rt.memory.{
+    Buffer,
+    Ptr,
+    fill,
+    grow,
+    is_os_memory,
+    load_u32,
+    load_usize,
+    pages,
+    string_bytes,
+    word,
+}
 use std.rt.checked.released
 use std.text.StringBuilder
 use std.rt.bytes.{string_from_bytes}
-use std.rt.alloc.block_of
+use std.rt.alloc.{alloc, block_of}
 use std.testing.{assert_equal}
 
 struct Row:
@@ -30,7 +41,12 @@ fn rows(n: i32) -> List[Row]:
         i = i + 1
     out
 
+# Over the OS's memory, which has no end to grow, a cleared block.
 fn fresh_page() -> usize:
+    if is_os_memory():
+        at := alloc(65536)
+        fill(at, 0, 65536)
+        return at
     match grow(1):
         .Some(before) => before * 65536
         .None => panic("the heap cannot grow by one page")
@@ -40,13 +56,13 @@ fn address_of[T](target: &T) -> usize:
     panic("intrinsic")
 
 fn buffer_address(bytes: &List[u8]) -> usize:
-    usize(load_u32(address_of(bytes)))
+    load_usize(address_of(bytes))
 
 # Read the boxed builder's payload address while keeping its value alive.
 fn builder_address(at: usize, builder: *StringBuilder) -> usize:
     let p: Ptr[*StringBuilder] = Ptr { address: at }
     p.write(builder)
-    address := usize(load_u32(at))
+    address := load_usize(at)
     _ := p.read()
     address
 
@@ -104,7 +120,10 @@ tests:
         items := List::[string]::filled(count, text)
         assert(holders(text) == before + u32(count), "filled takes one count per element")
         list := items
-        assert(holders(text) == before + u32(count), "a move preserves counts: no count taken or dropped")
+        assert(
+            holders(text) == before + u32(count),
+            "a move preserves counts: no count taken or dropped",
+        )
         assert(list.len() == count, "a move keeps every element")
         if count > 0:
             assert(list[0] == text && list[count - 1] == text, "the elements are the same strings")
@@ -232,13 +251,13 @@ tests:
         out := StringBuilder::new()
         out.reserve(100)
         builder := builder_address(fresh_page(), out)
-        room := usize(load_u32(builder))
-        assert(usize(load_u32(builder + 4)) >= 100, "at least the reserved raw capacity")
+        room := load_usize(builder)
+        assert(load_usize(builder + word()) >= 100, "at least the reserved raw capacity")
         let i = +0
         while i < 100:
             out.push_ascii(97)
             i = i + 1
-        assert(usize(load_u32(builder)) == room, "no append reallocated the reserved room")
+        assert(load_usize(builder) == room, "no append reallocated the reserved room")
         text := out.build()
         if released() == 0:
             # Checked transfer copies raw room into its allocation ledger.

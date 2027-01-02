@@ -5,7 +5,7 @@
 ##
 ## Cost: the compiler's build, and what that reports.
 use pkg.command.build.{Wanted, artifact, unless_failed, unless_reported}
-use pkg.command.compile.{Durable, Features, How, Module, Start, exec, module, prebuilt}
+use pkg.command.compile.{Builds, Durable, Features, How, Module, Start, exec, module, prebuilt}
 use pkg.command.denied.{Needs, denied}
 use pkg.command.engine.{Choice, chosen, for_module}
 use pkg.command.help
@@ -196,6 +196,12 @@ fn named!(
     found := unless_failed(package!(name, &options), reporter)?
     if found.program.unread:
         return .Err(reporter.stop(&found.program.problems))
+    if !options.engine.engine.in_process() && found.program.target == .Some("native"):
+        return .Err(
+            reporter.fail(
+                "target `native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
+            ),
+        )
     chosen := unless_failed(chosen_of(&found, name), reporter)?
     is_task := chosen.file.starts_with("tasks/")
     # A durable run keeps the module's bytes, so it makes no native image.
@@ -339,7 +345,15 @@ pub fn stdin!() -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite 
         .Ok(engine) => engine
         .Err(why) => return fail(why)
     let mut reporter = Reporter::beside_program(false)
-    ended(source!("main.hd", .Some(text), Options { engine }, &mut reporter))
+    default := if engine.engine.in_process(): "native" else: "wasm32"
+    ended(
+        source!(
+            "main.hd",
+            .Some(text),
+            Options { engine, builds: Builds { default, named_engine: engine.named } },
+            &mut reporter,
+        ),
+    )
 
 fn source!(
     file: string,
@@ -477,7 +491,7 @@ tests:
         (
             "--release --engine native --profile=p",
             [
-                "driver module 0 entry=main release native own image epochs there=/work/build/release/shop.native",
+                "driver module 0 entry=main target=native release native own image epochs there=/work/build/release/shop.native",
                 "native 7 epochs /work/build/release/shop.native",
                 "exec 7 shop() native limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 profile=p 0/0",
             ],
@@ -485,7 +499,7 @@ tests:
         (
             "--release --engine native --durable",
             [
-                "driver module 0 entry=main release node portable",
+                "driver module 0 entry=main target=native release native own",
                 "exec 7 shop() native durable=/work of=/work:src/main.hd limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
             ],
         ),
@@ -522,7 +536,7 @@ tests:
             "a.hd --release --durable --engine native",
             [
                 "single jobs=0 file=a.hd holds=",
-                "driver module 0 entry=a release node portable",
+                "driver module 0 entry=a target=native release native own",
                 "exec 7 a.hd() native durable=/work:/work/a.hd limits: consent: 0/0",
             ],
         ),

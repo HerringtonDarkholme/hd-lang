@@ -9,7 +9,7 @@
     global.get $app/$repl1/name
     local.tee $t0
     global.get $session_data
-    i32.const 52
+    i32.const 16
     i32.add
     i32.store $heap
     local.get $t0
@@ -19,7 +19,7 @@
     global.get $app/$repl2/other
     local.tee $t0
     global.get $session_data
-    i32.const 58
+    i32.const 22
     i32.add
     i32.store $heap
     local.get $t0

@@ -120,8 +120,7 @@ pub fn new_object(l: &mut Lower, size: u32, glue: Sym?, cyclic: bool, recursive:
             name := l.program.descriptor(g, cyclic, recursive)
             descriptor = l.f.add(.Named, .Some(.I32), &[], imm=u64(name))
         .None => pass
-    # Wasm64 takes every object from std's `alloc`.
-    fixed := !l.program.on(CHECKED) && size <= CLASS_BYTES - HEADER && l.reference() == .I32
+    fixed := !l.program.on(CHECKED) && size <= CLASS_BYTES - HEADER
     traced := l.program.on(THREADS) && indexed
     helper := if fixed:
         if traced: Helper.NewFixedCycle(size) else: Helper.NewFixed(size)
@@ -249,11 +248,18 @@ pub fn set(l: &mut Lower, i: u32, p: u32, v: u32, vs: &List[u32]) -> Result[void
             start_flags(l, p, true)
         return .Ok(())
     at := place(l, p)
-    l.replace_late(i, &.Mem(at, 0), t, vs)
+    l.replace_late(i, &.Mem(at, 0), t, vs)?
+    if c.kind == SLOT && l.cx().holds_drop(t):
+        l.set(c.held, l.f.number(l.reference(), 1))
+    .Ok(())
 
-## What a move of all of cell local `p` left there: zeros.
+## What a move of all of cell local `p` left there: zeros. A hook must not run on
+## them, so a slot of a type with one has ended, and its next `Box` in a loop
+## releases nothing.
 pub fn empty(l: &mut Lower, p: u32) -> Result[void, string]:
     t := l.b.local_ty[usize(p)]
+    if l.cells[&p].kind == SLOT && l.cx().holds_drop(t):
+        end(l, p)
     if l.cells[&p].unread || !l.cx().holds(t, COUNTED):
         return .Ok(())
     clear(l, p)

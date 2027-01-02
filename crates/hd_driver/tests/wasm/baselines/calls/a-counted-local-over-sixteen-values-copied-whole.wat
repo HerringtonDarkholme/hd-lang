@@ -285,7 +285,7 @@
     call $"impl StringBuilder.room_signed"
     local.get $t22
     local.get $t11
-    i32.const 451 ;; &" "
+    i32.const 460 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t22
@@ -295,7 +295,7 @@
     call $"impl StringBuilder.room_signed"
     local.get $t22
     local.get $t14
-    i32.const 451 ;; &" "
+    i32.const 460 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t22
@@ -305,7 +305,7 @@
     call $"impl StringBuilder.room_signed"
     local.get $t22
     local.get $t16
-    i32.const 451 ;; &" "
+    i32.const 460 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t22
@@ -315,7 +315,7 @@
     call $"impl StringBuilder.room_signed"
     local.get $t22
     local.get $t18
-    i32.const 451 ;; &" "
+    i32.const 460 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t22
@@ -572,7 +572,7 @@
     call $"impl StringBuilder.value_at"
     local.tee $t21
     i32.const 0
-    i32.const 452 ;; &"n"
+    i32.const 461 ;; &"n"
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t21
@@ -661,7 +661,7 @@
     call $"impl StringBuilder.value_at"
     local.tee $x
     i32.const 0
-    i32.const 453 ;; &"t"
+    i32.const 462 ;; &"t"
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $x

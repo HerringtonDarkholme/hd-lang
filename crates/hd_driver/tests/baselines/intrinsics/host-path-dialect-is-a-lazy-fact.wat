@@ -166,7 +166,7 @@
     i32.eqz
     if
     ;; 18 |         panic("immutable host fact changed")
-      i32.const 281 ;; &"immutable host fact changed"
+      i32.const 297 ;; &"immutable host fact changed"
       i32.const 27
       call $rt:panic_str
       unreachable

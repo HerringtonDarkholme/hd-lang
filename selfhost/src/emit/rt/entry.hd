@@ -69,7 +69,8 @@ pub struct Root['a]:
 ## whose own bodies take new providers.
 fn run_root(b: &mut Rt, p: &Program, r: &Root) -> u32:
     given := give(b, p, r.providers, r.context)
-    results := b.hold(b.call(.Inst(r.main), &given.args, &types(r.results)), r.room)
+    said := b.call_to(.Inst(r.main), &given.args, &types(r.results), r.room)
+    results := b.hold(said, r.room)
     given.release(b)
     match r.report:
         .Some(report) => return b.ask_inst(report, &results, .I32)
@@ -81,7 +82,7 @@ fn run_root(b: &mut Rt, p: &Program, r: &Root) -> u32:
             call_init(b, key, true)
             continue
         given := give(b, p, r.providers, &.None)
-        _ := b.call(.Inst(key), &given.args, &types(r.results))
+        _ := b.call_to(.Inst(key), &given.args, &types(r.results), r.room)
         given.release(b)
     b.number(0)
 
@@ -173,6 +174,8 @@ fn free_tables(b: &mut Rt, p: &Program) -> void:
     let mut tables: List[(Global, List[Global])] = [(Global.WakeTab, [Global.WakeCap])]
     if p.wakers:
         tables.push((.NodeTab, [.NodeCap, .NodeLen, .NodeFree]))
+    if p.os_memory:
+        tables.push((.ExchangePtr, [.ExchangeCap]))
     for (table, sizes) in &tables:
         at := b.global(table.clone(), b.reference())
         none := b.then(b.nonzero(at))
@@ -229,7 +232,7 @@ pub fn entry_reset(p: &Program) -> Unit:
         .Releasing,
         .Tracing,
     ]
-    let addresses: List[Global] = [.Root, .WakeTab, .BlockingWakes, .Waker]
+    let addresses: List[Global] = [.Root, .WakeTab, .BlockingWakes, .Waker, .ReleaseHead]
     for g in &words:
         b.set_global(g.clone(), b.number(0))
     for g in &addresses:
@@ -431,8 +434,9 @@ pub fn thread_start(p: &Program) -> Unit:
     let mut b = p.build("rt:thread_start", [if p.memory64: I64 else: I32, I32], [])
     let (block, stopped) = (b.param(0), b.param(1))
     ends := b.then(b.is_zero(stopped))
-    b.set_global(.Stack, b.load(b.reference(), block, 0))
-    b.set_global(.StackLimit, b.load(b.reference(), block, word))
+    if !p.os_memory:
+        b.set_global(.Stack, b.load(b.reference(), block, 0))
+        b.set_global(.StackLimit, b.load(b.reference(), block, word))
     let inits: List[Hash128] = [for k in &p.inits if p.rt_insts.contains(k) && p.runs(k) => *k]
     if !inits.is_empty():
         forbid(&mut b, 1)

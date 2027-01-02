@@ -107,7 +107,7 @@
     i64.const -4
     drop
     drop
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     local.set $t2
     local.set $t3
@@ -129,7 +129,7 @@
     drop
     drop
     drop
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     local.set $t3
     local.set $t4
@@ -153,7 +153,7 @@
     drop
     drop
     drop
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     local.set $t4
     local.set $t2
@@ -180,7 +180,7 @@
     drop
     drop
     drop
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     local.set $t2
     local.set $t3
@@ -204,7 +204,7 @@
     drop
     drop
     drop
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     local.set $t3
     local.set $t4
@@ -228,7 +228,7 @@
     drop
     drop
     drop
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     local.set $t4
     local.set $t2
@@ -313,7 +313,7 @@
     i64.const -4
     drop
     drop
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     local.set $t3
     local.set $t2
@@ -333,7 +333,7 @@
     i64.const 1
     drop
     drop
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     local.set $t3
     local.set $t2
@@ -353,7 +353,7 @@
     i64.const 3
     drop
     drop
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     local.set $t3
     local.set $t2
@@ -526,14 +526,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 24 ;; &""
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 24 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -548,7 +548,7 @@
     if
       local.get $actual'2
       i64.const -4
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
@@ -560,7 +560,7 @@
     call $"min_partial[f64]"
     i32.const 1
     f64.const -0x1.8p+1
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"check_equal[f64?]"
     ;; 35 |     assert_equal(float_min(-0.0, 0.0), .Some(-0.0))
@@ -569,7 +569,7 @@
     call $"min_partial[f64]"
     i32.const 1
     f64.const -0x0p+0
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"check_equal[f64?]"
     ;; 36 |     nan := f64::from_bits(0x7ff8000000000001)
@@ -581,7 +581,7 @@
     call $"min_partial[f64]"
     i32.const 0
     f64.const 0x0p+0
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"check_equal[f64?]"
     ;; 38 |     assert_equal(float_min(1.0, nan), .None)
@@ -590,7 +590,7 @@
     call $"min_partial[f64]"
     i32.const 0
     f64.const 0x0p+0
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"check_equal[f64?]"
     ;; 39 |     assert_equal(float_min(nan, nan), .None)
@@ -599,7 +599,7 @@
     call $"min_partial[f64]"
     i32.const 0
     f64.const 0x0p+0
-    i32.const 16 ;; &""
+    i32.const 24 ;; &""
     i32.const 0
     call $"check_equal[f64?]"
     ;; 40 |     let mut values: List[i64] = [3, -4, 1]
@@ -663,7 +663,7 @@
     if
       local.get $actual'2
       i64.const -4
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
@@ -689,7 +689,7 @@
     if
       local.get $actual'2
       i64.const 1
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
@@ -715,7 +715,7 @@
     if
       local.get $actual'2
       i64.const 3
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 2
       call_indirect $table0 (param i64 i64 i32 i32)
@@ -727,7 +727,7 @@
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[i64]"
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     global.set $stack
   )

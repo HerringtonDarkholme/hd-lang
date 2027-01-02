@@ -7,11 +7,10 @@
 ## is left to the backend: a division by a constant, a comparison and its jump.
 ##
 ## Cost: O(1) an instruction of the body, but for its operands.
-use pkg.emit.code.EMPTY_STRING
 use pkg.emit.facts.{Facts, statements}
 use pkg.emit.layout.{Cx, Discr, Flat, HEADER, Leaf, Mem, Part, outermost}
 use pkg.emit.literals.Literals
-use pkg.emit.request.{CHECKED, MUL_DIVIDE, OPTIMIZED, ORIGINS}
+use pkg.emit.request.{CHECKED, MUL_DIVIDE, OPTIMIZED, ORIGINS, OS_MEMORY}
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, Global, Sym, TypeIdParts, with_parts}
@@ -193,9 +192,10 @@ pub trait Program:
     fn counted(&mut self, t: u32) -> Result[Counted, string]
     ## The word of an object that says that `glue` releases what it holds.
     fn descriptor(&mut self, glue: Sym, cyclic: bool, recursive: bool) -> u32
-    ## The static data that holds constant `r`, and an empty buffer.
+    ## The static data that holds constant `r`, an empty buffer, and the empty string.
     fn constant(&mut self, r: u32) -> Result[u32, string]
     fn empty_buffer(&mut self) -> u32
+    fn empty_string(&mut self) -> u32
     ## Static data that is `bytes`, whose address is a multiple of `align`.
     fn record(&mut self, bytes: List[u8], align: u32) -> u32
     ## Static data that holds what value `v` is, a literal of constants.
@@ -399,7 +399,7 @@ pub fn new_lower['a](
         counting,
         sub: shape.sub,
         loans: b.lent_values.clone().into_iter().collect(),
-        Build: new_build(program.cx().wasm64),
+        Build: new_build(program.cx().wasm64, program.on(OS_MEMORY)),
         program,
         result: shape.result,
         targets: b.label_inst.clone().into_iter().collect(),
@@ -1530,7 +1530,7 @@ impl['a] Lower['a]:
             from := self.values(a)?[0]
             at := self.wide(self.referred(from))
             ty := self.reference()
-            let (none, name) = (self.f.number(ty, 0), self.f.number(ty, u64(EMPTY_STRING)))
+            let (none, name) = (self.f.number(ty, 0), self.static_(self.program.empty_string()))
             self.vals[i] = [none, none, at, name, none]
             return .Ok(())
         # What reads the counter that it names finds it itself.
@@ -2568,6 +2568,9 @@ tests:
 
         fn empty_buffer(&mut self) -> u32:
             panic("no body here asks for it")
+
+        fn empty_string(&mut self) -> u32:
+            0
 
         fn printed(&self, t: u32) -> string:
             panic("no body here asks for it")

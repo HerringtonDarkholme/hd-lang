@@ -274,7 +274,7 @@
       unreachable
     end
     local.get $alias
-    i32.const 667 ;; &"after the loop"
+    i32.const 676 ;; &"after the loop"
     i32.const 14
     call $"impl Slots.push"
     ;; 26 |     for round in 0..2:
@@ -471,7 +471,7 @@
     i32.eqz
     if
       local.get $alias
-      i32.const 682 ;; &"after the loop"
+      i32.const 691 ;; &"after the loop"
       i32.const 14
       call $"impl[T] List[T].push[string]"
     ;; 26 |     for round in 0..2:

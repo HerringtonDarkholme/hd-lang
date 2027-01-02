@@ -325,7 +325,12 @@ pub fn wake_mark(p: &Program) -> Unit:
     b.place(again)
     k := b.get(i)
     b.leave(b.pair(.LessEqualU, b.param(0), k), done)
-    handle := b.load(.I32, b.exchange(b.with(.Shl, k, 2)), 0)
+    slot := if b.os_memory:
+        reply := b.f.add(.ReplyPtr, .Some(.Ptr), &[])
+        b.f.add(.Offset, .Some(.Ptr), &[reply, b.long_of(b.with(.Shl, k, 2))])
+    else:
+        b.exchange(b.with(.Shl, k, 2))
+    handle := b.load(.I32, slot, 0)
     mark_blocking(&mut b, p, handle)
     b.leave(b.is_zero(waits.registered(&mut b, handle)), next)
     at := waits.registration(&mut b, handle)

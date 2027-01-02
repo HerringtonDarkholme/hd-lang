@@ -46,7 +46,6 @@ use pkg.driver.request.{
     F_VERIFY_OWN,
     F_VERIFY_TIR,
     F_WANTS_POSITIONS,
-    F_WASM64,
     HostPkgWire,
     PkgWire,
     Probe,
@@ -57,6 +56,7 @@ use pkg.driver.request.{
     REQ_GOAL_REPL_INPUT,
     REQ_GOAL_TESTS,
     encode_cmd_req,
+    target_flags,
 }
 use pkg.emit.codec.{In, new_in, read as read_coded}
 use pkg.emit.unit.CountAction
@@ -106,7 +106,8 @@ pub struct Drive:
     pub leaf: string? = .None
     ## The files of each package but std. With none, std is the root.
     pub sets: List[List[(string, string)]] = []
-    pub wasm64: bool = false
+    ## `wasm32`, `wasm64`, or `native` over the system's memory.
+    pub wasm_target: string = "wasm32"
     ## What earlier inputs of a session left, each by its run and its blob.
     pub deltas: List[(u32, u32)] = []
 
@@ -141,7 +142,7 @@ pub fn make(
     program: &Program,
 ) -> Result[Made, string]:
     emits := is_emit(goal)
-    let mut on = Drive { wasm64: program.wasm_target == "wasm64" && *goal != Goal.Bodies }
+    let mut on = Drive { wasm_target: if *goal == Goal.Bodies: "wasm32" else: program.wasm_target }
     let mut req = request(driver, goal, build, program, &mut on)?
     let .Some(last) = program.repl.filter(fn(_it): emits || *goal == Goal.Bodies) else:
         return run(driver, on, &req)
@@ -222,7 +223,7 @@ pub fn request(
             | flag(build.release && (links || session), F_RELEASE_PROFILE)
             | flag(build.checked, F_CHECKED | F_VERIFY_TIR)
             | flag(build.target == "native", F_NATIVE_TARGET)
-            | flag(on.wasm64, F_WASM64)
+            | target_flags(on.wasm_target)
             | flag(emits || *goal == Goal.Functions, F_MAP_INSTRUCTIONS)
             | flag(program.single_file && !alone, F_SINGLE_FILE)
             | flag(lists_hosts, F_HAS_HOSTS)

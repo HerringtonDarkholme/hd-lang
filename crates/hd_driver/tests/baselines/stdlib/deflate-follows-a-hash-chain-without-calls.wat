@@ -29,7 +29,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 719 ;; &"abcabcabcabd abcabcabcabd"
+    i32.const 731 ;; &"abcabcabcabd abcabcabcabd"
     i32.const 25
     i32.const 0
     i32.const 25

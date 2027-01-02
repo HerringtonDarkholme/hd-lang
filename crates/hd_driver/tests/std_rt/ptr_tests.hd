@@ -7,8 +7,10 @@ use std.rt.memory.{
     Buffer,
     Ptr,
     align_of,
+    fill,
     grow,
     is_copy,
+    is_os_memory,
     load_u8,
     load_u32,
     needs_drop,
@@ -17,7 +19,9 @@ use std.rt.memory.{
     size_of,
     store_u32,
     string_bytes,
+    word,
 }
+use std.rt.alloc.alloc
 use std.rt.checked.quarantined_bytes
 
 struct Body:
@@ -30,7 +34,12 @@ struct Ticket:
 
 impl !Copy for Ticket
 
+# Over the OS's memory, which has no end to grow, a cleared block.
 fn fresh_page() -> usize:
+    if is_os_memory():
+        at := alloc(65536)
+        fill(at, 0, 65536)
+        return at
     match grow(1):
         .Some(before) => before * 65536
         .None => panic("the heap cannot grow by one page")
@@ -74,7 +83,7 @@ tests:
         assert(size_of::[i32]() == 4, "i32")
         assert(size_of::[f32]() == 4, "f32")
         assert(size_of::[char]() == 4, "char")
-        assert(size_of::[usize]() == 4, "usize on Wasm32")
+        assert(size_of::[usize]() == word(), "usize, an address")
         assert(size_of::[u64]() == 8, "u64")
         assert(size_of::[i64]() == 8, "i64")
         assert(size_of::[f64]() == 8, "f64")
@@ -268,7 +277,7 @@ tests:
             b.at(0).write([n, n])
             assert(b.at(0).read().len() == 2, "the value reads back")
             n = n + 1
-        assert(pages() <= start + 1 + kept_pages(), "each buffer is freed")
+        assert(pages() <= start + word() / 4 + kept_pages(), "each buffer is freed")
 
     it("a string's bytes are its text, and a new string holds what is written"):
         text := label(+42)

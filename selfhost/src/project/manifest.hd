@@ -29,7 +29,7 @@ pub struct Manifest:
     ## `[source] root`, the source root when it is not `src`
     ## (`module.manifest.source-root`).
     pub source_root: Located? = .None
-    ## `[build] target`, the Wasm target its builds are for
+    ## `[build] target`, the build target its builds are for
     ## (`cli.target.manifest`).
     pub build_target: Located? = .None
     pub dependencies: List[Requirement] = []
@@ -481,3 +481,12 @@ tests:
     it("a syntax error is at its line and character"):
         e := parse_manifest("[package]\nname = \"é\" x\n").err().unwrap()
         assert_equal((e.line, e.column), (2, 12))
+
+    it("build target reads its string and line"):
+        for target in ["native", "wasm32", "wasm64"]:
+            m := manifest("[package]\nname = \"app\"\n[build]\ntarget = \"$target\"\n")
+            assert_equal(
+                m.build_target,
+                .Some(Located { value: .Some(target), line: 4 }),
+                reason=target,
+            )

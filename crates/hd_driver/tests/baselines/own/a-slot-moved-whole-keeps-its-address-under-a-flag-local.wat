@@ -311,6 +311,8 @@
     ;; 63 |             total = total + eat(xs)
           i32.const 0
           local.set $t5
+          i32.const 0
+          local.set $t4
           local.get $t0
           i32.load $heap offset=8
           local.set $t3
@@ -535,6 +537,8 @@
     ;; 44 |             total = total + consume(held)
           i32.const 0
           local.set $t1
+          i32.const 0
+          local.set $self.start
           local.get $t0
           i32.load $heap offset=8
           local.set $self.inclusive
@@ -608,7 +612,7 @@
     i32.add
     i32.store $heap
   )
-  (func $moved_then_stored (param $n i32) (result i32) (local $t1 i32) (local $t2 i32) (local $total i32) (local $self.start i32) (local $self.inclusive i32) (local $t3 i32) (local $t0 i32) (local $t4 i64)
+  (func $moved_then_stored (param $n i32) (result i32) (local $total'1 i32) (local $t1 i32) (local $total'2 i32) (local $self.start i32) (local $self.inclusive i32) (local $t2 i32) (local $t0 i32) (local $t3 i64)
     ;; 48 |     let mut held = Held { id: 0 }
     global.get $stack
     global.get $stack_limit
@@ -628,22 +632,22 @@
     i64.const 0
     i64.store $heap
     i32.const 1
-    local.set $t1
+    local.set $total'1
     local.get $t0
     i32.const 0
     i32.store $heap offset=8
     i32.const 1
-    local.set $t2
+    local.set $t1
     ;; 50 |     for i in 0..n:
     i32.const 0
     if
       local.get $self.start
       local.get $n
       i32.gt_u
-      local.set $t3
+      local.set $t2
     else
       i32.const 0
-      local.set $t3
+      local.set $t2
     ;; 48 |     let mut held = Held { id: 0 }
     end
     local.get $t0
@@ -660,7 +664,7 @@
     local.get $self.inclusive
     i32.store8 $heap offset=32
     local.get $t0
-    local.get $t3
+    local.get $t2
     i32.store8 $heap offset=33
     local.get $t0
     i32.const 24
@@ -724,21 +728,21 @@
           i32.load8_u $heap offset=9
           if
             i32.const 0
-            local.set $t3
+            local.set $t2
           else
             i32.const 1
-            local.set $t3
+            local.set $t2
           end
           local.get $self.start
           i64.extend_i32_u
-          local.get $t3
+          local.get $t2
           i64.extend_i32_u
           i64.add
-          local.tee $t4
+          local.tee $t3
           i32.wrap_i64
           local.tee $self.start
           i64.extend_i32_u
-          local.get $t4
+          local.get $t3
           i64.ne
           if
             call $rt:panic'1
@@ -766,35 +770,37 @@
         if
     ;; 53 |             total = total + consume(held)
           i32.const 0
-          local.set $t2
+          local.set $t1
+          i32.const 0
+          local.set $total'1
           local.get $t0
           i32.load $heap offset=8
-          local.set $self.start
+          local.set $total'1
           local.get $t0
           i32.const 0
           i32.store $heap offset=8
-          local.get $total
+          local.get $total'2
           i64.extend_i32_u
-          local.get $self.start
+          local.get $total'1
           call $consume
           i64.extend_i32_u
           i64.add
-          local.tee $t4
+          local.tee $t3
           i32.wrap_i64
-          local.tee $self.start
+          local.tee $total'1
           i64.extend_i32_u
-          local.get $t4
+          local.get $t3
           i64.ne
           if
             call $rt:panic'1
             unreachable
           end
-          local.get $self.start
-          local.set $total
+          local.get $total'1
+          local.set $total'2
     ;; 54 |         held = Held { id: i }
         end
     ;; 50 |     for i in 0..n:
-        local.get $t2
+        local.get $t1
         if
           i32.const 1
           if
@@ -809,9 +815,11 @@
         local.get $t0
         local.get $self.inclusive
         i32.store $heap offset=8
+        i32.const 1
+        local.set $total'1
     ;; 50 |     for i in 0..n:
         i32.const 1
-        local.set $t2
+        local.set $t1
         br 1
       end
     end
@@ -822,9 +830,9 @@
     i32.load $heap offset=8
     local.set $n
     ;; 48 |     let mut held = Held { id: 0 }
-    local.get $t2
+    local.get $t1
     if
-      local.get $t1
+      local.get $total'1
       if
         local.get $t0
         i32.const 8
@@ -832,19 +840,19 @@
         call $"release_value[std.rt_tests.stage_case.Held]"
       end
       i32.const 0
-      local.set $t1
+      local.set $total'1
     ;; 55 |     total + held.id
     end
-    local.get $total
+    local.get $total'2
     i64.extend_i32_u
     local.get $n
     i64.extend_i32_u
     i64.add
-    local.tee $t4
+    local.tee $t3
     i32.wrap_i64
     local.tee $n
     i64.extend_i32_u
-    local.get $t4
+    local.get $t3
     i64.ne
     if
       call $rt:panic'1
@@ -939,6 +947,8 @@
     ;; 69 |         return consume(held)
       i32.const 0
       local.set $held
+      i32.const 0
+      local.set $t1
       local.get $t0
       i32.load $heap offset=8
       local.set $early

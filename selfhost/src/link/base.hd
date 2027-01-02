@@ -42,6 +42,7 @@ pub struct Base:
     pub head: Hash128 = Hash128 { lo: 0, hi: 0 }
     pub module: List[u8] = []
     pub memory64: bool = false
+    pub os_memory: bool = false
     pub threads: bool = false
     ## The pages of the memory at the start.
     pub pages: u32 = 0
@@ -132,6 +133,7 @@ impl Coded for Base:
         self.head.put(o)
         o.w.blob(&self.module)
         self.memory64.put(o)
+        self.os_memory.put(o)
         self.threads.put(o)
         self.pages.put(o)
         self.first.put(o)
@@ -165,6 +167,7 @@ impl Coded for Base:
                 head: read(i)?,
                 module: i.r.blob(),
                 memory64: read(i)?,
+                os_memory: read(i)?,
                 threads: read(i)?,
                 pages: read(i)?,
                 first: read(i)?,

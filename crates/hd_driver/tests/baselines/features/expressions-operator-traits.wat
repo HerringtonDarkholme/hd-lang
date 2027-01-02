@@ -37,7 +37,7 @@
     local.get $xs.buffer.ptr
     local.get $xs.buffer.capacity
     local.get $xs.len
-    i32.const 16 ;; &""
+    i32.const 400 ;; &""
     i32.const 0
     return_call $"sum[string]"
   )

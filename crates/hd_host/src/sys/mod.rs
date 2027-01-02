@@ -45,7 +45,7 @@ pub(crate) fn call(
             Ret::encoded(platform::location(method.name, caller.data_mut()))
         }
         Id::SysAbsolute => {
-            let bytes = crate::host::bytes(caller, usize_arg(params, 0)?)?;
+            let bytes = crate::host::bytes(caller, params, 0)?;
             let path =
                 <crate::abi::Path as crate::codec::Wire>::dec(&mut crate::codec::Dec::new(&bytes))?;
             Ret::encoded(platform::absolute(&path.0, caller.data_mut()))

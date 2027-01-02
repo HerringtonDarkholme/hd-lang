@@ -93,7 +93,7 @@
     local.get $t1
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $result.0
     if
       local.get $result.1
@@ -381,7 +381,7 @@
       end
     end
     ;; 56 |     println("${held("a")} ${literal("b")}")
-    i32.const 625 ;; &"a"
+    i32.const 633 ;; &"a"
     i32.const 1
     i32.const 3
     i32.const 0

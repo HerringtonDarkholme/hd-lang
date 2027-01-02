@@ -83,7 +83,7 @@ pub fn dyn_read(p: &Program, target: Hash128, read: &RefRead, c: &Call) -> Unit:
 fn slot(p: &Program, name: string, c: &Call) -> Rt:
     let mut params: List[u8] = [if p.memory64: I64 else: I32]
     params.extend(c.params.clone())
-    p.build(name, params, c.results.clone())
+    p.build_to(name, params, c.results.clone(), c.room)
 
 ## The arguments of `own`, whose values follow the receiver.
 fn arguments(b: &Rt, own: &List[(u32, Counted)]) -> List[List[u32]]:
@@ -116,7 +116,7 @@ fn call(b: &mut Rt, c: &Call, receiver: &List[u32], to: Sym) -> List[u32]:
                 args.push(b.load(word, entry, if word == .I64: 32 else: 28))
             if ctx.forward:
                 args.push(b.param(n))
-    b.call(to, &args, &types(&c.results))
+    b.call_to(to, &args, &types(&c.results), c.room)
 
 ## One count more on a result the target forwarded from an argument, before
 ## any owner of it ends.
@@ -180,7 +180,7 @@ pub fn dyn_dispatch(
         .Some(only) => b.call(only, &given, &types(results))
         .None =>
             for off in steps:
-                table = b.widen(b.load(.I32, table, *off))
+                table = b.load(b.reference(), table, *off)
             b.call_at(b.load(.I32, table, 4 * word), &given, &types(results))
     b.last(&gives)
     b.finish()

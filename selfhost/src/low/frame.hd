@@ -53,6 +53,9 @@ pub struct Kept:
     pub given: List[u32] = []
     ## The slots that no wait comes after.
     pub last: List[u32] = []
+    ## The arguments that say where a call's result goes: nothing that it gives leads
+    ## there.
+    pub rooms: List[u32] = []
     ## Whether a call may write one argument to where another leads.
     pub stores: bool = false
     ## The end of the frame's places.
@@ -240,6 +243,10 @@ fn vars_past(
 # might (`Kept.stores`).
 fn slots_past(f: &Func, k: &Kept, past: &Past) -> List[bool]:
     n := f.op.len()
+    let mut apart: List[bool] = List::filled(if k.stores: 0 else: n, false)
+    if !k.stores:
+        for v in &k.rooms:
+            apart[usize(*v)] = true
     let mut s = Sets { up: [for v in 0..n + f.vars.len() => u32(v)] }
     # The last call and its first argument that may be an address.
     let call: usize? = .None
@@ -290,6 +297,8 @@ fn slots_past(f: &Func, k: &Kept, past: &Past) -> List[bool]:
             v := usize(f.args[at])
             if !carries(f.ty[v]) || f.op[v] == .Const || f.op[v] == .Heap:
                 continue
+            if calls && apart.get(v).unwrap_or(false):
+                continue
             match first:
                 .Some(x) if !calls || k.stores || x == i => s.join(x, v)
                 .None => first = .Some(v)
@@ -324,6 +333,7 @@ fn again(op: Op) -> bool:
     match op:
         .Const => true
         .Heap => true
+        .PtrOf => true
         .Slot => true
         .Offset => true
         .RefOf => true
@@ -335,6 +345,7 @@ struct Writer['a]:
     f: &'a Func
     k: &'a Kept
     to: Func
+    os_memory: bool = false
     block: List[u32]
     span: List[(u32, u32)]
     # The slots in the frame, each its offset.
@@ -366,8 +377,10 @@ impl['a] Writer['a]:
     # The machine's address of the frame that reference `at` names.
     fn address(&mut self, at: u32) -> u32:
         ty := self.to.ty[usize(at)]
-        heap := self.to.add(.Heap, .Some(.Ptr), &[])
         wide := if ty == .Some(.I32): self.to.add(.WidenU, .Some(.I64), &[at]) else: at
+        if self.os_memory:
+            return self.to.add(.PtrOf, .Some(.Ptr), &[wide])
+        heap := self.to.add(.Heap, .Some(.Ptr), &[])
         self.to.add(.Offset, .Some(.Ptr), &[heap, wide])
 
     fn past(&mut self, at: u32, by: u32) -> u32:
@@ -491,7 +504,7 @@ impl['a] Writer['a]:
 
 ## `f`, whose operands past a wait are not yet set there, over the frame that `k`
 ## says, whose size it finds.
-pub fn over(f: &Func, k: &mut Kept) -> Func:
+pub fn over(f: &Func, k: &mut Kept, os_memory: bool = false) -> Func:
     block := block_of(f)
     n := f.op.len()
     # A block comes after those that set what it reads, and one that a resumed run
@@ -567,6 +580,7 @@ pub fn over(f: &Func, k: &mut Kept) -> Func:
         f,
         k: &*k,
         to,
+        os_memory,
         block,
         span,
         slots,

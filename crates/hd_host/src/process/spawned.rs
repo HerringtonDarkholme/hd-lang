@@ -107,7 +107,7 @@ pub(crate) fn start(
             _ => Err(not_completed()),
         };
     }
-    let b = bytes(caller, usize_arg(params, 0)?)?;
+    let b = bytes(caller, params, 0)?;
     let host = caller.data_mut();
     #[cfg(feature = "compiler")]
     let cwd = host.environment.as_ref().map(|e| e.cwd.clone());
@@ -337,7 +337,7 @@ pub(crate) fn call(
             Ok(Ret::encoded(encode(&Some(u64::from(number)))))
         }
         Id::ProcessChildStdinWrite => {
-            let encoded = bytes(caller, usize_arg(params, 1)?)?;
+            let encoded = bytes(caller, params, 1)?;
             let chunk = Vec::<u8>::dec(&mut Dec::new(&encoded))?;
             write(caller.data_mut(), number, chunk)
         }

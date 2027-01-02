@@ -338,6 +338,7 @@ std/rt.checked/quarantine#0
 std/rt.memory/impl[T] Buffer[T].take#0 [u8]
 std/url_internal/url_ipv6#0
 std/url_internal/url_invalid_message#0
+std/rt.alloc/block_of#0
 app/main/main#0
 std/text/search_before#0
 std/url_internal/url_decode_component#0
@@ -362,7 +363,6 @@ std/collections.list/grow_one#0 [(string, string)]
 std/collections.list/grow_one#0 [u8]
 std/collections.list/grow_one#0 [usize]
 std/format/impl Display for string.write#0
-std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/url_internal/url_encode_component#0
 std/url_internal/url_decode_component#0
@@ -399,6 +399,7 @@ std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/url_internal/url_ipv6_groups#0
 std/text/slice_inside_character#0
+std/rt.checked/release_text#0
 std/rt.checked/freeable#0
 std/collections.list/impl List[u8].grow_bytes#0
 std/url/impl Display for Url.to_string#0

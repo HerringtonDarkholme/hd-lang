@@ -71,7 +71,7 @@
     i32.load $heap
     local.set $t0
     local.get $alias
-    i32.const 360 ;; &"b"
+    i32.const 369 ;; &"b"
     i32.store $heap
     local.get $alias
     i32.const 1
@@ -181,7 +181,7 @@
     i32.load $heap
     local.set $name
     local.get $alias
-    i32.const 360 ;; &"b"
+    i32.const 369 ;; &"b"
     i32.store $heap
     local.get $alias
     i32.const 1
@@ -281,7 +281,7 @@
           local.set $t0
         end
       end
-      i32.const 16 ;; &""
+      i32.const 368 ;; &""
       local.set $name
       i32.const 0
       local.set $held
@@ -380,7 +380,7 @@
     i32.load $heap
     local.set $t0
     local.get $alias
-    i32.const 360 ;; &"b"
+    i32.const 369 ;; &"b"
     i32.store $heap
     local.get $alias
     i32.const 1

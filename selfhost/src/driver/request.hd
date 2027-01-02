@@ -36,6 +36,8 @@ pub let F_VERIFY_HITS: u32 = 1 << 12
 pub let F_VERIFY_STORED: u32 = 1 << 13
 pub let F_ARM_PRICES: u32 = 1 << 14
 pub let F_TRACE_ON: u32 = 1 << 15
+## Native code over the system's own memory, whose addresses have 64 bits.
+pub let F_OS_MEMORY: u32 = 1 << 16
 pub let F_MAP_INSTRUCTIONS: u32 = 1 << 19
 pub let F_HAS_SESSION: u32 = 1 << 20
 pub let F_SESSION_LINKED: u32 = 1 << 21
@@ -49,6 +51,25 @@ pub let F_EMBED_POSITIONS: u32 = 1 << 28
 pub let F_COMPUTE_CLASSES: u32 = 1 << 29
 pub let F_APPEND_STD: u32 = 1 << 30
 pub let F_STD_AS_ROOT: u32 = 1 << 31
+
+## The flags of a build for the target `name` (`types.usize.targets`).
+pub fn target_flags(name: string) -> u32:
+    match name:
+        "native" => F_WASM64 | F_NATIVE_TARGET | F_OS_MEMORY
+        "wasm64" => F_WASM64
+        _ => 0
+
+## The name of the target of a build with `flags`, as `--target` has it.
+pub fn target_name(flags: u32) -> string:
+    match target_byte(flags):
+        2 => "native"
+        1 => "wasm64"
+        _ => "wasm32"
+
+## The target of a build with `flags`, as a host reads it (`WasmTarget::of_byte` of
+## `crates/hd_base/src/lib.rs`).
+pub fn target_byte(flags: u32) -> u8:
+    if flags & F_OS_MEMORY != 0: 2 else if flags & F_WASM64 != 0: 1 else: 0
 
 ## Command-mode sub-opcodes dispatched by `driver_stage.hd` (`CMD = 0x63`).
 pub let CMD_CHECK_ROLE: u8 = 0
@@ -314,8 +335,10 @@ pub fn encode_cmd_req(req: &CmdReq) -> List[u8]:
         put_opt_str(&mut w, req.repl_text)
     w.u32(req.flags)
     w.u32(req.max_workers)
+    # A program on the system's memory runs on no other engine.
+    only := req.flags & F_OS_MEMORY != 0
     for f in &req.features_native:
-        w.u8(if *f: 1 else: 0)
+        w.u8(if *f || only: 1 else: 0)
     w.len(req.packages.len())
     for p in &req.packages:
         w.str(package_ident(p.name))

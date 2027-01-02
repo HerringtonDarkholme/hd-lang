@@ -346,7 +346,6 @@ std/path_windows_internal/parts#0
 std/rt.alloc/release_known#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [std.collections.map.MapSlot[string, u32]]
 std/rt.scan/bytes_index_pair#0
-std/rt.alloc/settle#0
 std/path_windows_internal/join#0
 std/rt.alloc/alloc_class#0
 std/path/derive Eq for Dialect.eq#0

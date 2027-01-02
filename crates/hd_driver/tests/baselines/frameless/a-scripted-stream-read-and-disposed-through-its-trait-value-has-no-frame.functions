@@ -497,7 +497,6 @@ std/rt.alloc/block_bytes#0
 std/rt.alloc/release_known#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[u8]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
-std/rt.alloc/settle#0
 std/rt.alloc/alloc_class#0
 std/rt.alloc/release#0
 std/rt.memory/impl[T] Buffer[T].grow#0 [std.net.ScriptedConnection?]
@@ -672,7 +671,6 @@ std/rt.alloc/block_bytes#0
 std/rt.checked/retained#0
 std/rt.memory/impl[T] Drop for Buffer[T].drop#0 [List[u8]]
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, std.collections.deque.Deque[*std.net.ScriptedListener]]
-std/rt.alloc/settle#0
 std/rt.checked/retain#0
 std/rt.checked/allocate#0
 std/rt.checked/quarantine#0
@@ -701,7 +699,6 @@ std/rt.cycle/sweep#0
 std/rt.loan/grow#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [std.net.ScriptedConnection]
 std/collections.list/grow_one#0 [u8]
-std/rt.checked/hold_bytes#0
 std/rt.checked/unique_checks#0
 std/collections.list/grow_one#0 [std.net.ScriptedConnection?]
 std/rt.alloc/reclaim#0

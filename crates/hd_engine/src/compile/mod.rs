@@ -95,6 +95,9 @@ mod builder {
         pub sites: Vec<Site>,
         /// Of all code, in the order of the offsets.
         pub frames: Vec<Frame>,
+        /// Sorted `(pc_offset, trap_code)` entries for PC-indexed hardware trap
+        /// decoding (`ud2` on x86-64).
+        pub traps: Box<[(u32, u8)]>,
     }
 
     /// How far the return address is from the stack pointer in the code from
@@ -181,8 +184,8 @@ mod builder {
         pub code: Code,
     }
 
-    /// Where the instance's part of the heap ends, which can be another place at
-    /// each call.
+    /// Where the instance's part is ([`layout::end`]), which can be another place
+    /// at each call.
     fn end_of(meta: &Meta) -> Result<i64> {
         layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))
     }
@@ -465,6 +468,12 @@ mod builder {
         link(meta, &units?.into_iter().flatten().collect::<Vec<_>>())
     }
 
+    /// Marker `Odbgloc` base emitted by `selfhost/src/qbe/func.hd` right before
+    /// `Jhlt` in native OS-memory mode (`TRAP_LOC | trap_code`). Fits in QBE's
+    /// 29-bit `Odbgloc` payload (`< 0x2000_0000`).
+    const TRAP_LOC: u32 = 0x1FFF_FF00;
+    const TRAP_LOC_END: u32 = TRAP_LOC + 32;
+
     /// The place of a function whose body is in place of the one call of it.
     const NOWHERE: u32 = u32::MAX;
 
@@ -480,7 +489,7 @@ mod builder {
         // The bodies' places are in their order, and a body comes after the one
         // that calls it.
         let of = |wasm: u32| match wasm & !FRAMED {
-            NO_LOC | 0..INLINED => None,
+            NO_LOC | 0..INLINED | TRAP_LOC..TRAP_LOC_END => None,
             wasm => sites
                 .partition_point(|site| site.place <= wasm)
                 .checked_sub(1),
@@ -532,7 +541,7 @@ mod builder {
         for unit in units {
             inlined.push(next);
             next = (next.checked_add(unit.place.inlined))
-                .filter(|places| *places < NO_LOC - INLINED)
+                .filter(|places| *places < TRAP_LOC - INLINED)
                 .ok_or_else(|| bad("the module is too large"))?;
         }
         let wasm = |k: usize, wasm: u32| match wasm & !FRAMED {
@@ -540,11 +549,27 @@ mod builder {
             0..INLINED => wasm + units[k].place.body,
             _ => wasm + inlined[k],
         };
+        let mut traps: Vec<(u32, u8)> = Vec::new();
         let mut locate = |k: usize, at: u32, locs: &[Loc]| {
-            code.locs.extend(locs.iter().map(|loc| Loc {
-                offset: loc.offset + at,
-                wasm: wasm(k, loc.wasm),
-            }));
+            for loc in locs {
+                let raw = loc.wasm & !FRAMED;
+                if (TRAP_LOC..TRAP_LOC_END).contains(&raw) {
+                    let pc_off = loc.offset + at;
+                    let trap_code = (raw - TRAP_LOC) as u8;
+                    traps.push((pc_off, trap_code));
+                    #[cfg(target_arch = "aarch64")]
+                    if let Some(slot) = code.image.get_mut(pc_off as usize..pc_off as usize + 4)
+                        && *slot == 0x0108u32.to_le_bytes()
+                    {
+                        slot.copy_from_slice(&(0x0100u32 + u32::from(trap_code)).to_le_bytes());
+                    }
+                    continue;
+                }
+                code.locs.push(Loc {
+                    offset: loc.offset + at,
+                    wasm: wasm(k, loc.wasm),
+                });
+            }
         };
         for (k, unit) in units.iter().enumerate() {
             locate(k, texts[k], &unit.object.locs);
@@ -552,6 +577,7 @@ mod builder {
         for (k, unit) in units.iter().enumerate() {
             locate(k, colds[k], &unit.object.cold_locs);
         }
+        code.traps = traps.into_boxed_slice();
         let unknown = || bad("an unknown symbol");
         for (k, Unit { object, place, .. }) in units.iter().enumerate() {
             code.sites

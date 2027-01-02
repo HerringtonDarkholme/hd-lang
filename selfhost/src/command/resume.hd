@@ -21,7 +21,15 @@ use pkg.deps.machine.Machine
 use pkg.deps.workspace.Manifests
 use pkg.diag.record.error
 use pkg.durable.machine.RunDisk
-use pkg.durable.runs.{Listed, Refused, cancel as cancel_run, config_of, list as list_runs, parse_id}
+use pkg.durable.runs.{
+    Artifact,
+    Listed,
+    Refused,
+    cancel as cancel_run,
+    config_of,
+    list as list_runs,
+    parse_id,
+}
 use pkg.hash.xxh3.Hash128
 use pkg.host.{Launcher, LockFile}
 use pkg.host_abi.c.Table
@@ -133,8 +141,13 @@ fn resumed!(
         if !options.json:
             eprintln("cancelled durable run $id")
         return .Ok(())
-    let (providers, cwd, setup, libraries) = prepare_resume!(root, id, options)
-    allowed(id, resume!(root, id, providers, cwd, setup, libraries)?)
+    let (providers, cwd, setup, libraries, artifact) = prepare_resume!(root, id, options)
+    allowed(id, resume!(root, id, providers, cwd, setup, libraries, artifact)?)
+
+fn artifact_tag(artifact: Artifact) -> u8:
+    match artifact:
+        .Wasm => 0
+        .Native => 1
 
 fn prepare_resume!(
     root: string,
@@ -145,29 +158,33 @@ fn prepare_resume!(
     string,
     List[u8],
     List[Library],
+    u8,
 ) $ Clock + Env + FsRead + FsWrite + Launcher + Machine + Sys:
     let .Some(id) = parse_id(id_text) else:
-        return (.Ok([]), "", [], [])
+        return (.Ok([]), "", [], [], 0)
     disk := read_disk()
     let .Some((config, program_path)) = config_of!(disk, root, id) else:
-        return (.Ok([]), "", [], [])
+        return (.Ok([]), "", [], [], 0)
+    artifact := artifact_tag(config.artifact)
     setup := resume_setup(&config, options.time_limit, options.json)
     cwd := config.cwd
     let .Ok(program) = read_bytes!(Path(program_path)) else:
-        return (.Ok([]), cwd, setup, [])
+        return (.Ok([]), cwd, setup, [], artifact)
     let sections = match sections_of(
         program,
         &[IMPORTS, EXPORTS],
         &["hd.capabilities", "hd.build", "hd.c"],
     ):
         .Ok(sections) => sections
-        .Err(why) => return (.Err("the run's program is damaged: $why"), cwd, setup, [])
+        .Err(why) => return (.Err("the run's program is damaged: $why"), cwd, setup, [], artifact)
     let found = match said(&sections):
         .Ok(found) => found
-        .Err(.Invalid(why)) => return (.Err("the run's program is damaged: $why"), cwd, setup, [])
-        .Err(.Metadata(why)) => return (.Err("the run's program is damaged: $why"), cwd, setup, [])
+        .Err(.Invalid(why)) =>
+            return (.Err("the run's program is damaged: $why"), cwd, setup, [], artifact)
+        .Err(.Metadata(why)) =>
+            return (.Err("the run's program is damaged: $why"), cwd, setup, [], artifact)
     if found.contract.interfaces.is_empty():
-        return (.Ok([]), cwd, setup, [])
+        return (.Ok([]), cwd, setup, [], artifact)
     let provided: Result[List[Library], string]? = if config.providers.is_empty():
         .None
     else:
@@ -196,13 +213,14 @@ fn prepare_resume!(
                 cwd,
                 setup,
                 [],
+                artifact,
             )
-        .Some(.Err(why)) => (.Err(why), cwd, setup, [])
+        .Some(.Err(why)) => (.Err(why), cwd, setup, [], artifact)
         .Some(.Ok(libraries)) =>
             identities := [for i in &found.contract.interfaces if libraries.iter()
                 .any(fn(l): l.module == i.module) =>
             i.identity.text()]
-            (.Ok(identities), cwd, setup, libraries)
+            (.Ok(identities), cwd, setup, libraries, artifact)
 
 fn allowed(id: string, refusal: Refusal?) -> Result[void, string]:
     match refusal:

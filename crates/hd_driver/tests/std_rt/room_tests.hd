@@ -7,11 +7,13 @@ use std.rt.memory.{
     Run,
     load_u8,
     load_u32,
+    load_usize,
     room,
     run_of_room,
     align_of,
     size_of,
     store_u32,
+    store_usize,
 }
 use std.rt.bytes.string_from_buffer
 use std.rt.cycle.{collect, suspect, visit}
@@ -59,7 +61,7 @@ fn large_trig(value: f64) -> (f64, f64, f64):
     (value.sin(), value.cos(), value.tan())
 
 fn trace_room_owner(block: usize) -> void:
-    _ := visit(usize(load_u32(block + 8)))
+    _ := visit(load_usize(block + 8))
     _ := Ptr::[Buffer[u8]] { address: block + 16 }.read()
 
 fn unexpected_release(address: usize) -> void:
@@ -145,8 +147,8 @@ tests:
         store_u32(b, 1)
         store_u32(a + 4, 0x80000001)
         store_u32(b + 4, 0x80000002)
-        store_u32(a + 8, u32(b + 8))
-        store_u32(b + 8, u32(a + 8))
+        store_usize(a + 8, b + 8)
+        store_usize(b + 8, a + 8)
         Ptr::[Buffer[u8]] { address: a + 16 }.write(Buffer::[u8].new(8))
         Ptr::[Buffer[u8]] { address: b + 16 }.write(Buffer::[u8].new(8))
         assert(live() == before + 4, "two nodes and two rooms are audited")

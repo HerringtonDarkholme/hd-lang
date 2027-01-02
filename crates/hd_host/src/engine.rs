@@ -282,6 +282,32 @@ impl NativeEngine {
         self.instantiate_native(m, host, None, Entry::Step, None)
     }
 
+    /// Instantiates a native-pointer [`Module`] (built via
+    /// [`hd_engine::Module::from_native`]) in [`crate::host::GuestMemory::Native`]
+    /// mode: allocates a compact per-instance [`hd_engine::VmCtx`] with zero
+    /// `Heap`/`SharedMemory` reservations, skips `hd:rt` `heap` linking, and
+    /// attaches `Host` directly to `VmCtx` (`REPLY_PTR`/`REPLY_LEN`).
+    pub fn instantiate_native_os(
+        &self,
+        m: &Module,
+        setup: &HostSetup,
+        io: HostIo,
+        bindings: Option<crate::native::Bindings>,
+    ) -> Result<NativeInstance, StartError> {
+        if m.0.vmctx_layout().is_none() {
+            return Err(StartError::Engine(
+                "instantiate_native_os requires a native-pointer module with VmCtx layout".into(),
+            ));
+        }
+        self.instantiate_native(
+            m,
+            host_of(setup, io, crate::Network::ALL),
+            bindings,
+            Entry::Main,
+            None,
+        )
+    }
+
     fn instantiate_native(
         &self,
         m: &Module,
@@ -295,6 +321,7 @@ impl NativeEngine {
             Entry::Worker => "hd.worker",
             Entry::Step => "hd.step",
         };
+        let native_os = m.0.vmctx_layout().is_some();
         // A send starts a worker on this module (`std-remote.workers.host`).
         host.workers.spawn = Some(crate::workers::Spawn {
             config: self.config,
@@ -347,12 +374,14 @@ impl NativeEngine {
                 )?;
             }
             define(linker, &m.0, self.profile, &mut defined).map_err(StartError::Engine)?;
-            link_heap(linker, &mut store, &m.0).map_err(StartError::Engine)?;
+            if !native_os {
+                link_heap(linker, &mut store, &m.0).map_err(StartError::Engine)?;
+            }
             linker.instantiate(&mut store, &m.0)
         } else {
             let profile = self.profile;
             Linker::instantiate_direct(&mut store, &m.0, |ctx, import| {
-                crate::host::resolve_plain(ctx, &import, profile)
+                crate::host::resolve_plain(ctx, &import, profile, native_os)
             })
         };
         let instance = match instantiated {
@@ -368,18 +397,28 @@ impl NativeEngine {
             Err(error) => return Err(StartError::Engine(error.to_string())),
         };
         let linker_kept = linker.filter(|_| durable.is_some());
-        // A C call's pointer arguments, and the references a native call
-        // lends its provider (`module.host.package.native-references`),
-        // address the guest heap, which a module exports when it has
-        // either.
-        store.data_mut().c_heap = instance.get_export(&mut store, "hd.heap");
-        let mut run = NativeInstance::from_instance(
-            store,
-            Arc::clone(&self.engine),
-            instance,
-            "hd.init",
-            poll,
-        )?;
+        let mut run = if native_os {
+            NativeInstance::from_native_instance(
+                store,
+                Arc::clone(&self.engine),
+                instance,
+                "hd.init",
+                poll,
+            )?
+        } else {
+            // A C call's pointer arguments, and the references a native call
+            // lends its provider (`module.host.package.native-references`),
+            // address the guest heap, which a module exports when it has
+            // either.
+            store.data_mut().c_heap = instance.get_export(&mut store, "hd.heap");
+            NativeInstance::from_instance(
+                store,
+                Arc::clone(&self.engine),
+                instance,
+                "hd.init",
+                poll,
+            )?
+        };
         // Wrap durable runs after Wasm instantiation (so a module's `start`
         // section does not hit the durable boundary before `resume_durable`),
         // and keep the linker only for durable runs that may resend calls.
@@ -536,8 +575,23 @@ pub struct Module(
     pub(crate) Option<Arc<package::Package>>,
 );
 
+impl Module {
+    /// Wraps a native-pointer [`hd_engine::Module`] (created via
+    /// [`hd_engine::Module::from_native`]) for instantiation with
+    /// [`NativeEngine::instantiate_native_os`].
+    #[must_use]
+    pub fn from_native(module: Arc<hd_engine::Module>) -> Self {
+        Self(module, None, None)
+    }
+}
+
 #[cfg(feature = "compiler")]
 impl NativeEngine {
+    /// The underlying [`hd_engine::Engine`] shared by this `NativeEngine`.
+    #[must_use]
+    pub fn raw_engine(&self) -> &Arc<hd_engine::Engine> {
+        &self.engine
+    }
     pub fn load(&self, wasm: &[u8], _cache: &dyn CacheStore) -> Result<Module, LoadError> {
         self.load_of(None, wasm)
     }

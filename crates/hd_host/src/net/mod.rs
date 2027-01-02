@@ -10,7 +10,7 @@ use hd_engine::{Caller, Val};
 
 use crate::abi::HostMethod;
 use crate::host::offload::{finished, not_completed};
-use crate::host::{Host, Ret, bytes, int_arg, usize_arg};
+use crate::host::{Host, Ret, bytes, int_arg};
 use crate::runtime::reactor;
 
 pub(crate) mod client;
@@ -49,7 +49,7 @@ pub(crate) fn call(
         .collect::<hd_engine::Result<Vec<_>>>()?;
     // The parameter that holds its structured argument's length, if it has one.
     let b = match method.input {
-        Some(i) => bytes(caller, usize_arg(params, usize::from(i))?)?,
+        Some(i) => bytes(caller, params, usize::from(i))?,
         None => Vec::new(),
     };
     let host = caller.data_mut();

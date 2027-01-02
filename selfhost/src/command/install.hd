@@ -392,10 +392,24 @@ fn install!(
 ] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     path := unless_failed(root_of(line.root), reporter)?
     choice := unless_failed(chosen(line.flags.engine), reporter)?
-    builds := Builds { target: line.flags.target, jobs: .None }
+    image := choice.engine.in_process() && !line.portable
+    if line.flags.target == .Some("native"):
+        if !choice.engine.in_process():
+            return .Err(
+                reporter.fail(
+                    "`--target native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
+                ),
+            )
+        if line.portable:
+            return .Err(
+                reporter.fail(
+                    "`--format wasm` needs a Wasm target (`wasm32` or `wasm64`), not `native`",
+                ),
+            )
+    default := if image: "native" else: "wasm32"
+    builds := Builds { target: line.flags.target, jobs: .None, default, named_engine: choice.named }
     word := line.operand.unwrap_or("")
     source := unless_failed(installed!(word, &builds), reporter)?
-    image := choice.engine.in_process() && !line.portable
     built := compiled!(&source, line, choice, reporter)?
     root := unless_failed(locked!(path), reporter)?
     put := root.put!(&source, &built, image)
@@ -417,6 +431,12 @@ fn compiled!(
     program := &package.program
     if program.unread:
         return .Err(reporter.stop(&program.problems))
+    if (!choice.engine.in_process() || line.portable) && program.target == .Some("native"):
+        return .Err(
+            reporter.fail(
+                "target `native` needs the native engine without `--format wasm`; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
+            ),
+        )
     if program.executables.is_empty():
         return .Err(reporter.fail("the installation source has no executables"))
     for (key, grant) in &program.capabilities:

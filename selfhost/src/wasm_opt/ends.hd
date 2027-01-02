@@ -138,7 +138,6 @@ pub fn read_whole(f: &Func, optimized: bool) -> bool:
         c := code(i)
         plain := (
             number_const(c)
-            || c == STATIC
             || c == GLOBAL_GET
             || c == op.LOCAL_GET
             || c == op.END

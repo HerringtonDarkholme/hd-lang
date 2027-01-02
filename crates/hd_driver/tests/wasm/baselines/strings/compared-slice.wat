@@ -106,12 +106,12 @@
             local.get $text.0'2
             local.get $start
             i32.add
-            i32.const 16
+            i32.const 456 ;; &""
             local.get $start
             local.get $end
             i32.ne
             select
-            i32.const 445 ;; &"a"
+            i32.const 457 ;; &"a"
             local.get $text.1
             select
             i32.load8_u $heap
@@ -229,7 +229,7 @@
             local.get $text.0
             local.get $start
             i32.add
-            i32.const 16
+            i32.const 456 ;; &""
             local.get $start
             local.get $end
             i32.ne
@@ -309,7 +309,7 @@
                 local.get $start
                 i32.const 1
                 i32.add
-                i32.const 16
+                i32.const 456 ;; &""
                 i32.const 1
                 select
                 local.tee $text.1
@@ -320,7 +320,7 @@
                 local.set $self.1
                 i32.const 1
                 local.get $text.1
-                i32.const 445 ;; &"a"
+                i32.const 457 ;; &"a"
                 i32.const 1
                 select
                 i32.load8_u $heap
@@ -453,12 +453,12 @@
             local.get $self.0'1
             local.get $start
             i32.add
-            i32.const 16
+            i32.const 456 ;; &""
             local.get $start
             local.get $end
             i32.ne
             select
-            i32.const 445 ;; &"a"
+            i32.const 457 ;; &"a"
             local.get $holder
             select
             i32.load8_u $heap
@@ -546,12 +546,12 @@
             local.get $text.0
             local.get $start
             i32.add
-            i32.const 16
+            i32.const 336 ;; &""
             local.get $start
             local.get $end'2
             i32.ne
             select
-            i32.const 328 ;; &"a"
+            i32.const 337 ;; &"a"
             local.get $end'1
             select
             i32.load8_u $heap
@@ -629,7 +629,7 @@
             local.get $text.0
             local.get $start
             i32.add
-            i32.const 16
+            i32.const 336 ;; &""
             local.get $start
             local.get $end
             i32.ne
@@ -672,7 +672,7 @@
                 local.get $text.0
                 i32.const 1
                 i32.add
-                i32.const 16
+                i32.const 336 ;; &""
                 i32.const 1
                 select
                 local.tee $size
@@ -684,7 +684,7 @@
                 end
                 i32.const 1
                 local.get $size
-                i32.const 328 ;; &"a"
+                i32.const 337 ;; &"a"
                 i32.const 1
                 select
                 i32.load8_u $heap
@@ -783,12 +783,12 @@
             local.get $self.0
             local.get $start
             i32.add
-            i32.const 16
+            i32.const 336 ;; &""
             local.get $start
             local.get $end'2
             i32.ne
             select
-            i32.const 328 ;; &"a"
+            i32.const 337 ;; &"a"
             local.get $end'1
             select
             i32.load8_u $heap
@@ -876,12 +876,12 @@
             local.get $text.0
             local.get $start
             i32.add
-            i32.const 16
+            i32.const 336 ;; &""
             local.get $start
             local.get $end'2
             i32.ne
             select
-            i32.const 328 ;; &"a"
+            i32.const 337 ;; &"a"
             local.get $end'1
             select
             i32.load8_u $heap
@@ -959,7 +959,7 @@
             local.get $text.0
             local.get $start
             i32.add
-            i32.const 16
+            i32.const 336 ;; &""
             local.get $start
             local.get $end
             i32.ne
@@ -1002,7 +1002,7 @@
                 local.get $text.0
                 i32.const 1
                 i32.add
-                i32.const 16
+                i32.const 336 ;; &""
                 i32.const 1
                 select
                 local.tee $size
@@ -1014,7 +1014,7 @@
                 end
                 i32.const 1
                 local.get $size
-                i32.const 328 ;; &"a"
+                i32.const 337 ;; &"a"
                 i32.const 1
                 select
                 i32.load8_u $heap
@@ -1113,12 +1113,12 @@
             local.get $self.0
             local.get $start
             i32.add
-            i32.const 16
+            i32.const 336 ;; &""
             local.get $start
             local.get $end'2
             i32.ne
             select
-            i32.const 328 ;; &"a"
+            i32.const 337 ;; &"a"
             local.get $end'1
             select
             i32.load8_u $heap

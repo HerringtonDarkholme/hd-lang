@@ -14,7 +14,7 @@
     call $unsigned_width
     local.tee $at
     local.tee $result.1
-    i64.const 16
+    i64.const 24
     local.set $result.0
     i64.const 0
     i64.ne

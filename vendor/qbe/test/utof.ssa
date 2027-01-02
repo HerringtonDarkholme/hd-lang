@@ -1,0 +1,48 @@
+# Conversions of an unsigned l, which x86-64 takes in two ways: two in a block
+# of a loop whose header has a phi, and one that is surely below 2^63.
+
+export
+function d $both(l %x, l %n) {
+@start
+@loop
+	%i =l phi @start 0, @loop %i1
+	%sum =d phi @start d_0, @loop %sum2
+	%d =d ultof %x
+	%s =s ultof %x
+	%sd =d exts %s
+	%sum1 =d add %sum, %d
+	%sum2 =d add %sum1, %sd
+	%i1 =l add %i, 1
+	%c =w cultl %i1, %n
+	jnz %c, @loop, @end
+@end
+	ret %sum2
+}
+
+export
+function d $low(l %x) {
+@start
+	%h =l shr %x, 3
+	%d =d ultof %h
+	ret %d
+}
+
+# >>> driver
+# extern double both(unsigned long, unsigned long);
+# extern double low(unsigned long);
+# int main() {
+# 	unsigned long v[] = {0, 1, (1ul<<53)+1, (1ul<<24)+1, (1ul<<63)-1, 1ul<<63,
+# 		(1ul<<63)+1, (1ul<<63)+1024, (1ul<<63)+1025, (1ul<<63)+3072,
+# 		(1ul<<63)+(1ul<<39), (1ul<<63)+(1ul<<39)+1, ~0ul, ~0ul-1024, ~0ul-1023};
+# 	for (int k=0; k<sizeof v/sizeof v[0]; k++) {
+# 		volatile double d = (double)v[k] + (double)(float)v[k];
+# 		if (both(v[k], 1) != d)
+# 			return 1 + k;
+# 		if (both(v[k], 3) != ((d + (double)v[k]) + (double)(float)v[k] + (double)v[k]) + (double)(float)v[k])
+# 			return 51 + k;
+# 		if (low(v[k]) != (double)(v[k] >> 3))
+# 			return 101 + k;
+# 	}
+# 	return 0;
+# }
+# <<<

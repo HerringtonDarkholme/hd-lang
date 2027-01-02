@@ -141,7 +141,7 @@
                   local.get $t2
                   local.get $provider0.vtable
                   i32.store $heap offset=16
-                  i32.const 756 ;; &"kept"
+                  i32.const 764 ;; &"kept"
                   i32.const 4
                   call $make
                   local.set $number
@@ -230,7 +230,7 @@
                     call $rt:release_ref
                   end
     ;; 15 |     text := generic("text")
-                  i32.const 760 ;; &"text"
+                  i32.const 768 ;; &"text"
                   i32.const 4
                   call $"generic[string]"
                   local.set $number

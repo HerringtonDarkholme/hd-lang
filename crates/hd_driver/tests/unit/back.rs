@@ -351,29 +351,48 @@ fn a_build_leaks_no_blob() {
     assert_eq!(live, 0);
 }
 
-/// The range proofs bound a list's length by `ROOM_BYTES` of
+/// The range proofs bound a list's length by `room_bytes` of
 /// `selfhost/src/layout/facts.hd`; std's `room_bytes`, which `room`
-/// compares with, is what enforces it.
+/// compares with, is what enforces it on both 32-bit and 64-bit targets.
 #[test]
 fn room_bytes_match_std() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/std/rt/memory.hd");
     let text = std::fs::read_to_string(path).expect("std's memory module");
     let limit = text.find("pub fn room_bytes(").expect("its limit");
-    let limits: Vec<u64> = (text[limit..].lines().skip(1).take(1))
-        .filter_map(|l| l.trim().strip_prefix("0x"))
-        .map(|hex| u64::from_str_radix(hex, 16).expect("a hexadecimal byte limit"))
-        .collect();
+    let body = text[limit..]
+        .lines()
+        .nth(1)
+        .expect("a one-line body")
+        .trim();
+    let reserve_hex = body
+        .strip_prefix("u64(~usize(0)) - 0x")
+        .or_else(|| body.strip_prefix("u64(~usize(0)) - 0X"))
+        .expect("room_bytes subtracts the reserved bytes from u64(~usize(0))");
+    let reserve =
+        u64::from_str_radix(&reserve_hex.replace('_', ""), 16).expect("a hexadecimal reserve");
     let proofs = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../selfhost/src/layout/facts.hd"
     );
     let proofs = std::fs::read_to_string(proofs).expect("the proofs' limit");
-    let bound = proofs
+    let bound32 = proofs
         .split_once("pub let ROOM_BYTES: u64 = 0x")
         .and_then(|(_, rest)| rest.lines().next())
-        .map(|hex| hex.replace('_', ""));
-    let bound = bound.and_then(|hex| u64::from_str_radix(&hex, 16).ok());
-    assert_eq!(limits, Vec::from_iter(bound), "std's room limit");
+        .map(|hex| hex.replace('_', ""))
+        .and_then(|hex| u64::from_str_radix(&hex, 16).ok())
+        .expect("32-bit ROOM_BYTES");
+    let bound64 = proofs
+        .split_once("if usize_bits == 64: 0x")
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .map(|hex| hex.replace('_', ""))
+        .and_then(|hex| u64::from_str_radix(&hex, 16).ok())
+        .expect("64-bit room_bytes");
+    assert_eq!(
+        u64::from(u32::MAX) - reserve,
+        bound32,
+        "std's 32-bit room limit"
+    );
+    assert_eq!(u64::MAX - reserve, bound64, "std's 64-bit room limit");
     let start = text.find("pub fn room(").expect("std.rt.memory has `room`");
     let tests: Vec<&str> = text[start..]
         .lines()

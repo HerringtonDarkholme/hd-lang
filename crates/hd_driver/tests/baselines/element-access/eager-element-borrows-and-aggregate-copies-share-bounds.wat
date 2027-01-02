@@ -66,9 +66,9 @@
     local.get $at
     i32.le_u
     if
-      i32.const 66 ;; &"index-out-of-bounds"
+      i32.const 75 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 85 ;; &"list index out of bounds"
+      i32.const 94 ;; &"list index out of bounds"
       i32.const 24
       call $rt:panic_with
       unreachable
@@ -197,9 +197,9 @@
     local.get $at
     i32.le_u
     if
-      i32.const 256 ;; &"index-out-of-bounds"
+      i32.const 265 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 275 ;; &"list index out of bounds"
+      i32.const 284 ;; &"list index out of bounds"
       i32.const 24
       call $rt:panic_with
       unreachable

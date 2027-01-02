@@ -24,13 +24,14 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
 use hd_base::wire::{Reader, Writer};
+use hd_driver::WasmTarget;
 use hd_driver::command::CommandRun;
 use hd_driver::host::RawDriverOut;
 use hd_project::SourceSet;
 #[cfg(feature = "native")]
 use hd_run::{RunEnd, journal::End};
 
-use crate::asked::{self, flag, number, target_of};
+use crate::asked::{self, flag, number, target};
 use crate::disk::DiskSources;
 use crate::engine::EngineKind;
 #[cfg(feature = "native")]
@@ -268,8 +269,8 @@ impl Shell {
         let mut out = Writer::default();
         match kind {
             "build" => {
-                let (afresh, wide, cmd_job) = (flag(&mut r), flag(&mut r), r.blob());
-                out.bytes = self.build(afresh, wide, cmd_job)?;
+                let (afresh, target, cmd_job) = (flag(&mut r), target(&mut r)?, r.blob());
+                out.bytes = self.build(afresh, target, cmd_job)?;
             }
             "program" => {
                 let built = self.built.as_ref().ok_or("nothing is built")?;
@@ -305,8 +306,9 @@ impl Shell {
                 self.load(&set_ids)?;
             }
             "ask" => {
-                let (file, line, wide, cmd_job) = (r.str(), r.str(), flag(&mut r), r.blob());
-                out.bytes = self.ask(file, line, wide, cmd_job)?;
+                let (file, line) = (r.str(), r.str());
+                let (target, cmd_job) = (target(&mut r)?, r.blob());
+                out.bytes = self.ask(file, line, target, cmd_job)?;
             }
             "source" => {
                 let module = r.str();
@@ -365,7 +367,7 @@ impl Shell {
     fn run_driver(
         &self,
         root: &DiskSources,
-        wide: bool,
+        target: WasmTarget,
         deltas: &[Arc<[u8]>],
         cmd_job: &[u8],
     ) -> Result<RawDriverOut, String> {
@@ -391,7 +393,7 @@ impl Shell {
             std: package,
             sets,
             listed,
-            target: target_of(wide),
+            target,
             deltas,
             positions: false,
             job: cmd_job,
@@ -401,9 +403,14 @@ impl Shell {
 
     /// Builds a REPL input via `DriverHost` (`CMD_REPL_BUILD`), storing the
     /// built Wasm and opaque session delta blob from `BlobArena`.
-    fn build(&mut self, afresh: bool, wide: bool, cmd_job: &[u8]) -> Result<Vec<u8>, String> {
+    fn build(
+        &mut self,
+        afresh: bool,
+        target: WasmTarget,
+        cmd_job: &[u8],
+    ) -> Result<Vec<u8>, String> {
         let deltas: &[Arc<[u8]>] = if afresh { &[] } else { &self.deltas };
-        let out = self.run_driver(&self.root, wide, deltas, cmd_job)?;
+        let out = self.run_driver(&self.root, target, deltas, cmd_job)?;
         // A session that is killed leaves what its inputs took to compile.
         self.store.publish();
         self.built = None;
@@ -453,12 +460,12 @@ impl Shell {
         &mut self,
         file: &str,
         line: &str,
-        wide: bool,
+        target: WasmTarget,
         cmd_job: &[u8],
     ) -> Result<Vec<u8>, String> {
         let mut overlaid = self.root.clone();
         overlaid.set_bytes(file, line.as_bytes());
-        let out = self.run_driver(&overlaid, wide, &self.deltas, cmd_job)?;
+        let out = self.run_driver(&overlaid, target, &self.deltas, cmd_job)?;
         let mut r = Reader::new(&out.reply);
         if !flag(&mut r) {
             return Ok(out.reply);

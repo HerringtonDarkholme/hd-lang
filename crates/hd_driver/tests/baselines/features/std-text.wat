@@ -32,7 +32,7 @@
     global.set $stack
     ;; 19 |     for f in line.split(","):
     local.get $t0
-    i32.const 501 ;; &","
+    i32.const 510 ;; &","
     i32.load8_u $heap
     ;; 18 |     let mut n = 0
     local.get $t0

@@ -46,7 +46,9 @@ fn count(b: &mut Rt, given: &List[u32], all: &List[Param], retain: bool) -> void
         counted.one(b, &p.way, &.Values(&vs), retain, false)
 
 ## Writes the code of `a` with `b`, whose parameters and results are the adapter's.
+## Its last parameter is where its result goes, if its caller says it.
 pub fn write(b: &mut Rt, a: &Adapter) -> void:
+    b.goes_there(a.room)
     given := b.params()
     last := given.len() - 1
     word := b.reference()
@@ -63,6 +65,14 @@ pub fn write(b: &mut Rt, a: &Adapter) -> void:
         args.push(given[last])
     ends := !a.lent.is_empty() || a.result != .None
     tys := b.f.results.clone()
+    if b.by_caller(a.room):
+        vs := b.call_to(a.to.clone(), &args, &[word], a.room)
+        if !ends:
+            b.last(&vs)
+            return
+        after(b, &given, a, &vs)
+        b.give(&vs)
+        return
     if a.gives:
         room := worker(b, a.to.clone(), args, a.room)
         after(b, &given, a, &[room])
@@ -89,10 +99,18 @@ fn worker(b: &mut Rt, to: Sym, args: List[u32], size: u32) -> u32:
     _ := b.call(to, &args, &[])
     room
 
-## Writes the function of a worker that gives the reference to its result, of `size`
-## bytes: a caller that knows only the function's type copies them at once.
-pub fn in_own_bytes(b: &mut Rt, to: Sym, args: &List[u32], size: u32) -> void:
-    room := worker(b, to, args.clone(), size)
+## Writes the function of worker `to`, whose result has `size` bytes, that a caller
+## reaches by the function's type alone: it goes on to the worker with where the result
+## goes, or else gives the reference to its own bytes, which that caller copies at once.
+pub fn on_to(b: &mut Rt, to: Sym, size: u32) -> void:
+    b.goes_there(size)
+    given := b.params()
+    if b.by_caller(size):
+        word := b.reference()
+        vs := b.call_to(to, &given, &[word], size)
+        b.last(&vs)
+        return
+    room := worker(b, to, given, size)
     b.give(&[room])
 
 # The counts once the call gave `vs`.
@@ -106,7 +124,7 @@ tests:
     use pkg.hash.xxh3.Hash128
     use pkg.low.runtime.{For, new_rt}
     use pkg.wasm_opt.case.text
-    use std.testing.assert_equal
+    use std.testing.{assert, assert_equal}
 
     fn key() -> Sym:
         .Inst(Hash128 { lo: 1, hi: 0 })
@@ -151,3 +169,15 @@ tests:
             code_of(&[I32, I32], &Adapter { to, gives: true, room: 72 }),
             "global.get 0; global.get 1; I32Sub; i32 72; I32LtU; If; call 1; Unreachable; End; global.get 0; i32 72; I32Sub; tee 2; global.set 0; get 2; call 0; get 2; get 2; i32 72; I32Add; global.set 0",
         )
+
+    it("over the machine's stack a result goes where the last argument says"):
+        # The function's own bytes are gone when it returns.
+        machine := For { memory64: true, os_memory: true, retains: Hash128 { lo: 0, hi: 0 } }
+        code := fn(a: Adapter) -> string:
+            let mut b = new_rt("f", &[I64, I32, I64, I64], &[], machine.clone())
+            write(&mut b, &a)
+            assert_equal(b.f.verify(), .None)
+            text(&b.finish().main)
+        assert_equal(code(Adapter { to: key(), room: 72 }), "get 1; get 3; call 0 tail")
+        lent := [Param { at: 1, width: 1, way: Counted.Address(0, true) }]
+        assert(!code(Adapter { to: key(), lent, room: 72 }).contains("MemoryCopy"))

@@ -42,7 +42,7 @@
     i64.const 0
     i64.store $heap offset=80
     local.get $t0
-    i32.const 544 ;; &"ab%01"
+    i32.const 553 ;; &"ab%01"
     i32.store $heap offset=88
     local.get $t0
     i32.const 5
@@ -54,7 +54,7 @@
     local.set $t1
     ;; 34 |     short := "x%"
     local.get $t0
-    i32.const 549 ;; &"x%"
+    i32.const 558 ;; &"x%"
     i32.store $heap offset=48
     local.get $t0
     i32.const 2
@@ -67,7 +67,7 @@
     local.set $t2
     ;; 35 |     plain := "abc"
     local.get $t0
-    i32.const 551 ;; &"abc"
+    i32.const 560 ;; &"abc"
     i32.store $heap offset=8
     local.get $t0
     i32.const 3
@@ -170,7 +170,7 @@
     call $"impl StringBuilder.room_unsigned"
     local.get $t12
     local.get $t5
-    i32.const 554 ;; &" "
+    i32.const 563 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t12
@@ -709,7 +709,7 @@
     i64.const 0
     i64.store $heap offset=80
     local.get $t0
-    i32.const 978 ;; &"ab%01"
+    i32.const 987 ;; &"ab%01"
     i32.store $heap offset=88
     local.get $t0
     i32.const 5
@@ -721,7 +721,7 @@
     local.set $t1
     ;; 34 |     short := "x%"
     local.get $t0
-    i32.const 983 ;; &"x%"
+    i32.const 992 ;; &"x%"
     i32.store $heap offset=48
     local.get $t0
     i32.const 2
@@ -734,7 +734,7 @@
     local.set $t2
     ;; 35 |     plain := "abc"
     local.get $t0
-    i32.const 985 ;; &"abc"
+    i32.const 994 ;; &"abc"
     i32.store $heap offset=8
     local.get $t0
     i32.const 3
@@ -837,7 +837,7 @@
     call $"impl StringBuilder.room_unsigned"
     local.get $t12
     local.get $t5
-    i32.const 988 ;; &" "
+    i32.const 997 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t12
@@ -1349,7 +1349,7 @@
   (import "fixture" "table0" (table $table0 3 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $decoded.buffer.ptr i32) (local $decoded.buffer.capacity i32) (local $result.0 i32) (local $at'1 i32) (local $at'2 i32) (local $bytes.len i32) (local $bytes.buffer.capacity i32) (local $remaining'1 i64) (local $remaining'2 i64)
     ;; 36 |     decoded := decode(&escaped)
-    i32.const 562 ;; &"ab%01"
+    i32.const 571 ;; &"ab%01"
     i32.const 5
     call $decode'1
     local.set $bytes.len
@@ -1388,7 +1388,7 @@
     local.get $bytes.len
     i32.add
     local.tee $decoded.buffer.capacity
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $result.0
     if
       local.get $decoded.buffer.capacity
@@ -1472,7 +1472,7 @@
       end
     end
     ;; 38 |     println("${decode(&short)[1]}")
-    i32.const 567 ;; &"x%"
+    i32.const 576 ;; &"x%"
     i32.const 2
     call $decode'1
     local.set $bytes.len
@@ -1499,7 +1499,7 @@
     call $unsigned_width
     local.tee $bytes.len
     local.tee $bytes.buffer.capacity
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $decoded.buffer.ptr
     if
       local.get $bytes.buffer.capacity
@@ -1550,7 +1550,7 @@
       end
     end
     ;; 39 |     println("${past(&plain)}")
-    i32.const 570 ;; &"abc"
+    i32.const 579 ;; &"abc"
     i32.const 3
     call $string_to_bytes
     local.set $bytes.len
@@ -1592,7 +1592,7 @@
     call $unsigned_width
     local.tee $bytes.buffer.capacity
     local.tee $at'2
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $bytes.len
     if
       local.get $at'2
@@ -2250,7 +2250,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $decoded.buffer.ptr i32) (local $decoded.buffer.capacity i32) (local $result.0 i32) (local $t0 i32) (local $at'1 i32) (local $at'2 i32) (local $bytes.len i32) (local $bytes.buffer.capacity i32) (local $remaining'1 i64) (local $remaining'2 i64)
     ;; 36 |     decoded := decode(&escaped)
-    i32.const 996 ;; &"ab%01"
+    i32.const 1005 ;; &"ab%01"
     i32.const 5
     call $decode'1
     local.set $bytes.len
@@ -2289,7 +2289,7 @@
     local.get $bytes.len
     i32.add
     local.tee $decoded.buffer.capacity
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $result.0
     if
       local.get $decoded.buffer.capacity
@@ -2378,7 +2378,7 @@
       call $skipped_test
     end
     ;; 38 |     println("${decode(&short)[1]}")
-    i32.const 1001 ;; &"x%"
+    i32.const 1010 ;; &"x%"
     i32.const 2
     call $decode'1
     local.set $bytes.len
@@ -2401,7 +2401,7 @@
     call $unsigned_width
     local.tee $bytes.len
     local.tee $bytes.buffer.capacity
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $decoded.buffer.ptr
     if
       local.get $bytes.buffer.capacity
@@ -2455,7 +2455,7 @@
       call $skipped_test
     end
     ;; 39 |     println("${past(&plain)}")
-    i32.const 1004 ;; &"abc"
+    i32.const 1013 ;; &"abc"
     i32.const 3
     call $string_to_bytes
     local.set $bytes.len
@@ -2493,7 +2493,7 @@
     call $unsigned_width
     local.tee $bytes.buffer.capacity
     local.tee $at'2
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $bytes.len
     if
       local.get $at'2

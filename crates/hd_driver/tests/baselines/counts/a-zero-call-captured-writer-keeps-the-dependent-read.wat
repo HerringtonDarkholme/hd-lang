@@ -189,7 +189,7 @@
     i32.const 8
     i32.add
     local.tee $ctx
-    i32.const 892 ;; &"b"
+    i32.const 900 ;; &"b"
     i32.store $heap
     local.get $ctx
     i32.const 1
@@ -218,9 +218,9 @@
     i32.const 0
     i32.le_u
     if
-      i32.const 63 ;; &"index-out-of-bounds"
+      i32.const 72 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 82 ;; &"list index out of bounds"
+      i32.const 91 ;; &"list index out of bounds"
       i32.const 24
       call $rt:panic_with
       unreachable
@@ -426,7 +426,7 @@
     i32.const 8
     i32.add
     local.tee $ctx
-    i32.const 893 ;; &"f"
+    i32.const 901 ;; &"f"
     i32.store $heap
     local.get $ctx
     i32.const 1
@@ -503,7 +503,7 @@
     i32.const 8
     i32.add
     local.tee $d
-    i32.const 894 ;; &"a"
+    i32.const 902 ;; &"a"
     i32.store $heap
     local.get $d
     i32.const 1
@@ -639,9 +639,9 @@
     local.get $t1
     i32.le_u
     if
-      i32.const 63 ;; &"index-out-of-bounds"
+      i32.const 72 ;; &"index-out-of-bounds"
       i32.const 19
-      i32.const 82 ;; &"list index out of bounds"
+      i32.const 91 ;; &"list index out of bounds"
       i32.const 24
       call $rt:panic_with
       unreachable
@@ -748,7 +748,7 @@
     i32.const 8
     i32.add
     local.tee $d
-    i32.const 895 ;; &"e"
+    i32.const 903 ;; &"e"
     i32.store $heap
     local.get $d
     i32.const 1

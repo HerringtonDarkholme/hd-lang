@@ -816,7 +816,7 @@
                     local.get $provider0.vtable
                     i32.store $heap offset=12
                     i32.const 0
-                    i32.const 812 ;; &vtable[main#1]
+                    i32.const 820 ;; &vtable[main#1]
                     call $"background[u64]"
                     local.set $t3
                     local.set $remaining
@@ -1030,7 +1030,7 @@
       call $unsigned_width
       local.tee $frame
       local.tee $provider0
-      i32.const 16
+      i32.const 48 ;; &""
       local.set $provider0.vtable
       if
         local.get $provider0
@@ -1053,7 +1053,7 @@
         i32.wrap_i64
         i32.const 255
         i32.and
-        i32.const 48
+        i32.const 48 ;; &""
         i32.add
         i32.store8 $heap
         local.get $remaining

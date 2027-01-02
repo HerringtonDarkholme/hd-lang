@@ -71,7 +71,7 @@
     i32.const 0
     call $rt:new/class-1
     ;; 24 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T0 {})]) }, x)
-    i32.const 652 ;; &vtable[rt:type_id]
+    i32.const 664 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=32
@@ -160,7 +160,7 @@
     i32.const 0
     call $rt:new/class-1
     ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
-    i32.const 656 ;; &vtable[rt:type_id]
+    i32.const 668 ;; &vtable[rt:type_id]
     call $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]"
     local.get $t0
     i32.load $heap offset=8

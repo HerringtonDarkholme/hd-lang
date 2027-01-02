@@ -201,7 +201,7 @@
                     local.get $t3
                     local.get $t1
                     i32.add
-                    i32.const 16 ;; &""
+                    i32.const 992 ;; &""
                     local.get $t1
                     local.get $t10
                     i32.ne
@@ -295,7 +295,7 @@
                       else
                         local.get $t7
                         local.set $t9
-                        i32.const 16 ;; &""
+                        i32.const 16
                         call $alloc
                         local.tee $t10
                         i32.const 1
@@ -334,7 +334,7 @@
                         i32.mul
                         i32.add
                         local.tee $t10
-                        i32.const 16 ;; &""
+                        i32.const 992 ;; &""
                         i32.store $heap
                         local.get $t10
                         i32.const 0
@@ -495,7 +495,7 @@
         local.get $t1
         i32.load $heap offset=80
         local.get $t1
-        i32.const 16 ;; &""
+        i32.const 992 ;; &""
         i32.store $heap offset=80
         local.get $t1
         i32.const 0
@@ -570,7 +570,7 @@
                 local.get $t3
                 local.get $t9
                 i32.add
-                i32.const 16 ;; &""
+                i32.const 992 ;; &""
                 local.get $t9
                 local.get $t4
                 i32.ne
@@ -641,7 +641,7 @@
       local.get $t7
       i32.load $heap offset=80
       local.get $t7
-      i32.const 16 ;; &""
+      i32.const 992 ;; &""
       i32.store $heap offset=80
       local.get $t7
       i32.const 0
@@ -868,7 +868,7 @@
                     local.get $t4
                     local.get $t1
                     i32.add
-                    i32.const 16 ;; &""
+                    i32.const 992 ;; &""
                     local.get $t1
                     local.get $t12
                     i32.ne
@@ -994,7 +994,7 @@
                       else
                         local.get $t9
                         local.set $t11
-                        i32.const 16 ;; &""
+                        i32.const 16
                         call $alloc
                         local.tee $t12
                         i32.const 1
@@ -1033,7 +1033,7 @@
                         i32.mul
                         i32.add
                         local.tee $t12
-                        i32.const 16 ;; &""
+                        i32.const 992 ;; &""
                         i32.store $heap
                         local.get $t12
                         i32.const 0
@@ -1191,7 +1191,7 @@
         local.get $t1
         i32.load $heap offset=80
         local.get $t1
-        i32.const 16 ;; &""
+        i32.const 992 ;; &""
         i32.store $heap offset=80
         local.get $t1
         i32.const 0
@@ -1266,7 +1266,7 @@
                 local.get $t4
                 local.get $t11
                 i32.add
-                i32.const 16 ;; &""
+                i32.const 992 ;; &""
                 local.get $t11
                 local.get $t5
                 i32.ne
@@ -1337,7 +1337,7 @@
       local.get $t9
       i32.load $heap offset=80
       local.get $t9
-      i32.const 16 ;; &""
+      i32.const 992 ;; &""
       i32.store $heap offset=80
       local.get $t9
       i32.const 0
@@ -1404,7 +1404,7 @@
     local.get $regex
     local.get $text.0
     local.get $text.1
-    i32.const 1017 ;; &"x"
+    i32.const 1033 ;; &"x"
     i32.const 1
     i32.const 0
     return_call $"impl Regex.replacing[string]"

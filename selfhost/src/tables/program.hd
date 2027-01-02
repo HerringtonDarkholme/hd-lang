@@ -180,7 +180,13 @@ fn key(cx: &mut Cx, k: u32) -> Made[Key]:
     # through its supertraits, as the checker entails it.
     let mut supers: List[(u64, List[u32])] = []
     if cx.steps:
-        let mut paths = dyn_paths(cx.pool, cx.env, k, fn(def): cx.out.slots(cx.env, def).len())
+        let mut paths = dyn_paths(
+            cx.pool,
+            cx.env,
+            k,
+            fn(def): cx.out.slots(cx.env, def).len(),
+            wide=cx.build.settings.wasm64,
+        )
         for (sup, path) in paths.supers():
             supers.push((cx.key_id(sup), path))
     let .TraitValue(def, _, _) = cx.pool.get(wire) else:

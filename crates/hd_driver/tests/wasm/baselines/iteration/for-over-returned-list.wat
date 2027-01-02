@@ -27,7 +27,7 @@
     local.tee $t0
     global.set $stack
     ;; 7 |     for word in text.split(" ").collect::[List[string]]():
-    i32.const 533 ;; &" "
+    i32.const 549 ;; &" "
     i32.load8_u $heap
     local.tee $word.1
     local.set $t1

@@ -80,7 +80,7 @@
     i32.add
     call $"impl[T, E] Result[T, E].is_err[(), ConsoleError]"
     if
-      i32.const 16 ;; &"println: write_sync returned .Err(ConsoleError)"
+      i32.const 25 ;; &"println: write_sync returned .Err(ConsoleError)"
       i32.const 47
       call $rt:panic_str
       unreachable

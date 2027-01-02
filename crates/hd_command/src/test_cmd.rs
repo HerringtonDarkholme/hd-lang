@@ -11,9 +11,10 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use hd_base::WasmTarget;
 use hd_base::wire::{Reader, Writer};
 
-use crate::asked::{self, AskedRun, flag, number, put_text, put_texts, whole};
+use crate::asked::{self, AskedRun, flag, number, put_text, put_texts, target, whole};
 use crate::lock;
 
 /// The package that was built last, whose cases run.
@@ -34,7 +35,7 @@ pub(crate) struct Package {
 #[derive(Clone)]
 pub(crate) struct RebuildSpec {
     /// Whether the target is wasm64.
-    pub(crate) wide: bool,
+    pub(crate) target: WasmTarget,
     pub(crate) sets_rel: Vec<u8>,
     pub(crate) cmd_job: Vec<u8>,
     pub(crate) chunk_idx: usize,
@@ -92,7 +93,7 @@ fn rebuild_line_table(
     kept_wasm: &[u8],
 ) -> Result<Vec<u8>, String> {
     let store = crate::last_store();
-    let out = AskedRun::kept(spec.wide, &spec.sets_rel, &package.set_ids, &spec.cmd_job)
+    let out = AskedRun::kept(spec.target, &spec.sets_rel, &package.set_ids, &spec.cmd_job)
         .and_then(|run| run.go(true, &store));
     crate::publish_last(store);
     let out = out?;
@@ -181,7 +182,7 @@ pub(crate) fn push_built(
                 file: file.clone(),
                 classes: classes.into(),
                 rebuild: Some(RebuildSpec {
-                    wide: run.wide,
+                    target: run.target,
                     sets_rel: sets_rel.clone(),
                     cmd_job: run.job.clone(),
                     chunk_idx,
@@ -243,7 +244,7 @@ fn built_bytes(built: &[Built]) -> Vec<u8> {
         w.str(&b.classes);
         w.u8(u8::from(b.rebuild.is_some()));
         if let Some(r) = &b.rebuild {
-            w.u8(u8::from(r.wide));
+            w.u8(r.target.byte());
             w.blob(&r.sets_rel);
             w.blob(&r.cmd_job);
             w.u32(u32::try_from(r.chunk_idx).unwrap_or(u32::MAX));
@@ -254,21 +255,26 @@ fn built_bytes(built: &[Built]) -> Vec<u8> {
 
 fn read_built(bytes: &[u8]) -> Option<Vec<Built>> {
     let mut r = Reader::new(bytes);
-    let built = (0..r.count())
-        .map(|_| Built {
+    let mut built = Vec::new();
+    for _ in 0..r.count() {
+        built.push(Built {
             wasm: flag(&mut r).then(|| r.blob().to_vec()),
             here: flag(&mut r),
             file: r.str().to_owned(),
             classes: r.str().into(),
-            rebuild: flag(&mut r).then(|| RebuildSpec {
-                wide: flag(&mut r),
-                sets_rel: r.blob().to_vec(),
-                cmd_job: r.blob().to_vec(),
-                chunk_idx: r.u32() as usize,
-            }),
+            rebuild: if flag(&mut r) {
+                Some(RebuildSpec {
+                    target: target(&mut r).ok()?,
+                    sets_rel: r.blob().to_vec(),
+                    cmd_job: r.blob().to_vec(),
+                    chunk_idx: r.u32() as usize,
+                })
+            } else {
+                None
+            },
             line_table: OnceLock::new(),
-        })
-        .collect();
+        });
+    }
     (r.ok() && r.at_end()).then_some(built)
 }
 

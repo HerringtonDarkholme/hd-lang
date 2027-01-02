@@ -317,7 +317,7 @@ pub fn settle(l: &mut Linker, options: &Options) -> Result[Settled, string]:
         globals = by_key(&globals, fn(g): global_key(&l.m.globals[g]))
         for k in 0..globals.len():
             w.global[globals[k]] = u32(k)
-    if options.epoch.is_some():
+    if options.epoch.is_some() && !l.p.os_memory:
         for g in [Global.Stack, Global.StackLimit]:
             match l.m.globals.iter().position(fn(x): *x == g):
                 .Some(k) => name_global(&mut w, &mut globals, u32(k))
@@ -444,7 +444,7 @@ pub fn settle(l: &mut Linker, options: &Options) -> Result[Settled, string]:
         match &l.m.funcs[*id]:
             .Some(f) => w.functions.push(w.type_of(&f.params, &f.results))
             .None => pass
-    if l.p.threads:
+    if l.p.threads && !l.p.os_memory:
         w.functions.push(w.type_of(&[], &[]))
 
     # A session's later modules may name any of its data.
@@ -486,7 +486,7 @@ pub fn settle(l: &mut Linker, options: &Options) -> Result[Settled, string]:
             table,
             exports,
             added,
-            start: if l.p.threads: .Some(heap_init) else: .None,
+            start: if l.p.threads && !l.p.os_memory: .Some(heap_init) else: .None,
             spaced,
         }
     )
@@ -512,7 +512,7 @@ fn names_of(l: &Linker, w: &Numbers, defined: &List[u32], heap_init: u32) -> Lis
             taken[f.name.clone()] = k + 1
             name = "$name#$k"
         out.push((w.index[*id], name))
-    if l.p.threads:
+    if l.p.threads && !l.p.os_memory:
         out.push((heap_init, "rt:heap_init"))
     out
 
@@ -539,7 +539,15 @@ fn starts_of(
             # A session's later module may see earlier allocations below its own.
             .HeapFloor =>
                 start.changes = false
-                start.bits = if later: 1 else: u64(m.heap_base & ~0xFFF)
+                start.bits = if l.p.os_memory:
+                    u64(STATIC_BASE) + u64(layout.bytes.len())
+                else if later:
+                    1
+                else:
+                    u64(m.heap_base & ~0xFFF)
+            .StaticData =>
+                start.changes = false
+                start.address = true
             .HeapTop => start.bits = u64(m.heap_base)
             .HeapEnd => start.bits = u64(m.pages) << 16
             .Stack => start.bits = u64(m.heap_base)
@@ -581,16 +589,17 @@ fn exported(
         for g in globals:
             if wanted && l.m.globals[*g] == global:
                 out.push(Export { name, kind: GLOBAL, index: w.global[*g] })
-    out.push(Export { name: "hd.x", kind: MEMORY, index: EXCHANGE })
-    # A host that lends references reads them in the heap, as the count audit
-    # does, and a test runner reads a case's draws there after a trap too.
-    let heap = options.lends || reports(&l.p)
-    for id in imports:
-        match &l.m.names[*id]:
-            .Import(i) => heap = heap || i.module == "hd:TestExecution"
-            _ => pass
-    if heap:
-        out.push(Export { name: "hd.heap", kind: MEMORY, index: u32(HEAP) })
+    if !l.p.os_memory:
+        out.push(Export { name: "hd.x", kind: MEMORY, index: EXCHANGE })
+        # A host that lends references reads them in the heap, as the count audit
+        # does, and a test runner reads a case's draws there after a trap too.
+        let heap = options.lends || reports(&l.p)
+        for id in imports:
+            match &l.m.names[*id]:
+                .Import(i) => heap = heap || i.module == "hd:TestExecution"
+                _ => pass
+        if heap:
+            out.push(Export { name: "hd.heap", kind: MEMORY, index: u32(HEAP) })
     let mut added: Session? = .None
     match &options.epoch:
         .Some(epoch) =>
@@ -612,7 +621,8 @@ fn session_exports(
 ) -> Session:
     module := epoch.previous.as_ref().map_or(0u32, fn(p): p.modules)
     let mut added = Session { modules: module + 1, table_len: w.table_start + u32(w.slots.len()) }
-    out.push(Export { name: "hd.session.heap", kind: MEMORY, index: u32(HEAP) })
+    if !l.p.os_memory:
+        out.push(Export { name: "hd.session.heap", kind: MEMORY, index: u32(HEAP) })
     out.push(Export { name: "hd.session.table", kind: TABLE, index: 0 })
     let entries: Set[u32] = [for id in &options.entries => *id].iter().copied().collect()
     for id in defined:
@@ -676,7 +686,7 @@ pub fn function_types(l: &Linker, imports: &List[u32], defined: &List[u32]) -> S
         match &l.m.funcs[*id]:
             .Some(f) => _ := has.insert((f.params.clone(), f.results.clone()))
             .None => pass
-    if l.p.threads:
+    if l.p.threads && !l.p.os_memory:
         _ := has.insert(([], []))
     has
 
@@ -750,14 +760,28 @@ pub fn function_objects(l: &Linker) -> List[bool]:
         is_object[*k] = true
     is_object
 
-# The bytes of `v`, a word a slot.
-fn table_size(v: &VTable) -> u32:
-    4 * u32(v.slots.len() + v.parents.len() + v.drives.len())
+## The byte offset of `v`'s parent vtable pointers: immediately after `slots`
+## on 32-bit, and 8-byte aligned on 64-bit.
+pub fn vtable_parents_offset(slots: usize, memory64: bool) -> u32:
+    if memory64: u32((4 * slots + 7) & ~7) else: u32(4 * slots)
+
+# The bytes of `v`: 4-byte method slots, `word()`-byte parent pointers (aligned
+# to 8 bytes on 64-bit), then 4-byte drive slots.
+fn table_size(v: &VTable, memory64: bool) -> u32:
+    if v.parents.is_empty():
+        return 4 * u32(v.slots.len() + v.drives.len())
+    pw := if memory64: 8u32 else: 4
+    (
+        vtable_parents_offset(v.slots.len(), memory64)
+        + pw * u32(v.parents.len())
+        + 4 * u32(v.drives.len())
+    )
 
 # The static data where an edit elsewhere leaves it, with the vtables among it. A
 # vtable is known by its functions.
 fn spread_out(l: &Linker, w: &mut Numbers, live: &List[bool]) -> Layout:
     is_object := function_objects(l)
+    table_align := if l.p.memory64: 8u32 else: 4
     let mut keys: List[u64] = []
     let mut things: List[Thing] = []
     for k in 0..l.m.vtables.len():
@@ -771,8 +795,8 @@ fn spread_out(l: &Linker, w: &mut Numbers, live: &List[bool]) -> Layout:
             of.u64(keys.get(usize(*p)).unwrap_or(0))
         keys.push(xxh3_128(&of.bytes).lo)
         if live[k]:
-            size := table_size(v) + (if is_object[k]: 8 else: 0)
-            things.push(Thing { key: keys[k], size, align: 4 })
+            size := table_size(v, l.p.memory64) + (if is_object[k]: 8 else: 0)
+            things.push(Thing { key: keys[k], size, align: table_align })
     w.tables = [for t in &things => Shelf { key: t.key, size: t.size, at: 0 }]
     layout := l.data.spread_out(things)
     let next: usize = 0
@@ -791,14 +815,17 @@ fn spread_out(l: &Linker, w: &mut Numbers, live: &List[bool]) -> Layout:
 # The static data in place, with the vtables among it.
 fn lay_out(l: &Linker, w: &mut Numbers, live: &List[bool], keep: (&List[bool])?) -> Layout:
     is_object := function_objects(l)
+    align := if l.p.memory64: 8u32 else: 4
     let at: u32 = 0
     for k in 0..l.m.vtables.len():
         v := &l.m.vtables[k]
-        if live[k] && is_object[k]:
-            at += 8
+        if live[k]:
+            at = (at + align - 1) & ~(align - 1)
+            if is_object[k]:
+                at += 8
         w.vtable.push(at)
         if live[k]:
-            at += table_size(v)
+            at += table_size(v, l.p.memory64)
     layout := l.data.lay_out(at, keep)
     for k in 0..w.vtable.len():
         w.vtable[k] = if live[k]: w.vtable[k] + layout.gap else: 0
@@ -812,18 +839,22 @@ fn fill_tables(
     layout: &mut Layout,
     words: &mut List[u32],
 ) -> void:
+    pw := if l.p.memory64: 8u32 else: 4
     for k in 0..l.m.vtables.len():
         if !live[k]:
             continue
         v := &l.m.vtables[k]
-        let word = w.vtable[k] - STATIC_BASE
+        base := w.vtable[k] - STATIC_BASE
+        let word = base
         for s in &v.slots:
             layout.write(word, if *s == NONE: 0 else: w.slot_of(*s))
             word += 4
-        for p in &v.parents:
-            layout.write(word, w.vtable[*p])
-            words.push(word)
-            word += 4
+        if !v.parents.is_empty():
+            word = base + vtable_parents_offset(v.slots.len(), l.p.memory64)
+            for p in &v.parents:
+                layout.write_ptr(word, u64(w.vtable[*p]))
+                words.push(word)
+                word += pw
         for s in &v.drives:
             layout.write(word, if *s == NONE: 0 else: w.slot_of(*s))
             word += 4
@@ -881,7 +912,7 @@ fn own_data(
 # length, the slots of their functions, and the place of this one's data.
 fn continued(w: &mut Numbers, l: &Linker, previous: &Session, globals: &mut List[u32]) -> void:
     w.table_start = previous.table_len
-    w.moved = true
+    w.moved = !l.p.os_memory
     let mut functions: Map[Sym, u32] = {}
     for (sym, of) in &previous.functions:
         match l.find(&of.import()):

@@ -86,7 +86,7 @@
     local.get $xs.buffer.ptr
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $result.0
     if
       local.get $result.1

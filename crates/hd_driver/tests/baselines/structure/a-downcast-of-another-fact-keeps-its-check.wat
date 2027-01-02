@@ -37,7 +37,7 @@
     i32.add
     local.tee $width
     local.tee $result.1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $result.1
@@ -149,7 +149,7 @@
         local.tee $self
         local.get $t0
         i32.load $heap
-        i32.const 941 ;; &"flag"
+        i32.const 949 ;; &"flag"
         local.get $self
         select
         i32.load $heap

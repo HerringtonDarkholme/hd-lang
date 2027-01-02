@@ -67,7 +67,8 @@ pub struct Wanted<'a> {
     pub label: &'a str,
     /// Whether the module has the lines of its panics, as one that a host runs does.
     pub positions: bool,
-    pub wasm64: bool,
+    /// `wasm32` if empty, or `wasm64` or `native`.
+    pub wasm_target: &'a str,
 }
 
 /// What it is built for (`For` of `selfhost/src/cases/wanted.hd`).

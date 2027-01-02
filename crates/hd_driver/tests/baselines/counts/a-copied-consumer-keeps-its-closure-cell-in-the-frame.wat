@@ -197,7 +197,7 @@
     local.get $width'1
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $result.1
@@ -316,7 +316,7 @@
     local.get $stepper
     i32.load $heap
     local.get $stepper
-    i32.const 620 ;; &vtable[reset#1]
+    i32.const 628 ;; &vtable[reset#1]
     i32.store $heap
     local.tee $stepper
     if
@@ -419,14 +419,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 24 ;; &""
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 24 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -619,7 +619,7 @@
     local.get $size
     i32.add
     local.tee $t3
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $t3
@@ -729,7 +729,7 @@
       end
     end
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     global.set $stack
   )
@@ -774,7 +774,7 @@
     i64.const 3
     i64.store $heap offset=16
     local.get $index
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     i64.const 4
     i64.store $heap
@@ -877,7 +877,7 @@
       end
     end
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     call $"impl[T] Drop for Buffer[T].drop[i64]"
     ;; 36 |     println("$total $seen")
@@ -917,7 +917,7 @@
     local.get $index
     i32.add
     local.tee $result.1
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination
     if
       local.get $result.1

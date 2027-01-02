@@ -19,7 +19,7 @@
       local.get $t0
       i32.add
       local.tee $result.1
-      i32.const 16
+      i32.const 328 ;; &""
       local.set $t1
       if
         local.get $result.1
@@ -75,7 +75,7 @@
       local.get $t0
       i32.add
       local.tee $result.1
-      i32.const 16
+      i32.const 328 ;; &""
       local.set $t1
       if
         local.get $result.1
@@ -84,7 +84,7 @@
         local.set $t1
       end
       local.get $t1
-      i32.const 341 ;; &"Duration::seconds with a negative count: "
+      i32.const 354 ;; &"Duration::seconds with a negative count: "
       i32.const 41
       memory.copy $heap $heap
       local.get $t1

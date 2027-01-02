@@ -17,14 +17,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 24 ;; &""
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 24 ;; &""
     i32.sub
     local.tee $t0
     global.set $stack
@@ -40,7 +40,7 @@
     i32.const 8
     i32.add
     local.tee $destination'1
-    i32.const 24
+    i32.const 24 ;; &""
     call $alloc
     local.tee $at
     i32.const 1
@@ -168,7 +168,7 @@
     local.get $width'2
     i32.add
     local.tee $destination'2
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination'3
     if
       local.get $destination'2
@@ -335,7 +335,7 @@
     i32.add
     local.tee $destination'1
     local.tee $at
-    i32.const 16
+    i32.const 24 ;; &""
     local.set $destination'2
     if
       local.get $at
@@ -410,7 +410,7 @@
       end
     end
     local.get $t0
-    i32.const 24
+    i32.const 24 ;; &""
     i32.add
     global.set $stack
   )

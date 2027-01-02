@@ -5,17 +5,17 @@
   (import "fixture" "table0" (table $table0 7 funcref))
   (func $exercise (param $first i32) (param $value i32) (result i32) (local $t0 i32)
     ;; 27 |     (holder().value)(value) + (tuple(first)._0)(value)
-    i32.const 1104 ;; &vtable[read#adapter]
+    i32.const 1116 ;; &vtable[read#adapter]
     local.get $value
     i32.const 0
     call $read#adapter
     local.set $t0
     local.get $first
     if
-      i32.const 1104 ;; &vtable[read#adapter]
+      i32.const 1116 ;; &vtable[read#adapter]
       local.set $first
     else
-      i32.const 1104 ;; &vtable[read#adapter]
+      i32.const 1116 ;; &vtable[read#adapter]
       local.set $first
     end
     local.get $t0

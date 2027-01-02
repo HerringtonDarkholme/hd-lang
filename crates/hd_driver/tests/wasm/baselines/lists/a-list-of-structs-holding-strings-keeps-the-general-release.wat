@@ -29,7 +29,7 @@
   )
   (func $count (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32) (local $pairs.len i32)
     ;; 12 |     pairs := text.split(",").map(fn(s): Pair { name: s, note: s }).collect::[List[Pair]]()
-    i32.const 533 ;; &","
+    i32.const 549 ;; &","
     i32.load8_u $heap
     local.tee $pairs.len
     local.set $t0

@@ -85,10 +85,10 @@
   (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; ...
     ;; 15 |         run(fn() -> i32: n + 1)
-    i32.const 904 ;; &vtable[make#2]
+    i32.const 920 ;; &vtable[make#2]
     call $retain_known
     i64.const 0
-    i32.const 904 ;; &vtable[make#2]
+    i32.const 920 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -98,7 +98,7 @@
     i32.const 12
     i32.store $heap
     local.get $ctx
-    i32.const 904 ;; &vtable[make#2]
+    i32.const 920 ;; &vtable[make#2]
     i32.store $heap offset=4
     local.get $ctx
     local.get $env
@@ -198,10 +198,10 @@
   (func $make#1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i64)
     ;; ...
     ;; 15 |         run(fn() -> i32: n + 1)
-    i32.const 1340 ;; &vtable[make#2]
+    i32.const 1356 ;; &vtable[make#2]
     call $rt:retain_known
     i64.const 0
-    i32.const 1340 ;; &vtable[make#2]
+    i32.const 1356 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -211,7 +211,7 @@
     i32.const 11
     i32.store $heap
     local.get $ctx
-    i32.const 1340 ;; &vtable[make#2]
+    i32.const 1356 ;; &vtable[make#2]
     i32.store $heap offset=4
     local.get $ctx
     local.get $env
@@ -309,7 +309,7 @@
     ;; ...
     ;; 15 |         run(fn() -> i32: n + 1)
     i64.const 0
-    i32.const 584 ;; &vtable[make#2]
+    i32.const 592 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -319,7 +319,7 @@
     i32.const 9
     i32.store $heap
     local.get $ctx
-    i32.const 584 ;; &vtable[make#2]
+    i32.const 592 ;; &vtable[make#2]
     i32.store $heap offset=4
     local.get $ctx
     local.get $env
@@ -421,7 +421,7 @@
     ;; ...
     ;; 15 |         run(fn() -> i32: n + 1)
     i64.const 0
-    i32.const 1020 ;; &vtable[make#2]
+    i32.const 1028 ;; &vtable[make#2]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -431,7 +431,7 @@
     i32.const 8
     i32.store $heap
     local.get $ctx
-    i32.const 1020 ;; &vtable[make#2]
+    i32.const 1028 ;; &vtable[make#2]
     i32.store $heap offset=4
     local.get $ctx
     local.get $env

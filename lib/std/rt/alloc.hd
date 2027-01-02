@@ -50,6 +50,7 @@ use std.rt.memory.{
     copy,
     fill,
     grow,
+    is_os_memory,
     load_u16,
     load_u32,
     load_u64,
@@ -60,6 +61,7 @@ use std.rt.memory.{
     store_usize,
     word,
 }
+use std.rt.os_alloc
 
 PAGE := 65536
 # The fewest used pages that make a heap crowded (`crowded`): 4 MiB.
@@ -173,6 +175,8 @@ let head_start: usize = 0
 @allocator(.Fresh)
 @inline(.Never)
 pub fn alloc(size: usize) -> usize:
+    if is_os_memory():
+        return os_alloc.alloc(size)
     let t = table
     if t == 0:
         init_table()
@@ -187,6 +191,8 @@ pub fn alloc(size: usize) -> usize:
 # callers and post-GC freed blocks), then delegates to `alloc_from_span`
 # instead of duplicating `alloc_small`'s span bump path.
 pub fn alloc_class(size: usize, class: usize) -> usize:
+    if is_os_memory():
+        return os_alloc.alloc_class(size, class)
     if class == 0:
         return alloc(size)
     let t = table
@@ -287,16 +293,22 @@ fn alloc_from_span(class: usize) -> usize:
 # Zero before the first allocation; callers never cache this across an
 # allocation or collection, since growing the table can relocate it.
 pub fn metadata() -> usize:
-    table
+    if is_os_memory(): os_alloc.metadata() else: table
 
 ## Frees the block at `address`, which `alloc` gave and which is not yet freed; a counted object that is a cycle candidate is left to the collector's next sweep (`std.rt.cycle.keep`).
 pub fn free(address: usize) -> void:
+    if is_os_memory():
+        os_alloc.free(address)
+        return
     if !keep(address):
         free_block(address)
 
 ## Frees the block at `address`, which `alloc` gave and which is not yet freed, as `free` does, for a block the cycle collector never sees.
 @allocator(.Free)
 pub fn free_block(address: usize) -> void:
+    if is_os_memory():
+        os_alloc.free_block(address)
+        return
     let page_number = if threaded(): local_page(address) else: address / PAGE
     t := table
     let entry = entry_of(t, page_number)
@@ -344,6 +356,9 @@ pub fn free_block(address: usize) -> void:
 # of class, with no buffered candidate bit. It goes on its class's freed
 # list, counted by its page until `reclaim`; a thread with no table frees it.
 pub fn free_class(address: usize, class: usize) -> void:
+    if is_os_memory():
+        os_alloc.free_class(address, class)
+        return
     if class == 0 || (threaded() && table == 0):
         free_block(address)
         return
@@ -354,6 +369,9 @@ pub fn free_class(address: usize, class: usize) -> void:
 ## Frees the block at `address` that `alloc(size)` gave, given that `size`, as C23's `free_sized` does: a block up to 128 bytes goes straight onto its class's freed list with no page lookup or helper call; any other, or one of unknown size 0, goes back to its page so larger spans return promptly without triggering `reclaim`.
 @inline(.Always)
 pub fn free_sized(address: usize, size: usize) -> void:
+    if is_os_memory():
+        os_alloc.free_sized(address, size)
+        return
     if size == 0 || size > 128 || (threaded() && table == 0):
         free_block(address)
         return
@@ -370,10 +388,15 @@ pub fn small_class_of(size: usize) -> usize:
 ## Whether `candidates` are enough for a collection to be due: `SWEEP` of them, or one once the heap was crowded.
 @inline(.Always)
 pub fn enough(candidates: usize) -> bool:
-    candidates.wrapping_add(head_start) >= SWEEP
+    if is_os_memory():
+        os_alloc.enough(candidates)
+    else:
+        candidates.wrapping_add(head_start) >= SWEEP
 
 ## Whether the heap holds twice the pages that the last settled collection left; one that no longer does goes back to asking for `SWEEP` candidates.
 pub fn crowded() -> bool:
+    if is_os_memory():
+        return os_alloc.crowded()
     if used >= FIRST_CROWD + crowd_past:
         return true
     head_start = 0
@@ -382,6 +405,9 @@ pub fn crowded() -> bool:
 # cost: a pass over the blocks freed since the last `reclaim`, each once.
 ## Sets what makes the heap crowded next, after a collection of a crowded one. The freed blocks go back to their pages first, so only pages in use count.
 pub fn settle() -> void:
+    if is_os_memory():
+        os_alloc.settle()
+        return
     reclaim()
     crowd_past = if used < FIRST_CROWD / 2: 0 else: 2 * used - FIRST_CROWD
     head_start = 0
@@ -389,6 +415,9 @@ pub fn settle() -> void:
 ## Gives every block on the classes' freed lists back to its span, which returns to the pool when that was its last live block; only small classes cache an empty head page.
 @inline(.Never)
 pub fn reclaim() -> void:
+    if is_os_memory():
+        os_alloc.reclaim()
+        return
     let class: usize = if threaded(): drain() else: 1
     while class <= 32:
         at := table + freed_lists() + word() * class
@@ -446,7 +475,7 @@ fn block_of_fast(address: usize) -> usize:
 
 ## The address of the block that holds `address`, a block's own address or one inside it; 0 for an address in static data or in no block.
 pub fn block_of(address: usize) -> usize:
-    block_of_fast(address)
+    if is_os_memory(): os_alloc.block_of(address) else: block_of_fast(address)
 
 # A counted object (docs/compiler/wasm.md §23.4) is a block whose
 # first 4 bytes are its count; emitted code calls these two with any
@@ -455,6 +484,9 @@ pub fn block_of(address: usize) -> usize:
 
 ## Adds one to the count of the block that holds `address`; an address in static data or in no block has no count.
 pub fn retain(address: usize) -> void:
+    if is_os_memory():
+        os_alloc.retain(address)
+        return
     if address < heap:
         return
     block := block_of_fast(address)
@@ -471,6 +503,8 @@ pub fn retain_known(address: usize) -> void:
 
 ## Takes one from the count of the block that holds `address` and gives the block when that was its last count, so the caller releases and frees it; else 0. A count left above zero on an object that takes part in cycle collection makes it a candidate (std.rt.cycle); any other object's release is the decrement alone.
 pub fn release(address: usize) -> usize:
+    if is_os_memory():
+        return os_alloc.release(address)
     if address < heap:
         return 0
     block := block_of_fast(address)
@@ -482,6 +516,8 @@ pub fn release(address: usize) -> usize:
 # static-data cutoff here. Before initialization block_of_fast also returns 0.
 @inline(.Always)
 pub fn owner_of(address: usize) -> usize:
+    if is_os_memory():
+        return os_alloc.owner_of(address)
     if address < heap:
         return 0
     block_of_fast(address)
@@ -540,6 +576,8 @@ pub fn release_value[T](value: T) -> void:
 
 ## Takes one from the count of the block that holds `address`, as `release` does, in a program where no object takes part in cycle collection: the decrement alone, so nothing links the collector.
 pub fn release_acyclic(address: usize) -> usize:
+    if is_os_memory():
+        return os_alloc.release_acyclic(address)
     if address < heap:
         return 0
     block := block_of_fast(address)
@@ -566,6 +604,8 @@ pub fn release_known_acyclic(address: usize) -> usize:
 
 ## The bytes of the block at `block`, which `alloc` gave: its size class's, or its run's whole pages.
 pub fn block_bytes(block: usize) -> usize:
+    if is_os_memory():
+        return os_alloc.block_bytes(block)
     let entry = if threaded(): held(block) else: entry_of(table, block / PAGE)
     t := table
     if entry >= 3 * small():
@@ -575,6 +615,8 @@ pub fn block_bytes(block: usize) -> usize:
 
 ## The bytes of the block that `alloc(size)` gives: its size class, or whole pages over 32 KiB.
 pub fn block_size(size: usize) -> usize:
+    if is_os_memory():
+        return os_alloc.block_size(size)
     if size > 32768:
         return allocation_pages(size) * PAGE
     if table == 0:
@@ -868,15 +910,15 @@ fn registry() -> usize:
 
 ## The registry's word that `std.rt.checked` counts the program's held blocks in, since a block one thread allocates another may free.
 pub fn shared_held() -> usize:
-    registry() + word()
+    if is_os_memory(): os_alloc.shared_held() else: registry() + word()
 
 ## The registry's word that `std.rt.checked` counts the bytes of the program's held blocks in, beside `shared_held`.
 pub fn shared_live_bytes() -> usize:
-    registry() + 3 * word()
+    if is_os_memory(): os_alloc.shared_live_bytes() else: registry() + 3 * word()
 
 ## The registry's word that `std.rt.checked_report` lists the threads' tables of collected objects at, 0 for none.
 pub fn shared_cycle_counts() -> usize:
-    registry() + 4 * word()
+    if is_os_memory(): os_alloc.shared_cycle_counts() else: registry() + 4 * word()
 
 # The record of heap `id`.
 fn record(id: usize) -> usize:
@@ -919,6 +961,9 @@ fn joined(fresh: usize) -> usize:
 
 ## Retires this instance's heap when its thread ends, for the next thread that starts to adopt it with all its blocks.
 pub fn retire() -> void:
+    if is_os_memory():
+        os_alloc.retire()
+        return
     if table == 0:
         return
     rec := record(me())
@@ -928,6 +973,14 @@ pub fn retire() -> void:
     store_usize(rec + 6 * word(), miss_size)
     store_usize(rec + 7 * word(), miss_end)
     atomic_store(rec, 2)
+
+## The record of this thread's heap, which has allocated, for [`is_retired`].
+pub fn own_heap() -> usize:
+    if is_os_memory(): os_alloc.current_heap() else: record(me())
+
+## Whether the thread of `heap` has ended, and no later one has taken the heap.
+pub fn is_retired(heap: usize) -> bool:
+    if is_os_memory(): os_alloc.is_retired(heap) else: atomic_load(heap) == 2
 
 # `claim`'s first page to mark static: the `count` pages from `first`,
 # which this instance grew, become its heap's.
@@ -1046,6 +1099,8 @@ fn atomic_notify(address: usize, count: u32) -> u32:
 # must not claim buffers only to abandon them again. No-thread builds
 # fold the guard away without allocating a registry.
 pub fn orphan_candidates(consumer: bool) -> usize:
+    if is_os_memory():
+        return os_alloc.orphan_candidates(consumer)
     if !threaded():
         return 0
     at := atomic_load_usize(registry_word())

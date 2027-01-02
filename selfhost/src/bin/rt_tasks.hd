@@ -304,7 +304,7 @@ fn roots(p: &Program) -> List[(string, Helper)]:
         ("entry_cancel", .EntryCancel(false)),
         ("entry_abandon", .EntryCancel(true)),
         ("cleanup_cold", .CleanupCold),
-        ("pending_cold", with_parts(.PendingCold([ptr, ptr]))),
+        ("pending_cold", with_parts(.PendingCold([ptr, ptr], 0))),
         ("wait_cell", .WaitCell),
         ("wait_cold", .WaitCold),
         ("wait_signal", .WaitSignal),

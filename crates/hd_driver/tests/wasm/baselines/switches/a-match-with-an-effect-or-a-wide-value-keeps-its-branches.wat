@@ -8,7 +8,7 @@
     i32.eqz
     if (result i32)
     ;; 24 |             println("red")
-      i32.const 356 ;; &"red"
+      i32.const 364 ;; &"red"
       i32.const 3
       local.get $provider0
       local.get $provider0.vtable
@@ -32,7 +32,7 @@
   )
   (func $spread (param $c i32) (result i32)
     ;; 41 |         .Red => 1000000
-    i32.const 332 ;; &bytes[24]
+    i32.const 340 ;; &bytes[24]
     local.get $c
     i64.extend_i32_u
     i64.const 4

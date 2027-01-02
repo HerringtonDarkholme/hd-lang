@@ -26,6 +26,7 @@ pub struct Shelf:
     pub at: u32
 
 pub struct Statics:
+    pub memory64: bool = false
     pub blocks: List[Block] = []
     ## The address words: the symbol of each, the offset in it, and what it
     ## names.
@@ -63,10 +64,11 @@ impl Stand:
         .Some(self.data[at.data].wrapping_add(at.offset))
 
 # The least alignment of `s`, and the one it asks for.
-fn aligns(s: &Static) -> (u32, u32):
+fn aligns(s: &Static, memory64: bool) -> (u32, u32):
+    min := if memory64: 8u32 else: 4
     match s:
         .Record(_, align, relocs) if !relocs.is_empty() =>
-            (4, if align > 4: align else: 4)
+            (min, if align > min: align else: min)
         .Record(_, align, _) => (1, at_least_one(align))
         .Bytes(_, align) => (1, at_least_one(align))
         .Slot(_, align) => (1, at_least_one(align))
@@ -109,7 +111,7 @@ impl Statics:
             if is_literal(&before[k]):
                 literals.push((before[k].clone(), had[k]))
             else:
-                *more.get_or_insert((had[k], aligns(&before[k])), 0) -= 1
+                *more.get_or_insert((had[k], aligns(&before[k], self.memory64)), 0) -= 1
         let next_literal: usize = 0
         let nth: u32 = 0
         let mut out: List[u32] = []
@@ -127,7 +129,7 @@ impl Statics:
                 _ => (0, 0)
             nth = if of._1 == 0: nth else: of._1
             id := self.symbol(s, of, &out)?
-            *more.get_or_insert((id, aligns(s)), 0) += 1
+            *more.get_or_insert((id, aligns(s, self.memory64)), 0) += 1
             out.push(id)
         if next_literal != literals.len():
             return .None
@@ -184,7 +186,7 @@ impl Statics:
                         key,
                         content,
                         size,
-                        align: aligns(s)._1,
+                        align: aligns(s, self.memory64)._1,
                         filled: !bytes.is_empty(),
                         of,
                         asked: 0,
@@ -234,8 +236,9 @@ impl Statics:
                 ids.push(u32(k))
                 things.push(Thing { key: b.key, size: b.size, align: b.align })
         kept := ids.len()
+        table_align := if self.memory64: 8u32 else: 4
         for t in &self.tables:
-            things.push(Thing { key: t.key, size: t.size, align: 4 })
+            things.push(Thing { key: t.key, size: t.size, align: table_align })
         places := spread(&things)
         if usize(places.end) != self.bytes.len():
             return .None
@@ -273,15 +276,15 @@ impl Statics:
                 continue
             word := at[id] + offset
             pointers.push(word)
-            write(&mut bytes, word, stand.resolve(&target)?)
+            write_ptr(&mut bytes, word, u64(stand.resolve(&target)?), self.memory64)
         for (k, offset, parent) in &self.parents:
-            write(&mut bytes, tables[k] + offset, stand.tables[parent])
+            write_ptr(&mut bytes, tables[k] + offset, u64(stand.tables[parent]), self.memory64)
         let mut chunks: List[(usize, usize)] = List::with_capacity(kept)
         for k in &places.order:
             if usize(*k) < kept && self.blocks[ids[*k]].filled:
                 from := usize(places.at[*k])
                 chunks.push((from, from + usize(self.blocks[ids[*k]].size)))
-        .Some((laid_out(bytes, stand.data.clone(), chunks, pointers), stand))
+        .Some((laid_out(bytes, stand.data.clone(), chunks, pointers, self.memory64), stand))
 
 fn zero(bytes: &mut List[u8], at: u32, size: u32) -> void:
     for k in at..at + size:
@@ -292,12 +295,14 @@ fn copy(bytes: &mut List[u8], at: u32, from: &List[u8], start: u32, size: u32) -
     for k in 0..size:
         bytes[at + k] = from[start + k]
 
-fn write(bytes: &mut List[u8], at: u32, value: u32) -> void:
-    for k in 0u32..4:
+fn write_ptr(bytes: &mut List[u8], at: u32, value: u64, memory64: bool) -> void:
+    width := if memory64: 8u32 else: 4
+    for k in 0u32..width:
         bytes[at + k] = u8(value >> (8 * k) & 0xFF)
 
 impl Coded for Statics:
     fn put(&self, o: &mut Out) -> void:
+        o.w.u8(if self.memory64: 1 else: 0)
         let mut words: List[u32] = List::with_capacity(14 * self.blocks.len())
         for b in &self.blocks:
             for n in [b.key, b.content.lo, b.content.hi, b.of._0]:
@@ -316,6 +321,7 @@ impl Coded for Statics:
         o.w.blob(&self.bytes)
 
     fn get(i: &mut In) -> Statics?:
+        memory64 := i.r.u8() != 0
         let words = next_words(i)?
         let mut blocks: List[Block] = List::with_capacity(words.len() / 14)
         for k in 0..words.len() / 14:
@@ -340,6 +346,7 @@ impl Coded for Statics:
             pointers.push((words[4 * k], words[4 * k + 1], to))
         .Some(
             Statics {
+                memory64,
                 blocks,
                 pointers,
                 tables: read(i)?,

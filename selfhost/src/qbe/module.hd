@@ -74,6 +74,8 @@ pub struct Code:
     pub names: (usize, usize)?
 
 pub struct Module:
+    ## Whether this module uses direct 64-bit native OS pointers (`hdp2`).
+    pub os_memory: bool = false
     pub types: List[*Signature]
     ## The functions that the outside knows, the imports first. The host calls the
     ## others of them.
@@ -215,6 +217,7 @@ pub fn read_module(r: &mut Bytes) -> Module:
     let (at, size) = of.part(COUNTS)
     r.at = at
     Module {
+        os_memory: of.os_memory,
         types,
         known,
         functions,

@@ -100,7 +100,8 @@ pub struct Drive {
     std: Vec<(String, String)>,
     leaf: Option<String>,
     sets: Vec<Vec<(String, String)>>,
-    wasm64: bool,
+    /// What its modules are for, as `--target` names it.
+    wasm_target: String,
     deltas: Vec<(usize, u32)>,
 }
 
@@ -412,10 +413,10 @@ impl<'a> Drives<'a> {
             std,
             sets: seen.iter().map(|set| set as _).collect(),
             listed,
-            target: if on.wasm64 {
-                WasmTarget::Wasm64
-            } else {
-                WasmTarget::Wasm32
+            target: match &*on.wasm_target {
+                "wasm64" => WasmTarget::Wasm64,
+                "native" => WasmTarget::Native,
+                _ => WasmTarget::Wasm32,
             },
             deltas: &deltas,
             positions: false,

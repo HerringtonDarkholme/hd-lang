@@ -46,6 +46,7 @@ use pkg.driver.request.{
     F_METADATA_ONLY,
     F_NATIVE_TARGET,
     F_OPTIMIZED,
+    F_OS_MEMORY,
     F_RELEASE_PROFILE,
     F_RENDER_TIR,
     F_REPORT,
@@ -317,6 +318,7 @@ fn encode_settings(
     let mut base = stable("collection-base-v1")
     hash_run_settings(req, gates, decided_pkg, decided_settings, &mut base)
     base.u8(if req.has(F_WASM64): 1 else: 0)
+    base.u8(if req.has(F_OS_MEMORY): 1 else: 0)
     base.u8(if gates.release: 1 else: 0)
     base.u8(if gates.checked: 1 else: 0)
     base.u8(if req.has(F_REPORT): 1 else: 0)
@@ -346,6 +348,7 @@ fn encode_settings(
     w.u8(if req.package == "std": 1 else: 0)
     w.hash(shared_toolchain)
     w.hash(collection_base)
+    w.u8(if req.has(F_OS_MEMORY): 1 else: 0)
     w.bytes
 
 fn write_u32s(w: &mut Writer, xs: &List[u32]) -> void:

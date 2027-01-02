@@ -76,7 +76,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 644 ;; &"a"
+    i32.const 652 ;; &"a"
     i32.const 1
     i32.const 1
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, i32]"
@@ -472,7 +472,7 @@
       call $rt:panic'2
       unreachable
     end
-    i32.const 16
+    i32.const 24
     local.set $t3
     local.get $t2
     if

@@ -160,14 +160,14 @@
     if
       local.get $actual'1
       i32.const 31
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
     ;; 36 |         assert_equal(pairs(&[1, 2]), 0 ^ 1 ^ 1 ^ 2)
-    i32.const 24
+    i32.const 24 ;; &""
     call $alloc
     local.tee $block
     local.get $block
@@ -227,14 +227,14 @@
     if
       local.get $actual'1
       i32.const 2
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
     ;; 37 |         assert_equal(widened(&[1, 2]), 31)
-    i32.const 24
+    i32.const 24 ;; &""
     call $alloc
     local.tee $actual'1
     local.get $actual'1
@@ -294,7 +294,7 @@
     if
       local.get $actual'2
       i64.const 31
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 3
       call_indirect $table0 (param i64 i64 i32 i32)
@@ -364,7 +364,7 @@
     if
       local.get $actual'2
       i64.const 6
-      i32.const 16 ;; &""
+      i32.const 24 ;; &""
       i32.const 0
       i32.const 3
       call_indirect $table0 (param i64 i64 i32 i32)
