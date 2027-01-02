@@ -32,10 +32,10 @@ if [[ -z "$suites" ]]; then
     fi
   done
   if [[ -z "$compiler" ]]; then
-    echo "hd-suites.sh: no hd to build the suites with; run: bash scripts/build-stages.sh --hd && cargo build --release -p hd_command --features native --bin hd" >&2
+    echo "hd-suites.sh: no hd to build the suites with; run: bash scripts/build-stages.sh --hd && cargo build --release -p hd_command" >&2
     exit 2
   fi
-  (cd "$root/selfhost" && "$compiler" build --release --engine native src/bin/suites.hd) >&2
+  (cd "$root/selfhost" && HD_BOOTSTRAP=1 "$compiler" build --release --engine native src/bin/suites.hd) >&2
   suites="$root/selfhost/build/release/files/suites"
   if [[ ! -f "$suites" ]]; then suites+=.exe; fi
 fi

@@ -6,8 +6,7 @@
 //! engine lives here: hd's own is in `hd_host`.
 
 // Only the signal actions are unsafe: their registration (`signals`) and
-// the leaked slots they read (`groups`); and on Windows, a run's
-// byte-range lock (`durable::files`).
+// the leaked slots they read (`groups`).
 #![deny(unsafe_code)]
 
 pub mod artifact;

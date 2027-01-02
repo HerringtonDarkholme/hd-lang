@@ -31,7 +31,7 @@ hd="$target/debug/hd"
 case "${1-}" in
     parse)
         shift
-        (cd "$root/selfhost" && "$hd" build --release --engine node --format wasm src/bin/parse_check.hd) >&2
+        (cd "$root/selfhost" && HD_BOOTSTRAP=1 "$hd" build --release --engine node --format wasm src/bin/parse_check.hd) >&2
         exec "$hd" "$root/selfhost/build/release/files/parse_check.wasm" -- "$@"
         ;;
     check | test) "$hd" "$@" 2> >(contract >&2) | contract ;;

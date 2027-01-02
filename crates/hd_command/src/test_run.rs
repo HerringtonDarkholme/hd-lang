@@ -14,15 +14,10 @@ use crate::asked::{flag, module, whole};
 use crate::lock;
 use crate::test_cmd::{Package, package};
 
-#[cfg(not(feature = "native"))]
-#[path = "test_run/absent.rs"]
-mod in_process;
-#[cfg(feature = "native")]
 mod in_process;
 
 /// The kinds of the events of a run.
 const END: u8 = 0;
-#[cfg(feature = "native")]
 const CASE: u8 = 1;
 const FAILED: u8 = 2;
 const LINE: u8 = 3;

@@ -151,6 +151,20 @@ pub fn pick(
         held,
     )]
 
+## The custom section with how many of C's functions the code of hd's own engine
+## calls. They are its first functions, and in no section of Wasm's.
+pub let C_FUNCTIONS: string = "hd.c.functions"
+
+## How many the `section` says there are: none, if it is another.
+pub fn c_functions(section: &Section) -> Result[u32, string]:
+    if section._0 != CUSTOM:
+        return .Ok(0)
+    let mut r = reader(section._1.clone())
+    if name(&mut r) != C_FUNCTIONS:
+        return .Ok(0)
+    count := r.small()
+    if r.ok(): .Ok(u32(count)) else: .Err(CUT)
+
 tests:
     use pkg.host_abi.bytes.Writer
 

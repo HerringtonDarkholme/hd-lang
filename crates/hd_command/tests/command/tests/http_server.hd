@@ -3,7 +3,7 @@
 ## client gets the handler's response there, SIGTERM drains the server so
 ## `serve!` returns, and a port the grant does not cover is refused before
 ## anything listens.
-use pkg.{native, place, program, unix}
+use pkg.{place, program, unix}
 use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
 use std.net.{Net, listen}
@@ -66,7 +66,6 @@ it("serves on the granted port and refuses another on Node", timeout=2minutes):
     serves!("node")
 
 it("serves on the granted port and refuses another on `native`", timeout=2minutes):
-    native()
     serves!("native")
 
 # What a client on a raw socket sees of a server with small limits: how answers
@@ -98,5 +97,4 @@ it("frames, bounds and stops requests on Node", timeout=2minutes):
     wire!("node")
 
 it("frames, bounds and stops requests on `native`", timeout=2minutes):
-    native()
     wire!("native")

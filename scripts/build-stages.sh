@@ -178,7 +178,8 @@ fi
 hd="$(bash "$root/scripts/stage0.sh")"
 cores="${HD_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 at_once=$((cores < 4 ? cores : 4))
-export root out hd HD_CACHE="$out/cache" HD_JOBS=$(((cores + 1) / 2))
+# hd's own package may use `std.rt` (`module.rt.own-compiler`).
+export root out hd HD_CACHE="$out/cache" HD_JOBS=$(((cores + 1) / 2)) HD_BOOTSTRAP=1
 export -f build
 # The largest first, so that none of them starts last and runs alone. When one
 # fails, the others still finish, and xargs gives the failure.

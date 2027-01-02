@@ -4,7 +4,7 @@
 ## to the Node build's (`native-wasm-identity`). A build that needs no
 ## companion leaves none behind. What the companion does in a Rust program is
 ## tested in `tests/all/native_companion.rs`.
-use pkg.{Place, exits, native, place, prints, program}
+use pkg.{Place, exits, place, prints, program}
 use std.fs.{FsRead, FsWrite, create_dir_all, remove_file}
 use std.host.Env
 use std.process.Process
@@ -13,7 +13,6 @@ use std.time.minutes
 
 # A package whose program calls a `@host` trait of its own.
 fn hosted!() -> Place $ Env + FsRead + FsWrite + TestRunner:
-    native()
     place!(
         "probe",
         [
@@ -31,7 +30,6 @@ fn hosted!() -> Place $ Env + FsRead + FsWrite + TestRunner:
 
 # A package that calls none.
 fn plain!() -> Place $ Env + FsRead + FsWrite + TestRunner:
-    native()
     place!(
         "plain",
         [("hd.toml", prints("probe")), ("src/main.hd", program!("native_companion/plain.hd"))],

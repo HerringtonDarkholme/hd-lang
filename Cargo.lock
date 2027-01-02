@@ -682,7 +682,6 @@ version = "0.0.17"
 dependencies = [
  "ctrlc",
  "hd_base",
- "hd_cache",
  "hd_host_abi",
  "nix",
  "rustix",

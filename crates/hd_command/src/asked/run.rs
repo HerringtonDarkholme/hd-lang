@@ -3,75 +3,27 @@
 //! the signals and the process of `hd`, and ends as it does
 //! (`cli.exit.program`).
 //!
-//! Where the program `hd` runs on Node, `hd --launcher` answered it, so the
-//! `hd` that started Node reads from a file what to run ([`Handed`]).
-//!
-//! cost: on `native` nothing beside the run itself; on Node the module once
-//! to a file and back.
+//! cost: nothing beside the run itself.
 
-#[cfg(not(feature = "native"))]
-use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 
 use hd_base::wire::{Reader, Writer};
 use hd_run::{Consent, Grants, HostSetup, Limit, RunEnd};
 
 use super::build::{Module, engine, kept};
-use super::durable;
 use super::{flag, strings, text, whole};
 use crate::engine::{EngineKind, ProgramLimits};
 use crate::node::CLibrary;
 
-/// Where a program that ran writes how it ended, on standard error, whose
-/// standard output is its own (`cli.json.run.program`): text lines, or with
-/// `--format json` JSON lines (`cli.json.run`), worded by `selfhost/src/diag`
-/// on the `driver` stage.
-pub(crate) struct Reporter {
-    pub(crate) json: bool,
-    pub(crate) errors: usize,
-    pub(crate) warnings: usize,
-}
-
-impl Reporter {
-    pub(crate) fn stderr(json: bool) -> Reporter {
-        Reporter {
-            json,
-            errors: 0,
-            warnings: 0,
-        }
-    }
-
-    fn error(&mut self, message: &str) {
-        self.errors += 1;
-        eprint!("{}", crate::selfhost::error_line(message, self.json));
-    }
-
-    /// An error with no code, such as a rejected command line, and the end
-    /// of the command with status 101 (`cli.exit.hd-failure`).
-    pub(crate) fn fail(&mut self, message: &str) -> ExitCode {
-        self.error(message);
-        self.finish(crate::HD_FAILURE)
-    }
-
-    /// The end of a durable run that is refused (`cli.resume.refused`).
-    pub(crate) fn refuse(&mut self, message: &str) -> ExitCode {
-        self.error(message);
-        self.finish(1)
-    }
-
-    /// The end of the command: in JSON mode its summary
-    /// (`cli.json.summary.command-result`), then `status`.
-    pub(crate) fn finish(&self, status: u8) -> ExitCode {
-        if self.json {
-            eprint!(
-                "{}",
-                crate::selfhost::summary_line(self.errors, self.warnings, [0; 3], status)
-            );
-        }
-        ExitCode::from(status)
-    }
+/// What the command reported before its program began, and whether as JSON
+/// lines.
+#[derive(Clone, Copy)]
+struct Said {
+    json: bool,
+    errors: u64,
+    warnings: u64,
 }
 
 /// A program that is ready to run.
@@ -80,13 +32,12 @@ pub(crate) struct Next {
     pub(crate) engine: EngineKind,
     /// Where `--profile` writes.
     pub(crate) profile: Option<PathBuf>,
-    pub(crate) reporter: Reporter,
+    said: Said,
     pub(crate) module: Module,
     /// On Node, the directory that the program `hd` made for the run
     /// (`selfhost/src/command/node.hd`).
     pub(crate) site: Option<PathBuf>,
     pub(crate) c: Vec<CLibrary>,
-    pub(crate) durable: Option<durable::Held>,
 }
 
 /// What a program may do, as the program `hd` resolved it
@@ -149,9 +100,11 @@ pub(super) fn read_next(
     };
     let profile = text(r).map(PathBuf::from);
     let site = text(r).map(PathBuf::from);
-    let mut reporter = Reporter::stderr(flag(r));
-    reporter.errors = usize::try_from(r.u64()).unwrap_or(usize::MAX);
-    reporter.warnings = usize::try_from(r.u64()).unwrap_or(usize::MAX);
+    let said = Said {
+        json: flag(r),
+        errors: r.u64(),
+        warnings: r.u64(),
+    };
     Ok(Next {
         host: HostSetup {
             grants,
@@ -162,34 +115,24 @@ pub(super) fn read_next(
         engine,
         profile,
         site,
-        reporter,
+        said,
         module,
         c,
-        durable: None,
     })
 }
 
-/// Makes the program that the command runs ready. Plain in-process runs only
-/// take the kept module and hand `Next` over, so they run inline; durable
-/// starts boot `durable.wasm` and Node hands off to disk, so they run on a
-/// worker thread.
+/// Makes the program that the command runs ready: it takes the kept module and
+/// hands `Next` over, so it runs inline.
 pub(super) fn dispatch_exec(r: &mut Reader<'_>) -> super::Dispatch {
     let asked = r.blob().to_vec();
     let module = super::number(r);
     let c = libraries(r);
     // The directory it starts in, when that is not the command's own.
     let start = text(r).map(str::to_owned);
-    let durable = flag(r).then(|| (r.str().to_owned(), r.blob().to_vec()));
     if let Err(why) = whole(r) {
         return super::Dispatch::Now(Err(why));
     }
-    if durable.is_none() && HANDED.get().is_none() {
-        super::Dispatch::Now(exec_ready(&asked, module, c, start.as_deref(), None))
-    } else {
-        super::Dispatch::Later(Box::new(move || {
-            exec_ready(&asked, module, c, start.as_deref(), durable)
-        }))
-    }
+    super::Dispatch::Now(exec_ready(&asked, module, c, start.as_deref()))
 }
 
 fn exec_ready(
@@ -197,133 +140,142 @@ fn exec_ready(
     module: usize,
     c: Vec<CLibrary>,
     start: Option<&str>,
-    durable: Option<(String, Vec<u8>)>,
 ) -> Result<Vec<u8>, String> {
     let module = kept().take(module)?;
     // The program `hd` has nothing left to do in its own directory.
     if let Some(start) = start {
         std::env::set_current_dir(start).map_err(|e| format!("{start}: {e}"))?;
     }
-    let mut next = read_next(&mut Reader::new(asked), module, c)?;
-    let mut out = Writer::default();
-    out.u8(durable.is_some().into());
-    // A durable run is published, and holds its lock, before the program
-    // makes its first host call.
-    if let Some((root, config)) = durable {
-        let (id, held) = durable::start(&next, &root, &config)?;
-        out.str(&id);
-        next.durable = Some(held);
-    }
-    match HANDED.get() {
-        Some(file) => std::fs::write(file, handed_bytes(asked, &next))
-            .map_err(|e| format!("{}: {e}", file.display()))?,
-        None => last(next),
-    }
-    Ok(out.bytes)
-}
-
-/// Has `next` run once the program `hd` has ended.
-pub(super) fn last(next: Next) {
+    let next = read_next(&mut Reader::new(asked), module, c)?;
     *crate::lock(&NEXT) = Some(next);
+    Ok(Vec::new())
 }
 
 /// The program that the launcher runs once the program `hd` has ended.
 static NEXT: Mutex<Option<Next>> = Mutex::new(None);
 
-/// In `hd --launcher`, the file for the `hd` that runs it.
-static HANDED: OnceLock<PathBuf> = OnceLock::new();
-
-/// Hands what the command runs last over in `file`.
-pub(crate) fn hand_over(file: PathBuf) {
-    let _ = HANDED.set(file);
-}
-
 /// What the command runs last, if it runs a program.
-#[cfg(feature = "native")]
 pub(crate) fn next() -> Option<Next> {
     crate::lock(&NEXT).take()
 }
 
-/// What [`HANDED`] holds: the directory, how to run the program and its
-/// module. No build that needs it has hd's own engine, so there is no image,
-/// no C library and no durable run.
-fn handed_bytes(asked: &[u8], next: &Next) -> Vec<u8> {
-    let mut out = Writer::default();
-    let here = std::env::current_dir().unwrap_or_default();
-    out.str(&here.to_string_lossy());
-    out.blob(asked);
-    out.blob(&next.module.wasm);
-    out.bytes
-}
-
-#[cfg(not(feature = "native"))]
-pub(crate) struct Handed;
-
-#[cfg(not(feature = "native"))]
-impl Handed {
-    /// What `file` holds, which is then removed; none for a command that runs
-    /// no program.
-    pub(crate) fn next(file: &Path) -> Result<Option<Next>, String> {
-        let bytes = match std::fs::read(file) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(format!("{}: {e}", file.display())),
-        };
-        let _ = std::fs::remove_file(file);
-        let mut r = Reader::new(&bytes);
-        let here = r.str();
-        std::env::set_current_dir(here).map_err(|e| format!("{here}: {e}"))?;
-        let asked = r.blob();
-        let module = Module::wasm(r.blob().to_vec());
-        whole(&r)?;
-        Ok(Some(read_next(
-            &mut Reader::new(asked),
-            module,
-            Vec::new(),
-        )?))
-    }
-}
-
 impl Next {
-    /// Runs the program, and ends with its status. A panic's location follows
-    /// the host's `panic:` line, as a test's report does
-    /// (`flow.panic.report`).
-    pub(crate) fn run(self) -> ExitCode {
+    /// Runs the program, and ends with its status.
+    pub(crate) fn run(mut self) -> ExitCode {
+        let ended = self.ended(None);
+        ExitCode::from(self.report(ended))
+    }
+
+    /// The same for the guest of a durable run's `engine`, with the program
+    /// `hd` around it. One that `resumed` fails where it cannot go on
+    /// (`cli.resume.refused`).
+    pub(super) fn run_durable(
+        mut self,
+        engine: &crate::engine::DurableEngine,
+        resumed: bool,
+    ) -> Result<u8, String> {
+        let mut ended = self.ended(Some(engine));
+        if resumed {
+            // A divergence is the resume's refusal, however the program then
+            // ended (`cli.resume.diverged`).
+            if let Some(why) = crate::lock(engine).diverged.take() {
+                return Err(why);
+            }
+            ended = Ok(ended?);
+        }
+        Ok(self.report(ended))
+    }
+
+    fn ended(&mut self, engine: Option<&crate::engine::DurableEngine>) -> Result<RunEnd, String> {
         // What the build made reaches the disk beside the program.
         crate::publish_beside();
-        let mut reporter = self.reporter;
-        let ended = crate::engine::run(
+        crate::engine::run(
             self.engine,
             &self.module,
             &self.host,
-            self.site.map(crate::node::Scratch),
+            self.site.take().map(crate::node::Scratch),
             &self.c,
             self.profile.as_deref(),
-            self.durable.as_ref().map(|held| &held.engine),
-        );
-        let resumed = self.durable.filter(|held| held.resumed);
-        // A divergence is the resume's refusal, however the program then
-        // ended (`cli.resume.diverged`).
-        if let Some(why) = resumed.as_ref().and_then(durable::Held::diverged) {
-            return reporter.refuse(&why);
-        }
-        let ended = match ended {
-            Ok(ended) => ended,
-            // What a run refuses once it has its journal.
-            Err(why) if resumed.is_some() => return reporter.refuse(&why),
-            Err(why) => return reporter.fail(&why),
-        };
-        match ended.report(|text| eprint!("{text}")) {
-            Ok(code) => {
-                if let RunEnd::Panic { frames, .. } = ended {
-                    match self.module.full_metadata() {
-                        Ok(wasm) => eprint!("{}", crate::selfhost::frame_lines(&wasm, &frames)),
-                        Err(why) => eprintln!("warning: cannot read panic line table: {why}"),
-                    }
-                }
-                reporter.finish(code)
-            }
-            Err(why) => reporter.fail(&why),
-        }
+            engine,
+        )
     }
+
+    /// Says how the program ended, and gives its status. The program `hd` words
+    /// what follows the host's `panic:` line, as a test's report does
+    /// (`flow.panic.report`), what its engine could not do, and the summary of
+    /// `--format json`.
+    ///
+    /// cost: nothing for a program that ends by itself, unless a flag asks for
+    /// more; else a start of the program `hd`.
+    fn report(self, ended: Result<RunEnd, String>) -> u8 {
+        let ended = ended.and_then(|ended| {
+            let status = ended.report(|text| eprint!("{text}"))?;
+            Ok((ended, status))
+        });
+        let (trap, status, failure) = match ended {
+            Ok((RunEnd::Panic { frames, .. }, status)) => (frames, status, None),
+            Ok((_, status)) => (Vec::new(), status, None),
+            Err(why) => (Vec::new(), crate::HD_FAILURE, Some(why)),
+        };
+        let profile = self.profile.as_ref().filter(|_| failure.is_none());
+        if trap.is_empty() && !self.said.json && failure.is_none() && profile.is_none() {
+            return status;
+        }
+        let mut out = Writer::default();
+        out.u8(self.said.json.into());
+        out.u64(self.said.errors);
+        out.u64(self.said.warnings);
+        out.u8(status);
+        super::put_text(&mut out, failure.as_deref());
+        out.len_of(&trap);
+        for (function, offset) in &trap {
+            out.u32(*function);
+            out.u32(*offset);
+        }
+        let tables = self.tables(!trap.is_empty(), profile.is_some());
+        let (lines, names) = tables.unwrap_or_else(|why| {
+            eprintln!("warning: cannot read the tables of the program: {why}");
+            Default::default()
+        });
+        super::build::put_sections(&mut out, &lines);
+        super::put_text(
+            &mut out,
+            profile.map(|path| path.to_string_lossy()).as_deref(),
+        );
+        super::build::put_sections(&mut out, &names);
+        *crate::lock(&ENDED) = out.bytes;
+        crate::launcher::epilogue().unwrap_or_else(|why| {
+            eprintln!("error: {}", failure.as_ref().unwrap_or(&why));
+            status
+        })
+    }
+
+    /// The sections of the module that name the places of a panic's frames, and
+    /// those that name its functions, where each is asked for.
+    fn tables(&self, lines: bool, names: bool) -> Result<(Sections, Sections), String> {
+        if !lines && !names {
+            return Ok(Default::default());
+        }
+        let module = self.module.full_metadata()?;
+        let (mut of_lines, mut of_names) = (Sections::new(), Sections::new());
+        if lines {
+            let found = hd_run::line_sections(&module, &crate::selfhost::LINE_TABLE)?;
+            of_lines.extend(found.into_iter().map(|(id, body)| (id, body.into_owned())));
+        }
+        if names {
+            let found = hd_run::sections_of(&module, &[2], &crate::selfhost::FUNCTION_NAMES)?;
+            of_names.extend(found.into_iter().map(|(id, body)| (id, body.to_vec())));
+        }
+        Ok((of_lines, of_names))
+    }
+}
+
+type Sections = Vec<(u8, Vec<u8>)>;
+
+/// How the program ended, for the program `hd` that starts again to say it.
+static ENDED: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+/// The job `ended`.
+pub(super) fn ended() -> Vec<u8> {
+    std::mem::take(&mut *crate::lock(&ENDED))
 }

@@ -1,0 +1,40 @@
+# @dump: stdout
+# @build: std checked | std release checked
+# A hooked local kept by address, which each round of a loop fills, lends and
+# moves into a call. The next round's start releases what the last left in the
+# slot, and a moved-out slot holds nothing, so no hook may run on its zeros. The
+# local may also be filled again after the move, and then its hook runs.
+use std.rt.Drop
+
+let mut gone: List[string] = []
+
+struct Item:
+    name: string
+
+impl !Copy for Item
+
+impl Drop for Item:
+    fn drop(&mut self) -> void:
+        gone.push("<${self.name}>")
+
+fn item(name: string) -> Item?:
+    if name == "": .None else: .Some(Item { name })
+
+fn grow(it: &mut Item) -> void:
+    it.name = it.name + "+"
+
+fn take!(it: Item) -> usize:
+    it.name.len()
+
+pub fn main!() -> void $ Console:
+    let n: usize = 0
+    for k in 0..3:
+        let mut it = match item("a$k"):
+            .Some(it) => it
+            .None => return
+        grow(&mut it)
+        n += take!(it)
+        if k == 1:
+            it = Item { name: "again" }
+            grow(&mut it)
+    println("$n ${gone.join(" ")}")

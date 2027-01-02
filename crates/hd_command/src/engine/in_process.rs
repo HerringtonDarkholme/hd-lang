@@ -41,20 +41,8 @@ pub(super) fn run(
     let image = module.image();
     let io = host::HostIo::process();
     let libraries = libraries(c);
-    let named = |profile: Vec<u8>| match image {
-        hd_run::artifact::Image::Wasm(wasm) | hd_run::artifact::Image::Linked(wasm) => {
-            crate::selfhost::name_profile(wasm, &profile)
-        }
-        hd_run::artifact::Image::Native(native) => {
-            let full = native.full_metadata()?;
-            crate::selfhost::name_profile(&full, &profile)
-        }
-    };
     let options = host::RunOptions {
-        sample: sampling.map(|path| host::Sample {
-            path,
-            named: &named,
-        }),
+        sample: sampling,
         c: &libraries,
         engine: durable,
         program: module.program,
@@ -109,7 +97,7 @@ fn runtime_stub(name: &str) -> Result<std::path::PathBuf, String> {
     }
     Err(format!(
         "cannot find {name} stub for standalone executable; install a complete hd release, \
-         build it with `cargo build -p hd_command --features native --bin {name}`, \
+         build it with `cargo build -p hd_command --bin {name}`, \
          or set HD_RUNTIME"
     ))
 }
@@ -235,7 +223,9 @@ struct Live {
 
 /// A session of a REPL on this process's own streams, which the program `hd`
 /// shares.
-pub(super) fn session() -> Result<Box<dyn super::Session>, String> {
+pub(super) fn session(
+    records: hd_run::journal::SharedStage,
+) -> Result<Box<dyn super::Session>, String> {
     let setup = HostSetup {
         grants: hd_run::Grants::default(),
         limits: hd_run::Limits::default(),
@@ -248,8 +238,7 @@ pub(super) fn session() -> Result<Box<dyn super::Session>, String> {
         linked: true,
         ..host::EngineConfig::default()
     })?;
-    let journal = hd_stages::durable::session_lazy(crate::selfhost::start_durable);
-    let session = engine.session(&setup, host::HostIo::process(), journal);
+    let session = engine.session(&setup, host::HostIo::process(), records);
     let session = session.map_err(|error| match error {
         hd_run::StartError::Refused(message) | hd_run::StartError::Engine(message) => message,
     })?;

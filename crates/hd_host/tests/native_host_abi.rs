@@ -139,6 +139,7 @@ fn captured_io() -> (HostIo, Shared, Shared) {
         out: Box::new(out.clone()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     (io, out, err)
 }
@@ -639,8 +640,7 @@ fn native_worker_watch_direct_os_wait_and_notify_without_shared_memory() {
     let notifier = thread::spawn(move || {
         thread::sleep(Duration::from_millis(20));
         waker_word.store(1, Ordering::Release);
-        // SAFETY: `waker_word` is a live 4-byte-aligned `AtomicU32`.
-        unsafe { os_notify(std::ptr::from_ref(&*waker_word), u32::MAX) }.expect("os_notify");
+        os_notify(std::ptr::from_ref(&*waker_word)).expect("os_notify");
     });
     let start = Instant::now();
     loop {

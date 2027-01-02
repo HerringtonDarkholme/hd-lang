@@ -67,9 +67,9 @@ pub struct Replay:
     in_steps: Set[u64]
 
 ## The rows of a journal after its header, whose imports are `imports`.
-pub fn replay(rows: Again, imports: List[Names]) -> Result[Replay, string]:
+pub fn replay!(rows: Again, imports: List[Names]) -> Result[Replay, string]:
     let mut r = Replay { rows, next: .None, at: 0, imports, in_steps: Set::new() }
-    match r.advance():
+    match r.advance!():
         .Ok(_) => .Ok(r)
         .Err(.Io(why)) => .Err(why)
         .Err(.Diverged(why)) => .Err(why)
@@ -92,11 +92,11 @@ impl Replay:
     # Takes the row to serve, and moves past it and the rows after it that no
     # call of the main instance is served: those that a step's instance wrote,
     # and a step's retries.
-    fn advance(&mut self) -> Result[Event?, Stop]:
+    fn advance!(&mut self) -> Result[Event?, Stop]:
         taken := replace(&mut self.next, .None)
         while true:
             self.at = self.rows.index
-            let row: Event? = match self.rows.next():
+            let row: Event? = match self.rows.next!():
                 .Ok(row) => row
                 .Err(.Io(why)) => return .Err(.Io(why))
                 .Err(.Corrupt(why)) => return .Err(.Io(why))
@@ -146,7 +146,7 @@ impl Replay:
 
     ## A call of `names` with `request`: the next row must be its intent, with
     ## the same request.
-    pub fn call(&mut self, names: Names, request: &List[u8]) -> Result[Served, Stop]:
+    pub fn call!(&mut self, names: Names, request: &List[u8]) -> Result[Served, Stop]:
         asked := "called `${names.module}` `${names.name}` with ${shown(request)}"
         let why = ""
         match &self.next:
@@ -167,19 +167,19 @@ impl Replay:
         if !why.is_empty():
             return .Err(.Diverged(why))
         op := self.at
-        _ := self.advance()?
-        self.served(op, true)
+        _ := self.advance!()?
+        self.served!(op, true)
 
     # What follows the row of `op`, a call's or a step's: its reply, when
     # `reply` allows one, or its pending handle; none at the end.
-    fn served(&mut self, op: u64, reply: bool) -> Result[Served, Stop]:
+    fn served!(&mut self, op: u64, reply: bool) -> Result[Served, Stop]:
         ours := (match &self.next:
             .None => return .Ok(.Unfinished(op))
             .Some(.Result(of, _)) => reply && of == op
             .Some(.Pending(of, _)) => of == op
             _ => false)
         if ours:
-            match self.advance()?:
+            match self.advance!()?:
                 .Some(.Result(_, bytes)) => return .Ok(.Reply(bytes))
                 .Some(.Pending(_, handle)) => return .Ok(.Pending(op, handle))
                 _ => pass
@@ -193,7 +193,7 @@ impl Replay:
     ## A step named `name` with `captures`: the next row must be its first
     ## `StepBegin`, with the same name and captures. Its `.start` is pending,
     ## or, at the journal's end, the resume starts it again.
-    pub fn step(&mut self, name: string, captures: &List[u8]) -> Result[Served, Stop]:
+    pub fn step!(&mut self, name: string, captures: &List[u8]) -> Result[Served, Stop]:
         let why = ""
         match &self.next:
             .Some(.StepBegin(_, 0, .Some(recorded), sent)) =>
@@ -207,39 +207,39 @@ impl Replay:
         if !why.is_empty():
             return .Err(.Diverged(why))
         op := self.at
-        _ := self.advance()?
-        self.served(op, false)
+        _ := self.advance!()?
+        self.served!(op, false)
 
     ## The `.finish` of `op`: the next row must be its result, or, for a step,
     ## its `StepEnd`, which holds its value or its panic.
-    pub fn finish(&mut self, op: u64, handle: u32) -> Result[Outcome, Stop]:
+    pub fn finish!(&mut self, op: u64, handle: u32) -> Result[Outcome, Stop]:
         ours := (match &self.next:
             .Some(.Result(of, _)) => of == op
             .Some(.StepEnd(step, _, _)) => step == op
             _ => false)
         if ours:
-            match self.advance()?:
+            match self.advance!()?:
                 .Some(.Result(_, reply)) => return .Ok(.Returned(reply))
                 .Some(.StepEnd(_, _, outcome)) => return .Ok(outcome)
                 _ => pass
         .Err(.Diverged(self.unexpected("finished the call on handle $handle")))
 
     ## The abort of `op`: the next row must be it.
-    pub fn abort(&mut self, op: u64, handle: u32) -> Result[void, Stop]:
+    pub fn abort!(&mut self, op: u64, handle: u32) -> Result[void, Stop]:
         if self.next.as_ref() != .Some(&.Abort(op)):
             return .Err(.Diverged(self.unexpected("aborted the call on handle $handle")))
-        _ := self.advance()?
+        _ := self.advance!()?
         .Ok(())
 
     ## The program waits after `polls` polls: the next row must be a wake then,
     ## or, for the driver (`cancel`), a cancel.
-    pub fn wait(&mut self, polls: u64, cancel: bool) -> Result[Waited, Stop]:
+    pub fn wait!(&mut self, polls: u64, cancel: bool) -> Result[Waited, Stop]:
         ours := (match &self.next:
             .Some(.Wake(_, poll, _)) => poll == polls
             .Some(.Cancel(_, poll)) => cancel && poll == polls
             _ => false)
         if ours:
-            match self.advance()?:
+            match self.advance!()?:
                 .Some(.Wake(_, _, handles)) => return .Ok(.Wake(handles))
                 .Some(.Cancel(_, _)) => return .Ok(.Cancel)
                 _ => pass

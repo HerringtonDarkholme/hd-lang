@@ -4,7 +4,7 @@
 ## whatever it does, so no pass has a counter of its own for them. The passes'
 ## `tests:` blocks bound each one's work alone.
 use pkg.report.{counted, counter}
-use pkg.{Place, native, place}
+use pkg.{Place, place}
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
 use std.process.Process
@@ -86,7 +86,6 @@ fn fuel!(
 ## cost: four builds per shape and mode, a tenth of a second to a second each,
 ## and a copy of the store that has std's own bodies.
 pub fn linear!(shapes: List[Shape]) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
-    native()
     at := place!(
         "shape",
         [

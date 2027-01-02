@@ -83,7 +83,7 @@ else
   hd="$(jq -r 'select(.executable != null and .target.name == "hd").executable' "$out/build.jsonl")"
 fi
 node scripts/bootstrap-tools-std.ts "$out/build.jsonl"
-export HD_STD="$root/target/tools-bootstrap/lib/std" HD_STAGES="$root/target/stages" HD_CACHE="$out/work/cache"
+export HD_STD="$root/target/tools-bootstrap/lib/std" HD_STAGES="$root/target/stages" HD_CACHE="$out/work/cache" HD_BOOTSTRAP=1
 if [[ $# -ne 0 ]]; then
   # Small programs are most of what the tests compile: 5 % of some areas of the
   # conformance suite, each in both pipelines. Many are to be refused or to

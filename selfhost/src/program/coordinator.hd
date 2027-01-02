@@ -93,6 +93,7 @@ use pkg.program.protocol.{
     intern_module,
 }
 use pkg.program.red_green.{
+    R_DECL,
     R_EXCLUSIVE,
     R_FIELDS,
     R_LENT,
@@ -107,6 +108,7 @@ use pkg.program.red_green.{
 }
 use pkg.program.settings.Settings
 use pkg.program.walk.walk
+use pkg.resolve.item.lazy_items_in
 use pkg.tir.wire.read_index_paths
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 use pkg.types.intern.{NONE, Paths}
@@ -2547,6 +2549,57 @@ impl Coordinator:
         c.counters.collected_again += 1
         .Some((result_blob, given.held, given.errors))
 
+    # The host's answer to a question of the collection, and what `recollect`
+    # compares of it. A collection reads few of the declarations of a module's
+    # section: the items that it asks `item` of, and trait implementations
+    # (`Catalog`). So those two answers count by the deep hashes
+    # (`pkg.program.declared`) of these items and of the section's trait
+    # implementations, and an added function that nothing names keeps the
+    # collection. rustc's projection queries keep the items of a crate apart in
+    # the same way. A section of std has no deep hashes, and counts whole.
+    #
+    # Cost: a lookup for each item and each implementation.
+    fn ask_noted(&mut self, kind: string, request: &List[u8]) -> (List[u8], Noted):
+        let mut host = self.host
+        answer := host.ask(kind, request)
+        if !self.settings.keeps_collections:
+            return (answer, .Words)
+        if kind == "item":
+            let mut r = reader(request.clone())
+            let mut ids: List[Hash128] = []
+            for _ in 0..r.count():
+                ids.push(r.hash())
+                _ := r.hash()
+            let mut noted = stable("collected-items-v1")
+            noted.bytes(&answer, 0, answer.len())
+            self.hash_decls(&ids, &mut noted)
+            return (answer, .As(noted.finish()))
+        number := if kind == "section": u32_at(request, 0) else: NONE
+        if !self.decls_sections.any(fn(s): s._1 == number):
+            return (answer, .Words)
+        let mut section = reader(answer)
+        let (at, len) = section.blob_span()
+        let .Some(mut items) = lazy_items_in(section.give(), at, len) else:
+            return ([], .Unknown)
+        let mut paths = self.paths
+        let .Some(defs) = items.implementation_defs(&mut *paths) else:
+            return ([], .Unknown)
+        let mut noted = stable("collected-section-v1")
+        self.hash_decls(&[for d in defs => paths.hash(d)], &mut noted)
+        (items.give(), .As(noted.finish()))
+
+    # Adds the deep hash of each declaration of `ids`, and which have none.
+    fn hash_decls(&mut self, ids: &List[Hash128], out: &mut Stable) -> void:
+        self.ensure_decls()
+        let mut host = self.host
+        self.verifier.prefetch_raw(&mut *host, &[for id in ids => (R_DECL, *id)])
+        out.len(ids.len())
+        for id in ids:
+            out.hash(*id)
+            deep := self.verifier.raw_fact_hash(R_DECL, *id)
+            out.u8(if deep.is_some(): 1 else: 0)
+            out.hash(deep.unwrap_or(ZERO))
+
     fn replay_question(
         this: *mut Coordinator,
         kind: string,
@@ -2560,8 +2613,10 @@ impl Coordinator:
             Coordinator::answer_collection(this, kind, bytes, q_from, q_end, given)?
         else:
             q_bytes := if q_from == q_end: [] else: byte_slice(bytes, q_from, q_end)
-            let mut host = this.host
-            host.ask(kind, &q_bytes)
+            let mut c = this
+            let (answer, noted) = c.ask_noted(kind, &q_bytes)
+            given.noted = noted
+            answer
         match replace(&mut given.noted, .Words):
             .Words => .Some(xxh3_128(&answer))
             .As(h) => .Some(h)
@@ -3348,8 +3403,9 @@ impl Asker for CollectAsker:
             Coordinator::answer_collection(coord, kind, request, 0, request.len(), &mut *given)
                 .unwrap_or([])
         else:
-            let mut host = coord.host
-            host.ask(kind, request)
+            let (answer, noted) = coord.ask_noted(kind, request)
+            given.noted = noted
+            answer
         noted := replace(&mut given.noted, .Words)
         let mut log_ok = self.log_ok
         if *log_ok:

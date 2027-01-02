@@ -34,6 +34,8 @@
 # by name. The default profile binds a host `ConsoleInput` to standard input, and
 # `println` calls the provider's `write_sync`, so a `MemoryConsole` records it too.
 use std.rt.{copy, new_string, string_bytes}
+use std.rt.{AsSpan, Kept, Ptr, host_scope, keep_alive, kept}
+use std.rt.file
 use std.text.StringBuilder
 
 # The host console capability; `write_sync` takes `&mut self`, so it is a
@@ -735,3 +737,121 @@ pub fn is_terminal(stream: ConsoleStream) -> bool $ Console:
 ## ```
 pub fn terminal_size(stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError] $ Console:
     $.use(Console).terminal_size(stream)
+
+# --- The system's own streams ---
+#
+# A native program writes to its standard streams itself. What a stream would only take
+# later goes to the host's provider, which waits for it
+# (`r-module.console.write-sync.never-suspends`). So do all the writes of a stream that
+# can't say whether it would wait: a terminal, and any but a file on macOS.
+
+# Nothing was written yet.
+OS_UNKNOWN := 0u8
+# A file, whose write waits for no one.
+OS_ALL := 1u8
+# What it takes at once.
+OS_NOW := 2u8
+# By the host alone.
+OS_HOST := 3u8
+
+# How the standard output and the standard error are written to.
+let os_out: u8 = OS_UNKNOWN
+let os_error: u8 = OS_UNKNOWN
+
+# The compiler puts this provider before the host's in a native program
+# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
+fn os_console[W < Console & 'static](wire: W) -> *mut dyn Console:
+    # The provider outlives this call, which the program's entry makes once.
+    if host_scope("Console") == "*": box(OsConsole { wire: kept(wire) }) else: box(wire)
+
+# Writes what it can of the `bytes` bytes at `from` to the stream `number`, and gives how
+# many those are, or the error.
+#
+# Cost: one system call, and one more for the first write.
+fn os_write(number: i32, from: usize, bytes: usize) -> i64:
+    if bytes == 0:
+        return 0
+    let takes = if number == 1: os_out else: os_error
+    if takes == OS_UNKNOWN:
+        # A pipe, a socket and a terminal have no position.
+        takes = if file.seek(number, 0, 1) < 0: OS_NOW else: OS_ALL
+        os_takes(number, takes)
+    if takes == OS_ALL:
+        got := file.write_all(number, from, bytes)
+        return if got < 0: got else: i64(bytes)
+    if takes == OS_HOST:
+        return 0
+    got := file.write_now(number, from, bytes)
+    if got >= 0 || got == -file.EPIPE:
+        return got
+    if got != -file.would_block() && got != -file.EINTR:
+        os_takes(number, OS_HOST)
+    # The host writes it, and says what is wrong if that is an error.
+    0
+
+fn os_takes(number: i32, how: u8) -> void:
+    if number == 1:
+        os_out = how
+    else:
+        os_error = how
+
+struct OsConsole[W]:
+    wire: Ptr[Kept[W]]
+
+impl[W < Console] Console for OsConsole[W]:
+    fn stdout(&mut self) -> *mut dyn Write:
+        box(OsWriter { wire: self.wire.as_mut().value.stdout(), number: 1 })
+
+    fn stderr(&mut self) -> *mut dyn Write:
+        box(OsWriter { wire: self.wire.as_mut().value.stderr(), number: 2 })
+
+    fn is_terminal(&self, stream: ConsoleStream) -> bool:
+        self.wire.as_mut().value.is_terminal(stream)
+
+    fn terminal_size(&self, stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError]:
+        self.wire.as_mut().value.terminal_size(stream)
+
+    fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+        match os_rest(1, text)?:
+            .Some(rest) => self.wire.as_mut().value.write_sync(rest)
+            .None => .Ok(())
+
+    fn write_error_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+        match os_rest(2, text)?:
+            .Some(rest) => self.wire.as_mut().value.write_error_sync(rest)
+            .None => .Ok(())
+
+# What the stream `number` did not take of `text`, if it did not take all.
+fn os_rest(number: i32, text: string) -> Result[string?, ConsoleError]:
+    from := string_bytes(text).address
+    size := text.len()
+    got := os_write(number, from, size)
+    if got < 0:
+        return .Err(if -got == file.EPIPE: .Closed else: .Other(i32(-got)))
+    done := usize(got)
+    if done == size:
+        return .Ok(.None)
+    if done == 0:
+        return .Ok(.Some(text))
+    # It may start inside a character: the host of a native program passes on the bytes.
+    rest := new_string(size - done)
+    copy(string_bytes(rest).address, from + done, size - done)
+    keep_alive(&text)
+    .Ok(.Some(rest))
+
+# A stream's bytes.
+struct OsWriter:
+    wire: *mut dyn Write
+    number: i32
+
+impl Write for OsWriter:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        got := os_write(self.number, bytes.span_base().address, bytes.len())
+        if got >= 0 && usize(got) == bytes.len():
+            return .Ok(())
+        # After an error the host's write has the same one, and says it as an `IoError`.
+        done := if got < 0: 0usize else: usize(got)
+        self.wire.write!(if done == 0: bytes else: bytes.slice(done, bytes.len()))
+
+    fn flush!(&mut self) -> Result[void, IoError]:
+        self.wire.flush!()

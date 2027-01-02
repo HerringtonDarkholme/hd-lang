@@ -1,0 +1,152 @@
+## The code of each function by itself, and what puts it in its module.
+##
+## What QBE makes of a function depends on its words alone, which say nothing
+## of where the function is (`pkg.qbe.il`). So the words' hash finds the code in a
+## store ([`pkg.native.pack`]), whatever an edit moved, and the link gives it its
+## place each time. Cranelift's incremental cache does the same with a function's
+## stencil and its `FunctionParameters`.
+##
+## Cost: a hash of the words, which are some 20 bytes an instruction.
+use std.crypto.sha256.sha256
+use std.ops.Fn
+use pkg.hash.le.{u32_at, u64_at}
+use pkg.native.object.Slice
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+
+## A hash of 32 bytes, whose order is that of its bytes. A module may be a
+## stranger's, so nobody may make two functions of one key.
+@derive(Eq, PartialOrd, Ord, Debug)
+pub struct Key:
+    a: u64
+    b: u64
+    c: u64
+    d: u64
+
+pub let NO_KEY: Key = Key { a: 0, b: 0, c: 0, d: 0 }
+pub let KEY_SIZE: usize = 32
+
+# `n` with its bytes in the other order.
+fn swapped(n: u64) -> u64:
+    halves := (n >> 32) | (n << 32)
+    pairs := ((halves >> 16) & 0x0000FFFF0000FFFF) | ((halves & 0x0000FFFF0000FFFF) << 16)
+    ((pairs >> 8) & 0x00FF00FF00FF00FF) | ((pairs & 0x00FF00FF00FF00FF) << 8)
+
+## The hash whose bytes are in `bytes` from `at` on.
+pub fn key_at(bytes: &List[u8], at: usize) -> Key:
+    Key {
+        a: swapped(u64_at(bytes, at)),
+        b: swapped(u64_at(bytes, at + 8)),
+        c: swapped(u64_at(bytes, at + 16)),
+        d: swapped(u64_at(bytes, at + 24)),
+    }
+
+impl Key:
+    pub fn write(&self, out: &mut BytesOut) -> void:
+        out.pair(swapped(self.a), swapped(self.b))
+        out.pair(swapped(self.c), swapped(self.d))
+
+## The hash of `bytes`.
+pub fn hash_of(bytes: List[u8]) -> Key:
+    key_at(&sha256(&bytes).bytes, 0)
+
+## The key of the function whose words are in `from[start..end]`. `engine` stands for
+## the engine's version and its options.
+pub fn key_of(engine: u64, from: &List[u8], start: usize, end: usize) -> Key:
+    let mut out = bytes_out(8 + end - start)
+    out.u64(engine)
+    out.bytes(from, start, end)
+    hash_of(out.done())
+
+## A function's code, and where it goes. The place is what [`pkg.qbe.il`] writes after
+## a function's words: where its body is in the Wasm, which the code's locations count
+## from; how many locations are of bodies in place of calls; how many symbols the code
+## has and how many such bodies; the number in the module of each symbol; and four
+## words for each body ([`SITE`]).
+pub struct Unit:
+    ## [`NO_KEY`] if nothing keeps the code.
+    pub key: Key
+    pub code: Slice
+    pub place: Slice
+    ## Whether the code was there before.
+    pub kept: bool
+
+let BODY: usize = 0
+let INLINED: usize = 4
+let SYMBOLS: usize = 8
+let SITES: usize = 12
+let HEAD: usize = 16
+## The bytes of a body in place of a call: the number of its first location, where that is
+## in the Wasm, the function, and the location of the call.
+pub let SITE: usize = 16
+
+## How many bytes the place at `at` has, or none if `bytes` are cut.
+pub fn place_size(bytes: &List[u8], at: usize) -> usize?:
+    if bytes.len() < at + HEAD:
+        return .None
+    size := HEAD + 4 * usize(u32_at(bytes, at + SYMBOLS)) + SITE * usize(u32_at(bytes, at + SITES))
+    if bytes.len() - at < size: .None else: .Some(size)
+
+impl Unit:
+    pub fn body(&self) -> u32:
+        self.place.word(BODY)
+
+    pub fn inlined(&self) -> u32:
+        self.place.word(INLINED)
+
+    pub fn symbol_count(&self) -> usize:
+        usize(self.place.word(SYMBOLS))
+
+    ## The number in the module of the code's symbol `k`.
+    pub fn symbol(&self, k: u32) -> u32?:
+        if usize(k) < self.symbol_count(): .Some(self.place.word(HEAD + 4 * usize(k))) else: .None
+
+    pub fn site_count(&self) -> usize:
+        usize(self.place.word(SITES))
+
+    ## The word `word` of the body `k`.
+    pub fn site(&self, k: usize, word: usize) -> u32:
+        self.place.word(HEAD + 4 * self.symbol_count() + SITE * k + 4 * word)
+
+## `unit`'s place, with its body at `body`. `symbol` gives the new number of a symbol, or
+## none, and then there is no place; and `inner` where the body of a function is.
+pub fn moved(
+    place: &Slice,
+    body: u32,
+    symbol: impl Fn(u32) -> u32?,
+    inner: impl Fn(u32) -> u32,
+    out: &mut BytesOut,
+) -> bool:
+    start := out.written()
+    out.u32(body)
+    for at in [INLINED, SYMBOLS, SITES]:
+        out.u32(place.word(at))
+    let at = HEAD
+    for _ in 0..place.word(SYMBOLS):
+        match symbol(place.word(at)):
+            .Some(now) => out.u32(now)
+            .None =>
+                out.back_to(start)
+                return false
+        at += 4
+    for _ in 0..place.word(SITES):
+        func := place.word(at + 8)
+        for word in [place.word(at), inner(func), func, place.word(at + 12)]:
+            out.u32(word)
+        at += SITE
+    true
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("orders keys as their bytes"):
+        bytes := [for k in 0u8..40 => k ^ 0x5A]
+        first := key_at(&bytes, 0)
+        let mut out = bytes_out(0)
+        first.write(&mut out)
+        assert_equal(out.done(), bytes.slice(0, 32))
+        let mut low = bytes.clone()
+        low[0] = 0x5B
+        low[31] = 0
+        assert(key_at(&low, 0) > first)
+        low[0] = 0x59
+        assert(key_at(&low, 0) < first)

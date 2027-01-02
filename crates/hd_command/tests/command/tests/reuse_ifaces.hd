@@ -4,7 +4,7 @@
 use pkg.cached.{ANY, DEPFILES, Kept, forge, stalls}
 use pkg.checked.{Package, clean, package}
 use pkg.report.{events, name}
-use pkg.{Place, exits, manifest, place, prints, program, reported}
+use pkg.{Place, exits, manifest, place, prints, program}
 use std.fs.{FsRead, FsWrite, remove_file}
 use std.host.Env
 use std.path.Path
@@ -36,7 +36,6 @@ fn made!(at: &Place, args: List[string]) -> List[string] $ Env + FsRead + FsWrit
 # The checks of a member's library and of its tests need the interface of its
 # root, and what its headers report: the first builds both, the second neither.
 it("builds the interface and headers of each member once for both of its checks"):
-    reported()
     all := place!("all", [("hd.toml", "[workspace]\nmembers = [\"m1\", \"m2\", \"m3\"]\n")])
     all.own_objects!()
     main := program!(FILES + "main.hd")
@@ -58,7 +57,6 @@ it("builds the interface and headers of each member once for both of its checks"
 
 # The units of a package have one record, whichever command built them.
 it("builds a program over the interfaces that the check of its tests made"):
-    reported()
     app := place!("app", [("hd.toml", prints("app")), ("src/main.hd", program!(FILES + "main.hd"))])
     app.own_objects!()
     assert_equal(&made!(&app, ["check", "--tests"]), &["UnitIface app.main"])
@@ -195,7 +193,6 @@ fn checks!(
 # The record of a dependency's units follows its own identity across the
 # packages that use it, under any name and for both checks.
 it("shares the units of a dependency between the packages that use it", timeout=5minutes):
-    reported()
     all := consumers!()
     all.own_objects!()
     # A record says which files had settled when its run read them.
@@ -231,7 +228,6 @@ it("shares the units of a dependency between the packages that use it", timeout=
 
 # Two commands at once make what both need once.
 it("builds the units of a dependency once for two commands at once", timeout=5minutes):
-    reported()
     all := consumers!()
     all.own_objects!()
     let ((alpha, _), (beta, _)) = join!(

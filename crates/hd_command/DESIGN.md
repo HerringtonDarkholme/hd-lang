@@ -212,7 +212,7 @@ have no image. The images of the others are 13 MB.
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
 hd are one program, `selfhost/src/bin/hd.hd`, a module per command in
 `selfhost/src/command`. `hd` starts it as `hd run` starts a program, on
-`native` in this process, or on Node where a build has no native engine. Its files,
+`native` in this process, on every build. Its files,
 processes, clock and terminal are std's traits. What std has no name for is the
 one host trait `host.Launcher`: this toolchain's version, lock files that an
 `hd` of another version sees too, and, until the compiler is one program with
@@ -220,9 +220,7 @@ them, its compiles. The program loads every package itself and hands it to the
 compiler, which asks the disk for the listed files alone; a job may ask the
 program something while it runs (`asked.rs`). The
 launcher answers it and decides nothing. A wait for a lock takes a thread, so it
-stops one task of the program alone. Node has no file locks, so there `hd --launcher` holds them, a process
-that answers `host/launcher.ts` one JSON line a call and gives every lock back
-when the program ends. Go's `go` command and Zig's `zig` are one program in
+stops one task of the program alone. Go's `go` command and Zig's `zig` are one program in
 their own language too, but need no launcher, since they compile to native
 code; this one goes when `hd` does (piece 21 of #3384).
 
@@ -376,9 +374,10 @@ terminal REPL runs on `native`; a scripted session (`hd --repl FILE`)
 takes `--engine` and also runs on Node (`cli.repl.script.engine`). Its
 rules are `selfhost/src/lsp/repl.hd`, which says what to read, build and run
 next. `repl.rs` holds the session, on a thread of its own, and `prompt.rs` the
-terminal's line editor. On a build that runs programs on Node the program that
-an input runs has the standard streams of `hd` through that program, since
-those of `hd --launcher` carry its answers.
+terminal's line editor. Where `hd` compiles in its own process
+(`src/bin/hd_native.hd`) `selfhost/src/unified/repl_desk.hd` has the sources,
+the builds and what each leaves, and `repl.rs` runs what the job `guest` hands
+it.
 
 1. In package mode the session acts as code inside `src/lib.hd`
    ([`cli.repl.package.lib`](../../spec/cli/command-line.md#r-cli.repl.package.lib)):
@@ -523,14 +522,15 @@ Continuing §7.3 at step 4:
 5. Exit with the program's status: the entry's `ExitCode`, 1 for an
    `.Err`, or the profile's panic status.
 
-Under `--durable` (`selfhost/src/command/run.hd`, `asked/durable.rs`), step 3 first publishes the run
+Under `--durable` (`selfhost/src/command/durable_run.hd`, `asked/durable.rs`), step 3 first publishes the run
 under the package's `.hd/runs`, or the working directory's outside a
 package (`selfhost/src/durable/runs.hd`): the module's bytes, the resolved grant, the
 arguments, the working directory, the time limit, and the identities of
 the selected package providers with the entry whose loading selected
 them.
-`hd` prints the run's id and holds its lock while the durable
-stage (`hd_stages::durable`) journals each call, a package provider's included.
+`hd` prints the run's id, and its program stays while the guest runs: it holds
+the lock and journals each call, a package provider's included
+(`asked/talk.rs`, `selfhost/src/command/serving.hd`).
 A durable run needs `native` and the portable module. `hd resume` opens
 a stopped run, selects its providers again from the pinned package and
 checks their identities, enters its pinned directory, and runs its

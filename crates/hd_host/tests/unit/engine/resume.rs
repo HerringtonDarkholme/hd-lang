@@ -43,6 +43,7 @@ fn run_plain(wasm: &[u8]) -> String {
         out: Box::new(out.clone()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let setup = HostSetup {
         grants: Grants::default(),
@@ -81,6 +82,7 @@ fn run_in(
         out: Box::new(out.clone()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let setup = HostSetup {
         grants: Grants::default(),

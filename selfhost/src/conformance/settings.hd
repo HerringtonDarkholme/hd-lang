@@ -124,9 +124,7 @@ impl Settings:
             "native-only" => Engines.NativeOnly
             _ => return .Err("unknown HD_CONFORMANCE_ENGINE: $engine")
         if engines != .Node && !given.native:
-            return .Err(
-                "HD_CONFORMANCE_ENGINE=$engine needs the native engine; rerun with --features native",
-            )
+            return .Err("HD_CONFORMANCE_ENGINE=$engine needs the native engine")
         optimized := match given.set("PIPELINE").unwrap_or("dev"):
             "dev" => false
             "optimized" => true
@@ -272,7 +270,7 @@ tests:
         assert_equal(read({ "ENGINE": "native" }).engines, .Compare)
         assert_equal(read({ "ENGINE": "native-only" }).engines, .NativeOnly)
         assert_equal(refused("ENGINE", "typo"), "unknown HD_CONFORMANCE_ENGINE: typo")
-        assert(refused("ENGINE", "native", false).contains("rerun with --features native"))
+        assert(refused("ENGINE", "native", false).contains("needs the native engine"))
 
     it("each other variable has its values, and an empty one is none"):
         for name in ["PIPELINE", "TARGET", "TIER", "PHASE", "SHARD", "DETERMINISM", "WASM_DIGEST"]:

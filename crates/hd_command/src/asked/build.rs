@@ -15,7 +15,6 @@ use hd_base::wire::{Reader, Writer};
 use hd_cache::CacheStore;
 use hd_driver::CachePlace;
 use hd_project::SourceSet as _;
-#[cfg(feature = "native")]
 use hd_run::artifact::Image;
 use hd_run::artifact::Native;
 
@@ -35,10 +34,6 @@ pub(crate) struct Module {
     key: Hash128,
     /// What names the program over its edits: where its sources or its file
     /// are. None for one that a durable run or another process handed over.
-    #[cfg_attr(
-        not(feature = "native"),
-        expect(dead_code, reason = "Node keeps its own code")
-    )]
     pub(crate) program: Option<Hash128>,
 }
 
@@ -64,7 +59,6 @@ impl Module {
     }
 
     /// What an engine runs of it.
-    #[cfg(feature = "native")]
     pub(crate) fn image(&self) -> Image<'_> {
         match &self.native {
             Some(native) => Image::Native(native),
@@ -507,6 +501,18 @@ pub(super) fn write(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let module = module.ok_or("there is no such module")?;
     std::fs::write(path, &module.wasm).map_err(|e| format!("{path}: {e}"))?;
     Ok(Vec::new())
+}
+
+/// The bytes of a module, which a durable run keeps.
+///
+/// cost: one copy of it.
+pub(super) fn bytes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+    let module = number(r);
+    whole(r)?;
+    let kept = kept();
+    let module = kept.modules.get(module).and_then(Option::as_ref);
+    let module = module.ok_or("there is no such module")?;
+    module.full_metadata().map(std::borrow::Cow::into_owned)
 }
 
 /// Compiles a module to a native image at a path, with the machine code of

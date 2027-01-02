@@ -428,7 +428,8 @@ fn mark(b: &mut Rt, g: &TestGraph, x: u32) -> u32:
 ## thread's instance: the thread takes its frame region, runs the runtime's
 ## inits and `run`, frees its tables while it owns its heap, and leaves by
 ## `exit`, which retires that heap. With `stopped` 2, after a trap, it only
-## sets the state's ended and stopped bits and wakes the waiters.
+## sets the state's ended and stopped bits and wakes the waiters, which a native
+## program's host does after the call.
 pub fn thread_start(p: &Program) -> Unit:
     word := p.word()
     let mut b = p.build("rt:thread_start", [if p.memory64: I64 else: I32, I32], [])
@@ -453,7 +454,8 @@ pub fn thread_start(p: &Program) -> Unit:
     # A thread that stopped never ended, so its two low bits are clear.
     state := b.address(b.past(block, 4 * word))
     _ := b.f.add(.AtomicAdd, .Some(.I32), &[state, b.number(3)], size=4)
-    _ := b.f.add(.AtomicWake, .Some(.I32), &[state, b.number(0xFFFF_FFFF)], size=4)
+    if !p.os_memory:
+        _ := b.f.add(.AtomicWake, .Some(.I32), &[state, b.number(0xFFFF_FFFF)], size=4)
     b.place(after)
     b.finish()
 

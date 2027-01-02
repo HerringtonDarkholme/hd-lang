@@ -4,7 +4,7 @@
 use pkg.checked.{Package, package}
 use pkg.report.{counted, counter, names}
 use pkg.wasm.{exports, function_reaches, imports, reaches}
-use pkg.{exits, prints, program, reported}
+use pkg.{exits, prints, program}
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
 use std.process.Process
@@ -41,7 +41,6 @@ it("links again for a new method of a handle, and imports it only once it is cal
 # string on the heap. A dev program still has the functions that release the text
 # given to `write_sync`; their names alone do not make the decoder allocate.
 it("decodes what the console says without an allocation"):
-    reported()
     given := package!(
         [("src/main.hd", "pub fn main() -> void \$ Console:\n    println(\"hello\")\n")],
         manifest="[capabilities]\nConsole = true\n",

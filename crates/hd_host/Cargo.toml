@@ -16,7 +16,7 @@ test = false
 
 [features]
 default = ["compiler"]
-compiler = ["hd_engine/compiler", "dep:hd_cache", "dep:sha2", "hd_run/durable-files", "hd_run/serde"]
+compiler = ["hd_engine/compiler", "dep:hd_cache", "dep:sha2", "hd_run/serde"]
 runtime-bin = []
 # What `tests/unit` and `tests/standalone` reach inside the engine, its test
 # hooks, and the standalone runtime stub; the dev-dependency on itself turns it on.

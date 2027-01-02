@@ -1,0 +1,30 @@
+## A module to machine code: bytes in, the image that an engine runs out. It is hd's form of
+## what `crates/hd_engine/src/compile` and the code around it do in Rust, and makes the same
+## bytes. What each part replaces:
+##
+## - `compile.hd`: `compile`, `cut`, `translated`, `in_order` and the pool of
+##   `compile/mod.rs`, the threads and jobs of `compile/translate.rs`, and `Kept::last` and
+##   `Kept::keep` of `compile/units.rs`. The translation is a call of `pkg.qbe.jobs`, where
+##   Rust runs its stage.
+## - `module.hd`: `section` and `end_of` of `compile/mod.rs`, and what `layout.rs` says of
+##   where an instance's part of the heap ends.
+## - `kept.hd`: `compile/kept.rs`.
+## - `unit.hd`: `Key` and `Place` of `compile/units.rs`.
+## - `object.hd`: `Object` of `compile/units.rs`, which is read where it is.
+## - `qbe.hd`: `compile/qbe.rs`, and with it all C code that the compiler calls.
+## - `link.hd`: `link`, `named` and `align` of `compile/mod.rs`, and `Module::serialize` and
+##   the header of `code.rs`.
+## - `arch.hd`: `apply_relocation`, `PAD` and the patch of a trap of `arch/*.rs`.
+## - `pack.hd`: `Pack`, `pack_key` and `salt` of `crates/hd_host/src/code_cache.rs`.
+## - `artifact.hd`: `encode` of `crates/hd_run/src/artifact.rs` and the projection of
+##   `imports.rs`.
+##
+## Rust keeps what loads and runs an image: `Module::deserialize` and the mapping of its code,
+## `Meta::read`, the instances and their memory, and the trap handler. It also gives
+## `compatibility`, a hash of its own sources, its target and its options, which a load
+## compares. A module that shares another's memory has no image: its place is in the
+## process that runs it, so the engine compiles it. A module that hd did not link is checked
+## by `wasmparser` before it comes here.
+##
+## Only hd's own build may compile this (`module.rt.own-compiler`): `HD_BOOTSTRAP=1 hd check`.
+pub use self.{arch, artifact, compile, kept, link, module, object, pack, qbe, unit}

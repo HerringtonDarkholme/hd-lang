@@ -1,7 +1,7 @@
 ## The REPL (`cli.repl`): `hd` on a terminal, and `hd --repl [--engine NAME]
 ## FILE`, a session whose inputs are the lines of FILE. Its rules are
 ## [`pkg.lsp.repl`]; the engine's session, which holds the inputs and the record
-## of their host calls, is the driver's (`crates/hd_command/src/repl.rs`).
+## of their host calls, is [`pkg.command.session`]'s.
 ##
 ## Cost: two jobs of the compiler for each input, its build and its run.
 use pkg.command.engine.{Engine, chosen}
@@ -34,9 +34,7 @@ enum Lines:
 pub fn terminal!(
 ) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     if $.use(Launcher).target().is_none():
-        return fail(
-            "the REPL runs on the native engine, and this build of hd has none; rebuild with `--features native`",
-        )
+        return fail("the REPL runs on the native engine, and this build of hd has none")
     color := is_terminal(ConsoleStream.Stdout) && $.use(Env).get("NO_COLOR").is_none()
     session!(.Native, .Terminal(color))
 
@@ -157,6 +155,10 @@ tests:
             return .Ok([])
         if kind == "compiler" || kind == "node":
             return .Ok(taken(kind, &mut r).unwrap())
+        # The inputs run while this program keeps their record: the answer is
+        # after a byte that says that they ended.
+        if kind == "serving":
+            return driven(jobs, r.rest()).map(fn(answer): [0u8, answer...])
         joined := r.u8()
         dropped := [for _ in 0..r.count() => r.u32()]
         kept := [for _ in 0..r.count() => "${r.u32()} ${r.str().trim()}"]

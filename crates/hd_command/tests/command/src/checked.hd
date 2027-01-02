@@ -4,7 +4,7 @@
 ## the cache is in none of them.
 use pkg.cached.{Kept, linked}
 use pkg.report.{events, name, names}
-use pkg.{Place, exits, place, reported}
+use pkg.{Place, exits, place}
 use std.collections.Set
 use std.encoding.json.{Json, parse}
 use std.fs.{FsRead, FsWrite, copy, copy_dir_all, create_dir_all}
@@ -62,7 +62,6 @@ pub fn package!(
     manifest: string = "",
     name: string = "package",
 ) -> Package $ Env + FsRead + FsWrite + TestRunner:
-    reported()
     at := place!(name, files)
     root := own_name(&at)
     at.write!([("hd.toml", "[package]\nname = \"$root\"\n$manifest")])

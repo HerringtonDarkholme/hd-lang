@@ -605,6 +605,8 @@ jobs:
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          # `std.rt` is for hd's own package too (`module.rt.own-compiler`).
+          HD_BOOTSTRAP: 1
           HD_JOBS: 4
         run: |
           timeout 30 hd fmt --check
@@ -655,6 +657,8 @@ jobs:
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          # `std.rt` is for hd's own package too (`module.rt.own-compiler`).
+          HD_BOOTSTRAP: 1
           HD_JOBS: 4
         run: timeout 150 node --test tests/link/steps.test.ts
 
@@ -666,6 +670,8 @@ jobs:
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          # `std.rt` is for hd's own package too (`module.rt.own-compiler`).
+          HD_BOOTSTRAP: 1
           HD_JOBS: 2
         run: timeout 200 node tests/wasm_opt/all.ts --engine native
 
@@ -675,6 +681,8 @@ jobs:
         working-directory: selfhost
         env:
           HD_CACHE: ${{ github.workspace }}/target/selfhost-tests-cache
+          # `std.rt` is for hd's own package too (`module.rt.own-compiler`).
+          HD_BOOTSTRAP: 1
           HD_JOBS: 4
         run: |
           timeout 150 node --test tests/rt.test.ts tests/tasks.test.ts
@@ -687,6 +695,8 @@ jobs:
         if: ${{ !cancelled() }}
         timeout-minutes: 2
         working-directory: selfhost
+        env:
+          HD_BOOTSTRAP: 1
         run: timeout 100 hd --release tests/qbe/ops.hd
 
       # Host, metrics, spec-tool and script tests (pnpm test). No workflow ran
@@ -1298,7 +1308,7 @@ jobs:
         if: github.event_name == 'schedule'
         shell: bash
         run: |
-          cargo build -j 2 --release --locked -p hd_command --features native
+          cargo build -j 2 --release --locked -p hd_command
           echo "$PWD/target/release" >> "$GITHUB_PATH"
       # The install's one large crate, hd_native, takes most of the job, and
       # nothing else runs here, so cargo has the runner's four cores.
@@ -1668,7 +1678,7 @@ jobs:
       - name: Build what compiles the tests' programs
         shell: bash
         run: |
-          cargo --config .github/cargo-host-tests.toml build --release --locked -p hd_command --features native --bin hd
+          cargo --config .github/cargo-host-tests.toml build --release --locked -p hd_command
           echo "HD_SUITES=$(bash scripts/hd-suites.sh --program)" >> "$GITHUB_ENV"
 
       - name: Lint the engine
@@ -1700,6 +1710,7 @@ jobs:
         timeout-minutes: 8
         run: |
           HD="$(bash scripts/stage0.sh)"
+          cargo --config .github/cargo-host-tests.toml build --release --locked -p hd_command
           cd selfhost
           timeout 200 "$HD" --release tests/qbe/ops.hd -- --hd ../target/release/hd
 

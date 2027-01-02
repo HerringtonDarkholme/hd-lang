@@ -165,6 +165,7 @@ fn the_companion_of_a_native_build_answers_its_guest() {
         out: Box::new(stdout.clone()),
         err: Box::new(std::io::sink()),
         input: None,
+        process: false,
     };
     let setup = consented();
     let mut instance = engine
@@ -199,6 +200,7 @@ fn a_program_of_os_pointers_is_answered_too() {
         out: Box::new(stdout.clone()),
         err: Box::new(std::io::sink()),
         input: None,
+        process: false,
     };
     let bindings = || seven(&contract);
     let options = hd_host::RunOptions {

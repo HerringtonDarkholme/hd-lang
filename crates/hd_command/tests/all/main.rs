@@ -107,29 +107,24 @@ fn verified_objects() -> std::path::PathBuf {
         objects: shared_folder("hd-verified-objects"),
         images: shared().images.clone(),
     };
-    if cfg!(feature = "native") {
-        for args in [&["run"][..], &["run", "--release"]] {
-            prime(&of, true, args);
-        }
+    for args in [&["run"][..], &["run", "--release"]] {
+        prime(&of, true, args);
     }
     of.objects
 }
 
 /// The compiler's programs with their images, as a release has them
 /// (`HD_STAGES`): those that [`shared`] made, but the lexer's, so that a test
-/// sees a command make one. Node runs no image.
+/// sees a command make one.
 ///
 /// cost: a copy of each program, 32 MB in all, and of the images.
-fn released() -> Option<hd_testkit::Scratch> {
-    if cfg!(not(feature = "native")) {
-        return None;
-    }
+fn released() -> hd_testkit::Scratch {
     let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "released-stages");
     let stages = hd_stages::StageDir::dev().expect("checkout stages");
     let version = env!("CARGO_PKG_VERSION");
     (stages.copy_to(&dir, &hd_stages::Program::RUN, version)).expect("the programs");
     copy_images(&dir, |program| program != "driver");
-    Some(dir)
+    dir
 }
 
 /// Copies the shared images of the programs that `wanted` names into `to`.
@@ -207,7 +202,6 @@ fn hd_cmd(root: &std::path::Path, cache: &std::path::Path) -> std::process::Comm
 }
 
 /// `hd ARGS` in `root`, over the cache beside it (`root.cache`).
-#[cfg(feature = "native")]
 fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
     hd_cmd(root, &root.with_extension("cache"))
         .args(args)
@@ -215,7 +209,6 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
         .expect("run hd")
 }
 
-#[cfg(feature = "native")]
 #[test]
 fn hd_stages_override_checks_version_and_runs_altered_stage() {
     use hd_stages::{MANIFEST, Program, StageDir, format_manifest};
@@ -272,7 +265,6 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
     );
 }
 
-#[cfg(feature = "native")]
 #[test]
 fn hd_stage_images_ships_native_without_wasm() {
     let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "stage-images-no-wasm");
@@ -401,7 +393,6 @@ fn hd_jobs_one_runs_a_ten_thousand_call_chain_in_check_fmt_and_repl() {
     );
 }
 
-#[cfg(feature = "native")]
 #[test]
 fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
     let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "standalone-e2e");
@@ -681,7 +672,5 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
 }
 
 mod in_hd;
-#[cfg(feature = "native")]
 mod native_companion;
-#[cfg(feature = "native")]
 mod native_parity;

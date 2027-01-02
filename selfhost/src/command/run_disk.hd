@@ -1,0 +1,233 @@
+## The files of the durable runs below `.hd/runs`, for [`pkg.durable`].
+##
+## Cost: an append is one write and one sync of its data.
+use pkg.command.compile.sync_dir
+use pkg.durable.machine.Machine
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.host.{Launcher, LockFile}
+use std.fs.{File, FsRead, FsWrite, OpenOptions}
+use std.io.{ReadAt, Write}
+use std.path.Path
+use std.process.{Process, id as process_id}
+
+enum Held:
+    File(file: *mut dyn File)
+    Lock(file: *mut dyn LockFile)
+
+pub struct RunDisk:
+    read: *dyn FsRead
+    # None for one that changes nothing.
+    write: (*mut dyn FsWrite)?
+    launcher: *mut dyn Launcher
+    # This process's id, which the lock file of a run that it holds names; none
+    # for a command that takes the lock for a moment.
+    process: u32? = .None
+    # Of a number that is free, none.
+    held: List[Held?] = []
+    ## The bytes of the program that a run starts from, or that its resume read.
+    pub program: List[u8] = []
+
+let READS_ONLY: string = "read-only run disk"
+let CLOSED: string = "a durable run's file is closed"
+
+impl RunDisk:
+    ## One that lists and reads runs.
+    pub fn reads() -> *mut RunDisk $ FsRead + Launcher:
+        box(RunDisk { read: $.use(FsRead), write: .None, launcher: $.use(Launcher) })
+
+    ## One that changes runs too.
+    pub fn writes() -> *mut RunDisk $ FsRead + FsWrite + Launcher:
+        let write: *mut dyn FsWrite = $.use(FsWrite)
+        box(RunDisk { read: $.use(FsRead), write: .Some(write), launcher: $.use(Launcher) })
+
+    ## One that holds a run while its program runs in this process.
+    pub fn runs() -> *mut RunDisk $ FsRead + FsWrite + Launcher + Process:
+        let mut disk = RunDisk::writes()
+        disk.process = .Some(process_id())
+        disk
+
+    # Cost: a look at each open file, two or three.
+    fn hold(&mut self, item: Held) -> u32:
+        for k in 0..self.held.len():
+            if self.held[k].is_none():
+                self.held[k] = .Some(item)
+                return u32(k)
+        self.held.push(.Some(item))
+        u32(self.held.len() - 1)
+
+    fn file(&self, number: u32) -> Result[*mut dyn File, string]:
+        match self.held.get(usize(number)):
+            .Some(.Some(.File(file))) => .Ok(file)
+            _ => .Err(CLOSED)
+
+    fn writer(&self) -> Result[*mut dyn FsWrite, string]:
+        self.write.ok_or(READS_ONLY)
+
+    # Makes the file hold `bytes` alone, durably.
+    fn put!(&mut self, path: string, bytes: List[u8]) -> Result[void, string]:
+        write := self.writer()?
+        p := Path(path)
+        let mut file = $.with(FsWrite=write):
+            OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open!(p)
+                .map_err(fn(e): "$e")?
+        # Windows has no such modes.
+        _ := write.set_permissions!(p, 0o600)
+        written := appended!(file, bytes)
+        file.dispose!()
+        written
+
+# Writes `bytes` at the end of `file`, durably.
+fn appended!(file: *mut dyn File, bytes: List[u8]) -> Result[void, string]:
+    file.write!(bytes).map_err(fn(e): "$e")?
+    file.sync_data!().map_err(fn(e): "$e")
+
+impl Machine for RunDisk:
+    fn exists!(&mut self, path: string) -> Result[bool, string]:
+        self.read.stat!(Path(path)).map(fn(e): e.is_some()).map_err(fn(e): "$e")
+
+    fn make_dir!(&mut self, path: string) -> Result[void, string]:
+        write := self.writer()?
+        write.create_dir!(Path(path)).map_err(fn(e): "$e")?
+        # It is empty until here. Windows has no such modes.
+        _ := write.set_permissions!(Path(path), 0o700)
+        .Ok(())
+
+    fn write!(&mut self, path: string, bytes: &List[u8]) -> Result[void, string]:
+        self.put!(path, bytes.clone())
+
+    fn write_program!(&mut self, path: string) -> Result[void, string]:
+        self.put!(path, self.program.clone())
+
+    fn read!(&mut self, path: string) -> Result[List[u8], string]:
+        self.read.read_bytes!(Path(path)).map_err(fn(e): "$e")
+
+    fn read_program!(&mut self, path: string) -> Result[Hash128, string]:
+        self.program = self.read.read_bytes!(Path(path)).map_err(fn(e): "$e")?
+        .Ok(xxh3_128(&self.program))
+
+    fn list!(&mut self, path: string) -> Result[List[string], string]:
+        entries := self.read.list_dir!(Path(path)).map_err(fn(e): "$e")?
+        .Ok([for entry in entries => entry.name])
+
+    fn rename!(&mut self, from: string, to: string) -> Result[void, string]:
+        self.writer()?.rename!(Path(from), Path(to)).map_err(fn(e): "$e")
+
+    fn sync_dir!(&mut self, path: string) -> Result[void, string]:
+        $.with(Launcher=self.launcher):
+            sync_dir!(path)
+
+    fn open!(&mut self, path: string) -> Result[(u32, u64)?, string]:
+        opened := match self.write:
+            .Some(write) =>
+                $.with(FsWrite=write):
+                    OpenOptions::new().read(true).append(true).open!(Path(path))
+            .None => self.read.open!(Path(path))
+        file := match opened:
+            .Ok(file) => file
+            .Err(.NotFound(_)) => return .Ok(.None)
+            .Err(e) => return .Err("$e")
+        size := match file.size!():
+            .Ok(size) => size
+            .Err(e) =>
+                file.dispose!()
+                return .Err("$e")
+        .Ok(.Some((self.hold(.File(file)), size)))
+
+    fn read_at!(&mut self, file: u32, at: u64, most: usize) -> Result[List[u8], string]:
+        self.file(file)?.read_at!(at, most).map_err(fn(e): "$e")
+
+    fn append!(&mut self, file: u32, bytes: &List[u8]) -> Result[void, string]:
+        appended!(self.file(file)?, bytes.clone())
+
+    fn cut!(&mut self, file: u32, len: u64) -> Result[void, string]:
+        file := self.file(file)?
+        file.set_len!(len).map_err(fn(e): "$e")?
+        file.sync_data!().map_err(fn(e): "$e")
+
+    fn lock!(&mut self, path: string) -> Result[u32?, string]:
+        let .Some(file) = self.launcher.existing_lock_file!(path)? else:
+            return .Err("cannot open `$path`")
+        let taken = file.try_lock!(false)
+        for process in self.process:
+            if taken == .Ok(true):
+                taken = file.write!("$process".to_utf8()).map(fn(_w): true)
+        match taken:
+            .Ok(true) => .Ok(.Some(self.hold(.Lock(file))))
+            .Ok(false) =>
+                file.dispose!()
+                .Ok(.None)
+            .Err(why) =>
+                file.dispose!()
+                .Err(why)
+
+    fn close!(&mut self, number: u32) -> void:
+        at := usize(number)
+        if at < self.held.len():
+            item := self.held[at]
+            self.held[at] = .None
+            match item:
+                .Some(.File(file)) => file.dispose!()
+                .Some(.Lock(file)) =>
+                    _ := file.unlock!()
+                    file.dispose!()
+                .None => pass
+
+tests:
+    use pkg.command.machine.FakeLauncher
+    use std.fs.MemoryFs
+    use std.process.ScriptedProcess
+
+    it("keeps files by number until they are closed"):
+        files := MemoryFs::new()
+        launcher := box(
+            FakeLauncher { exists: fn!(path): path == "/r/lock", compiled: fn(_sync): .Ok([]) }
+        )
+        $.with(FsRead=files, FsWrite=files, Launcher=launcher, Process=ScriptedProcess::new()):
+            disk := RunDisk::runs()
+            assert_equal(disk.exists!("/r"), .Ok(false))
+            disk.make_dir!("/r").unwrap()
+            assert(disk.make_dir!("/r").is_err())
+            assert_equal(disk.exists!("/r"), .Ok(true))
+            disk.program = [1, 2]
+            disk.write_program!("/r/p.new").unwrap()
+            disk.rename!("/r/p.new", "/r/p").unwrap()
+            disk.program = []
+            assert_equal(disk.read_program!("/r/p"), .Ok(xxh3_128(&[1, 2])))
+            assert_equal(&disk.program, &[1u8, 2])
+            disk.write!("/r/j", &[1, 2, 3]).unwrap()
+            disk.write!("/r/j", &[4, 5]).unwrap()
+            disk.sync_dir!("/r").unwrap()
+            assert_equal(disk.list!("/r").map(fn(names): names.len()), .Ok(2))
+
+            assert_equal(disk.open!("/r/none"), .Ok(.None))
+            assert_equal(disk.open!("/r/j"), .Ok(.Some((0, 2))))
+            assert_equal(disk.lock!("/r/lock"), .Ok(.Some(1)))
+            disk.append!(0, &[6, 7]).unwrap()
+            assert_equal(disk.read_at!(0, 1, 2), .Ok([5, 6]))
+            disk.cut!(0, 3).unwrap()
+            assert_equal(disk.read_at!(0, 0, 9), .Ok([4, 5, 6]))
+            # A lock is no file to read, nor is a closed one.
+            assert_equal(disk.read_at!(1, 0, 1), .Err(CLOSED))
+            disk.close!(0)
+            disk.close!(0)
+            assert_equal(disk.append!(0, &[1]), .Err(CLOSED))
+            assert_equal(disk.open!("/r/p"), .Ok(.Some((0, 2))))
+            disk.close!(1)
+            assert_equal(disk.read!("/r/j"), .Ok([4, 5, 6]))
+        assert_equal(&*launcher.locks, &["lock /r/lock", "unlock /r/lock"])
+
+    it("reads runs without the right to write"):
+        files := MemoryFs::new()
+        launcher := box(FakeLauncher { exists: fn!(_path): true, busy: fn(_path): true })
+        $.with(FsRead=files, FsWrite=files, Launcher=launcher):
+            RunDisk::writes().write!("/j", &[1]).unwrap()
+        $.with(FsRead=files, Launcher=launcher):
+            disk := RunDisk::reads()
+            assert_equal(disk.open!("/j"), .Ok(.Some((0, 1))))
+            assert_equal(disk.write!("/j", &[]), .Err(READS_ONLY))
+            # Another process has it.
+            assert_equal(disk.lock!("/lock"), .Ok(.None))

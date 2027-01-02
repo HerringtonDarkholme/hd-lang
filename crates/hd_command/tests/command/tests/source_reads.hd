@@ -6,7 +6,7 @@
 use pkg.checked.{Package, package}
 use pkg.linear.MAIN
 use pkg.report.{counted, counter, names}
-use pkg.{Place, exits, native, place}
+use pkg.{Place, exits, place}
 use std.collections.Set
 use std.fs.{FsRead, FsWrite, remove}
 use std.host.Env
@@ -175,7 +175,6 @@ fn again!(
 
 # Its skim and its parse share the tokens (#2625).
 it("lexes a file once in a run"):
-    native()
     lexed := fn!(lines: usize) -> (usize, u64) $ Env + FsRead + FsWrite + Process + TestRunner:
         text := MAIN + "    let a = +1\n" + "    a = a + 3 - 3\n".repeat(lines) + "    println(a)\n"
         console := "\n[capabilities]\nConsole = true\n"

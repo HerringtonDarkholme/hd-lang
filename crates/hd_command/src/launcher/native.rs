@@ -327,6 +327,7 @@ mod tests {
             out: Box::new(std::fs::File::create(&said).map_err(|e| e.to_string())?),
             err: Box::new(std::io::stderr()),
             input: None,
+            process: false,
         };
         let path = dir.join("own.lock").to_string_lossy().into_owned();
         let native = hd_run::artifact::Native::open(&image)?;

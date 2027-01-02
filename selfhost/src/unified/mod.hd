@@ -10,11 +10,11 @@ pub use self.{
     host,
     inside,
     kv,
+    repl_desk,
     sources,
     stages,
     test_modules,
     tir_view,
-    wat,
     works,
 }
 

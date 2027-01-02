@@ -113,7 +113,7 @@ export function w $no_hoist_atload(w %n, l %flag, l %p) {
 # no_hoist_atadd 1 ; xor [^;]*; .*; mov \(%rsi\),
 # no_hoist_atstore 1 ; xor [^;]*; .*; mov \(%rsi\),
 # no_hoist_atcas 1 ; xor [^;]*; .*; mov \(%rsi\),
-# no_hoist_atload 1 ; xor [^;]*; .*; mov \(%rdx\),
+# no_hoist_atload 1 ; xor [^;]*; .*; add \(%rdx\),
 # <<<
 # >>> code arm64
 # no_hoist_atadd 1 ; mov w[0-9]+, w[0-9]+; ldr w[0-9]+, \[x

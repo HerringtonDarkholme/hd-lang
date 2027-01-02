@@ -1,25 +1,21 @@
 //! Runs the program `hd` (`selfhost/src/bin/hd.hd`), which has the commands
-//! that are written in hd (#3384), as `hd run` runs a program: on hd's own engine in
-//! this process, or on Node where this build has no such engine. It answers the
-//! program's one host trait, `host.Launcher`, and decides nothing else.
+//! that are written in hd (#3384), as `hd run` runs a program on hd's own engine in
+//! this process. It answers the program's one host trait, `host.Launcher`, and
+//! decides nothing else.
 //!
 //! The trait is this toolchain's version and thread count, the compiler
 //! (`crate::asked`), lock files, and workers, more instances of the program,
-//! which std has one of.
-//! Both engines ask [`Asked`]: hd's own through native bindings
-//! (`native.rs`), Node through `hd --launcher`, a process that answers JSON
-//! lines ([`serve`]) and holds the program's locks.
+//! which std has one of. The program asks through native bindings (`native.rs`).
 //!
-//! cost: a command, the start of the program: on hd's own engine one mapped image,
-//! made once per `hd` and cache; on Node one process, and one more for a
-//! command that locks a file; for each worker that a command asks for, one
-//! thread and one instance.
+//! cost: a command, the start of the program: one mapped image, made once per
+//! `hd` and cache; for each worker that a command asks for, one thread and one
+//! instance.
 
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{BufRead as _, Read as _, Seek as _, Write as _};
+use std::io::{Read as _, Seek as _, Write as _};
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use hd_cache::LockFile;
 use hd_host_abi::schema::Contract;
@@ -29,7 +25,6 @@ use crate::asked::run::Next;
 use crate::repl::Desk;
 use crate::{HD_FAILURE, disk, fail};
 
-#[cfg(feature = "native")]
 mod native;
 
 /// Runs the command line `args` as the program does.
@@ -61,6 +56,13 @@ fn run(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     run_on_engine(args)
 }
 
+/// Starts the program `hd` once more, which says how the user's program ended
+/// (`selfhost/src/command/epilogue.hd`); its status.
+pub(crate) fn epilogue() -> Result<u8, String> {
+    let (end, _) = run_on_engine(vec!["--epilogue".to_owned()])?;
+    end.report(|text| eprint!("{text}"))
+}
+
 /// The host of a program with `contract`. It is `hd`, whose own authority is
 /// the user's.
 fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
@@ -78,7 +80,6 @@ fn setup(contract: &Contract, args: Vec<String>) -> HostSetup {
     }
 }
 
-#[cfg(feature = "native")]
 fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     let image = crate::selfhost::program_image()?;
     let native = hd_run::artifact::Native::open(&image)?;
@@ -89,27 +90,9 @@ fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     Ok((end, crate::asked::run::next()))
 }
 
-#[cfg(not(feature = "native"))]
-fn run_on_engine(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
-    let wasm = crate::selfhost::stages()?.read(hd_stages::Program::Hd)?;
-    let contract = hd_host_abi::schema::from_wasm(&wasm)?.unwrap_or_default();
-    let host = setup(&contract, args);
-    let root = contract
-        .interfaces
-        .iter()
-        .find(|i| !i.handle)
-        .ok_or("the program `hd` has no host trait")?;
-    let glue = crate::selfhost::program_glue()?;
-    // What the user's program is, which `hd --launcher` writes.
-    let handed = std::env::temp_dir().join(format!("hd-next-{}", std::process::id()));
-    let end = crate::node::run_program(&wasm, &host, root, &glue, &handed)?;
-    Ok((end, crate::asked::run::Handed::next(&handed)?))
-}
-
 /// What the program asks of the launcher or of one of its lock files. An
 /// answer is one [`Value`].
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Asked {
     Version,
     DefaultJobs,
@@ -117,7 +100,6 @@ enum Asked {
     Target,
     Engines,
     Compile(Vec<u8>),
-    #[cfg(feature = "native")]
     Prompt(Vec<u8>),
     LockFile(String),
     ExistingLockFile(String),
@@ -130,17 +112,15 @@ enum Asked {
 }
 
 /// What it gets.
-#[derive(serde::Serialize)]
-#[serde(untagged)]
-enum Value<F = Held> {
+enum Value {
     Nothing(()),
     Bool(bool),
     Count(usize),
     Text(String),
     Known(Option<String>),
     Bytes(Vec<u8>),
-    File(F),
-    Maybe(Option<F>),
+    File(Held),
+    Maybe(Option<Held>),
 }
 
 type Answered = Result<Value, String>;
@@ -179,7 +159,6 @@ fn launcher(asked: Asked, desk: &Arc<Desk>) -> Answer {
                 Answer::Later(Box::new(move || wait().map(Value::Bytes)))
             }
         },
-        #[cfg(feature = "native")]
         Asked::Prompt(said) => Answer::Later(Box::new(move || desk.prompt(said).map(Value::Bytes))),
         asked => Answer::Now(told(&asked)),
     }
@@ -191,7 +170,7 @@ fn told(asked: &Asked) -> Answered {
         Asked::DefaultJobs => return Ok(Value::Count(crate::default_jobs())),
         Asked::Releases => return Ok(Value::Text(releases())),
         Asked::Target => {
-            let target = cfg!(feature = "native").then(|| crate::node::TARGET_TRIPLE.to_owned());
+            let target = Some(crate::node::TARGET_TRIPLE.to_owned());
             return Ok(Value::Known(target));
         }
         Asked::Engines => return Ok(Value::Text(crate::engine::EngineKind::offered())),
@@ -297,102 +276,4 @@ fn write(mut file: &File, bytes: &[u8]) -> std::io::Result<()> {
     file.set_len(0)?;
     file.rewind()?;
     file.write_all(bytes)
-}
-
-/// A line that [`serve`] reads: what is asked, and of which of the files
-/// that it opened, if of one.
-#[derive(serde::Deserialize)]
-struct Request {
-    id: u64,
-    file: Option<usize>,
-    ask: Asked,
-}
-
-/// The line that answers the request `id`.
-#[derive(serde::Serialize)]
-struct Reply {
-    id: u64,
-    #[serde(flatten)]
-    said: Said,
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-enum Said {
-    Value(Value<usize>),
-    Error(String),
-}
-
-/// `hd --launcher`: answers the requests of `host/launcher.ts`, a JSON line
-/// each, until they end. A wait takes a thread, and its answer comes when it
-/// ends.
-///
-/// With `--cache-warned` the command has said already that its cache cannot
-/// be written. The flag before that is the file for what the command runs
-/// last. The words after `--` are the command's.
-pub(crate) fn serve(mut flags: impl Iterator<Item = OsString>) -> ExitCode {
-    if let Some(file) = flags.next() {
-        crate::asked::run::hand_over(file.into());
-    }
-    if flags
-        .take_while(|flag| flag != "--")
-        .any(|flag| flag == "--cache-warned")
-    {
-        crate::CACHE_WARNED.call_once(|| {});
-    }
-    let out = Arc::new(Mutex::new(std::io::stdout()));
-    let reply = |out: &Mutex<std::io::Stdout>, id, said| {
-        let line = serde_json::to_string(&Reply { id, said }).unwrap_or_default();
-        let mut out = out.lock().unwrap_or_else(PoisonError::into_inner);
-        // A program that has ended reads no answer.
-        let _ = writeln!(out, "{line}").and_then(|()| out.flush());
-    };
-    let mut files: Vec<Held> = Vec::new();
-    let desk = Arc::new(Desk::default());
-    for line in std::io::stdin().lock().lines() {
-        let Ok(line) = line else { break };
-        let request: Request = match serde_json::from_str(&line) {
-            Ok(request) => request,
-            Err(error) => return fail(&format!("hd --launcher: {error}")),
-        };
-        let id = request.id;
-        let answer = match request.file {
-            None => launcher(request.ask, &desk),
-            Some(file) => match files.get_mut(file) {
-                Some(held) => held.answer(request.ask),
-                None => Answer::Now(Err(format!("there is no lock file {file}"))),
-            },
-        };
-        match answer {
-            Answer::Now(answered) => {
-                let said = said(answered, &mut |held| {
-                    files.push(held);
-                    files.len() - 1
-                });
-                reply(&out, id, said);
-            }
-            Answer::Later(wait) => {
-                let out = Arc::clone(&out);
-                Answer::later(wait, move |answered| {
-                    reply(&out, id, said(answered, &mut |_| usize::MAX));
-                });
-            }
-        }
-    }
-    ExitCode::SUCCESS
-}
-
-/// `answered` as a line has it, where `number` gives a file's number.
-fn said(answered: Answered, number: &mut dyn FnMut(Held) -> usize) -> Said {
-    match answered {
-        Ok(Value::File(file)) => Said::Value(Value::File(number(file))),
-        Ok(Value::Maybe(file)) => Said::Value(Value::Maybe(file.map(number))),
-        Ok(Value::Nothing(())) => Said::Value(Value::Nothing(())),
-        Ok(Value::Bool(value)) => Said::Value(Value::Bool(value)),
-        Ok(Value::Count(count)) => Said::Value(Value::Count(count)),
-        Ok(Value::Text(text)) => Said::Value(Value::Text(text)),
-        Ok(Value::Known(text)) => Said::Value(Value::Known(text)),
-        Ok(Value::Bytes(bytes)) => Said::Value(Value::Bytes(bytes)),
-        Err(error) => Said::Error(error),
-    }
 }

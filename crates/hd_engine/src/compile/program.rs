@@ -9,6 +9,10 @@ use crate::{Error, Result};
 const MAGIC: [u8; 4] = *b"hdp1";
 const MAGIC_NATIVE: [u8; 4] = *b"hdp2";
 
+/// The module of the imports that are C's functions, which the system has and no
+/// host gives.
+pub const C_MODULE: &str = "hd:c";
+
 /// The parts, by number.
 pub const KNOWN: usize = 0;
 pub const IMPORTS: usize = 1;

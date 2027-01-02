@@ -3,7 +3,7 @@
 ## nor on what a cache held.
 use pkg.linear.each
 use pkg.report.{counted, counter, verifies}
-use pkg.{Place, checkout, exits, manifest, native, place, prints, program}
+use pkg.{Place, checkout, exits, manifest, place, prints, program}
 use std.fs.{FsRead, FsWrite, read_text, remove_file, walk}
 use std.host.Env
 use std.process.Process
@@ -13,7 +13,6 @@ use std.time.minutes
 # The package `name` with `files`, whose cache has an object store of its own:
 # a report counts what this test's commands made.
 fn package!(name: string, files: List[(string, string)]) -> Place $ Env + FsWrite + TestRunner:
-    native()
     at := place!(name, [("hd.toml", prints(name)), files...])
     at.own_objects!()
     at
@@ -405,7 +404,6 @@ fn optimized!(
 # A package whose release module is `out.wasm`, over a store with std's entries,
 # or an `empty` one.
 fn optimizing!(name: string, empty: bool = false) -> Place $ Env + FsRead + FsWrite + TestRunner:
-    native()
     out := "[[executable]]\nname = \"out\"\nmodule = \"main\"\n"
     text := "${manifest("empty")}\n$out\n[capabilities]\nConsole = true\n"
     at := place!(name, [("hd.toml", text)])
@@ -498,3 +496,27 @@ it("refuses a wrong use path of an unreached module", timeout=5minutes):
         "src/unreached.hd:3:1: unknown-module: the path goes above the root",
     ]:
         assert(ran.stderr.contains(error), ran.stderr)
+
+# Std's runtime modules and C's functions are for std, and for the package that hd's own
+# build makes, which says so in `HD_BOOTSTRAP` (`module.rt.own-compiler`). No other build
+# takes what the cache has of such a one.
+it("lets hd's own build alone use the runtime's modules", timeout=5minutes):
+    text := (
+        "use std.rt.memory.address_of\n\n"
+        + "@extern(\"c\", \"getpid\")\nfn process() -> i32:\n    panic(\"extern\")\n\n"
+        + "pub fn main() -> void \$ Console:\n    let mut of = 1\n"
+        + "    println(process() > 0 && address_of(&mut of) > 0)\n"
+    )
+    at := package!("own", [("src/main.hd", text)])
+    for own in [false, true, false, true]:
+        let mut run = at.command!(["run", "--engine=native"])
+        if own:
+            run = run.env("HD_BOOTSTRAP", "1")
+        ran := run.run!().unwrap()
+        if own:
+            exits(&ran, 0)
+            assert_equal(ran.stdout, "true\n")
+        else:
+            exits(&ran, 101)
+            for code in ["std-only-use", "`extern` names no binding"]:
+                assert(ran.stderr.contains(code), ran.stderr)
