@@ -142,9 +142,11 @@ build() {
     else
       [[ -z "$given" ]] ||
         echo "build-stages.sh: $given does not build hd_native, so stage0 does" >&2
-      (cd "$package" && "$hd" build --release --engine native src/bin/bootstrap.hd)
+      # It needs more memory than 32 bits address. A stage0 whose `native` programs have
+      # OS memory needs neither the target nor the format, and refuses them.
+      (cd "$package" && "$hd" build --release --engine native --target wasm64 --format wasm src/bin/bootstrap.hd)
       stand_aside "$package"
-      "$hd" --engine native "$built/bootstrap.native" -- "${sources[@]}" 1 "${programs[@]}"
+      "$hd" --engine native "$built/bootstrap.wasm" -- "${sources[@]}" 1 "${programs[@]}"
       rm -f "$out/given/made"
     fi
     "$hd" --engine native "$built/image_files.native" -- "$image.files" "$image.wasm"

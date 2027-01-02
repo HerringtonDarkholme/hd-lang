@@ -13,11 +13,8 @@ use std::time::Duration;
 
 use hd_host_abi::schema::{Contract, Identity, Interface, Method, Value};
 use hd_run::{Grants, HostSetup, Instance, Limits, Outcome, StartError};
-use wasm_encoder::{
-    CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
-    Instruction as I, MemorySection, MemoryType, Module as Wasm, StartSection, TypeSection,
-    ValType,
-};
+
+use crate::guest::{Do, Guest, Import, ValType};
 
 use hd_host::HostIo;
 use hd_host::internals::Shared;
@@ -92,85 +89,33 @@ fn sdk() -> Identity {
     identity("example.org/sdk", "1.2.3", "server.Server")
 }
 
-/// A module embedding `contract`, importing each `(module, name, params,
-/// results)` as a function of that many `i32`s, whose `hd.init` runs
-/// `init`; with `trap`, a start function that traps.
-fn module(
-    contract: &Contract,
-    imports: &[(&str, &str, usize, usize)],
-    init: &[I<'_>],
-    trap: bool,
-) -> Vec<u8> {
-    let mut types = TypeSection::new();
-    let mut section = ImportSection::new();
-    for (n, (module, name, params, results)) in imports.iter().enumerate() {
-        types
-            .ty()
-            .function(vec![ValType::I32; *params], vec![ValType::I32; *results]);
-        section.import(
-            module,
-            name,
-            EntityType::Function(u32::try_from(n).unwrap()),
-        );
+/// A program embedding `contract`, importing `imports`, whose `hd.init` runs `init`;
+/// with `stops`, one that stops as it starts.
+fn module(contract: &Contract, imports: &[Import<'_>], init: &[Do], stops: bool) -> Vec<u8> {
+    Guest {
+        imports,
+        init,
+        start: stops.then_some(&[Do::Stop]),
+        sections: &[(hd_host_abi::schema::SECTION, contract.encode())],
+        ..Guest::default()
     }
-    let base = u32::try_from(imports.len()).unwrap();
-    types.ty().function([], []);
-    types.ty().function([ValType::I32], [ValType::I32]);
-    let mut functions = FunctionSection::new();
-    functions.function(base).function(base + 1).function(base);
-    let mut memory = MemorySection::new();
-    memory.memory(MemoryType {
-        minimum: 1,
-        maximum: None,
-        memory64: false,
-        shared: false,
-        page_size_log2: None,
-    });
-    let mut exports = ExportSection::new();
-    exports.export("hd.x", ExportKind::Memory, 0);
-    exports.export("hd.init", ExportKind::Func, base);
-    exports.export("hd.poll", ExportKind::Func, base + 1);
-    let mut body = Function::new([(2, ValType::I32)]);
-    for instruction in init {
-        body.instruction(instruction);
-    }
-    body.instruction(&I::End);
-    let mut poll = Function::new([]);
-    poll.instruction(&I::I32Const(0)).instruction(&I::End);
-    let mut start = Function::new([]);
-    start.instruction(&I::Unreachable).instruction(&I::End);
-    let mut code = CodeSection::new();
-    code.function(&body).function(&poll).function(&start);
-    let mut wasm = Wasm::new();
-    wasm.section(&types)
-        .section(&section)
-        .section(&functions)
-        .section(&memory)
-        .section(&exports);
-    if trap {
-        wasm.section(&StartSection {
-            function_index: base + 2,
-        });
-    }
-    wasm.section(&code);
-    wasm.section(&wasm_encoder::CustomSection {
-        name: hd_host_abi::schema::SECTION.into(),
-        data: contract.encode().into(),
-    });
-    wasm.finish()
+    .file()
 }
+
+const HANDLE: &[ValType] = &[ValType::I32];
+/// The address and the length of a call's arguments.
+const ARGS: &[ValType] = &[ValType::I64, ValType::I64];
+/// What a `.start` gives: whether the call waits, and its reply's length or its handle.
+const STARTED: &[ValType] = &[ValType::I32, ValType::I32];
+
+const READ: Import<'_> = ("hd:pkg:server", "read", &[], &[]);
+const ECHO: Import<'_> = ("hd:pkg:server", "echo", ARGS, &[]);
+/// `echo` of what `read` gives.
+const READ_AND_ECHO: &[Do] = &[Do::Call(0), Do::Reply, Do::Call(1)];
 
 /// The server module whose start traps: a refusal must come first.
 fn guarded(contract: &Contract) -> Vec<u8> {
-    module(
-        contract,
-        &[
-            ("hd:pkg:server", "read", 0, 1),
-            ("hd:pkg:server", "echo", 1, 0),
-        ],
-        &[],
-        true,
-    )
+    module(contract, &[READ, ECHO], &[], true)
 }
 
 /// A run whose app says of each source path whether it consents.
@@ -282,15 +227,7 @@ fn a_registered_provider_is_called_and_its_result_reaches_the_guest() {
     // module never calls, is not in the contract and needs no provider
     // (`native-reachable`).
     let contract = server(sdk());
-    let wasm = module(
-        &contract,
-        &[
-            ("hd:pkg:server", "read", 0, 1),
-            ("hd:pkg:server", "echo", 1, 0),
-        ],
-        &[I::Call(0), I::Call(1)],
-        false,
-    );
+    let wasm = module(&contract, &[READ, ECHO], READ_AND_ECHO, false);
     let directory = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "native-provider-image");
     for native in [false, true] {
         let calls = Rc::default();
@@ -330,15 +267,7 @@ fn a_registered_provider_is_called_and_its_result_reaches_the_guest() {
 fn a_package_call_outside_a_step_is_journaled_like_a_std_call() {
     use super::journaled::Kind;
     let contract = server(sdk());
-    let wasm = module(
-        &contract,
-        &[
-            ("hd:pkg:server", "read", 0, 1),
-            ("hd:pkg:server", "echo", 1, 0),
-        ],
-        &[I::Call(0), I::Call(1)],
-        false,
-    );
+    let wasm = module(&contract, &[READ, ECHO], READ_AND_ECHO, false);
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
     let module = engine.load(&wasm).unwrap();
     let calls = Rc::default();
@@ -367,13 +296,13 @@ fn a_package_call_outside_a_step_is_journaled_like_a_std_call() {
             (row.kind.unwrap(), row.op, row.name.as_str(), &row.bytes[..])
         })
         .collect();
-    // `read`'s reply is its length and bytes; `echo`'s request is the
-    // exchange buffer's bytes, and it replies nothing.
+    // `read`'s reply is its bytes; `echo`'s request is its argument's bytes,
+    // and it replies nothing.
     assert_eq!(
         rows,
         [
             (Kind::Intent, 1, "read", &[][..]),
-            (Kind::Result, 1, "read", &[3, 0x2a, 7, 9]),
+            (Kind::Result, 1, "read", &[0x2a, 7, 9]),
             (Kind::Intent, 3, "echo", &[0x2a, 7, 9]),
             (Kind::Result, 3, "echo", &[]),
         ]
@@ -404,12 +333,7 @@ fn a_registered_provider_without_manifest_consent_is_refused_and_never_called() 
             calls: Rc::clone(&calls),
             ..Recorder::default()
         };
-        let wasm = module(
-            &contract,
-            &[("hd:pkg:server", "read", 0, 1)],
-            &[I::Call(0), I::Drop],
-            true,
-        );
+        let wasm = module(&contract, &[READ], &[Do::Call(0)], true);
         assert_eq!(
             refusal_in(
                 &wasm,
@@ -560,7 +484,8 @@ fn a_companion_of_other_method_schemas_is_refused() {
 #[test]
 fn an_import_of_another_signature_is_refused_before_the_guest_starts() {
     let contract = server(sdk());
-    let wasm = module(&contract, &[("hd:pkg:server", "read", 0, 0)], &[], true);
+    let read = ("hd:pkg:server", "read", &[][..], &[ValType::I32][..]);
+    let wasm = module(&contract, &[read], &[], true);
     assert_eq!(
         refusal(&wasm, bindings(&contract, &[SERVER], Recorder::default())),
         format!(
@@ -573,8 +498,8 @@ fn an_import_of_another_signature_is_refused_before_the_guest_starts() {
 /// the outcome and standard error.
 fn run(
     contract: &Contract,
-    imports: &[(&str, &str, usize, usize)],
-    init: &[I<'_>],
+    imports: &[Import<'_>],
+    init: &[Do],
     failure: Option<&'static str>,
 ) -> (Outcome, String) {
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
@@ -608,8 +533,8 @@ fn run(
 fn a_provider_failure_is_a_host_contract_panic_naming_the_method() {
     let (outcome, error) = run(
         &server(sdk()),
-        &[("hd:pkg:server", "read", 0, 1)],
-        &[I::Call(0), I::Drop],
+        &[READ],
+        &[Do::Call(0)],
         Some("sensor offline"),
     );
     assert!(matches!(outcome, Outcome::Panic { .. }));
@@ -625,12 +550,7 @@ fn a_provider_failure_is_a_host_contract_panic_naming_the_method() {
 fn a_provider_returning_from_a_never_method_is_a_host_contract_panic() {
     let mut contract = server(sdk());
     contract.interfaces[0].methods[0].result = Value::Never;
-    let (outcome, error) = run(
-        &contract,
-        &[("hd:pkg:server", "read", 0, 0)],
-        &[I::Call(0)],
-        None,
-    );
+    let (outcome, error) = run(&contract, &[READ], &[Do::Call(0)], None);
     assert!(matches!(outcome, Outcome::Panic { .. }));
     assert!(
         error.starts_with(&format!(
@@ -745,30 +665,32 @@ fn waiting() -> Contract {
 }
 
 /// The imports a `wait` body calls, at indices 0 to 5.
-const WAIT_IMPORTS: &[(&str, &str, usize, usize)] = &[
-    ("hd:pkg:server", "wait.start", 0, 2),
-    ("hd:pkg:server", "wait.finish", 1, 1),
-    ("hd:pkg:server", "echo", 1, 0),
-    ("hd:rt", "block", 0, 1),
-    ("hd:rt", "abort", 1, 0),
-    ("hd:pkg:server", "read", 0, 1),
+const WAIT_IMPORTS: &[Import<'_>] = &[
+    ("hd:pkg:server", "wait.start", &[], STARTED),
+    ("hd:pkg:server", "wait.finish", HANDLE, &[ValType::I64]),
+    ("hd:pkg:server", "echo", ARGS, &[]),
+    ("hd:rt", "block", &[], &[ValType::I32]),
+    ("hd:rt", "abort", HANDLE, &[]),
+    ("hd:pkg:server", "read", &[], &[]),
 ];
 
 /// `wait.start`, then the wait for its completion and `echo` of its
 /// `.finish`ed value.
-const WAKE: &[I<'static>] = &[
-    I::Call(0),
-    I::LocalSet(1),
-    I::LocalSet(0),
-    I::Call(3),
-    I::Drop,
-    I::LocalGet(1),
-    I::Call(1),
-    I::Call(2),
+const WAKE: &[Do] = &[
+    Do::Call(0),
+    Do::Set(1),
+    Do::Set(0),
+    Do::Call(3),
+    Do::Drop,
+    Do::Get(1),
+    Do::Call(1),
+    Do::Drop,
+    Do::Reply,
+    Do::Call(2),
 ];
 
 /// `wait.start`, with the call left pending when `hd.init` returns.
-const LEAVE: &[I<'static>] = &[I::Call(0), I::Drop, I::Drop];
+const LEAVE: &[Do] = &[Do::Call(0), Do::Drop, Do::Drop];
 
 /// A run of `body` against a `Waiter`: the instance, after `hd.init`.
 struct Waited {
@@ -798,7 +720,7 @@ impl Waited {
 /// Runs `body` with `wait` in `mode`; `complete` gets each completion on
 /// another thread, started before the guest.
 fn waited(
-    body: &[I<'_>],
+    body: &[Do],
     mode: Mode,
     pending_read: bool,
     complete: impl FnOnce(mpsc::Receiver<Completion<Held>>) + Send + 'static,
@@ -865,13 +787,7 @@ fn a_pending_call_wakes_its_instance_from_another_thread() {
 
 #[test]
 fn a_ready_or_completed_answer_reaches_the_guest_without_a_wait() {
-    let ready = &[
-        I::Call(0),
-        I::LocalSet(1),
-        I::Drop,
-        I::LocalGet(1),
-        I::Call(2),
-    ];
+    let ready = &[Do::Call(0), Do::Drop, Do::Drop, Do::Reply, Do::Call(2)];
     let run = waited(ready, Mode::Ready, false, |_| {});
     assert_eq!(run.outcome, Outcome::Exit(0), "{}", run.error());
     assert_eq!(run.echoed(), [encoded(5)]);
@@ -908,13 +824,13 @@ fn closing_an_instance_aborts_its_pending_call_once_and_drops_a_late_completion(
 #[test]
 fn aborting_a_pending_call_twice_runs_its_hook_once() {
     let twice = &[
-        I::Call(0),
-        I::LocalSet(1),
-        I::Drop,
-        I::LocalGet(1),
-        I::Call(4),
-        I::LocalGet(1),
-        I::Call(4),
+        Do::Call(0),
+        Do::Set(1),
+        Do::Drop,
+        Do::Get(1),
+        Do::Call(4),
+        Do::Get(1),
+        Do::Call(4),
     ];
     let (sender, late) = mpsc::channel();
     let run = waited(twice, Mode::Pending, false, move |received| {
@@ -975,29 +891,29 @@ fn a_failed_completion_is_a_host_contract_panic_naming_the_method() {
 
 #[test]
 fn a_pending_call_out_of_place_is_a_host_contract_panic() {
-    let cases: [(&[I<'_>], Mode, bool, &str); 3] = [
+    let cases: [(&[Do], Mode, bool, &str); 3] = [
         // A `.finish` before the call completed.
         (
             &[
-                I::Call(0),
-                I::LocalSet(1),
-                I::Drop,
-                I::LocalGet(1),
-                I::Call(1),
-                I::Drop,
+                Do::Call(0),
+                Do::Set(1),
+                Do::Drop,
+                Do::Get(1),
+                Do::Call(1),
+                Do::Drop,
             ],
             Mode::Pending,
             false,
             "wait: a finish of an operation that is not pending",
         ),
         (
-            &[I::Call(0), I::Drop, I::Drop],
+            &[Do::Call(0), Do::Drop, Do::Drop],
             Mode::AbortedFirst,
             false,
             "wait: the provider aborted the pending call it returned",
         ),
         (
-            &[I::Call(5), I::Drop],
+            &[Do::Call(5)],
             Mode::Pending,
             true,
             "read: a method that does not suspend returned a pending call",
@@ -1020,13 +936,13 @@ fn a_pending_call_out_of_place_is_a_host_contract_panic() {
 #[test]
 fn a_suspending_import_of_another_signature_is_refused_before_the_guest_starts() {
     let contract = waiting();
-    for (name, params, results) in [("wait.start", 0, 1), ("wait.finish", 1, 2)] {
-        let wasm = module(
-            &contract,
-            &[("hd:pkg:server", name, params, results)],
-            &[],
-            true,
-        );
+    let wrong: [Import<'_>; 2] = [
+        ("hd:pkg:server", "wait.start", &[], &[ValType::I32]),
+        ("hd:pkg:server", "wait.finish", &[ValType::I32], &[]),
+    ];
+    for import in wrong {
+        let name = import.1;
+        let wasm = module(&contract, &[import], &[], true);
         assert_eq!(
             refusal(&wasm, bindings(&contract, &[SERVER], Recorder::default())),
             format!(
@@ -1117,21 +1033,26 @@ fn handled() -> Contract {
 }
 
 /// The imports a handle body calls, at indices 0 to 13.
-const HANDLE_IMPORTS: &[(&str, &str, usize, usize)] = &[
-    ("hd:pkg:server", "open", 0, 1),
-    ("hd:pkg:server", "probe", 0, 0),
-    ("hd:pkg:server", "file", 0, 1),
-    ("hd:pkg:conn", "$release", 1, 0),
-    ("hd:pkg:conn", "peek", 1, 1),
-    ("hd:pkg:conn", "dup", 1, 1),
-    ("hd:pkg:file", "$release", 1, 0),
-    ("hd:pkg:file", "size", 1, 1),
-    ("hd:pkg:server", "later.start", 0, 2),
-    ("hd:pkg:server", "later.finish", 1, 1),
-    ("hd:rt", "block", 0, 1),
-    ("hd:pkg:conn", "wait.start", 1, 2),
-    ("hd:pkg:conn", "wait.finish", 1, 1),
-    ("hd:pkg:conn", "seek", 2, 0),
+const HANDLE_IMPORTS: &[Import<'_>] = &[
+    ("hd:pkg:server", "open", &[], &[]),
+    ("hd:pkg:server", "probe", &[], &[]),
+    ("hd:pkg:server", "file", &[], &[]),
+    ("hd:pkg:conn", "$release", HANDLE, &[]),
+    ("hd:pkg:conn", "peek", HANDLE, &[]),
+    ("hd:pkg:conn", "dup", HANDLE, &[]),
+    ("hd:pkg:file", "$release", HANDLE, &[]),
+    ("hd:pkg:file", "size", HANDLE, &[]),
+    ("hd:pkg:server", "later.start", &[], STARTED),
+    ("hd:pkg:server", "later.finish", HANDLE, &[ValType::I64]),
+    ("hd:rt", "block", &[], &[ValType::I32]),
+    ("hd:pkg:conn", "wait.start", HANDLE, STARTED),
+    ("hd:pkg:conn", "wait.finish", HANDLE, &[ValType::I64]),
+    (
+        "hd:pkg:conn",
+        "seek",
+        &[ValType::I32, ValType::I64, ValType::I64],
+        &[],
+    ),
 ];
 
 /// The root provider: each `probe` logs the object's drops so far.
@@ -1226,7 +1147,7 @@ struct Opened {
     probes: Rc<RefCell<Vec<usize>>>,
 }
 
-fn opened(engine: &NativeEngine, body: &[I<'_>]) -> Opened {
+fn opened(engine: &NativeEngine, body: &[Do]) -> Opened {
     let contract = handled();
     let module = engine
         .load(&module(&contract, HANDLE_IMPORTS, body, false))
@@ -1266,14 +1187,13 @@ fn two_handles_to_one_object_drop_it_at_the_second_release_in_either_order() {
         let run = opened(
             &engine,
             &[
-                I::Call(0),
-                I::Drop,
-                I::I32Const(first),
-                I::Call(3),
-                I::Call(1),
-                I::I32Const(second),
-                I::Call(3),
-                I::Call(1),
+                Do::Call(0),
+                Do::I32(first),
+                Do::Call(3),
+                Do::Call(1),
+                Do::I32(second),
+                Do::Call(3),
+                Do::Call(1),
             ],
         );
         assert_eq!(run.outcome, Outcome::Exit(0), "{}", run.error);
@@ -1291,61 +1211,55 @@ fn a_forged_released_foreign_or_other_trait_handle_calls_no_method() {
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
     let call = "package host: call of an invalid handle";
     let release = "package host: release of an invalid handle";
-    let cases: [(&str, &[I<'_>], &str); 8] = [
-        ("never issued", &[I::I32Const(7), I::Call(4), I::Drop], call),
-        ("negative", &[I::I32Const(-1), I::Call(4), I::Drop], call),
+    let cases: [(&str, &[Do], &str); 8] = [
+        ("never issued", &[Do::I32(7), Do::Call(4)], call),
+        ("negative", &[Do::I32(-1), Do::Call(4)], call),
         (
             "never issued, suspending",
-            &[I::I32Const(1), I::Call(11), I::Drop, I::Drop],
+            &[Do::I32(1), Do::Call(11), Do::Drop, Do::Drop],
             call,
         ),
         (
             "released",
             &[
-                I::Call(0),
-                I::Drop,
-                I::I32Const(1),
-                I::Call(3),
-                I::I32Const(1),
-                I::Call(4),
-                I::Drop,
+                Do::Call(0),
+                Do::I32(1),
+                Do::Call(3),
+                Do::I32(1),
+                Do::Call(4),
             ],
             call,
         ),
         (
             "released, reused slot",
             &[
-                I::Call(0),
-                I::Drop,
-                I::I32Const(2),
-                I::Call(3),
-                I::Call(2),
-                I::Drop,
-                I::I32Const(2),
-                I::Call(7),
-                I::Drop,
+                Do::Call(0),
+                Do::I32(2),
+                Do::Call(3),
+                Do::Call(2),
+                Do::I32(2),
+                Do::Call(7),
             ],
             call,
         ),
         (
             "another trait",
-            &[I::Call(2), I::Drop, I::I32Const(1), I::Call(4), I::Drop],
+            &[Do::Call(2), Do::I32(1), Do::Call(4)],
             call,
         ),
         (
             "release of another trait",
-            &[I::Call(2), I::Drop, I::I32Const(1), I::Call(3)],
+            &[Do::Call(2), Do::I32(1), Do::Call(3)],
             release,
         ),
         (
             "released twice",
             &[
-                I::Call(0),
-                I::Drop,
-                I::I32Const(1),
-                I::Call(3),
-                I::I32Const(1),
-                I::Call(3),
+                Do::Call(0),
+                Do::I32(1),
+                Do::Call(3),
+                Do::I32(1),
+                Do::Call(3),
             ],
             release,
         ),
@@ -1367,9 +1281,9 @@ fn a_forged_released_foreign_or_other_trait_handle_calls_no_method() {
     }
     // Another instance's handle: this one issued none, though the other,
     // still open, holds that number.
-    let owner = opened(&engine, &[I::Call(0), I::Drop]);
+    let owner = opened(&engine, &[Do::Call(0)]);
     assert_eq!(owner.outcome, Outcome::Exit(0), "{}", owner.error);
-    let foreign = opened(&engine, &[I::I32Const(1), I::Call(4), I::Drop]);
+    let foreign = opened(&engine, &[Do::I32(1), Do::Call(4)]);
     assert!(matches!(foreign.outcome, Outcome::Panic { .. }));
     assert!(
         foreign
@@ -1387,63 +1301,49 @@ fn methods_on_a_returned_handle_dispatch_through_its_own_trait() {
         &[
             // `open` issues 1 and 2; `dup` on 1 issues 3 while 1 is out
             // of its slot for the call.
-            I::Call(0),
-            I::Drop,
-            I::I32Const(1),
-            I::Call(4),
-            I::Drop,
-            I::I32Const(1),
-            I::Call(5),
-            I::Drop,
-            I::I32Const(3),
-            I::Call(4),
-            I::Drop,
+            Do::Call(0),
+            Do::I32(1),
+            Do::Call(4),
+            Do::I32(1),
+            Do::Call(5),
+            Do::I32(3),
+            Do::Call(4),
             // `file` issues 4; `size` calls the `File` trait's dispatch.
-            I::Call(2),
-            I::Drop,
-            I::I32Const(4),
-            I::Call(7),
-            I::Drop,
+            Do::Call(2),
+            Do::I32(4),
+            Do::Call(7),
             // A handle's suspending method answers at once.
-            I::I32Const(3),
-            I::Call(11),
-            I::Drop,
-            I::Drop,
+            Do::I32(3),
+            Do::Call(11),
+            Do::Drop,
+            Do::Drop,
             // `seek(-3)`: its argument, zigzag 5, follows the handle.
-            I::I32Const(0),
-            I::I32Const(5),
-            I::I32Store8(wasm_encoder::MemArg {
-                offset: 0,
-                align: 0,
-                memory_index: 0,
-            }),
-            I::I32Const(2),
-            I::I32Const(1),
-            I::Call(13),
+            Do::I32(2),
+            Do::Bytes(&[5]),
+            Do::Call(13),
             // `later.finish` issues 5 from the delivered value.
-            I::Call(8),
-            I::LocalSet(1),
-            I::Drop,
-            I::Call(10),
-            I::Drop,
-            I::LocalGet(1),
-            I::Call(9),
-            I::Drop,
-            I::I32Const(5),
-            I::Call(4),
-            I::Drop,
+            Do::Call(8),
+            Do::Set(1),
+            Do::Drop,
+            Do::Call(10),
+            Do::Drop,
+            Do::Get(1),
+            Do::Call(9),
+            Do::Drop,
+            Do::I32(5),
+            Do::Call(4),
             // Every handle released: both objects drop.
-            I::I32Const(5),
-            I::Call(3),
-            I::I32Const(4),
-            I::Call(6),
-            I::I32Const(1),
-            I::Call(3),
-            I::I32Const(2),
-            I::Call(3),
-            I::I32Const(3),
-            I::Call(3),
-            I::Call(1),
+            Do::I32(5),
+            Do::Call(3),
+            Do::I32(4),
+            Do::Call(6),
+            Do::I32(1),
+            Do::Call(3),
+            Do::I32(2),
+            Do::Call(3),
+            Do::I32(3),
+            Do::Call(3),
+            Do::Call(1),
         ],
     );
     assert_eq!(run.outcome, Outcome::Exit(0), "{}", run.error);

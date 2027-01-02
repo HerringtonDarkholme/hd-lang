@@ -99,9 +99,13 @@ impl NativeEngine {
         })
     }
 
-    pub(crate) fn package(wasm: &[u8]) -> Result<Option<Arc<package::Package>>, LoadError> {
-        let imports = hd_run::module_imports(wasm).map_err(LoadError::NotHd)?;
-        Self::package_with_imports(wasm, imports.iter().map(|(m, n)| (m.as_str(), n.as_str())))
+    /// The host contract of the package that `module`, of the file `wasm`, is from. An
+    /// import that neither it nor the host has is an error.
+    pub(crate) fn package(
+        wasm: &[u8],
+        module: &hd_engine::Module,
+    ) -> Result<Option<Arc<package::Package>>, LoadError> {
+        Self::package_with_imports(wasm, module.imports().map(|i| (i.module(), i.name())))
     }
 
     /// Reads the package host contract from `wasm` (only when `summary` says
@@ -127,7 +131,7 @@ impl NativeEngine {
                 "this executable's runtime has no providers of a package's `@host` traits".into(),
             ));
         }
-        Self::package_with_imports(wasm, module.imports().map(|i| (i.module(), i.name())))
+        Self::package(wasm, module)
     }
 
     fn package_with_imports<'a>(
@@ -348,9 +352,8 @@ impl NativeEngine {
             define(linker, &m.0, &mut defined).map_err(StartError::Engine)?;
             linker.instantiate(&mut store, &m.0)
         } else {
-            let pre = hd_engine::InstancePre::direct(&m.0, |import| {
-                crate::host::resolve_plain(&import)
-            });
+            let pre =
+                hd_engine::InstancePre::direct(&m.0, |import| crate::host::resolve_plain(&import));
             pre.and_then(|pre| {
                 // The threads of a program with no package's providers import the same.
                 if m.1.is_none()
@@ -532,13 +535,11 @@ impl NativeEngine {
         if wasm.get(..4) != Some(b"\0asm") {
             return Err(LoadError::NotHd("not a Wasm module".into()));
         }
-        let package = Self::package(wasm)?;
         let shared = cache::ondemand(&self.config).map_err(LoadError::Engine)?;
-        shared
-            .cache
-            .get_or_compile(&shared.engine, wasm)
-            .map(|module| Module(module, package))
-            .map_err(|e| LoadError::Engine(format!("{e:#}")))
+        let module = (shared.cache.get_or_compile(&shared.engine, wasm))
+            .map_err(|e| LoadError::Engine(format!("{e:#}")))?;
+        let package = Self::package(wasm, &module)?;
+        Ok(Module(module, package))
     }
     pub fn instantiate(
         &self,

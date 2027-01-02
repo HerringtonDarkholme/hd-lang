@@ -382,23 +382,20 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
     // SAFETY: `build_native_test_code` emits valid host machine code matching
     // `enter` / `call_host_native` calling conventions.
     let module = unsafe { Module::from_native(&engine, spec) }.expect("native module");
-    assert!(module.vmctx_layout().is_some());
 
     let mut store = Store::new(&engine, ());
     let instance = Instance::new(&mut store, &module, &[]).expect("native instantiate");
 
     // 1. Verify compact VmCtx, Reply slots, Global slot, and Rodata base.
-    let vmctx_ptr = instance.vmctx_ptr(&store).expect("vmctx ptr");
-    let rodata_base = instance.rodata_base(&store).expect("rodata base");
+    let vmctx_ptr = instance.vmctx_ptr(&store);
+    let rodata_base = instance.rodata_base(&store);
     assert!(!vmctx_ptr.is_null());
     assert!(!rodata_base.is_null());
     assert_eq!((vmctx_ptr as usize) % vmctx::ALIGN, 0);
 
     let mut reply_buf = [0u8; 32];
-    instance
-        .set_reply(&mut store, reply_buf.as_mut_ptr(), 32)
-        .expect("set_reply");
-    assert_eq!(instance.reply(&store), Some((reply_buf.as_mut_ptr(), 32)));
+    instance.set_reply(&mut store, reply_buf.as_mut_ptr(), 32);
+    assert_eq!(instance.reply(&store), (reply_buf.as_mut_ptr(), 32));
 
     let counter = instance.get_global(&mut store, "counter").expect("global");
     assert_eq!(counter.get(&mut store).i64(), Some(123));

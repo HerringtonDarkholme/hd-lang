@@ -5,17 +5,12 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+mod support;
+
 use hd_engine::{Engine, Instance, Module, StageFiles, Store};
 
 /// The folder that a step works in, and what says that it is one.
 const FOLDER: &str = "HD_TEST_KEPT_STAGE";
-
-/// A module whose function `f` gives six times its number.
-const TIMES_SIX: &[u8] = b"\0asm\x01\0\0\0\
-    \x01\x06\x01\x60\x01\x7F\x01\x7F\
-    \x03\x02\x01\0\
-    \x07\x05\x01\x01f\0\0\
-    \x0A\x09\x01\x07\0\x20\0\x41\x06\x6C\x0B";
 
 fn folder() -> Option<PathBuf> {
     std::env::var_os(FOLDER).map(PathBuf::from)
@@ -64,11 +59,11 @@ fn step() {
         },
     });
     let engine = Engine::default();
-    let module = Module::new(&engine, TIMES_SIX).expect("module");
+    let module = Module::new(&engine, support::module(b"hdp2", &support::seven())).expect("module");
     let mut store = Store::new(&engine, ());
     let instance = Instance::new(&mut store, &module, &[]).expect("instance");
-    let f = instance
-        .get_typed_func::<i32, i32>(&mut store, "f")
-        .expect("f");
-    assert_eq!(f.call(&mut store, 7).expect("it runs"), 42);
+    let run = instance
+        .get_typed_func::<(), i32>(&mut store, "run")
+        .expect("run");
+    assert_eq!(run.call(&mut store, ()).expect("it runs"), 7);
 }

@@ -116,7 +116,7 @@ impl Stage {
         let engine = crate::precompiled::stage_engine(1, false)?;
         let compiled =
             hd_engine::Module::new(&engine.engine, wasm).map_err(|e| format!("{e:#}"))?;
-        let package = NativeEngine::package(wasm).map_err(|e| match e {
+        let package = NativeEngine::package(wasm, &compiled).map_err(|e| match e {
             hd_run::LoadError::NotHd(m) | hd_run::LoadError::Engine(m) => m,
         })?;
         let module = Module(Arc::new(compiled), package);

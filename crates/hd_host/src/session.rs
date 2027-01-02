@@ -794,29 +794,25 @@ impl NativeSession {
         info: &SessionInfo,
     ) -> Result<Arc<hd_engine::Module>, String> {
         let wasm = program.says;
-        let imports = hd_run::module_imports(wasm)?;
-        if let Some((m, n)) = imports
-            .iter()
-            .find(|(m, n)| !(supported(m, n) || session_import(m)))
-        {
-            return Err(unsupported_message(m, n));
-        }
         let shared = cache::ondemand(&self.config)?;
-        if let Some(native) = program.native {
+        let module = if let Some(native) = program.native {
             // SAFETY: the contract of `run_image`.
-            return unsafe { crate::precompiled::map(&shared.engine, native) }
-                .map(Arc::new)
-                .map_err(|e| format!("{e:#}"));
-        }
-        // Each extension names a unique epoch. Replay uses LinkedModule
-        // directly, so the engine LRU would pin an extra generation after
-        // Store compaction.
-        if info.epoch != 0 {
+            unsafe { crate::precompiled::map(&shared.engine, native) }.map(Arc::new)
+        } else if info.epoch != 0 {
+            // Each extension names a unique epoch. Replay uses LinkedModule
+            // directly, so the engine LRU would pin an extra generation after
+            // Store compaction.
             hd_engine::Module::new(&shared.engine, wasm).map(Arc::new)
         } else {
             shared.cache.get_or_compile(&shared.engine, wasm)
+        };
+        let module = module.map_err(|e| format!("{e:#}"))?;
+        let missing = (module.imports().map(|i| (i.module(), i.name())))
+            .find(|(m, n)| !(supported(m, n) || session_import(m)));
+        match missing {
+            Some((m, n)) => Err(unsupported_message(m, n)),
+            None => Ok(module),
         }
-        .map_err(|e| format!("{e:#}"))
     }
 
     /// After an input that did not end with status 0: drops the host

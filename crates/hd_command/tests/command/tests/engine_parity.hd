@@ -77,6 +77,46 @@ fn traced!(
     ran := on!(at, "native", args, env=[env..., ("HD_TRACE", trace.to_string())])
     (ran, names!(trace))
 
+# Both runs print much, so what differs is the first line that does.
+it("gives of each operation what Node gives", timeout=5minutes):
+    at := alone!("instructions")
+    for release in [[], ["--release"]]:
+        args := ["main.hd", release...]
+        let (node, ran) = (on!(&at, "node", args.clone()), on!(&at, "native", args))
+        for run in [&node, &ran]:
+            exits(run, 0)
+        let node: List[string] = node.stdout.lines().collect()
+        let ran: List[string] = ran.stdout.lines().collect()
+        assert_equal(node.len(), 1217)
+        assert_equal(ran.len(), node.len())
+        for (actual, expected) in ran.iter().zip(node):
+            assert_equal(*actual, expected)
+
+it("leaves a function by its last call in a release build", timeout=5minutes):
+    at := alone!("tail_calls")
+    assert_equal(both!(&at, ["--release", "main.hd"]).stdout, "1499988\n")
+
+# A function of 15,000 blocks, each after the one before, and a loop with 1,000 large
+# numbers: the passes of the backend keep no stack for either.
+it("compiles a function of many blocks", timeout=5minutes):
+    steps := [for k in 0..7500 => "    if n >= ${k % 8}:\n        sum += 1"]
+    large := [for k in 0..1000 => "        mixed ^= sum * ${0x1234_5678_9ABC_0000 + i64(k) * 0x1_0000_0001}"]
+    text := """fn deep(n: i64) -> i64:
+    let mut sum: i64 = 0
+${steps.join("\n")}
+    let mut mixed: i64 = 0
+    for _ in 0..n:
+        mixed = mixed.wrapping_mul(31)
+${large.join("\n")}
+    sum ^ mixed
+
+pub fn main() -> void $ Console:
+    println(deep(10))
+    println(deep(3))
+"""
+    at := place!("many_blocks", [("main.hd", text)])
+    exits(&both!(&at, ["--release", "main.hd"]), 0)
+
 it("compiles one module on the threads that it was given", timeout=10minutes):
     test := read_text!(checkout!().join("spec/conformance/cli/release-test-checked/main.hd"))
     # cost: three commands for each number of threads.
@@ -148,7 +188,7 @@ it("runs a native artifact without translating and reuses it", timeout=10minutes
     write_bytes!(at.root.join("foreign.native"), foreign).unwrap()
     refused := on!(&at, "native", ["foreign.native"])
     assert(refused.status != 0, refused.stdout)
-    for part in ["of another version", "rebuild with `hd build --release`", "--format wasm"]:
+    for part in ["of another version", "rebuild with `hd build --release`"]:
         assert(refused.stderr.contains(part), refused.stderr)
     # A standalone artifact runs with the sources absent.
     rename!(at.root.join("src"), at.root.join("hidden-src")).unwrap()

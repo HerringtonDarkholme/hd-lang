@@ -81,9 +81,6 @@ pub(crate) struct Repl<'s> {
     kept: BTreeMap<u32, (String, bool)>,
     /// What the session's linked modules hold, for the next build.
     deltas: Vec<Vec<u8>>,
-    /// The build of the modules, which says what engine runs them. Only one for V8
-    /// runs on both.
-    engine: &'static str,
 }
 
 impl Repl<'_> {
@@ -109,7 +106,7 @@ impl Repl<'_> {
         let n = self.next;
         let file = format!("repl#{n}");
         self.files.insert(n, (file, text.to_owned()));
-        let out = self.build_from((n, n), &self.deltas);
+        let out = self.build_from("native", (n, n), &self.deltas);
         Built {
             number: n,
             source: text.to_owned(),
@@ -118,16 +115,16 @@ impl Repl<'_> {
         }
     }
 
-    /// The module of the kept inputs `from` to `number`, of a session whose earlier
+    /// The module for `engine` of the kept inputs `from` to `number`, of a session whose earlier
     /// modules left `deltas`, which say what it reads from them. `hd repl` builds the
     /// next input alone, `from` itself.
-    fn build_from(&self, (from, number): (u32, u32), deltas: &[Vec<u8>]) -> Linked {
+    fn build_from(&self, engine: &str, (from, number): (u32, u32), deltas: &[Vec<u8>]) -> Linked {
         let of = Wanted {
             files: &(self.files.iter())
                 .filter(|(n, _)| **n <= number)
                 .map(|(_, (path, text))| (&path[..], &text[..]))
                 .collect::<Vec<_>>(),
-            build: self.engine,
+            build: engine,
             goal: Goal::Input {
                 from,
                 number,
@@ -203,7 +200,6 @@ pub(crate) fn repl(session: &mut NativeSession) -> Repl<'_> {
         next: 0,
         kept: BTreeMap::new(),
         deltas: Vec::new(),
-        engine: "native",
     }
 }
 
@@ -267,7 +263,7 @@ fn a_session_records_each_input_s_host_calls_and_a_rebuild_serves_them() {
                 "it panicked",
             ]
         );
-        let base = repl.build_from((1, 5), &[]);
+        let base = repl.build_from("native", (1, 5), &[]);
         let sources: Vec<(u32, &str)> = (1..).zip(inputs).collect();
         let rebuilt = (repl.session.run(&base.wasm, &sources, None)).expect("it rebuilds");
         assert_eq!(rebuilt.kept, [1, 2, 3, 4, 5], "{:?}", rebuilt.reason);
@@ -281,7 +277,7 @@ fn a_session_records_each_input_s_host_calls_and_a_rebuild_serves_them() {
         assert_eq!(repl.input(shown), Outcome::Exit(0), "{}", text(&io.err));
         let first = text(&io.out);
         let sources: Vec<(u32, &str)> = (1..).zip(inputs).chain([(6, shown)]).collect();
-        let base = repl.build_from((1, 6), &[]);
+        let base = repl.build_from("native", (1, 6), &[]);
         let rebuilt = (repl.session.run(&base.wasm, &sources, None)).expect("it rebuilds");
         assert_eq!(rebuilt.kept, [1, 2, 3, 4, 5, 6], "{:?}", rebuilt.reason);
         repl.deltas = vec![base.delta];
