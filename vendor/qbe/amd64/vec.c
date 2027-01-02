@@ -23,9 +23,12 @@ struct Lg {
 	Fn *fn;
 	Ins *ins; /* the new block */
 	uint nins;
-	uchar *mask; /* log2 of the width of lanes that are 0 or ~0, or 0 */
+	uchar *mask; /* log2 of the width of lanes that are 0 or ~0, or 0,
+	              * and HALF if the high half of each 64 bits is 0 */
 	uint nmask;
 };
+
+enum { HALF = 0x80 };
 
 static Ref
 op(Lg *l, int o, int k, Ref a, Ref b, uint imm)
@@ -107,8 +110,19 @@ maskwidth(Lg *l, Ref r)
 		return (c->bits.i == 0 || c->bits.i == -1)
 			&& (c->hi == 0 || c->hi == -1) ? 6 : 0;
 	if (rtype(r) == RTmp && r.val < l->nmask)
-		return l->mask[r.val];
+		return l->mask[r.val] & ~HALF;
 	return 0;
+}
+
+static int
+ishalf(Lg *l, Ref r)
+{
+	Con *c;
+
+	if ((c = vcon(l, r)))
+		return !((uint64_t)c->bits.i >> 32 | (uint64_t)c->hi >> 32);
+	return rtype(r) == RTmp && r.val < l->nmask
+		&& l->mask[r.val] & HALF;
 }
 
 static Ref
@@ -505,14 +519,18 @@ legal(Lg *l, Ins *i)
 			V2(Oxpandn, b, a);
 		break;
 	case Ovmul64:
-		/* the low halves' product, and the other two shifted */
+		/* the low halves' product, and the other two shifted,
+		 * but for one of a half that is 0, as in LLVM's LowerMUL */
 		r = V2(Oxpmuludq, a, b);
-		t = V2(Oxpmuludq, V2(Ovshr64, a, getcon(32, l->fn)), b);
-		c = vcon(l, b);
-		if (!c || (uint64_t)c->bits.i >> 32 || (uint64_t)c->hi >> 32)
-			t = V2(Ovadd64, t, V2(Oxpmuludq,
-				V2(Ovshr64, b, getcon(32, l->fn)), a));
-		V2(Ovadd64, r, V2(Ovshl64, t, getcon(32, l->fn)));
+		t = R;
+		if (!ishalf(l, a))
+			t = V2(Oxpmuludq, V2(Ovshr64, a, getcon(32, l->fn)), b);
+		if (!ishalf(l, b)) {
+			b = V2(Oxpmuludq, V2(Ovshr64, b, getcon(32, l->fn)), a);
+			t = req(t, R) ? b : V2(Ovadd64, t, b);
+		}
+		if (!req(t, R))
+			V2(Ovadd64, r, V2(Ovshl64, t, getcon(32, l->fn)));
 		break;
 	case Ovabs64:
 		t = VI(Oxpshufd, V2(Ovsar32, a, getcon(31, l->fn)), 0xF5);
@@ -745,6 +763,25 @@ maskof(Lg *l, Ins *i)
 	return 0;
 }
 
+static int
+halfof(Lg *l, Ins *i)
+{
+	Ref a, b;
+	int64_t v;
+
+	a = i->arg[0];
+	b = i->arg[1];
+	switch (i->op) {
+	case Ovand:
+		return ishalf(l, a) || ishalf(l, b);
+	case Ovor: case Ovxor:
+		return ishalf(l, a) && ishalf(l, b);
+	case Ovshr64:
+		return isconbits(l->fn, b, &v) && (v & 63) >= 32;
+	}
+	return 0;
+}
+
 static uint64_t
 fbits(int k, int e)
 {
@@ -962,6 +999,8 @@ Found:
 		l->nins = 0;
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
 			m = maskof(l, i);
+			if (halfof(l, i))
+				m |= HALF;
 			n0 = l->nins;
 			if (i->op == Onop)
 				continue;

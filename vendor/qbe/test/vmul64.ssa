@@ -1,0 +1,65 @@
+# skip arm64-text (hd writes objects there, and only those have it)
+# a product of 64-bit lanes takes one multiplication for the low halves, and
+# one more for each operand whose high halves may not be 0
+
+export
+function $halves(l %p, l %q) {
+@start
+	%a =v loadv %p
+	%b =v loadv %q
+	%x =v vand %a, v_4294967295_4294967295
+	%y =v vshr64 %b, 32
+	%r =v vmul64 %x, %y
+	storev %r, %p
+	ret
+}
+
+export
+function $onehalf(l %p, l %q) {
+@start
+	%a =v loadv %p
+	%b =v loadv %q
+	%x =v vshr64 %a, 40
+	%r =v vmul64 %x, %b
+	storev %r, %p
+	ret
+}
+
+export
+function $nohalf(l %p, l %q) {
+@start
+	%a =v loadv %p
+	%b =v loadv %q
+	%x =v vshr64 %a, 31
+	%r =v vmul64 %x, %b
+	storev %r, %p
+	ret
+}
+
+# >>> driver
+# extern void halves(unsigned long long *, unsigned long long *);
+# extern void onehalf(unsigned long long *, unsigned long long *);
+# extern void nohalf(unsigned long long *, unsigned long long *);
+# #define A 0x123456789abcdef1ull
+# #define B 0xfedcba9876543211ull
+# #define M 0xffffffffull
+# int main() {
+# 	unsigned long long a[2] = {A, B}, b[2] = {B, A};
+# 	halves(a, b);
+# 	if (a[0] != (A & M) * (B >> 32) || a[1] != (B & M) * (A >> 32))
+# 		return 1;
+# 	a[0] = A, a[1] = B;
+# 	onehalf(a, b);
+# 	if (a[0] != (A >> 40) * B || a[1] != (B >> 40) * A)
+# 		return 2;
+# 	a[0] = A, a[1] = B;
+# 	nohalf(a, b);
+# 	return a[0] != (A >> 31) * B || a[1] != (B >> 31) * A ? 3 : 0;
+# }
+# <<<
+
+# >>> code amd64
+# halves 1 ^pmuludq
+# onehalf 2 ^pmuludq
+# nohalf 3 ^pmuludq
+# <<<
