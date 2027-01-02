@@ -587,12 +587,7 @@ impl Inside:
             engine.image!(&module, epochs, name, threads)
 
     # Writes the image of a module that nothing names.
-    fn put_image!(
-        *mut self,
-        w: &mut Writer,
-        module: Module,
-        epochs: bool,
-    ) -> Result[void, string]:
+    fn put_image!(*mut self, w: &mut Writer, module: Module, epochs: bool) -> Result[void, string]:
         engine := self.engine!()?
         threads := self.threads()
         $.with(Launcher=self.outer):

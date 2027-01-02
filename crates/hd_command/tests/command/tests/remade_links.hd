@@ -113,7 +113,7 @@ fn spaced(text: string, n: usize) -> string:
     all.join("")
 
 # What gives `hd build` a module, and a program for the native engine.
-let FORMATS: List[List[string]] = [[], ["--format", "native"]]
+let FORMATS: List[List[string]] = [[], ["--engine", "native", "--format", "native"]]
 
 it("patches the module of the last link", timeout=20minutes):
     text := spaced(program!("remade/links/patched.hd"), 1100)

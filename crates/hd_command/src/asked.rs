@@ -161,9 +161,7 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
             crate::engine::in_process::keep_code(key, job, from);
             Dispatch::Now(Ok(Vec::new()))
         }
-        "compiler" | "open image" | "target" => {
-            Dispatch::Now(answer(&job, &desk))
-        }
+        "compiler" | "open image" | "target" => Dispatch::Now(answer(&job, &desk)),
         _ => Dispatch::Later(Box::new(move || answer(&job, &desk))),
     }
 }

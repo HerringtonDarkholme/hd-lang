@@ -34,7 +34,8 @@ impl Chunk:
             let .Some((file, start, size)) = from.as_ref() else:
                 return Arc::new([])
             Arc::new(file.get().read(start, size).unwrap_or([]))
-        ).clone()
+        )
+            .clone()
 
 ## What the disk has of an entry: `len` bytes of a chunk.
 @derive(Clone)

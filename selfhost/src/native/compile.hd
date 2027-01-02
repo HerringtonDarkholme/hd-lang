@@ -122,7 +122,12 @@ pub fn compiled(asked: Asked, pack: Pack?, before: List[u8] = []) -> Result[Made
     job := Arc::new(job_of(&asked, &shape, program.get(), at))
     found := translated(&asked, &shape, job, pack.clone(), engine, old, was)?
     let Found { places, facts, units } = found
-    image := linked(&linking(&asked, &shape, places.clone(), rest.clone()), &units, before, asked.room)?
+    image := linked(
+        &linking(&asked, &shape, places.clone(), rest.clone()),
+        &units,
+        before,
+        asked.room,
+    )?
     last := engine.map(fn(engine): written(name, engine, &rest, &places, &facts, &units))
     hits := units.iter().filter(fn(unit): unit.kept).count()
     .Ok(
