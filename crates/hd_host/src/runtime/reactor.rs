@@ -3,9 +3,9 @@
 //! gets a handle and completes later, when its time comes (`Clock.sleep`,
 //! `Console.write` and `write_error`) or when another thread delivers its result into
 //! the inbox: a chunk of standard input (`ConsoleInput.read_line` and
-//! `read_all`), or the `Done` of an operation offloaded to the
-//! `hd-io` runtime (`io.rs`). So the program never blocks inside a
-//! host call. The driver and `hd:rt` `block` wait here for the next
+//! `read_all`), or the `Done` of an operation that another thread answers
+//! ([`Answer`]) or, on Windows, a task of the
+//! `hd-io` runtime (`io.rs`). So the program never blocks inside a host call. The driver and `hd:rt` `block` wait here for the next
 //! completion: a timer's deadline or a delivery, whichever comes first.
 //! Standard input has a reader thread, but a wait that only input can end
 //! reads it itself ([`Reactor::read_here`]): a program that reads, works
@@ -14,17 +14,23 @@
 
 use hd_base::SliceSort as _;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+#[cfg(windows)]
 use std::future::Future;
 use std::io::BufRead;
+#[cfg(windows)]
 use std::pin::Pin;
 #[cfg(not(unix))]
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+#[cfg(windows)]
+use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+#[cfg(windows)]
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use tokio::task::AbortHandle;
 
 /// Nanoseconds on the system's clock that only goes on, which `OsClock` of
@@ -63,7 +69,7 @@ pub enum Want {
 }
 
 /// What an offloaded operation delivers, for its `.finish` to encode.
-/// Each capability that moves onto the `hd-io` runtime adds its variant.
+/// Each capability whose calls do not end at once has its variant.
 pub enum Done {
     /// A `WireServer` reply owns an undelivered listener or admitted lease.
     #[cfg(windows)]
@@ -132,8 +138,8 @@ pub enum Work {
     Signal {
         _subscription: hd_run::signals::Subscription,
     },
-    /// An operation offloaded to the `hd-io` runtime: its result, once
-    /// its task delivers it.
+    /// An operation that something else than this thread does: its result,
+    /// once that delivers it.
     Offloaded(Option<Done>),
     /// A native provider's pending call, of the root method at `method`
     /// (interface and method index in the contract), until its `.finish`
@@ -157,8 +163,8 @@ pub struct Op {
     /// (`prewake`): its completion wakes no one, and its `.finish` waits
     /// for it (`complete`).
     woken: bool,
-    /// An offloaded operation's task, until it delivers: aborted when the
-    /// operation ends first.
+    /// What does an offloaded operation, until it delivers: aborted when
+    /// the operation ends first.
     task: Option<Task>,
     /// The resource whose handle this operation is on, so closing it can
     /// end its pending operations (`dispose_owned`).
@@ -169,8 +175,11 @@ pub struct Op {
 /// resource's handle.
 pub type Owner = (&'static str, i64);
 
-/// An offloaded operation's running task.
+/// What does an offloaded operation.
 enum Task {
+    /// Whoever has the [`Answer`], which learns from this that one is wanted.
+    Answer { _wanted: Arc<()> },
+    #[cfg(windows)]
     Io {
         abort: AbortHandle,
         /// Disconnected once the task's work is dropped, when it ends or is
@@ -188,6 +197,8 @@ enum Task {
 impl Task {
     fn abort(&self) {
         match self {
+            Task::Answer { .. } => {}
+            #[cfg(windows)]
             Task::Io { abort, .. } => abort.abort(),
             #[cfg(unix)]
             Task::Served { .. } => {}
@@ -200,6 +211,9 @@ impl Task {
     /// deadlock.
     fn ended(&self) {
         match self {
+            // A call that blocks cannot be ended, and its answer comes too late.
+            Task::Answer { .. } => {}
+            #[cfg(windows)]
             Task::Io { ended, .. } => {
                 let _ = ended.recv();
             }
@@ -211,16 +225,55 @@ impl Task {
 
 /// A task's work, then the sender that `Task::ended` waits on: fields drop
 /// in order, so the sender goes only after the work.
+#[cfg(windows)]
 struct Tracked<F> {
     work: Pin<Box<F>>,
     _ended: Sender<()>,
 }
 
+#[cfg(windows)]
 impl<F: Future> Future for Tracked<F> {
     type Output = F::Output;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
         self.work.as_mut().poll(cx)
+    }
+}
+
+/// What gives an operation its result, once, from any thread. An operation whose
+/// answer is dropped ends without one.
+pub struct Answer<T> {
+    wanted: Weak<()>,
+    to: Option<Box<dyn FnOnce(Option<T>) + Send>>,
+}
+
+impl<T> Answer<T> {
+    /// What gives `to` the answer, which is wanted while `wanted` is there.
+    pub fn new(wanted: &Arc<()>, to: impl FnOnce(Option<T>) + Send + 'static) -> Answer<T> {
+        Answer {
+            wanted: Arc::downgrade(wanted),
+            to: Some(Box::new(to)),
+        }
+    }
+
+    /// Whether the operation still waits for it.
+    #[must_use]
+    pub fn is_wanted(&self) -> bool {
+        self.wanted.strong_count() != 0
+    }
+
+    pub fn give(mut self, answer: T) {
+        if let Some(to) = self.to.take() {
+            to(Some(answer));
+        }
+    }
+}
+
+impl<T> Drop for Answer<T> {
+    fn drop(&mut self) {
+        if let Some(to) = self.to.take() {
+            to(None);
+        }
     }
 }
 
@@ -613,12 +666,53 @@ impl Reactor {
         ))
     }
 
+    /// An operation on `owner`, if it has one, that ends with what `done` makes of
+    /// the answer, or of none if that is dropped.
+    pub fn answered<T: 'static>(
+        &mut self,
+        owner: Option<Owner>,
+        done: impl FnOnce(Option<T>) -> Done + Send + 'static,
+    ) -> (i32, Answer<T>) {
+        let h = self.start(None, Work::Offloaded(None));
+        let wanted = Arc::new(());
+        let inbox = Arc::clone(&self.inbox);
+        let answer = Answer::new(&wanted, move |answer| {
+            let done = done(answer);
+            let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
+            queue.done.push((h, done));
+            inbox.announce(&mut queue);
+        });
+        if let Some(op) = self.ops.get_mut(&h) {
+            op.owner = owner;
+            op.task = Some(Task::Answer { _wanted: wanted });
+        }
+        (h, answer)
+    }
+
+    /// An operation whose `work` blocks, on a thread of its own (`pool.rs`), and ends
+    /// with `lost` if that panics. Ending the operation first leaves the thread to
+    /// the end of its call, whose result is dropped.
+    pub fn block(
+        &mut self,
+        owner: Option<Owner>,
+        work: impl FnOnce() -> Done + Send + 'static,
+        lost: impl FnOnce() -> Done + Send + 'static,
+    ) -> Result<i32, String> {
+        let (h, answer) = self.answered(owner, move |done: Option<Done>| done.unwrap_or_else(lost));
+        if let Err(why) = super::pool::run(move || answer.give(work())) {
+            self.remove(h);
+            return Err(why);
+        }
+        Ok(h)
+    }
+
     /// An operation whose work is `work`, run as a task on the `hd-io`
     /// runtime, which starts on the first call. The task delivers its
     /// `Done` into the inbox, to complete at the next `due`; ending the
     /// operation first (`remove`, `drop_all`) aborts the task, and a
     /// result it delivered too late is dropped. An abort returns once the
     /// task's work is dropped.
+    #[cfg(windows)]
     pub fn offload<F>(&mut self, work: F) -> Result<i32, String>
     where
         F: Future<Output = Done> + Send + 'static,
@@ -627,6 +721,7 @@ impl Reactor {
     }
 
     /// `offload` for an operation on the resource `owner`.
+    #[cfg(windows)]
     pub fn offload_for<F>(&mut self, owner: Option<Owner>, work: F) -> Result<i32, String>
     where
         F: Future<Output = Done> + Send + 'static,

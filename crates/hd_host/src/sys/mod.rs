@@ -1,6 +1,6 @@
 //! The system providers: `Clock` (`clock.rs`), `Sys` (`platform.rs`),
 //! `Random` (`random.rs`), and `Args` and `Env` (`env.rs`). None of their
-//! methods waits on the `hd-io` runtime: `Clock.sleep` is a reactor timer.
+//! methods waits on another thread: `Clock.sleep` is a reactor timer.
 
 use hd_engine::{Caller, Val};
 

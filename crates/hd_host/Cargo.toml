@@ -49,16 +49,6 @@ getrandom = "0.4"
 # C providers (#2388): opens a package's `native/<target-triple>/` library
 # and takes its entry symbol, on every platform `hd` ships for.
 libloading = "=0.9.1"
-# The `hd-io` runtime that offloaded host operations run on
-# one current-thread runtime, so no `rt-multi-thread`; no `macros`,
-# `signal` or `fs`. `net` is also Unix's `AsyncFd`, for pipes.
-tokio = { version = "=1.53.2", default-features = false, features = [
-    "io-util",
-    "net",
-    "rt",
-    "sync",
-    "time",
-] }
 hd_engine = { workspace = true, default-features = false }
 sha2 = { version = "0.10", default-features = false, optional = true }
 
@@ -92,7 +82,16 @@ socket2 = "0.6"
 ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
 webpki-roots = "=1.0.9"
 # The children of `Process`; synchronous Windows pipe handles need Tokio's file adapter.
-tokio = { version = "=1.53.2", default-features = false, features = ["fs", "process"] }
+# One current-thread runtime, so no `rt-multi-thread`; no `macros` or `signal`.
+tokio = { version = "=1.53.2", default-features = false, features = [
+    "fs",
+    "io-util",
+    "net",
+    "process",
+    "rt",
+    "sync",
+    "time",
+] }
 # Optional by-handle identity fields; cap-fs-ext's dev/ino accessors unwrap them.
 cap-primitives = "=4.0.3"
 # `Process.run!` puts each child in a Job object whose termination kills
@@ -110,7 +109,7 @@ hostname = "0.4"
 # The engine's first mapping reports this concrete errno type; `process` kills a child's process group (`process/native.rs`); `system`
 # reads the host name for `Sys.hostname` (`sys/platform.rs`); `fs` makes FIFOs
 # and reads descriptor flags in tests.
-rustix = { version = "=1.1.6", default-features = false, features = ["fs", "mm", "param", "process", "std", "system", "termios", "time"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["event", "fs", "mm", "param", "process", "std", "system", "termios", "time"] }
 
 [target.'cfg(target_env = "musl")'.dependencies]
 # The allocator of the static runtime (`src/bin/hd_runtime_offline.rs`).

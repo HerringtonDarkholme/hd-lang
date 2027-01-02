@@ -416,6 +416,7 @@ pub mod process {
     }
 }
 pub mod runtime {
+    #[cfg(windows)]
     pub mod io {
         pub use crate::runtime::io::*;
     }

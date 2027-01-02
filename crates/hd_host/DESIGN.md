@@ -461,8 +461,8 @@ the variant index and the path.
   (`console`, `sys` for `Clock`, `Sys`, `Random`, `Args` and `Env`, `fs`,
   `process`, `http`, `net`, `server::provider` for `HttpServer`,
   `workers`, `testing::provider`, and `profiles` for the fixtures); the plumbing they share is `runtime/` (the reactor and its
-  handles, the `hd-io` runtime, the epoch ticker) and `host/offload.rs`
-  (a `.start` that offloads, and its `.finish`). A provider decodes its arguments and encodes its result with the
+  handles, the threads for calls that block, the epoch ticker) and
+  `host/offload.rs` (the `.start` and `.finish` of what something else does). A provider decodes its arguments and encodes its result with the
   generated std types. It decodes every argument before any grant or
   handle check, as the JS host does, so a malformed argument is the
   `host-contract` panic on both engines whatever the grants.
@@ -488,21 +488,24 @@ the variant index and the path.
   no library, so on Linux a program with a C provider has `hd-runtime`, as
   one with the network has. `cargo install` builds all of them with the host's C
   library.
-- **The `hd-io` runtime** is one process-wide tokio current-thread
-  runtime, driven on a dedicated `hd-io` thread and started by the first
-  offloaded operation (`runtime/io.rs`). A `.start` that cannot finish at
-  once spawns a task there and returns its handle; the task delivers its
-  result into its instance's reactor inbox (`runtime/reactor.rs`). Timers
+- **What another thread does**: a `.start` that cannot finish at once
+  returns a handle and gives an `Answer` (`runtime/reactor.rs`) to whoever
+  has the result later: a worker, a step instance, the serving program, or a
+  thread that blocks in the system, such as in the open of a FIFO
+  (`runtime/pool.rs`; each call has a free thread or a new one, and idle
+  threads end). It puts the result in its instance's reactor inbox, and says
+  whether anyone still wants it. Timers
   and standard-input lines complete through the same inbox, but a wait that
   only input can end reads it on the program's own thread; a console
-  write never waits (`host/output.rs` blocks until the stream takes it). One runtime per process, not one
-  per worker thread, is better: a program that never offloads starts no
-  thread, and workers share one I/O driver.
+  write never waits (`host/output.rs` blocks until the stream takes it). On
+  Windows the providers of the network and of children also run tasks on one
+  tokio runtime, on a thread named `hd-io` that the first of them starts
+  (`runtime/io.rs`). Linux and macOS have no such runtime.
 - **The driver loop** (§14.4) runs in `hd_host`: poll, then wait
   on the reactor's condvar for the next completion (a timer's deadline or
   a delivery), then wake and poll again. **`hd:rt/block`** waits the
   same way inside a host call (§14.9).
-- **Abort**: `hd:rt/abort(h)` aborts the task; HTTP requests and timers
+- **Abort**: `hd:rt/abort(h)` ends the operation; HTTP requests and timers
   stop for real
   ([`req.cancel.external-abort`](../../spec/lang/11-requirements-and-suspension.md#r-req.cancel.external-abort)).
   A blocking special-file operation (a FIFO) only has its result dropped.
