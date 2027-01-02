@@ -83,7 +83,7 @@ fn built!(
         source_set(
             [for f in &found.files => source_file(
                 "$source/${f.name()}",
-                string::from_utf8_lossy(f.text.get().clone()),
+                string::from_utf8_lossy(f.held().unwrap().get().clone()),
             )],
         ),
     )

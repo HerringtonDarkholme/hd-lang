@@ -8,8 +8,10 @@
 ## manifest its skim, which is empty for a document that std's documentation
 ## includes (`cli.doc.include.std`). The bundle's texts follow. Like a
 ## compiler's sysroot archive, it is data that a reader borrows from.
+use pkg.hash.stable.stable
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.syntax.columns.{text as put_text, word}
+use std.sync.Arc
 
 pub let MANIFEST: string = "HDSTM\0\0\u{2}"
 pub let BUNDLE: string = "HDSTD\0\0\u{1}"
@@ -59,10 +61,13 @@ pub fn archive(magic: string, kind: string, files: &List[File]) -> List[u8]:
 
 ## The hash that stands for a source's text (`hd_project::content_stamp`).
 pub fn content_stamp(text: string) -> Hash128:
-    let mut content: List[u8] = []
-    put_text(&mut content, "source-content-stamp")
-    bytes(&mut content, text)
-    xxh3_128(&content)
+    bytes_stamp(&text.to_utf8())
+
+## The same of a file that holds `bytes`, text or not.
+pub fn bytes_stamp(bytes: &List[u8]) -> Hash128:
+    let mut h = stable("source-content-stamp")
+    h.bytes(bytes, 0, bytes.len())
+    h.finish()
 
 fn bytes(out: &mut List[u8], text: string) -> void:
     out.extend(text.to_utf8())
@@ -93,16 +98,22 @@ impl Listed:
     pub fn is_document(&self) -> bool:
         self.skim_length == 0
 
+    ## Where its skim starts in the manifest's bytes, and its length.
+    pub fn skim_range(&self) -> (usize, usize):
+        (self.skim_start, self.skim_length)
+
 pub struct Manifest:
     ## The files in the order of their paths.
     pub files: List[Listed]
-    bytes: List[u8]
+    ## The manifest itself, which the skims are ranges of.
+    pub bytes: Arc[List[u8]]
 
 impl Manifest:
     ## The skim of `file`, as `pkg.syntax.file_skim` writes it. Cost: a copy
     ## of it alone.
     pub fn skim(&self, file: &Listed) -> List[u8]:
-        self.bytes.slice(file.skim_start, file.skim_start + file.skim_length)
+        let (start, length) = file.skim_range()
+        self.bytes.get().slice(start, start + length)
 
 ## The identity of the manifest `bytes`, and the version of the `hd` that
 ## built it, unless it is of the first form. They are read alone, so that a
@@ -129,7 +140,7 @@ pub fn read_manifest(bytes: List[u8]) -> Result[Manifest, string]:
     let (files, _) = directory(&bytes, &mut fields, true)?
     if fields.at != bytes.len():
         return .Err("unexpected native std manifest payload")
-    .Ok(Manifest { files, bytes })
+    .Ok(Manifest { files, bytes: Arc::new(bytes) })
 
 ## A bundle: its identity, and the path and the text of each file, in the order
 ## of the paths.

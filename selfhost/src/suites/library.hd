@@ -16,9 +16,18 @@ use pkg.syntax.lexer.lex
 use pkg.testkit.module_text.printed
 use pkg.types.wire.writer
 use pkg.unified.{Std, std_of}
+use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
 use pkg.unified.host.{Shared, new_shared, run_job}
-use pkg.unified.sources.{SourceSet, Sources, load_std_sources, overlay, source_file, source_set}
+use pkg.unified.sources.{
+    SourceFile,
+    SourceSet,
+    Sources,
+    load_std_sources,
+    overlay,
+    source_file,
+    source_set,
+}
 use std.fs.{FsRead, read_text}
 use std.path.Path
 use std.sync.Arc
@@ -49,8 +58,10 @@ pub fn std_files!(root: Path) -> Result[SourceSet, string] $ FsRead:
 ## Cost: a parse of each file's declarations, once a process.
 pub fn library(mut files: SourceSet, store: Cache, warm: Arc[Cache]) -> Library:
     for file in &mut files.files:
-        text := string::from_utf8_lossy(file.text.get().clone())
-        file.skim = .Some(file_skim(&lex(file.text.get().clone()), text))
+        text := held(file)
+        file.skim = .Some(
+            BlobSlice::from_list(file_skim(&lex(text.clone()), string::from_utf8_lossy(text))),
+        )
     hash := hash_of(&files, .None)
     Library { std: Arc::new(std_of(files, hash)), store: Arc::new(store), warm }
 
@@ -58,6 +69,10 @@ impl Library:
     ## The same, where a job's own stores start from `warm`.
     pub fn started_from(&self, warm: Arc[Cache]) -> Library:
         Library { ...self.clone(), warm }
+
+# ruled out: `std_files!` has read each file of std.
+fn held(file: &SourceFile) -> List[u8]:
+    file.held().expect("a text of std").get().clone()
 
 # What the keys of std's entries hold: the name and the stamp of each of its
 # files but `leaf`, whose own entries alone depend on it.
@@ -226,7 +241,7 @@ impl Driver for Runs:
             .set
             .get()
             .find(path)
-            .map(fn(file): string::from_utf8_lossy(file.text.get().clone()))
+            .map(fn(file): string::from_utf8_lossy(held(file)))
             .ok_or("no std module `$path`")
 
 fn last_put(cache: &Arc[Cache]) -> u64:
