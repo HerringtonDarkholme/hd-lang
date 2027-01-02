@@ -31,8 +31,9 @@ let SLACK: usize = 16
 
 ## Packs blocks one after the other.
 pub struct Packer:
-    # Where each hash was seen last in this block, and 1 more.
-    seen: List[u32]
+    # Where each hash was seen last in this block, from its start: 0 for none too, which is
+    # a place like the others, as the bytes there are compared.
+    seen: List[u16]
 
 # The length after a token's four bits, which are full.
 fn put_length(out: &mut BytesOut, mut rest: usize) -> void:
@@ -50,25 +51,25 @@ fn put_literals(out: &mut BytesOut, from: &List[u8], start: usize, end: usize, c
 
 impl Packer:
     pub fn new() -> Packer:
-        Packer { seen: List::filled(1usize << usize(HASH_BITS), 0u32) }
+        Packer { seen: List::filled(1usize << usize(HASH_BITS), 0u16) }
 
     ## Adds the packed bytes `start..end` of `from` to `out`. Cost: those bytes,
-    ## and one pass over a table of 16 KiB.
+    ## and one pass over a table of 8 KiB.
     pub fn pack(&mut self, from: &List[u8], start: usize, end: usize, out: &mut BytesOut) -> void:
         # What is not written yet starts here.
         let held = start
         if end - start > NO_START:
             self.seen.fill(0)
             last := end - NO_START
-            let at = start
+            let at = start + 1
             let misses: usize = 0
             while at <= last:
                 word := u32_at(from, at)
                 hash := usize(word.wrapping_mul(2654435761) >> (32 - HASH_BITS))
-                seen := usize(self.seen[hash])
-                self.seen[hash] = u32(at - start) + 1
-                before := start + seen - (if seen == 0: 0 else: 1)
-                if seen == 0 || u32_at(from, before) != word:
+                before := start + usize(self.seen[hash])
+                # ruled out: a block has at most 64 KiB.
+                self.seen[hash] = u16(at - start)
+                if u32_at(from, before) != word:
                     misses += 1
                     at += 1 + (misses >> PATIENCE)
                     continue
