@@ -297,12 +297,7 @@ impl Meta {
             return Err(cut());
         }
         for [head, table, first, second, item, of] in program.rows(program::ELEMENTS)? {
-            let items = program.rows(program::ITEMS)?;
-            let (item, of) = (item as usize, of as usize);
-            if item.checked_add(of).is_none_or(|end| end > items.len()) {
-                return Err(cut());
-            }
-            let items = items.skip(item).take(of);
+            let items = program.rows_at(program::ITEMS, item, Some(of))?;
             m.elements.push(Element {
                 active: match head & 1 {
                     0 => None,

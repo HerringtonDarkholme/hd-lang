@@ -90,8 +90,25 @@ impl<'a> Program<'a> {
         self,
         part: usize,
     ) -> Result<impl ExactSizeIterator<Item = [u32; N]> + 'a> {
+        self.rows_at(part, 0, None)
+    }
+
+    /// The `count` rows of a table from the row `first` on, or all those.
+    ///
+    /// cost: none for the rows before.
+    pub fn rows_at<const N: usize>(
+        self,
+        part: usize,
+        first: u32,
+        count: Option<u32>,
+    ) -> Result<impl ExactSizeIterator<Item = [u32; N]> + 'a> {
         let (words, _) = self.part(part)?.as_chunks::<4>();
         let (rows, _) = words.as_chunks::<N>();
+        let rows = rows.get(first as usize..).ok_or_else(cut)?;
+        let rows = match count {
+            Some(count) => rows.get(..count as usize).ok_or_else(cut)?,
+            None => rows,
+        };
         Ok(rows.iter().map(|row| row.map(u32::from_le_bytes)))
     }
 
