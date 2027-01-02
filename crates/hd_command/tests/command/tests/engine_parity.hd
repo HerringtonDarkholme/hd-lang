@@ -6,7 +6,7 @@
 ## `native` alone has: its compiled images, and the panics of its limits.
 use pkg.report.names
 use pkg.talk.{Talk, talk}
-use pkg.{Place, checkout, exits, native, place, prints, program, start, std_lines, unix}
+use pkg.{Place, checkout, exits, place, prints, program, start, std_lines, unix}
 use std.fs.{
     FileId,
     FsRead,
@@ -29,12 +29,10 @@ use std.time.{Timestamp, minutes}
 # `main.hd`, the program `name` of `programs/engine_parity`, in a directory
 # of its own.
 fn alone!(name: string) -> Place $ Env + FsRead + FsWrite + TestRunner:
-    native()
     place!(name, [("main.hd", program!("engine_parity/$name.hd"))])
 
 # The package that the CLI case `name` of the conformance suite has.
 fn case!(name: string, at: string) -> Place $ Env + FsRead + FsWrite + TestRunner:
-    native()
     folder := checkout!().join("spec/conformance/cli/$name")
     let mut files = []
     for path in ["hd.toml", "src/main.hd"]:
@@ -160,7 +158,6 @@ it("runs a native artifact without translating and reuses it", timeout=10minutes
 # changed to machine code (#2826): every other function's code comes from the
 # last build of the same output, and the image is the one a cold cache builds.
 it("compiles only the edited function in a release rebuild", timeout=10minutes):
-    native()
     source := program!("engine_parity/a_release_rebuild_compiles_only_the_edited_function.hd")
     at := place!("rebuild", [("hd.toml", prints("rebuild")), ("src/main.hd", source)])
     at.own_objects!()
@@ -196,7 +193,6 @@ it("compiles only the edited function in a release rebuild", timeout=10minutes):
     assert_equal(ran.stdout, "0\n9\n18\n", ran.stderr)
 
 it("runs the samples as Node does", timeout=10minutes):
-    native()
     at := place!("samples", [])
     samples := "crates/hd_command/tests/cases/samples"
     # cost: two runs of each program listed here and below.
@@ -221,7 +217,6 @@ it("runs the samples as Node does", timeout=10minutes):
         exits(&both!(&Place { root: checkout!().join(package), cache: at.cache }, ["run"]), 0)
 
 it("reports an error that main returns with status 1", timeout=5minutes):
-    native()
     at := place!("err", [])
     file := checkout!().join("crates/hd_command/tests/cases/samples/err_exit/main.hd")
     ran := both!(&at, [file.to_string()])
@@ -504,7 +499,6 @@ it("leaves the calls that a grant limits to the host", timeout=5minutes):
     unix("a program makes the file calls of Linux and macOS alone")
     program := program!("engine_parity/fs.hd")
     manifest := "[package]\nname = \"limited\"\n\n[capabilities]\nConsole = true\nFsRead = [\"inside/\"]\n"
-    native()
     at := place!("limited_files", [("hd.toml", manifest), ("src/main.hd", program)])
     ran := both!(&at, ["run"])
     assert(ran.stdout.contains("grant"), ran.stdout)
@@ -520,7 +514,6 @@ fn wasm_name(text: string) -> List[u8]:
 # Startup refuses every totally denied native provider on either engine,
 # including Random, whose methods have no per-call scope checks.
 it("refuses each provider that is denied", timeout=5minutes):
-    native()
     # A start of a call takes an address, and gives a token and a state.
     starts := [1, 0x7f, 2, 0x7f, 0x7f]
     # cost: two runs for each capability.
@@ -594,7 +587,6 @@ it("wraps a panic that the host raises in a fact", timeout=5minutes):
 # engine it was tuned for. A module of one target runs on every engine, so Node
 # runs it too.
 it("builds for `native` what every engine runs", timeout=5minutes):
-    native()
     at := place!(
         "shop",
         [
@@ -658,7 +650,6 @@ it("compiles no function in a warm run", timeout=10minutes):
 
 it("compiles only what an edit changed in a run and in a run of a .wasm file", timeout=10minutes):
     unix("the entries are the owner's through their mode")
-    native()
     main := program!("engine_parity/code_cache.hd")
     at := place!("edited", [("hd.toml", prints("shop")), ("src/main.hd", main.clone())])
     at.own_objects!()
@@ -705,7 +696,6 @@ it("starts a child in its command's environment and directory", timeout=5minutes
 # reads the command's pairs and its relative paths are from the command's
 # directory.
 it("starts a test's child in its command's environment and directory", timeout=5minutes):
-    native()
     at := place!(
         "child",
         [
@@ -751,7 +741,6 @@ it("reaches one socket through each reference to it", timeout=5minutes):
 # the working directory, with no grant of the environment.
 it("looks up a command in the PATH that it is given", timeout=3minutes):
     unix("the program that it finds is a shell script")
-    native()
     case := "crates/hd_driver/tests/cases/stdlib/executable-lookup-and-command-search.hd"
     at := place!(
         "lookup",

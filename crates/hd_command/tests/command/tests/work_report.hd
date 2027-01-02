@@ -4,7 +4,7 @@
 ## events of its run. Equal runs may differ by a few allocations on Windows, so the tests
 ## that compare counts exactly are not for it: what they count is the same work there.
 use pkg.report.{counted, counter, events, name}
-use pkg.{Place, checkout, exits, manifest, place, prints, program, reported, unix}
+use pkg.{Place, checkout, exits, manifest, place, prints, program, unix}
 use std.encoding.json.Json
 use std.fs.{FsRead, FsWrite, copy_dir_all, create_dir_all, read_text, remove_dir_all}
 use std.host.Env
@@ -18,7 +18,6 @@ fn shop!(
     name: string,
     files: List[(string, string)] = [],
 ) -> Place $ Env + FsRead + FsWrite + TestRunner:
-    reported()
     shop := place!(
         name,
         [("hd.toml", prints("shop")), ("src/main.hd", program!("work_report/main.hd")), files...],

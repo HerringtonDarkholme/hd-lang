@@ -3,7 +3,7 @@
 ## returns an error (`module.testing.err-runner-source-report`), `--filter`, a
 ## warm second run, and the same output on one thread and on several
 ## (`cli.jobs.result`).
-use pkg.{Place, checkout, exits, has_native, manifest, native, place, std_lines, unix}
+use pkg.{Place, checkout, exits, manifest, place, std_lines, unix}
 use pkg.cached.{Kept, linked}
 use pkg.checked.own_name
 use pkg.report.names
@@ -175,30 +175,28 @@ fn split!(engine: string) -> void $ Env + FsRead + FsWrite + Process + TestRunne
         ran.stderr,
     )
     exits(&ran, 1)
-    if has_native():
-        links := fn!():
-            names!(trace).filter(fn(name): name == "link: program").len()
-        first := links!()
-        assert_equal(first > 1, engine == "node", "$first programs linked")
-        # A chunk defines a function for each case of its own, not of the suite, and
-        # the few that its cases share, so an instance has the less to make.
-        programs := linked!(seen, at.cache, name)
-        assert_equal((programs.len(), programs[0].len()), (1, first))
-        defined := programs[0].iter().map(functions).sum()
-        # The five functions of each module and std's small ones are copied into
-        # their callers, but not those in hd's low-level IR, which the link copies
-        # nowhere yet.
-        let own: usize = if engine == "native": 6 * 250 else: 0
-        assert(
-            defined >= 5000 && defined < 5000 + own + 100 * first,
-            "$defined functions in $first programs",
-        )
-        again := run!()
-        assert_equal((again.stdout, links!()), (ran.stdout, 0), "a second run links nothing")
+    links := fn!():
+        names!(trace).filter(fn(name): name == "link: program").len()
+    first := links!()
+    assert_equal(first > 1, engine == "node", "$first programs linked")
+    # A chunk defines a function for each case of its own, not of the suite, and
+    # the few that its cases share, so an instance has the less to make.
+    programs := linked!(seen, at.cache, name)
+    assert_equal((programs.len(), programs[0].len()), (1, first))
+    defined := programs[0].iter().map(functions).sum()
+    # The five functions of each module and std's small ones are copied into
+    # their callers, but not those in hd's low-level IR, which the link copies
+    # nowhere yet.
+    let own: usize = if engine == "native": 6 * 250 else: 0
+    assert(
+        defined >= 5000 && defined < 5000 + own + 100 * first,
+        "$defined functions in $first programs",
+    )
+    again := run!()
+    assert_equal((again.stdout, links!()), (ran.stdout, 0), "a second run links nothing")
 
 it("reports a suite split into chunks as one program on Node"):
     split!("node")
 
 it("reports the same suite as one program on `native`"):
-    native()
     split!("native")

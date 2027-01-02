@@ -57,22 +57,15 @@ it. A package host trait selects Node before startup, unless an explicit
 `--engine` names an engine, or every one has a C provider, which selects
 `native`.
 
-Developer and test builds default to Node, also optimized builds with only the
-feature `native` and debug builds with all features. The cargo feature `native`
-of `hd_command` adds the engine (`--engine native`, `HD_ENGINE=native`). It is
-off by default, since a build of it compiles QBE and the compiler's stages.
-`hd_engine`, `hd_host` and `hd_stages_native` are outside the
-workspace's `default-members`, so plain `cargo build`, `cargo test` and
-`cargo clippy` never compile them.
+Developer and test builds default to Node, also optimized builds without the
+feature `dist` and debug builds with all features. Every `hd` has both engines
+(`--engine native`, `HD_ENGINE=native`), since `hd` itself is an hd program that
+runs on `native` in the process `hd`.
 
 ```sh
-cargo build --bin hd                     # Node only
-cargo build --bin hd --features native   # Node and native
+cargo build --bin hd                     # programs run on Node by default
+cargo build --bin hd --features dist     # and here on native, when optimized
 ```
-
-An `hd` built without the feature refuses the engine when it reads the name,
-with ``this build of hd has no native engine; rebuild with `--features
-native` ``. It never falls back to Node.
 
 Every build that runs is tuned for the engine that runs it
 ([optimization pipelines](../docs/compiler/optimizer.md), §5): `hd run`,
@@ -83,26 +76,20 @@ Every target's module runs on every engine; a mismatch costs only speed. The
 REPL builds for `native`, and the playground's compiler for the browser.
 
 The REPL (`hd` with no arguments on a terminal, `selfhost/src/command/repl.hd`)
-runs on `native` only, so its line editor (`rustyline`) and Ctrl-C handler
-(`ctrlc`) come with the feature too. An `hd` without it says so and exits with
-status 101; piped standard input still runs as a program.
+runs on `native` only.
 
-The tests that need the engine run only with the feature. `hd_driver` has a
-feature `native` of its own for them: the native modes of its conformance test
-(`HD_CONFORMANCE_ENGINE=native` and `native-only`) and the float text
-comparison. In those modes each engine runs a build for its own target, so the
+`hd_driver` has a feature `native` for its tests that need the engine: the
+native modes of its conformance test (`HD_CONFORMANCE_ENGINE=native` and
+`native-only`) and the float text comparison. In those modes each engine runs a build for its own target, so the
 compare mode builds each program for `V8` and for `Native`; CI runs it, and a
-local run without the variable tests the `V8` target on Node only. The native
-modes of the CLI cases' runner (`hd-tools.sh cli-conformance`) need an `hd`
-built with the feature. Without it those modes are refused and the other tests
-run unchanged.
+local run without the variable tests the `V8` target on Node only. Without the feature
+those modes are refused and the other tests run unchanged.
 
 ```sh
 cargo test --workspace --all-features    # everything, as CI runs it
-cargo test --features native             # default members plus the engine
 cargo test -p hd_native_engine           # each instruction against Node, and traces
 cargo test -p hd_host            # the host alone
-HD_CONFORMANCE_ENGINE=native cargo test --features native -p hd_driver --test conformance
+HD_CONFORMANCE_ENGINE=native cargo test -p hd_driver --features native --test conformance
 ```
 
 ### How It Works

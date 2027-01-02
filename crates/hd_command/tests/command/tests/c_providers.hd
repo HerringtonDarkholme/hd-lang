@@ -7,7 +7,7 @@
 ## (`src/library.hd`); no binary is checked in.
 use pkg.durable.held
 use pkg.library.{build, file, hash, target}
-use pkg.{UNTRIED, Place, exits, native, place, prints, program, tested, unix}
+use pkg.{UNTRIED, Place, exits, place, prints, program, tested, unix}
 use std.encoding.json.{Json, encode_pretty, parse}
 use std.fs.{FsRead, FsWrite, read_bytes, read_text, rename, stat, write_bytes, write_text}
 use std.host.{Env, Sys}
@@ -24,7 +24,6 @@ fn package!(
     name: string,
     files: List[(string, string)],
 ) -> Place $ Env + FsRead + FsWrite + Process + TestRunner:
-    native()
     at := place!(name, files)
     exits(&at.hd!(["build"]), 0)
     at

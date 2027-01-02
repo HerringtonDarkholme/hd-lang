@@ -4,7 +4,7 @@
 use pkg.cached.own_images
 use pkg.session.engines
 use pkg.world.needing
-use pkg.{Place, checkout, exits, native, place, prints, program, released, version}
+use pkg.{Place, checkout, exits, place, prints, program, released, version}
 use std.fs.{FsRead, FsWrite, create_dir_all, read_text, set_permissions, stat}
 use std.host.{Env, Sys}
 use std.path.Path
@@ -162,7 +162,6 @@ it("runs the one executable from below the package"):
 # the `std-text` stage cases of `hd_driver` (`a-slice-*`,
 # `a-reversed-slice-*`).
 it("tells a slice inside a character from one out of bounds"):
-    native()
     at := place!("slices", [])
     # cost: four programs.
     for (start, end, message) in [

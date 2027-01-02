@@ -4,7 +4,7 @@ use pkg.cached.{Kept, LINT, USES, forge}
 use pkg.checked.{Checked, package}
 use pkg.report.names
 use pkg.world.world
-use pkg.{checkout, exits, manifest, program, reported, tested}
+use pkg.{checkout, exits, manifest, program, tested}
 use std.encoding.json.Json
 use std.fs.{FsRead, read_text}
 use std.time.minutes
@@ -216,7 +216,6 @@ it("advises against a public main by the run's scope and executables"):
 # give: linting checks no body of it again. Its public `main` is no advice
 # (`dbg-fetched-dependency` in `spec/conformance/cli` has the message).
 it("finds the dbg of a fetched package without a check of it", timeout=3minutes):
-    reported()
     on := world!()
     money := program!("lints/dependency_money.hd") + "\n" + program!("lints/fetched/lib.hd")
     on.remote!("money", [("v1.0.0", [("hd.toml", manifest("money")), ("src/lib.hd", money)])])

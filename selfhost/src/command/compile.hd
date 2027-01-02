@@ -22,6 +22,7 @@
 ## | `paths` | paths | the real path of each, as far as it exists |
 ## | `node` | a directory, where the files of the JavaScript host are put | what starts a process for it, whether signals reach it, and the oldest Node that it runs on |
 ## | `exec` | a [`Start`] | nothing |
+## | `ended` | nothing | how the program of `exec` ended ([`pkg.command.epilogue`]) |
 ## | `bytes` | a module | its bytes |
 ## | `durable` | the guest of a durable run ([`pkg.command.durable_run`]) | its status |
 ## | `serving`, `stage` | a job whose guest's host calls this program records ([`pkg.command.serving`]) | |

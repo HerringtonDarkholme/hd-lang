@@ -28,10 +28,8 @@ use crate::repl::{Desk, Job};
 use crate::{Wall, lock, stdlib, test_cmd, test_run};
 
 pub(crate) mod build;
-#[cfg(feature = "native")]
 mod durable;
 pub(crate) mod run;
-#[cfg(feature = "native")]
 pub(crate) mod talk;
 
 /// `SetRef` wire tags mirrored in `selfhost/src/driver/request.hd`.
@@ -132,6 +130,8 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
             out.str(&hd.to_string_lossy());
             out.bytes
         })),
+        // How the user's program ended, for `hd --epilogue`.
+        "ended" => Dispatch::Now(whole(&r).map(|()| run::ended())),
         // What the program `hd` has to say of the cache as it ends.
         "cache failed" => {
             let why = r.str();
@@ -145,12 +145,10 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
         "paths" => Dispatch::Now(build::paths(&mut r)),
         "prebuilt" => build::dispatch_prebuilt(&mut r),
         "exec" => run::dispatch_exec(&mut r),
-        #[cfg(feature = "native")]
         "serving" => {
             let (work, talk) = (r.rest().to_vec(), Arc::clone(&desk.talk));
             Dispatch::Now(talk.serve(move || answer(&work, &desk)))
         }
-        #[cfg(feature = "native")]
         "stage" => Dispatch::Now(desk.talk.told(r.rest().to_vec())),
         _ => Dispatch::Later(Box::new(move || answer(&job, &desk))),
     };
@@ -197,21 +195,15 @@ pub(crate) fn with_stages() -> Result<(), String> {
 /// Threaded jobs that ask nothing of the compiler's stages, but write files,
 /// copy large doc assets, probe Node, or `fsync` a directory, so they stay off
 /// the launcher thread.
-#[cfg_attr(
-    not(feature = "native"),
-    expect(unused_variables, reason = "a durable run needs the engine here")
-)]
 fn without_stages_threaded(
     kind: &str,
     r: &mut Reader<'_>,
     desk: &Desk,
 ) -> Option<Result<Vec<u8>, String>> {
     Some(match kind {
-        #[cfg(feature = "native")]
         "durable" => durable::run(r, desk),
         // What a REPL's session asks of the host where the program builds its
         // inputs (`selfhost/src/unified/repl_desk.hd`).
-        #[cfg(feature = "native")]
         "guest" => desk.answer(Job::Guest(r.rest().to_vec())),
         "bytes" => build::bytes(r),
         // The files that this `hd` holds for the doc pages: the templates and `DOC_ASSETS`.
@@ -735,7 +727,6 @@ pub(crate) fn text<'a>(r: &mut Reader<'a>) -> Option<&'a str> {
     flag(r).then(|| r.str())
 }
 
-#[cfg(feature = "native")]
 pub(crate) fn text_owned(r: &mut Reader<'_>) -> Option<String> {
     text(r).map(str::to_owned)
 }

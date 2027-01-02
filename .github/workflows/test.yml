@@ -1342,7 +1342,7 @@ jobs:
         if: github.event_name == 'schedule'
         shell: bash
         run: |
-          cargo build -j 2 --release --locked -p hd_command --features native
+          cargo build -j 2 --release --locked -p hd_command
           echo "$PWD/target/release" >> "$GITHUB_PATH"
       # The install's one large crate, hd_native, takes most of the job, and
       # nothing else runs here, so cargo has the runner's four cores.
@@ -1730,7 +1730,7 @@ jobs:
         timeout-minutes: 8
         run: |
           HD="$(bash scripts/stage0.sh)"
-          cargo --config .github/cargo-host-tests.toml build --release --locked -p hd_command --features native
+          cargo --config .github/cargo-host-tests.toml build --release --locked -p hd_command
           cd selfhost
           timeout 200 "$HD" --release tests/qbe/ops.hd -- --hd ../target/release/hd
 

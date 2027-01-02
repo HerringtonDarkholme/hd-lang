@@ -1,10 +1,9 @@
 [workspace]
 members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_host", "crates/hd_cache", "crates/hd_driver", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_native", "crates/hd_engine", "crates/hd_stages_native", "crates/hd_command", "crates/hd-lang"]
-# hd's own engine compiles QBE and needs the stage that makes QBE's input, so
-# plain `cargo build`, `cargo test` and `cargo clippy` leave `hd_engine`,
-# `hd_host` and `hd_stages_native` out. `--workspace` or
-# `--features native` brings them in (see crates/README.md, "Native Engine").
-# `hd-lang`, the crate `cargo install hd-lang` builds, turns the engine on, so
+# Plain `cargo test` and `cargo clippy` leave out the engine's own packages,
+# `hd_engine`, `hd_host` and `hd_stages_native`, which `hd_command` builds.
+# `--workspace` brings them in (see crates/README.md, "Native Engine").
+# `hd-lang`, the crate `cargo install hd-lang` builds, turns `dist` on, so
 # it is left out too (crates/README.md, "Publishing").
 default-members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_cache", "crates/hd_driver", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_command"]
 resolver = "2"

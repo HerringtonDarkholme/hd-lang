@@ -15,7 +15,6 @@ use hd_base::wire::{Reader, Writer};
 use hd_cache::CacheStore;
 use hd_driver::CachePlace;
 use hd_project::SourceSet as _;
-#[cfg(feature = "native")]
 use hd_run::artifact::Image;
 use hd_run::artifact::Native;
 
@@ -35,10 +34,6 @@ pub(crate) struct Module {
     key: Hash128,
     /// What names the program over its edits: where its sources or its file
     /// are. None for one that a durable run or another process handed over.
-    #[cfg_attr(
-        not(feature = "native"),
-        expect(dead_code, reason = "Node keeps its own code")
-    )]
     pub(crate) program: Option<Hash128>,
 }
 
@@ -64,7 +59,6 @@ impl Module {
     }
 
     /// What an engine runs of it.
-    #[cfg(feature = "native")]
     pub(crate) fn image(&self) -> Image<'_> {
         match &self.native {
             Some(native) => Image::Native(native),

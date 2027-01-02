@@ -4,7 +4,7 @@
 use pkg.checked.{Package, own_name, package}
 use pkg.report.{counted, counter, names}
 use pkg.world.world
-use pkg.{exits, manifest, program, reported, tested}
+use pkg.{exits, manifest, program, tested}
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
 use std.process.{Process, ProcessOutput}
@@ -125,7 +125,6 @@ it("takes no entry of another package of the same name and text"):
 # what it should is `cli/dbg-release` and `cli/dbg-fetched-dependency` in
 # `spec/conformance`.
 it("gives a program of a fetched package other code than one of the user's own"):
-    reported()
     on := world!()
     loud := program!("shared_cache/loud_money.hd")
     files := [("hd.toml", manifest("money")), ("src/lib.hd", loud)]

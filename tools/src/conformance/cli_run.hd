@@ -272,7 +272,7 @@ impl Case:
         if !tested.native && needs_native(&steps):
             return .Ok(
                 .UnsupportedOptionalEngine(
-                    "explicit --engine native needs an hd built with --features native",
+                    "explicit --engine native needs an hd with the native engine",
                 ),
             )
         if !self.runner.git && self.needs_git!(&steps)?:

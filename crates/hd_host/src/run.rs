@@ -92,15 +92,6 @@ pub fn run_captured_with_profile(
 }
 
 /// What a run adds to the plain one. `Default` is a plain run.
-/// Where to write the Firefox samples of a run, and what names the functions
-/// in their text, which has each by its place among those with a body.
-#[cfg(feature = "compiler")]
-#[derive(Clone, Copy)]
-pub struct Sample<'a> {
-    pub path: &'a Path,
-    pub named: &'a (dyn Fn(Vec<u8>) -> Result<Vec<u8>, String> + Sync),
-}
-
 #[derive(Clone, Copy, Default)]
 pub struct RunOptions<'a> {
     /// The conformance fixture providers to bind.
@@ -110,8 +101,10 @@ pub struct RunOptions<'a> {
     /// bound after that cancel, abandons it; while Wasm runs it stops it
     /// (`cancel.rs`).
     pub cancel: Option<(&'a HostInterrupt, Duration)>,
+    /// Where to write the Firefox samples of a run. They name a function by its
+    /// place among those with a body, as `<wasm function N>`.
     #[cfg(feature = "compiler")]
-    pub sample: Option<Sample<'a>>,
+    pub sample: Option<&'a Path>,
     /// The providers of `Http`, `HttpServer` and `Net`; all, unless the
     /// executable is one without them (`network.rs`).
     pub network: crate::Network,
@@ -294,7 +287,7 @@ fn run_image_here(
     #[cfg(feature = "compiler")]
     let sampling = options
         .sample
-        .map(|sample| crate::sampling::Sampling::start(&engine, &module, &setup.program, sample))
+        .map(|path| crate::sampling::Sampling::start(&engine, &module, &setup.program, path))
         .transpose()?;
     let started = engine.instantiate_run(
         &module,
