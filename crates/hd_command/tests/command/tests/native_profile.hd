@@ -1,7 +1,7 @@
 ## `HD_PROFILE` builds add native symbol names while ordinary release bytes stay
 ## unchanged, including when both modes reuse the same stored artifacts.
 use pkg.wasm.{Section, function_names, sections}
-use pkg.{Place, exits, place, prints, program, unix}
+use pkg.{Place, exits, place, prints, program, tested, unix}
 use std.encoding.json.parse
 use std.fs.{FsRead, FsWrite, list_dir, write_bytes}
 use std.host.{Env, Sys}
@@ -17,10 +17,12 @@ fn build!(
     how: List[string],
     file: string,
 ) -> List[u8] $ Env + FsRead + FsWrite + Process:
-    command := shop.command!(["build", "--release", how...])
-    match profiler:
-        .Some(name) => _ := command.env("HD_PROFILE", name)
-        .None => pass
+    args := ["build", "--release", how...]
+    # Of `hd` alone: the program that starts it would ask for a profiler that the system
+    # may not have.
+    command := match profiler:
+        .Some(name) => shop.through!("HD_PROFILE=$name", [tested!(), args...])
+        .None => shop.command!(args)
     exits(&command.run!().expect("hd"), 0)
     assert(!shop.has!("build/release/shop.wat"), "profiling does not request WAT")
     shop.bytes!("build/release/$file")
