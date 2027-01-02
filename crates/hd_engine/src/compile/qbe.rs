@@ -231,7 +231,57 @@ unsafe fn slice<'a, T>(first: *const T, length: usize) -> &'a [T] {
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
+
+    unsafe extern "C" {
+        fn qbe_compile(
+            target: *const c_char,
+            il: *const c_char,
+            len: usize,
+            obj: *mut Obj,
+        ) -> c_int;
+        #[cfg(feature = "testing")]
+        fn qbe_ssa_work(out: *mut u64);
+        #[cfg(feature = "testing")]
+        fn qbe_alloc_work() -> u64;
+    }
+
+    /// The size of the machine code of `il`, the work on dominators and on
+    /// phis, and the bytes that the passes took. Without `testing` nothing
+    /// counts the last three.
+    fn compile_text(target: &CStr, il: &str) -> Result<(usize, [u64; 2], u64)> {
+        DONE.with(|_| ());
+        let cstr = std::ffi::CString::new(il).expect("IL has no NUL");
+        let mut obj = std::mem::MaybeUninit::<Obj>::uninit();
+        #[cfg(feature = "testing")]
+        let (mut work, bytes);
+        #[cfg(not(feature = "testing"))]
+        let (work, bytes) = ([0u64; 2], 0);
+        // SAFETY: `cstr` is NUL-terminated with length `il.len()`, QBE fills
+        // `obj` if it returns 0, and under `testing` the last two read and
+        // reset this thread's counters.
+        let obj = unsafe {
+            #[cfg(feature = "testing")]
+            {
+                work = [0u64; 2];
+                qbe_ssa_work(work.as_mut_ptr());
+                qbe_alloc_work();
+            }
+            if qbe_compile(target.as_ptr(), cstr.as_ptr(), il.len(), obj.as_mut_ptr()) != 0 {
+                let why = CStr::from_ptr(qbe_error()).to_string_lossy();
+                return Err(Error::msg(format!("QBE refused IL: {why}")));
+            }
+            #[cfg(feature = "testing")]
+            {
+                qbe_ssa_work(work.as_mut_ptr());
+                bytes = qbe_alloc_work();
+            }
+            obj.assume_init()
+        };
+        Ok((obj.size[TEXT as usize] as usize, work, bytes))
+    }
 
     /// Compiles the full `qbe.files` compiler stage through QBE for every
     /// supported engine target (`amd64_sysv`, `amd64_win`, `arm64`,
@@ -284,44 +334,6 @@ mod tests {
     ///      Tier 2 budgeted `IDFCalculator` and has no dedicated Lane 4 row).
     #[test]
     fn idf_and_deep_cfg_compile_cleanly() -> Result<()> {
-        use std::fmt::Write as _;
-
-        unsafe extern "C" {
-            fn qbe_compile(
-                target: *const c_char,
-                il: *const c_char,
-                len: usize,
-                obj: *mut Obj,
-            ) -> c_int;
-            #[cfg(feature = "testing")]
-            fn qbe_ssa_work(out: *mut u64);
-        }
-
-        let compile_il = |target: &CStr, il: &str| -> Result<(usize, [u64; 2])> {
-            DONE.with(|_| ());
-            let cstr = std::ffi::CString::new(il).expect("IL has no NUL");
-            let mut obj = std::mem::MaybeUninit::<Obj>::uninit();
-            #[cfg(feature = "testing")]
-            let mut work = [0u64; 2];
-            #[cfg(not(feature = "testing"))]
-            let work = [0u64; 2];
-            // SAFETY: `cstr` is NUL-terminated with length `il.len()`, and
-            // under `testing` `qbe_ssa_work` reads and resets this thread's
-            // work counters.
-            let obj = unsafe {
-                #[cfg(feature = "testing")]
-                qbe_ssa_work(work.as_mut_ptr());
-                if qbe_compile(target.as_ptr(), cstr.as_ptr(), il.len(), obj.as_mut_ptr()) != 0 {
-                    let why = CStr::from_ptr(qbe_error()).to_string_lossy();
-                    return Err(Error::msg(format!("QBE refused IL: {why}")));
-                }
-                #[cfg(feature = "testing")]
-                qbe_ssa_work(work.as_mut_ptr());
-                obj.assume_init()
-            };
-            Ok((obj.size[TEXT as usize] as usize, work))
-        };
-
         let gen_live = |n: usize| {
             let mut il = String::from("export function w $live(w %p) {\n@start\n");
             for i in 0..n {
@@ -424,7 +436,7 @@ mod tests {
         let _ = writeln!(deep, "@b{n_deep}\n\tret %t\n}}");
 
         for target in [c"amd64_sysv", c"arm64_apple"] {
-            let (bytes, _) = compile_il(target, &deep)?;
+            let (bytes, ..) = compile_text(target, &deep)?;
             assert!(bytes > 0);
         }
 
@@ -438,8 +450,8 @@ mod tests {
         for (name, make) in shapes {
             let small_il = make(250);
             let large_il = make(1000);
-            let (small_bytes, small_work) = compile_il(c"arm64_apple", &small_il)?;
-            let (large_bytes, large_work) = compile_il(c"arm64_apple", &large_il)?;
+            let (small_bytes, small_work, _) = compile_text(c"arm64_apple", &small_il)?;
+            let (large_bytes, large_work, _) = compile_text(c"arm64_apple", &large_il)?;
             assert!(small_bytes > 0 && large_bytes > 0);
             #[cfg(feature = "testing")]
             {
@@ -460,6 +472,70 @@ mod tests {
             }
             #[cfg(not(feature = "testing"))]
             let _ = (name, small_work, large_work);
+        }
+        Ok(())
+    }
+
+    /// A function of four times the code takes four times the memory: what is
+    /// live at each block is a set that shares its nodes with the next one's
+    /// (`vendor/qbe/pset.c`). As a bitset for each block it took sixteen times
+    /// as much, and 24,576 lines in one function ran out of memory. Checks one
+    /// after the other have many values and few that live at once. Values that
+    /// live across calls have many at once, and as many stack slots. A loop
+    /// around them makes each block's set grow twice.
+    ///
+    /// cost: 6 compiles for each of 2 targets, the largest of 12,000 blocks.
+    #[test]
+    fn memory_follows_the_code_of_a_function() -> Result<()> {
+        let make = |n: usize, held: bool, looped: bool| {
+            let mut il = String::from("export function w $f(w %n) {\n@start\n\tjmp @top\n@top\n");
+            il.push_str("\t%i =w phi @start 0, @end %next\n");
+            il.push_str("\t%t0 =w add %n, %i\n\tjmp @b0\n");
+            for k in 0..n {
+                let from = if held {
+                    String::from("%n")
+                } else {
+                    format!("%t{k}")
+                };
+                let _ = writeln!(
+                    il,
+                    "@b{k}\n\t%v{k} =w call $g(w {from}, w {k})\n\t%c{k} =w csltw %v{k}, 0\n\tjnz %c{k}, @trap, @o{k}\n@o{k}\n\t%t{} =w xor %v{k}, %i\n\tjmp @b{}",
+                    k + 1,
+                    k + 1
+                );
+            }
+            let _ = writeln!(il, "@b{n}\n\t%s0 =w copy %t{n}");
+            if held {
+                for k in 0..n {
+                    let _ = writeln!(il, "\t%s{} =w call $g(w %s{k}, w %v{k})", k + 1);
+                }
+            } else {
+                let _ = writeln!(il, "\t%s{n} =w copy %s0");
+            }
+            let again = if looped {
+                format!("%s{n}")
+            } else {
+                String::from("0")
+            };
+            let _ = writeln!(
+                il,
+                "\tjmp @end\n@end\n\t%next =w add %i, 1\n\tjnz {again}, @top, @out\n@out\n\tret %s{n}\n@trap\n\thlt\n}}"
+            );
+            il
+        };
+        for target in [c"amd64_sysv", c"arm64_apple"] {
+            for (held, looped) in [(false, false), (true, false), (true, true)] {
+                let (text, _, small) = compile_text(target, &make(1500, held, looped))?;
+                let (more, _, large) = compile_text(target, &make(6000, held, looped))?;
+                assert!(text > 0 && more > 3 * text);
+                #[cfg(feature = "testing")]
+                assert!(
+                    small > 0 && large < 5 * small,
+                    "{target:?}, held {held}, looped {looped}: {small} bytes became {large}"
+                );
+                #[cfg(not(feature = "testing"))]
+                let _ = (small, large);
+            }
         }
         Ok(())
     }
