@@ -140,7 +140,7 @@ compile(Fn *fn, FILE *outf)
 		filluse(fn);
 	if (remtests(fn))
 		filluse(fn);
-	n = anylane(fn);
+	n = splatlane(fn) | anylane(fn);
 	if (T.legal && T.legal(fn))
 		n = 1;
 	if (n)

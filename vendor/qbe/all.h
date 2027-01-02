@@ -1149,6 +1149,7 @@ int pinned_fn(Fn *, Ins *);
 void gcm(Fn *);
 
 /* hd.c */
+int splatlane(Fn *);
 int anylane(Fn *);
 int movebytes(Fn *);
 int fieldaddrs(Fn *);

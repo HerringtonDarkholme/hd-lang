@@ -1,0 +1,57 @@
+# skip arm64-text (hd writes objects there, and only those have it)
+# a lane of a splat is the value, and no vector
+
+export
+function w $word(l %p) {
+@start
+	%a =l loaduw %p
+	%v =v vsplat64 %a
+	%r =w vget32 %v, 2
+	ret %r
+}
+
+export
+function l $long(l %p) {
+@start
+	%a =l loadl %p
+	%v =v vsplat64 %a
+	%r =l vget64 %v, 1
+	ret %r
+}
+
+export
+function w $byte(w %a) {
+@start
+	%v =v vsplat32 %a
+	%s =w vget8s %v, 4
+	%u =w vget16u %v, 6
+	%r =w sub %u, %s
+	ret %r
+}
+
+export
+function w $high(l %a) {
+@start
+	%v =v vsplat64 %a
+	%r =w vget32 %v, 3
+	ret %r
+}
+
+# >>> driver
+# extern int word(unsigned long long *), byte(int), high(unsigned long long);
+# extern unsigned long long longof(unsigned long long *) __asm__("long");
+# int main() {
+# 	unsigned long long a = 0x123456789abcdef1ull;
+# 	if (word(&a) != (int)0x9abcdef1)
+# 		return 1;
+# 	if (byte(0x123480f1) != 0x80f1 + 15)
+# 		return 2;
+# 	return high(a) != 0x12345678 ? 3 : 0;
+# }
+# <<<
+
+# >>> code amd64
+# word 0 xmm
+# long 0 xmm
+# byte 0 xmm
+# <<<

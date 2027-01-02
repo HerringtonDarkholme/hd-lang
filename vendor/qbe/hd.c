@@ -1328,6 +1328,38 @@ fieldaddrs(Fn *fn)
 	return any;
 }
 
+/* A lane of a splat is the value itself, and one of a wider value's splat is its
+ * low bits if it starts where a copy does: hd reads a few bytes of a list as a
+ * short vector, and then takes the number. LLVM's InstCombine does the same. */
+int
+splatlane(Fn *fn)
+{
+	static const int get[] = {
+		Oextsb, Oextub, Oextsh, Oextuh, Ocopy, Ocopy
+	};
+	Blk *b;
+	Ins *i, *s;
+	int n, w, any;
+
+	any = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (!INRANGE(i->op, Ovget8s, Ovget64)
+			|| !(s = defby(fn, i->arg[0], Ovsplat8, Ovsplat64)))
+				continue;
+			n = i->op - Ovget8s;
+			w = 8 << (s->op - Ovsplat8);
+			n = n < 4 ? 8 << n/2 : 32 << (n-4);
+			if (n > w || i->imm * n % w != 0)
+				continue;
+			i->op = get[i->op - Ovget8s];
+			i->arg[0] = s->arg[0];
+			i->imm = 0;
+			any = 1;
+		}
+	return any;
+}
+
 /* "is a bit set in the lanes that are not 0?" asks for a bit of the vector:
  * vany(vxor(veq(x, 0), ones)) is vany(x). It comes before T.legal() expands
  * the operations. LLVM and Cranelift do the same. */

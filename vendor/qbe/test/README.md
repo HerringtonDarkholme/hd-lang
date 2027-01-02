@@ -41,6 +41,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | Arms that do the same as one block (`sametargets`) | `arms` | `arms` |
 | A jump for each reason (`splitjumps`) | `splitjmp` | `splitjmp` |
 | "Is a lane not 0?" (`anylane`) | `anylane` | `anylane` |
+| A lane of a vector that one number fills (`splatlane`) | `splatlane` | `splatlane` |
 | Division by a constant multiplies (`arm64_legal`) | `divcon` (QBE's own way) | `divcon` |
 | Constant multiply <=2-op cost model (`arm64_legal`, `arm64/isel.c`) | - x86-64 uses `lea` / `imul` | `mulcon` |
 | Scaled-offset reassociation (`arm64_legal`) | - x86-64 folds scaled index and offset into one operand | `reassoc` |
