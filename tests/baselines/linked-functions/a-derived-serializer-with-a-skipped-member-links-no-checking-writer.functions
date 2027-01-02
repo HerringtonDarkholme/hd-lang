@@ -100,7 +100,6 @@ std/rt.memory/impl[T] Buffer[T].grow#0 [string]
 std/rt.alloc/take#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/text/plain_windows#0
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/collections.list/impl List[u8].grow_bytes#0
@@ -132,7 +131,8 @@ rt:release_ref
 rt:panic#7
 rt:release_spilled
 rt:panic#8
-rt:new/class-3
+rt:drop
+rt:new/class-2
 rt:type_info#0
 rt:panic#9
 rt:type_info#1
@@ -155,7 +155,7 @@ rt:panic#13
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:alloc_class/3
+rt:alloc_class/2
 rt:free_class_loaded
 rt:free_class
 rt:memory_copy/0/0

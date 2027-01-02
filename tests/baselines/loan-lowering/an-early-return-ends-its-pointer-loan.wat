@@ -11,7 +11,7 @@
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[string]" (param i32) (result i32 i32 i32)))
   (import "fixture" "push_in_room[string]" (func $"push_in_room[string]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
@@ -150,9 +150,9 @@
     local.get $t0
     i32.load $heap offset=16
     local.set $value.0'2
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $self'2
     local.get $self'1
     i32.store $heap
@@ -162,24 +162,6 @@
     local.get $self'2
     local.get $value.0'2
     i32.store $heap offset=8
-    local.get $self'2
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $self'2
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $self'2
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $self'2
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $self'2
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $self'2
-    i32.const 1
-    i32.store $heap offset=32
     local.get $self'2
     local.set $p
     ;; 31 |     println(read(p, p, true))
@@ -520,7 +502,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
@@ -606,9 +588,9 @@
     local.get $size
     i32.const 4
     i32.store $heap offset=4
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $p'1
     local.get $size
     i32.store $heap
@@ -618,24 +600,6 @@
     local.get $p'1
     i32.const 1
     i32.store $heap offset=8
-    local.get $p'1
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $p'1
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $p'1
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $p'1
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $p'1
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $p'1
-    i32.const 1
-    i32.store $heap offset=32
     local.get $p'1
     local.set $p'2
     ;; 31 |     println(read(p, p, true))

@@ -9,7 +9,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:new/class-6" (func $rt:new/class-6 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "impl[T < Debug] Debug for List[T].debug[bool]" (func $"impl[T < Debug] Debug for List[T].debug[bool]" (param i32 i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
@@ -362,9 +362,9 @@
     local.get $t0
     local.get $t3
     i32.store $heap offset=152
-    i32.const 88
+    i32.const 32
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-3
     local.tee $t3
     i32.const 4
     i32.store $heap
@@ -392,48 +392,6 @@
     local.get $t3
     i32.const 0
     i32.store $heap offset=24
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=84
     local.get $t3
     if
       local.get $t3
@@ -1064,9 +1022,9 @@
     local.get $t0
     local.get $t3
     i32.store $heap offset=80
-    i32.const 88
+    i32.const 32
     i32.const 1
-    call $rt:new/class-6
+    call $rt:new/class-3
     local.tee $t3
     i32.const 4
     i32.store $heap
@@ -1094,48 +1052,6 @@
     local.get $t3
     i32.const 0
     i32.store $heap offset=24
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=68
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=72
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=76
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=80
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=84
     local.get $t3
     if
       local.get $t3

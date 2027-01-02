@@ -184,8 +184,9 @@ pub trait Program:
     fn in_place(&mut self, t: u32, of: u8, retain: bool) -> Result[(Hash128, bool), string]
     ## The drop flags after a `t` value, if it has any.
     fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]
-    ## What releases the value in a cell of type `t`, which reads those flags.
-    fn cell_glue(&mut self, t: u32) -> Result[Sym?, string]
+    ## What releases the value in a cell of type `t`, which reads those flags if the
+    ## cell has them.
+    fn cell_glue(&mut self, t: u32, flagged: bool) -> Result[Sym?, string]
     ## The static data that is local `l`'s cell.
     fn static_cell(&mut self, l: u32) -> Result[u32, string]
     ## How all that a `t` value in an object counts is counted.
@@ -2503,7 +2504,7 @@ tests:
         fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]:
             panic("no body here asks for it")
 
-        fn cell_glue(&mut self, t: u32) -> Result[Sym?, string]:
+        fn cell_glue(&mut self, _t: u32, _flagged: bool) -> Result[Sym?, string]:
             panic("no body here asks for it")
 
         fn static_cell(&mut self, l: u32) -> Result[u32, string]:

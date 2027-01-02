@@ -24,7 +24,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 74 funcref))
+  (import "fixture" "table0" (table $table0 75 funcref))
   (func $"serve[Table]" (param $frame i32) (param $t11 i32) (param $t13 i32) (param $t14 i32) (param $t15 i32) (param $t16 i32) (param $t17 i32) (param $t18 i32) (param $t19 i64) (param $t20 i32) (param $t21 i32) (param $t22 i32) (param $t23 i32) (result i32 i32 i32 i32) (local $t1 i32) (local $t4 i32) (local $t25 i32) (local $t3 i32) (local $t12 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t5 i32) (local $t24 i32) (local $t26 i32) (local $t27 i32) (local $t2 i32) (local $t0 i32) (local $t6 i64)
     ;; (no span)
     global.get $stack
@@ -109,7 +109,7 @@
                       local.set $t12
                     else
                       i32.const 112
-                      i32.const -2147483644
+                      i32.const -2147483643
                       call $rt:new/class-8
                       local.tee $t12
                       local.get $t13

@@ -143,7 +143,7 @@
     local.get $t0
     i64.load $heap offset=16
     local.set $t1
-    i32.const 72
+    i32.const 32
     i32.const -2147483647
     call $rt:new
     local.tee $self
@@ -167,33 +167,6 @@
     local.get $self
     local.get $t1
     i64.store $heap offset=8
-    local.get $self
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $self
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $self
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $self
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $self
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $self
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $self
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $self
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $self
-    i32.const 1
-    i32.store $heap offset=64
     local.get $self
     ;; 13 |     println(m[&"b"][0].n)
     local.get $self

@@ -141,6 +141,7 @@ rt:release_spilled#2
 rt:frame#3
 rt:drop#0
 rt:drop#1
+rt:drop#2
 rt:frame#4
 rt:frame#5
 rt:frame#6
@@ -179,7 +180,7 @@ rt:hd:FsRead/open
 rt:dec#4
 rt:dec#5
 rt:dec#6
-rt:drop#2
+rt:drop#3
 rt:hd:FsRead/open.poll
 rt:leb_put
 rt:fit
@@ -441,6 +442,7 @@ rt:release_spilled#2
 rt:frame#3
 rt:drop#0
 rt:drop#1
+rt:drop#2
 rt:str
 rt:frame#4
 rt:retain_known
@@ -483,7 +485,7 @@ rt:hd:FsRead/open
 rt:dec#4
 rt:dec#5
 rt:dec#6
-rt:drop#2
+rt:drop#3
 rt:hd:FsRead/open.poll
 rt:leb_put
 rt:fit

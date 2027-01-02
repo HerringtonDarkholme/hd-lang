@@ -111,7 +111,7 @@
     local.set $t13
     local.set $t14
     ;; 38 |     let initial: Map[string, i64] = { "present": 3 }
-    i32.const 72
+    i32.const 32
     i32.const 1
     call $rt:new
     local.tee $values
@@ -136,37 +136,10 @@
     local.get $values
     local.get $t1
     i64.store $heap offset=8
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=64
     ;; 42 |         _ := WriteOnDrop { values: values, other: box(empty) }
     local.get $values
     call $rt:retain_known
-    i32.const 72
+    i32.const 32
     i32.const 1
     call $rt:new
     local.tee $t7
@@ -190,33 +163,6 @@
     local.get $t7
     local.get $t8
     i64.store $heap offset=8
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=64
     ;; 41 |     if true:
     local.get $values
     local.get $t7
@@ -3226,7 +3172,7 @@
     local.set $t13
     local.set $t14
     ;; 38 |     let initial: Map[string, i64] = { "present": 3 }
-    i32.const 72
+    i32.const 32
     i32.const 1
     call $rt:new
     local.tee $values
@@ -3252,33 +3198,6 @@
     local.get $t1
     i64.store $heap offset=8
     local.get $values
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $values
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $values
     ;; 42 |         _ := WriteOnDrop { values: values, other: box(empty) }
     local.get $values
     if
@@ -3295,7 +3214,7 @@
     else
       call $skipped_test
     end
-    i32.const 72
+    i32.const 32
     i32.const 1
     call $rt:new
     local.tee $t7
@@ -3319,33 +3238,6 @@
     local.get $t7
     local.get $t8
     i64.store $heap offset=8
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=64
     ;; 41 |     if true:
     local.get $values
     local.get $t7

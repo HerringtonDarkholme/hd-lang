@@ -24,12 +24,13 @@
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "sleep" (func $sleep (param i32 i64 i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "ms" (func $ms (param i64) (result i64)))
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 16 funcref))
+  (import "fixture" "table0" (table $table0 17 funcref))
   (func $main'1 (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t1 i32) (local $t4 i32) (local $t6 i32) (local $t7 i32) (local $t5 i32) (local $size i32) (local $self i32) (local $t2 i32) (local $t0 i32) (local $t3 i32) (local $t13 i64) (local $t8 i32) (local $t9 i32) (local $t10 i64) (local $t11 i64) (local $t12 i64)
     ;; 11 |     let mut u = List::[i32].new()
     global.get $stack
@@ -182,7 +183,7 @@
               i32.ge_u
               if
                 local.get $provider0.vtable
-                i32.const 7
+                i32.const 8
                 call_indirect $table0 (param i32)
               end
               local.get $provider0.vtable
@@ -720,9 +721,9 @@
                 i32.load $heap offset=32
                 local.set $provider0.vtable
               else
-                i32.const 32
-                i32.const 1
-                call $rt:new/class-3
+                i32.const 12
+                i32.const 2
+                call $rt:new/class-2
                 local.tee $t5
                 local.get $u.buffer.ptr
                 i32.store $heap
@@ -732,21 +733,6 @@
                 local.get $t5
                 local.get $u.len
                 i32.store $heap offset=8
-                local.get $t5
-                i32.const 1
-                i32.store $heap offset=12
-                local.get $t5
-                i32.const 1
-                i32.store $heap offset=16
-                local.get $t5
-                i32.const 1
-                i32.store $heap offset=20
-                local.get $t5
-                i32.const 1
-                i32.store $heap offset=24
-                local.get $t5
-                i32.const 1
-                i32.store $heap offset=28
               end
               local.get $t2
               local.get $t5
@@ -1108,9 +1094,9 @@
     local.get $t0
     local.get $t2
     i32.store $heap offset=32
-    i32.const 32
-    i32.const 1
-    call $rt:new/class-3
+    i32.const 12
+    i32.const 2
+    call $rt:new/class-2
     local.tee $t1
     local.get $t3
     i32.store $heap
@@ -1120,21 +1106,6 @@
     local.get $t1
     local.get $t5
     i32.store $heap offset=8
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=28
     local.get $t0
     local.get $t1
     i32.store $heap offset=24

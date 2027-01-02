@@ -15,7 +15,7 @@
   (import "fixture" "rt:free_class" (func $rt:free_class (param i32)))
   (import "fixture" "all_list[string]" (func $"all_list[string]" (param i32 i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "rt:frame'4" (func $rt:frame'4 (result i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[string]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[string]" (param i32) (result i32 i32)))
@@ -1071,9 +1071,9 @@
               local.get $t2
               i32.const 0
               i32.store $heap offset=12
-              i32.const 40
+              i32.const 16
               i32.const 2
-              call $rt:new/class-3
+              call $rt:new/class-2
               local.tee $t5
               local.get $keys.buffer.ptr
               i32.store $heap
@@ -1086,24 +1086,6 @@
               local.get $t5
               local.get $keys.len
               i32.store $heap offset=12
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=16
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=20
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=24
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=28
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=32
-              local.get $t5
-              i32.const 1
-              i32.store $heap offset=36
               local.get $t5
               i32.load $heap offset=12
               local.get $t5
@@ -1337,9 +1319,9 @@
         end
     ;; 15 |     let tasks: List[Suspend[string]] = [for k in keys => fetch(k)]
       end
-      i32.const 32
+      i32.const 12
       i32.const 3
-      call $rt:new/class-3
+      call $rt:new/class-2
       local.tee $frame
     ;; 16 |     results := join!(tasks...)
       local.get $t6
@@ -1350,21 +1332,6 @@
       local.get $frame
       local.get $t5
       i32.store $heap offset=8
-      local.get $frame
-      i32.const 1
-      i32.store $heap offset=12
-      local.get $frame
-      i32.const 1
-      i32.store $heap offset=16
-      local.get $frame
-      i32.const 1
-      i32.store $heap offset=20
-      local.get $frame
-      i32.const 1
-      i32.store $heap offset=24
-      local.get $frame
-      i32.const 1
-      i32.store $heap offset=28
     ;; 18 |     for r in &results:
       local.get $frame
       i32.load $heap

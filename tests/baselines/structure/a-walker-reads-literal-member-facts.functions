@@ -45,7 +45,6 @@ std/rt.cycle/visit#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 rt:type_id#0
 rt:type_id#1
 rt:panic#0
@@ -57,7 +56,8 @@ rt:release_ref
 rt:panic#4
 rt:to_buf
 rt:new/class-1
-rt:new/class-3
+rt:drop
+rt:new/class-2
 rt:panic#5
 rt:panic#6
 rt:panic#7
@@ -81,7 +81,7 @@ rt:cycle_free
 rt:release_drain
 rt:new
 rt:panic#11
-rt:alloc_class/3
+rt:alloc_class/2
 rt:alloc_class/1
 rt:free_class_loaded
 rt:free_class

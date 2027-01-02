@@ -279,7 +279,7 @@ b0:
   store.i32 %7 + 8, %16
   store.i32 %7 + 12, %17
   store.i32 %7 + 16, %18
-  %19 = call rt:new/class-6(88, releases(release_value[std.format.DebugWriter]))
+  %19 = call rt:new/class-3(32, releases(rt:drop))
   set.i32 $v14, %19
   store.i32 heap[%19], 4
   store.i32 heap[%19] + 4, 0
@@ -290,20 +290,6 @@ b0:
   store.i32 heap[%19] + 16, 4
   store.i32 heap[%19] + 20, 0
   store.i32 heap[%19] + 24, 0
-  store.i32 heap[%19] + 32, 1
-  store.i32 heap[%19] + 36, 1
-  store.i32 heap[%19] + 40, 1
-  store.i32 heap[%19] + 44, 1
-  store.i32 heap[%19] + 48, 1
-  store.i32 heap[%19] + 52, 1
-  store.i32 heap[%19] + 56, 1
-  store.i32 heap[%19] + 60, 1
-  store.i32 heap[%19] + 64, 1
-  store.i32 heap[%19] + 68, 1
-  store.i32 heap[%19] + 72, 1
-  store.i32 heap[%19] + 76, 1
-  store.i32 heap[%19] + 80, 1
-  store.i32 heap[%19] + 84, 1
   set.i32 $v14, 0
   set.i32 $out, %19
   %20 = ref_of.i32 %7 + 8
@@ -361,7 +347,7 @@ b12:
   store.i32 %6 + 8, %37
   store.i32 %6 + 12, %38
   store.i32 %6 + 16, %39
-  %40 = call rt:new/class-6(88, releases(release_value[std.format.DebugWriter]))
+  %40 = call rt:new/class-3(32, releases(rt:drop))
   set.i32 $v12, %40
   store.i32 heap[%40], 4
   store.i32 heap[%40] + 4, 0
@@ -372,20 +358,6 @@ b12:
   store.i32 heap[%40] + 16, 4
   store.i32 heap[%40] + 20, 0
   store.i32 heap[%40] + 24, 0
-  store.i32 heap[%40] + 32, 1
-  store.i32 heap[%40] + 36, 1
-  store.i32 heap[%40] + 40, 1
-  store.i32 heap[%40] + 44, 1
-  store.i32 heap[%40] + 48, 1
-  store.i32 heap[%40] + 52, 1
-  store.i32 heap[%40] + 56, 1
-  store.i32 heap[%40] + 60, 1
-  store.i32 heap[%40] + 64, 1
-  store.i32 heap[%40] + 68, 1
-  store.i32 heap[%40] + 72, 1
-  store.i32 heap[%40] + 76, 1
-  store.i32 heap[%40] + 80, 1
-  store.i32 heap[%40] + 84, 1
   set.i32 $v12, 0
   set.i32 $out'2, %40
   %41 = ref_of.i32 %6 + 8
@@ -443,7 +415,7 @@ b24:
   store.i32 %5 + 8, %58
   store.i32 %5 + 12, %59
   store.i32 %5 + 16, %60
-  %61 = call rt:new/class-6(88, releases(release_value[std.format.DebugWriter]))
+  %61 = call rt:new/class-3(32, releases(rt:drop))
   set.i32 $v10, %61
   store.i32 heap[%61], 4
   store.i32 heap[%61] + 4, 0
@@ -454,20 +426,6 @@ b24:
   store.i32 heap[%61] + 16, 4
   store.i32 heap[%61] + 20, 0
   store.i32 heap[%61] + 24, 0
-  store.i32 heap[%61] + 32, 1
-  store.i32 heap[%61] + 36, 1
-  store.i32 heap[%61] + 40, 1
-  store.i32 heap[%61] + 44, 1
-  store.i32 heap[%61] + 48, 1
-  store.i32 heap[%61] + 52, 1
-  store.i32 heap[%61] + 56, 1
-  store.i32 heap[%61] + 60, 1
-  store.i32 heap[%61] + 64, 1
-  store.i32 heap[%61] + 68, 1
-  store.i32 heap[%61] + 72, 1
-  store.i32 heap[%61] + 76, 1
-  store.i32 heap[%61] + 80, 1
-  store.i32 heap[%61] + 84, 1
   set.i32 $v10, 0
   set.i32 $out'3, %61
   %62 = ref_of.i32 %5 + 8
@@ -579,7 +537,7 @@ b44:
   store.i32 %4 + 8, %93
   store.i32 %4 + 12, %94
   store.i32 %4 + 16, %95
-  %96 = call rt:new/class-6(88, releases(release_value[std.format.DebugWriter]))
+  %96 = call rt:new/class-3(32, releases(rt:drop))
   set.i32 $v8, %96
   store.i32 heap[%96], 4
   store.i32 heap[%96] + 4, 0
@@ -590,20 +548,6 @@ b44:
   store.i32 heap[%96] + 16, 4
   store.i32 heap[%96] + 20, 0
   store.i32 heap[%96] + 24, 0
-  store.i32 heap[%96] + 32, 1
-  store.i32 heap[%96] + 36, 1
-  store.i32 heap[%96] + 40, 1
-  store.i32 heap[%96] + 44, 1
-  store.i32 heap[%96] + 48, 1
-  store.i32 heap[%96] + 52, 1
-  store.i32 heap[%96] + 56, 1
-  store.i32 heap[%96] + 60, 1
-  store.i32 heap[%96] + 64, 1
-  store.i32 heap[%96] + 68, 1
-  store.i32 heap[%96] + 72, 1
-  store.i32 heap[%96] + 76, 1
-  store.i32 heap[%96] + 80, 1
-  store.i32 heap[%96] + 84, 1
   set.i32 $v8, 0
   set.i32 $out'4, %96
   %97 = ref_of.i32 %4 + 8
@@ -661,7 +605,7 @@ b56:
   store.i32 %3 + 8, %114
   store.i32 %3 + 12, %115
   store.i32 %3 + 16, %116
-  %117 = call rt:new/class-6(88, releases(release_value[std.format.DebugWriter]))
+  %117 = call rt:new/class-3(32, releases(rt:drop))
   set.i32 $v6, %117
   store.i32 heap[%117], 4
   store.i32 heap[%117] + 4, 0
@@ -672,20 +616,6 @@ b56:
   store.i32 heap[%117] + 16, 4
   store.i32 heap[%117] + 20, 0
   store.i32 heap[%117] + 24, 0
-  store.i32 heap[%117] + 32, 1
-  store.i32 heap[%117] + 36, 1
-  store.i32 heap[%117] + 40, 1
-  store.i32 heap[%117] + 44, 1
-  store.i32 heap[%117] + 48, 1
-  store.i32 heap[%117] + 52, 1
-  store.i32 heap[%117] + 56, 1
-  store.i32 heap[%117] + 60, 1
-  store.i32 heap[%117] + 64, 1
-  store.i32 heap[%117] + 68, 1
-  store.i32 heap[%117] + 72, 1
-  store.i32 heap[%117] + 76, 1
-  store.i32 heap[%117] + 80, 1
-  store.i32 heap[%117] + 84, 1
   set.i32 $v6, 0
   set.i32 $out'5, %117
   %118 = ref_of.i32 %3 + 8
@@ -746,7 +676,7 @@ b68:
   store.i32 %2 + 8, %139
   store.i32 %2 + 12, %140
   store.i32 %2 + 16, %141
-  %142 = call rt:new/class-6(88, releases(release_value[std.format.DebugWriter]))
+  %142 = call rt:new/class-3(32, releases(rt:drop))
   set.i32 $v4, %142
   store.i32 heap[%142], 4
   store.i32 heap[%142] + 4, 0
@@ -757,20 +687,6 @@ b68:
   store.i32 heap[%142] + 16, 4
   store.i32 heap[%142] + 20, 0
   store.i32 heap[%142] + 24, 0
-  store.i32 heap[%142] + 32, 1
-  store.i32 heap[%142] + 36, 1
-  store.i32 heap[%142] + 40, 1
-  store.i32 heap[%142] + 44, 1
-  store.i32 heap[%142] + 48, 1
-  store.i32 heap[%142] + 52, 1
-  store.i32 heap[%142] + 56, 1
-  store.i32 heap[%142] + 60, 1
-  store.i32 heap[%142] + 64, 1
-  store.i32 heap[%142] + 68, 1
-  store.i32 heap[%142] + 72, 1
-  store.i32 heap[%142] + 76, 1
-  store.i32 heap[%142] + 80, 1
-  store.i32 heap[%142] + 84, 1
   set.i32 $v4, 0
   set.i32 $out'6, %142
   %143 = ref_of.i32 %2 + 8
@@ -897,7 +813,7 @@ b87:
   store.i32 %1 + 8, %180
   store.i32 %1 + 12, %181
   store.i32 %1 + 16, %182
-  %183 = call rt:new/class-6(88, releases(release_value[std.format.DebugWriter]))
+  %183 = call rt:new/class-3(32, releases(rt:drop))
   set.i32 $v2, %183
   store.i32 heap[%183], 4
   store.i32 heap[%183] + 4, 0
@@ -908,20 +824,6 @@ b87:
   store.i32 heap[%183] + 16, 4
   store.i32 heap[%183] + 20, 0
   store.i32 heap[%183] + 24, 0
-  store.i32 heap[%183] + 32, 1
-  store.i32 heap[%183] + 36, 1
-  store.i32 heap[%183] + 40, 1
-  store.i32 heap[%183] + 44, 1
-  store.i32 heap[%183] + 48, 1
-  store.i32 heap[%183] + 52, 1
-  store.i32 heap[%183] + 56, 1
-  store.i32 heap[%183] + 60, 1
-  store.i32 heap[%183] + 64, 1
-  store.i32 heap[%183] + 68, 1
-  store.i32 heap[%183] + 72, 1
-  store.i32 heap[%183] + 76, 1
-  store.i32 heap[%183] + 80, 1
-  store.i32 heap[%183] + 84, 1
   set.i32 $v2, 0
   set.i32 $out'7, %183
   %184 = ref_of.i32 %1 + 8

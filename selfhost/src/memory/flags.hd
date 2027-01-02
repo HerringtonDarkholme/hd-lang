@@ -4,12 +4,16 @@
 ## elaboration, kept in memory since every body that shares the local reads
 ## them, and as there only a path that some code may leave empty gets one.
 ##
-## A cell is freed by code that knows its type alone, so it has every flag. So
-## has a local that a closure captures, whose other body reads them. A frame
-## slot of no closure is its function's alone: where a statement names a part,
-## the slot has every flag; where the slot may stay unfilled it has the one for
-## the value, which a question of a part reads too; and else the value there is
-## whole or gone, and its release is the type's own.
+## A cell holds what releases it in its header, and every body that shares a
+## local is in the one `Body`. So its flags are there only where a statement
+## clears one, or the cell starts empty: then it has every
+## flag, as the one release that a type's flagged cells have reads them all. The cell
+## of a `box`, whose value nobody takes apart, has none, and is released as any
+## other object with such a value is. A frame slot of no closure is
+## its function's alone: where a statement names a part, the slot has every
+## flag; where the slot may stay unfilled it has the one for the value, which a
+## question of a part reads too; and else the value there is whole or gone, and
+## its release is the type's own.
 ##
 ## The flags are part of the kind of a storage row. They rest on the kind that
 ## `pkg.memory.by_value` leaves, so they are found after it.
@@ -27,47 +31,56 @@ use pkg.types.intern.NONE
 pub fn run(cx: &mut Cx, b: &mut Body) -> void:
     if b.storage.is_empty():
         return
-    # The slots that hold a type with a hook, each with the flags it needs.
+    # The locals in memory that hold a type with a hook, each with the flags it
+    # needs, and those of them that another body may look at.
     let mut slots: Map[u32, u8] = {}
+    let mut shared: Map[u32, bool] = {}
     for k in 0..b.storage.len():
         let (_, l, kind) = b.storage[k]
         t := b.local_ty[usize(l)]
         if !cx.is_value(cx.strip(t)) || !cx.holds_drop(t):
             continue
         if kind != IN_SLOT:
-            b.storage[k]._2 = kind | FLAG_PATHS
+            slots[l] = 0
+            shared[l] = true
         else if b.local_flags[usize(l)] & L_UNREAD_SLOT == 0:
             slots[l] = 0
     if slots.is_empty():
         return
     for l in &b.cap_local:
-        need(&mut slots, *l, FLAG_PATHS)
+        shared[*l] = true
     for i in 0..b.len():
         t := b.tags[i]
         if t == tag.BOX:
             if b.b[i] & BOX_ZERO != 0:
-                need(&mut slots, b.a[i], FLAG_ROOT)
+                need(&mut slots, &shared, b.a[i], FLAG_ROOT)
             continue
         if t != tag.FLAG_SET && t != tag.FLAG_CLEAR && (t != tag.STORE || b.b[i] != NONE):
             continue
         p := view(b, b.a[i])
         let .Some(l) = p.local() else:
             continue
+        if p.has_deref(b):
+            continue
         if t == tag.STORE:
             if p.whole():
-                need(&mut slots, l, FLAG_ROOT)
-        else if !p.whole() && !p.has_deref(b):
-            need(&mut slots, l, FLAG_PATHS)
+                need(&mut slots, &shared, l, FLAG_ROOT)
+        else:
+            # One that another body looks at says so of its whole value too.
+            reads := if shared.contains_key(&l): t == tag.FLAG_CLEAR else: !p.whole()
+            if reads:
+                need(&mut slots, &shared, l, FLAG_PATHS)
     for k in 0..b.storage.len():
         let (_, l, kind) = b.storage[k]
-        if kind == IN_SLOT:
-            b.storage[k]._2 = slots.get(&l).copied().unwrap_or(IN_SLOT)
+        if kind != IN_SLOT || b.local_flags[usize(l)] & L_UNREAD_SLOT == 0:
+            b.storage[k]._2 = kind | slots.get(&l).copied().unwrap_or(0)
 
 # Has the slot of `l`, when it is one of `slots`, hold the flags `which`: those
-# of its paths have the value's own among them.
-fn need(slots: &mut Map[u32, u8], l: u32, which: u8) -> void:
+# of its paths have the value's own among them. One of `shared` has all or none.
+fn need(slots: &mut Map[u32, u8], shared: &Map[u32, bool], l: u32, which: u8) -> void:
     match slots.get(&l).copied():
-        .Some(had) if had != FLAG_PATHS => slots[l] = which
+        .Some(had) if had != FLAG_PATHS =>
+            slots[l] = if shared.contains_key(&l): FLAG_PATHS else: which
         _ => pass
 
 tests:
@@ -115,6 +128,21 @@ tests:
             kept(IN_CELL, whole, .Some(IN_CELL | FLAG_ROOT))._1,
             .Some("the cell of \$0 has not every drop flag"),
         )
+        assert_equal(
+            kept(IN_CELL, whole, .Some(IN_CELL))
+                ._1
+                .map(fn(why): why.contains("clears a flag that the cell of \$0 does not have")),
+            .Some(true),
+        )
+
+    it("a cell that no statement empties has no flag"):
+        sets := fn(d: &mut Draft, l: u32) -> void:
+            clears(d, l, [.Deref, .Field(0)])
+            _ := d.b.emit(tag.FLAG_SET, BARE_LOCAL | l, 0, u32(VOID), NONE)
+        assert_equal(kept(IN_CELL, sets, .None), (IN_CELL, .None))
+        empty := fn(d: &mut Draft, l: u32) -> void:
+            _ := d.b.emit(tag.BOX, l, BOX_ZERO, u32(VOID), NONE)
+        assert_equal(kept(IN_CELL, empty, .None), (IN_CELL | FLAG_PATHS, .None))
 
     it("a slot some part of which is moved out alone has every flag"):
         parted := fn(d: &mut Draft, l: u32) -> void: clears(d, l, [.Field(0)])
@@ -141,6 +169,7 @@ tests:
         let (mut cx, t) = types()
         let mut d = draft()
         l := d.local(t)
+        clears(&mut d, l, [])
         d.modes = [CAP_FRAME]
         d.closure([l])
         let mut b = d.body()

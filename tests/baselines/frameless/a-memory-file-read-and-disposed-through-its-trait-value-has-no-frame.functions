@@ -242,10 +242,7 @@ std/fs/impl MemoryFs.missing_parent#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, u64]
 std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.fs.MemoryFile]
-std/rt.alloc/release_value#0 [std.fs.MemoryFile]
 std/rt.alloc/release_value#0 [std.fs.MemoryFs]
-std/rt.alloc/release_value#0 [std.fs.MemoryFs]
-std/rt.alloc/release_value#0 [std.fs.StoredFile]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
@@ -276,8 +273,12 @@ rt:frame#0
 rt:release_spilled#1
 rt:release_spilled#2
 rt:release_spilled#3
+rt:drop#0
 rt:frame#1
-rt:drop
+rt:drop#1
+rt:drop#2
+rt:drop#3
+rt:drop#4
 rt:frame#2
 rt:release_spilled#4
 rt:frame#3
@@ -303,13 +304,13 @@ rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
 rt:alloc_class/1
-rt:alloc_class/9
+rt:alloc_class/6
+rt:alloc_class/2
 rt:new
 rt:panic#11
 rt:alloc_class/4
-rt:alloc_class/6
 rt:entry_poll
-rt:alloc_class/14
+rt:alloc_class/11
 rt:free_class_loaded
 rt:memory_copy/0/0
 rt:memory_fill/0/0
@@ -475,11 +476,7 @@ std/fs/impl MemoryFs.missing_parent#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, u64]
 std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.fs.MemoryFile]
-std/rt.alloc/release_value#0 [std.fs.MemoryFile]
 std/rt.alloc/release_value#0 [std.fs.MemoryFs]
-std/rt.alloc/release_value#0 [std.fs.MemoryFs]
-std/rt.alloc/release_value#0 [List[u8]]
-std/rt.alloc/release_value#0 [std.fs.StoredFile]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [std.io.IoError]
@@ -513,14 +510,18 @@ rt:panic#11
 rt:panic#12
 rt:release_spilled#3
 rt:panic#13
-rt:new/class-9
+rt:drop#0
+rt:new/class-6
 rt:panic#14
 rt:panic#15
-rt:drop
+rt:drop#1
 rt:new/class-1
+rt:drop#2
+rt:new/class-2
+rt:drop#3
+rt:new/class-11
+rt:drop#4
 rt:new/class-3
-rt:new/class-14
-rt:new/class-6
 rt:panic#16
 rt:panic#17
 rt:path_is_windows
@@ -547,12 +548,12 @@ rt:collect
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:alloc_class/9
-rt:alloc_class/3
+rt:alloc_class/6
+rt:alloc_class/2
 rt:new
 rt:panic#23
-rt:alloc_class/6
-rt:alloc_class/14
+rt:alloc_class/3
+rt:alloc_class/11
 rt:free_class_loaded
 rt:free_class
 rt:memory_copy/0/0

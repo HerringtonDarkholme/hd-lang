@@ -105,7 +105,6 @@ std/text/pair_windows#0
 std/rt.alloc/take#0
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/text/plain_windows#0
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [Result[string, std.encoding.json.JsonWriteError]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
@@ -122,10 +121,11 @@ rt:panic#6
 rt:panic#7
 rt:release_spilled
 rt:panic#8
-rt:new/class-3
+rt:drop#0
+rt:new/class-2
 rt:type_info#0
 rt:to_buf
-rt:drop
+rt:drop#1
 rt:new/class-1
 rt:panic#9
 rt:panic#10
@@ -148,7 +148,7 @@ rt:panic#14
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:alloc_class/3
+rt:alloc_class/2
 rt:alloc_class/1
 rt:free_class_loaded
 rt:free_class

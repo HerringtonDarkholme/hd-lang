@@ -3,14 +3,13 @@
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "impl TextSink for StringBuilder.append_signed" (func $"impl TextSink for StringBuilder.append_signed" (param i32 i64)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "text_after" (func $text_after (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 1))
@@ -72,9 +71,9 @@
       local.get $t0
       call $retain
     end
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $t1
     i32.const 1
     i32.store $heap
@@ -84,24 +83,6 @@
     local.get $t1
     i32.const 0
     i32.store $heap offset=8
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=32
     local.get $env
     i32.load $heap offset=4
     local.tee $at'1
@@ -139,9 +120,9 @@
     local.set $t2
     local.get $ctx
     local.set $t3
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $t4
     i32.const 1
     i32.store $heap
@@ -151,24 +132,6 @@
     local.get $t4
     i32.const 0
     i32.store $heap offset=8
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=32
     local.get $t4
     local.get $env
     i32.load $heap offset=12
@@ -180,9 +143,9 @@
     local.set $t5
     local.get $at'1
     local.set $t6
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $t7
     i32.const 1
     i32.store $heap
@@ -192,24 +155,6 @@
     local.get $t7
     i32.const 0
     i32.store $heap offset=8
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t7
-    i32.const 1
-    i32.store $heap offset=32
     local.get $env
     i32.load $heap offset=16
     local.tee $at'2
@@ -545,9 +490,9 @@
       local.get $ctx
       call $retain
     end
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $t0
     i32.const 1
     i32.store $heap
@@ -557,24 +502,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=8
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
     local.get $t0
     local.get $env
     i32.load $heap offset=4
@@ -586,9 +513,9 @@
     local.set $t2
     local.get $t1
     local.set $t3
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $t4
     i32.const 1
     i32.store $heap
@@ -598,24 +525,6 @@
     local.get $t4
     i32.const 0
     i32.store $heap offset=8
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=32
     local.get $env
     i32.load $heap offset=8
     local.tee $c

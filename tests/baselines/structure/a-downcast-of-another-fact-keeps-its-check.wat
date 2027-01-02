@@ -149,7 +149,7 @@
         local.tee $self
         local.get $t0
         i32.load $heap
-        i32.const 949 ;; &"flag"
+        i32.const 933 ;; &"flag"
         local.get $self
         select
         i32.load $heap

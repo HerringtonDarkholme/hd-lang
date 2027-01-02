@@ -12,9 +12,8 @@
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -295,9 +294,9 @@
     local.get $original.1'1
     i32.store $heap offset=4
     ;; 22 |     original := word(7)
-    i32.const 32
+    i32.const 12
     i32.const 2
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $original.1'1
     ;; 28 |     items := box([original])
     local.get $original.0'2
@@ -308,21 +307,6 @@
     local.get $original.1'1
     i32.const 1
     i32.store $heap offset=8
-    local.get $original.1'1
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $original.1'1
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $original.1'1
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $original.1'1
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $original.1'1
-    i32.const 1
-    i32.store $heap offset=28
     local.get $original.1'1
     ;; 29 |     println(keep(items)().len())
     local.get $original.1'1

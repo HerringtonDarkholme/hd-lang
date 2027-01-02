@@ -22,7 +22,6 @@
   (import "fixture" "impl StringBuilder.room_text" (func $"impl StringBuilder.room_text" (param i32 i32 i32 i32)))
   (import "fixture" "impl StringBuilder.room_unsigned" (func $"impl StringBuilder.room_unsigned" (param i32 i32 i64 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_spilled'2" (func $rt:release_spilled'2 (param i32 i32 i32 i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "crossing_number[fn((i32, List[string])) -> i32]" (func $"crossing_number[fn((i32, List[string])) -> i32]" (param i64 i32) (result i64)))
@@ -323,13 +322,13 @@
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 1104 ;; &"a"
+    i32.const 952 ;; &"a"
     i32.const 1
     call $"push_in_room[string]"
     local.get $t0
     i32.const 32
     i32.add
-    i32.const 1105 ;; &"b"
+    i32.const 953 ;; &"b"
     i32.const 1
     call $"push_in_room[string]"
     i32.const 40
@@ -364,7 +363,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1106 ;; &"c"
+    i32.const 954 ;; &"c"
     i32.const 1
     call $"push_in_room[string]"
     local.get $t0
@@ -421,7 +420,7 @@
     call $"impl StringBuilder.room_signed"
     local.get $t10
     local.get $t3
-    i32.const 1107 ;; &" "
+    i32.const 955 ;; &" "
     i32.const 1
     call $"impl StringBuilder.room_text"
     local.get $t10
@@ -441,9 +440,9 @@
   )
   (func $wire#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $ctx i32) (result i32) (local $t4 i64)
     ;; 23 |         base + i32(words.len())
-    i32.const 44
+    i32.const 16
     i32.const 2
-    call $rt:new/class-4
+    call $rt:new/class-2
     local.tee $env
     local.get $t0
     i32.store $heap
@@ -456,27 +455,6 @@
     local.get $env
     local.get $t3
     i32.store $heap offset=12
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=40
     local.get $env
     i32.load $heap
     local.set $t0
@@ -586,10 +564,10 @@
   )
   (func $wire (param $base i32) (param $words.buffer.ptr i32) (param $words.buffer.capacity i32) (param $words.len i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t1 i32) (local $t0 i64)
     ;; 23 |         base + i32(words.len())
-    i32.const 1052 ;; &vtable[wire#1]
+    i32.const 900 ;; &vtable[wire#1]
     call $retain_known
     i64.const 0
-    i32.const 1052 ;; &vtable[wire#1]
+    i32.const 900 ;; &vtable[wire#1]
     call $"crossing_number[fn((i32, List[string])) -> i32]"
     local.set $t0
     i32.const 32
@@ -599,7 +577,7 @@
     i32.const 19
     i32.store $heap
     local.get $t1
-    i32.const 1052 ;; &vtable[wire#1]
+    i32.const 900 ;; &vtable[wire#1]
     i32.store $heap offset=4
     local.get $t1
     local.get $base
@@ -664,7 +642,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
-  (import "fixture" "rt:new/class-4" (func $rt:new/class-4 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "crossing_number[fn((i32, List[string])) -> i32]" (func $"crossing_number[fn((i32, List[string])) -> i32]" (param i64 i32) (result i64)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -1022,9 +1000,9 @@
   )
   (func $wire#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (param $ctx i32) (result i32)
     ;; 23 |         base + i32(words.len())
-    i32.const 44
+    i32.const 16
     i32.const 1
-    call $rt:new/class-4
+    call $rt:new/class-2
     local.tee $env
     local.get $t0
     i32.store $heap
@@ -1037,27 +1015,6 @@
     local.get $env
     local.get $t3
     i32.store $heap offset=12
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $env
-    i32.const 1
-    i32.store $heap offset=40
     local.get $env
     i32.load $heap
     local.get $env

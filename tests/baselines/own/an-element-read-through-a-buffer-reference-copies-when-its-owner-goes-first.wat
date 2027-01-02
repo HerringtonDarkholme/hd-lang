@@ -158,7 +158,7 @@
     local.get $item'2
     i32.store $heap offset=4
     ;; 18 |     xs := box([box(Item { n: 1 }), box(Item { n: 42 })])
-    i32.const 32
+    i32.const 12
     i32.const -2147483647
     call $rt:new
     local.tee $item'2
@@ -171,21 +171,6 @@
     local.get $item'2
     i32.const 2
     i32.store $heap offset=8
-    local.get $item'2
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $item'2
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $item'2
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $item'2
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $item'2
-    i32.const 1
-    i32.store $heap offset=28
     local.get $item'2
     call $kept
     local.get $item'2

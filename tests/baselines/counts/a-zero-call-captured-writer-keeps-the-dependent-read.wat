@@ -10,7 +10,7 @@
   (import "fixture" "rt:panic'5" (func $rt:panic'5))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "push_in_room[*P]" (func $"push_in_room[*P]" (param i32 i32)))
-  (import "fixture" "rt:alloc_class/3" (func $rt:alloc_class/3 (result i32)))
+  (import "fixture" "rt:alloc_class/2" (func $rt:alloc_class/2 (result i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
@@ -522,17 +522,17 @@
     local.get $t0
     i32.load $heap offset=16
     local.set $change.1'1
-    i32.const 32
+    i32.const 12
     i32.const -2147483646
     local.set $t1
     local.set $t2
-    call $rt:alloc_class/3
+    call $rt:alloc_class/2
     local.tee $t2
     i32.const 1
     i32.store $heap
     local.get $t2
     local.get $t1
-    i32.const 100663296
+    i32.const 67108864
     i32.or
     i32.store $heap offset=4
     local.get $t2
@@ -549,21 +549,6 @@
     local.get $change.1'2
     local.get $change.1'1
     i32.store $heap offset=8
-    local.get $change.1'2
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $change.1'2
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $change.1'2
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $change.1'2
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $change.1'2
-    i32.const 1
-    i32.store $heap offset=28
     ;; 25 |     change := fn() -> void: ps[0] = box(P { name: "b" })
     local.get $change.1'2
     local.tee $t1

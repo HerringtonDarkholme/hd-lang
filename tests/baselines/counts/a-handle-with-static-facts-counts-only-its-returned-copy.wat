@@ -56,61 +56,46 @@
     i32.const 376
     i32.const 0
     i32.store $heap offset=8
-    i32.const 376
-    i32.const 1
-    i32.store $heap offset=12
-    i32.const 376
-    i32.const 1
+    i32.const 400
+    i32.const 440 ;; &"value"
     i32.store $heap offset=16
-    i32.const 376
-    i32.const 1
-    i32.store $heap offset=20
-    i32.const 376
-    i32.const 1
-    i32.store $heap offset=24
-    i32.const 376
-    i32.const 1
-    i32.store $heap offset=28
-    i32.const 416
-    i32.const 456 ;; &"value"
-    i32.store $heap offset=16
-    i32.const 416
+    i32.const 400
     i32.const 5
     i32.store $heap offset=20
-    i32.const 416
+    i32.const 400
     i32.const 0
     i32.store $heap offset=24
-    i32.const 416
+    i32.const 400
     i32.const 376
     i32.store $heap offset=28
-    i32.const 416
+    i32.const 400
     i32.const 0
     i32.store $heap offset=8
-    i32.const 416
+    i32.const 400
     i32.const 0
     i32.store $heap offset=12
-    i32.const 416
+    i32.const 400
     i32.const 0
     i32.store8 $heap offset=33
-    i32.const 416
+    i32.const 400
     i32.const 0
     i32.store8 $heap offset=34
-    i32.const 416
+    i32.const 400
     i32.const 0
     i32.store8 $heap offset=32
-    i32.const 416
+    i32.const 400
     i32.const 348 ;; &vtable[Record.structure handle 0 0#1]
     i32.store $heap
-    i32.const 416
+    i32.const 400
     i32.const 0
     i32.store8 $heap offset=36
-    i32.const 416
+    i32.const 400
     i32.const 360 ;; &vtable[Record.structure handle 0 0#2]
     i32.store $heap offset=4
-    i32.const 416
+    i32.const 400
     global.set $binding
     i32.const 1
     global.set $binding.1
-    i32.const 416
+    i32.const 400
   )
 )

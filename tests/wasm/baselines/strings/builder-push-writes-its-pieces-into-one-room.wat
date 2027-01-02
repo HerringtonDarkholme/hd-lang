@@ -3,7 +3,7 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -179,9 +179,9 @@
     i32.const 5
     i32.store $heap offset=4
     ;; 15 |     b := StringBuilder::new()
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $key
     i32.const 1
     i32.store $heap
@@ -191,24 +191,6 @@
     local.get $key
     i32.const 0
     i32.store $heap offset=8
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $key
-    i32.const 1
-    i32.store $heap offset=32
     local.get $key
     local.set $b
     ;; 16 |     for row in 0..4:

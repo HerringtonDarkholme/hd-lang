@@ -3,7 +3,7 @@
   (import "fixture" "rt:frame'1" (func $rt:frame'1 (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]" (param i32) (result i32 i32 i32 i32 i32 i32 i64)))
   (import "fixture" "impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (func $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, string]" (param i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:new/class-5" (func $rt:new/class-5 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
@@ -169,9 +169,9 @@
                 local.get $t2
                 i64.load $heap offset=16
                 local.set $t7
-                i32.const 72
+                i32.const 32
                 i32.const 1
-                call $rt:new/class-5
+                call $rt:new/class-3
                 local.tee $values'1
                 local.get $t5
                 i32.store $heap
@@ -193,33 +193,6 @@
                 local.get $values'1
                 local.get $t7
                 i64.store $heap offset=8
-                local.get $values'1
-                i32.const 1
-                i32.store $heap offset=32
-                local.get $values'1
-                i32.const 1
-                i32.store $heap offset=36
-                local.get $values'1
-                i32.const 1
-                i32.store $heap offset=40
-                local.get $values'1
-                i32.const 1
-                i32.store $heap offset=44
-                local.get $values'1
-                i32.const 1
-                i32.store $heap offset=48
-                local.get $values'1
-                i32.const 1
-                i32.store $heap offset=52
-                local.get $values'1
-                i32.const 1
-                i32.store $heap offset=56
-                local.get $values'1
-                i32.const 1
-                i32.store $heap offset=60
-                local.get $values'1
-                i32.const 1
-                i32.store $heap offset=64
                 local.get $values'1
                 call $retain_known
                 local.get $values'1

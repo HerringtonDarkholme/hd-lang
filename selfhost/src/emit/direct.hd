@@ -766,9 +766,9 @@ impl['a] Program for Names['a]:
     fn flags(&mut self, t: u32) -> Result[(*Slots)?, string]:
         cell.slots_of(self.em, t)
 
-    fn cell_glue(&mut self, t: u32) -> Result[Sym?, string]:
+    fn cell_glue(&mut self, t: u32, flagged: bool) -> Result[Sym?, string]:
         m := place.memory(self.em, t)?
-        cell.cell_glue(self.em, t, &*m)
+        cell.cell_glue(self.em, t, &*m, flagged)
 
     fn static_cell(&mut self, l: u32) -> Result[u32, string]:
         at := cell.static_place(self.em, l)?

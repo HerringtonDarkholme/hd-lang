@@ -67,7 +67,6 @@ std/rt.cycle/visit#0
 std/result/expect_failed#0
 std/rt.cycle/collect#0
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [List[u8]]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 rt:dyn_slot#0
@@ -94,6 +93,7 @@ rt:cancel_leave
 rt:frame#1
 rt:drop#0
 rt:drop#1
+rt:drop#2
 rt:panic_str
 rt:entry_init
 rt:collect_poll
@@ -130,7 +130,7 @@ rt:hd:FsWrite/open_options
 rt:dec#4
 rt:dec#5
 rt:dec#6
-rt:drop#2
+rt:drop#3
 rt:hd:FsWrite/open_options.poll
 rt:leb_put
 rt:fit
@@ -141,7 +141,6 @@ rt:entry_poll
 rt:root_start
 rt:panic#9
 rt:alloc_class/2
-rt:alloc_class/3
 rt:alloc_class/5
 rt:alloc_class/1
 rt:host_cancel

@@ -10,7 +10,7 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl TextBuffer.new" (func $"impl TextBuffer.new" (result i32 i32 i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < Display] Display for &T.write[string]" (func $"impl[T < Display] Display for &T.write[string]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl StringBuilder.build" (func $"impl StringBuilder.build" (param i32) (result i32 i32)))
@@ -175,9 +175,9 @@
     local.set $x
     local.set $t1
     local.set $t2
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $t3
     local.get $t2
     i32.store $heap
@@ -187,24 +187,6 @@
     local.get $t3
     local.get $x
     i32.store $heap offset=8
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=32
     local.get $t0
     local.get $t3
     call $"impl[T < Display] Display for &T.write[string]"
@@ -725,9 +707,9 @@
     local.get $t0
     i32.load $heap offset=80
     local.set $value
-    i32.const 32
+    i32.const 12
     i32.const 2
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $add.1'1
     local.get $t1
     i32.store $heap
@@ -737,21 +719,6 @@
     local.get $add.1'1
     local.get $value
     i32.store $heap offset=8
-    local.get $add.1'1
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $add.1'1
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $add.1'1
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $add.1'1
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $add.1'1
-    i32.const 1
-    i32.store $heap offset=28
     ;; 23 |     let mut add = fn() -> void: xs.push("b")
     local.get $add.1'1
     call $retain_known

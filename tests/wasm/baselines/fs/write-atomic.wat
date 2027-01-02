@@ -11,7 +11,7 @@
   (import "fixture" "release_value[Result[(), std.fs.FsError]]" (func $"release_value[Result[(), std.fs.FsError]]" (param i32 i32 i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "Display.write[std.path.Path]" (func $"Display.write[std.path.Path]" (param i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
@@ -796,9 +796,9 @@
                             local.get $t7
                             i32.const 1
                             i32.store $heap offset=16
-                            i32.const 36
+                            i32.const 12
                             i32.const 2
-                            call $rt:new/class-3
+                            call $rt:new/class-2
                             local.tee $t8
                             i32.const 1
                             i32.store $heap
@@ -808,24 +808,6 @@
                             local.get $t8
                             i32.const 0
                             i32.store $heap offset=8
-                            local.get $t8
-                            i32.const 1
-                            i32.store $heap offset=12
-                            local.get $t8
-                            i32.const 1
-                            i32.store $heap offset=16
-                            local.get $t8
-                            i32.const 1
-                            i32.store $heap offset=20
-                            local.get $t8
-                            i32.const 1
-                            i32.store $heap offset=24
-                            local.get $t8
-                            i32.const 1
-                            i32.store $heap offset=28
-                            local.get $t8
-                            i32.const 1
-                            i32.store $heap offset=32
                             local.get $t3
                             local.get $t8
                             call $"Display.write[std.path.Path]"

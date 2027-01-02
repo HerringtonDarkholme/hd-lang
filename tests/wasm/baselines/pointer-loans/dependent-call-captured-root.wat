@@ -4,7 +4,7 @@
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*P]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[*P]" (param i32) (result i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "push_in_room[*P]" (func $"push_in_room[*P]" (param i32 i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
   (import "fixture" "loan_unshare" (func $loan_unshare (param i32)))
   (import "fixture" "loan_share" (func $loan_share (param i32)))
@@ -82,9 +82,9 @@
     local.get $t0
     i32.load $heap offset=32
     local.set $t1
-    i32.const 32
+    i32.const 12
     i32.const -2147483646
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $change.1'2
     local.set $t2
     local.get $change.1'2
@@ -96,21 +96,6 @@
     local.get $change.1'2
     local.get $t1
     i32.store $heap offset=8
-    local.get $change.1'2
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $change.1'2
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $change.1'2
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $change.1'2
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $change.1'2
-    i32.const 1
-    i32.store $heap offset=28
     ;; 11 |     let mut change = fn() -> void:
     local.get $change.1'2
     call $retain_known

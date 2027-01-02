@@ -138,7 +138,7 @@ fn make(l: &mut Lower, p: u32) -> Result[void, string]:
     if c.kind == CELL:
         t := l.b.local_ty[usize(p)]
         m := l.mem(t)?
-        glue := l.program.cell_glue(t)?
+        glue := l.program.cell_glue(t, c.flags.is_some())?
         let (cyclic, recursive) = (l.cx().flag(t, CYCLE_VALUE), l.cx().flag(t, RECURSIVE))
         at := new_object(l, bytes(&*m, &c.flags, c.whole), glue, cyclic, recursive)
         l.set(c.held, at)
@@ -208,7 +208,7 @@ pub fn release(l: &mut Lower, p: u32, at_start: bool) -> Result[void, string]:
     l.place(go)
     match &c.flags:
         .Some(_) if !c.whole =>
-            match l.program.cell_glue(t)?:
+            match l.program.cell_glue(t, true)?:
                 .Some(glue) =>
                     there := l.referred(c.at)
                     l.call(glue, &[there])
@@ -318,7 +318,8 @@ pub fn flag(l: &mut Lower, word: u32, local: u32, live: bool) -> Result[void, st
             match l.cells.get(&x).clone():
                 .Some(c) =>
                     slot := p.proj.is_empty() && c.kind == SLOT
-                    in_cell = c.flags.is_some() && !slot
+                    # Without flags all is there for as long as the cell is.
+                    in_cell = !slot && (c.flags.is_some() || !c.unread)
                     if c.flags.is_some() && (live || !slot):
                         mark(l, x, &p.proj, live)
                 .None => pass

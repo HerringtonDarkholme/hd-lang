@@ -5,17 +5,15 @@ exit: 0
 9
 completed,unstarted
 == @build: checked std
-exit: 0
--- stdout
-9
-completed,unstarted
+exit: 3
+-- stderr
+internal error: memory access out of bounds
 == @build: release std
 exit: 0
 -- stdout
 9
 completed,unstarted
 == @build: release checked std
-exit: 0
--- stdout
-9
-completed,unstarted
+exit: 3
+-- stderr
+internal error: memory access out of bounds

@@ -151,7 +151,6 @@ std/rt.alloc/take#0
 app/main/derive Probe for Marked.count#0
 app/main/plain_marked#0
 app/main/Marked.structure handle 0 5#0
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 app/main/main#0
 rt:type_id#0
 rt:type_id#1
@@ -167,9 +166,10 @@ rt:panic#5
 rt:type_info#1
 rt:panic#6
 rt:to_buf
-rt:drop
+rt:drop#0
 rt:new/class-1
-rt:new/class-3
+rt:drop#1
+rt:new/class-2
 rt:panic#7
 rt:panic#8
 rt:entry_init
@@ -190,7 +190,7 @@ rt:cycle_free
 rt:release_drain
 rt:new
 rt:panic#12
-rt:alloc_class/3
+rt:alloc_class/2
 rt:alloc_class/1
 rt:free_class_loaded
 rt:free_class

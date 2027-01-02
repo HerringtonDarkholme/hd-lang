@@ -57,7 +57,6 @@ std/rt.cycle/collect#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
 std/collections.list/push_in_room#0 [u8]
-std/rt.alloc/release_value#0 [List[i32]]
 std/rt.alloc/release_value#0 [List[u8]]
 rt:hd:Console/write_sync
 rt:hd:pkg:4a5136287679f55232773dc2d414152a/write
@@ -73,6 +72,8 @@ rt:panic#2
 rt:panic_with
 rt:release_spilled
 rt:frame
+rt:drop#0
+rt:drop#1
 rt:cancel_child
 rt:poll_check
 rt:cancel_check
@@ -110,6 +111,7 @@ rt:root_start
 rt:panic#9
 rt:alloc_class/1
 rt:alloc_class/3
+rt:alloc_class/2
 rt:alloc_class/8
 rt:host_cancel
 rt:free_class_loaded

@@ -2,7 +2,7 @@
 (module
   ;; @helper std/rt.memory/impl[T] Buffer[T].grow: inlined or removed by this build
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.push" (func $"impl StringBuilder.push" (param i32 i32 i32)))
   (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
   (import "fixture" "impl ByteBuffer for TextBuffer.take_text" (func $"impl ByteBuffer for TextBuffer.take_text" (param i32) (result i32 i32)))
@@ -22,9 +22,9 @@
     local.get $block
     i32.const 0
     i32.store $heap offset=4
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $out
     local.get $block
     i32.const 8
@@ -36,24 +36,6 @@
     local.get $out
     i32.const 0
     i32.store $heap offset=8
-    local.get $out
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $out
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $out
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $out
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $out
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $out
-    i32.const 1
-    i32.store $heap offset=32
     ;; 11 |     out.push("header:")
     local.get $out
     i32.const 417 ;; &"header:"

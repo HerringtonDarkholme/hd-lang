@@ -98,8 +98,6 @@ std/task/impl[T < Copy & 'static] Sender[T].send#0.poll
 std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/task/impl[T < Copy & 'static] Sender[T].send#0.cancel
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
-std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 rt:hd:Console/write_sync
 rt:release_ref
@@ -120,8 +118,10 @@ rt:frame#3
 rt:wait_signal
 rt:wait_cold
 rt:frame#4
+rt:drop#0
 rt:frame#5
 rt:frame#6
+rt:drop#1
 rt:race_cold
 rt:release_spilled#0
 rt:release_spilled#1
@@ -158,20 +158,20 @@ rt:alloc_class/4
 rt:race_drop
 rt:race_poll
 rt:panic#10
-rt:alloc_class/3
+rt:alloc_class/2
 rt:alloc_class/1
 rt:drop_child
 rt:wait_poll
 rt:wake_link
-rt:alloc_class/6
-rt:drop#0
+rt:alloc_class/3
+rt:drop#2
 rt:waker_drop
 rt:waker_slot
 rt:race_cancel
 rt:wait_cancel
 rt:waker_live
 rt:free_class_loaded
-rt:drop#1
+rt:drop#3
 rt:memory_copy/0/0
 rt:memory_fill/0/0
 rt:memory_copy/0/1
@@ -366,8 +366,6 @@ std/rt.alloc/release_value#0 [List[i32?]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32?]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[Suspend[i32]]]
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
-std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 rt:hd:Console/write_sync
 rt:release_ref
@@ -396,8 +394,10 @@ rt:panic#3
 rt:panic#4
 rt:frame#4
 rt:wait_cell
+rt:drop#0
 rt:frame#5
 rt:frame#6
+rt:drop#1
 rt:race_cold
 rt:release_spilled#0
 rt:release_spilled#1
@@ -441,14 +441,14 @@ rt:drop_child
 rt:wait_poll
 rt:retain_any
 rt:wake_link
-rt:drop#0
+rt:drop#2
 rt:waker_drop
 rt:waker_slot
 rt:race_cancel
 rt:wait_cancel
 rt:waker_live
 rt:wake_signal
-rt:drop#1
+rt:drop#3
 rt:memory_copy/0/0
 rt:memory_fill/0/0
 rt:memory_copy/0/1
@@ -540,8 +540,6 @@ std/task/impl[T < Copy & 'static] Sender[T].send#0.poll
 std/task/impl[T < Copy & 'static] Sender[T].send#0.drop
 std/task/impl[T < Copy & 'static] Sender[T].send#0.cancel
 std/rt.alloc/take#0
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
-std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 rt:release_known
 rt:panic#0
@@ -556,7 +554,8 @@ rt:cancel_check
 rt:cancel_leave
 rt:frame#1
 rt:wait_cell
-rt:new/class-6
+rt:drop#0
+rt:new/class-3
 rt:frame#2
 rt:new/class-1
 rt:frame#3
@@ -568,7 +567,8 @@ rt:frame#4
 rt:panic#6
 rt:frame#5
 rt:frame#6
-rt:new/class-3
+rt:drop#1
+rt:new/class-2
 rt:race_cold
 rt:release_spilled
 rt:frame#7
@@ -611,12 +611,12 @@ rt:alloc_class/4
 rt:race_drop
 rt:race_poll
 rt:panic#16
+rt:alloc_class/2
 rt:alloc_class/1
 rt:drop_child
 rt:wait_poll
 rt:wake_link
-rt:alloc_class/6
-rt:drop#0
+rt:drop#2
 rt:waker_drop
 rt:waker_slot
 rt:race_cancel
@@ -625,7 +625,7 @@ rt:waker_live
 rt:wake_signal
 rt:free_class_loaded
 rt:free_class
-rt:drop#1
+rt:drop#3
 rt:memory_copy/0/0
 rt:memory_fill/0/0
 rt:memory_copy/0/1
@@ -741,8 +741,6 @@ std/rt.alloc/take#0
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[i32?]]
 std/rt.alloc/release_value#0 [List[Suspend[i32]]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[Suspend[i32]]]
-std/rt.alloc/release_value#0 [List[Suspend[i32]]]
-std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 std/rt.alloc/release_value#0 [std.task.ChannelState[i32]]
 rt:hd:Console/write_sync
 rt:str
@@ -763,6 +761,7 @@ rt:cancel_check
 rt:cancel_leave
 rt:frame#1
 rt:wait_cell
+rt:drop#0
 rt:new
 rt:frame#2
 rt:frame#3
@@ -776,6 +775,7 @@ rt:frame#4
 rt:panic#8
 rt:frame#5
 rt:frame#6
+rt:drop#1
 rt:race_cold
 rt:release_spilled#0
 rt:release_spilled#1
@@ -821,14 +821,14 @@ rt:drop_child
 rt:wait_poll
 rt:retain_any
 rt:wake_link
-rt:drop#0
+rt:drop#2
 rt:waker_drop
 rt:waker_slot
 rt:race_cancel
 rt:wait_cancel
 rt:waker_live
 rt:wake_signal
-rt:drop#1
+rt:drop#3
 rt:memory_copy/0/0
 rt:memory_fill/0/0
 rt:memory_copy/0/1

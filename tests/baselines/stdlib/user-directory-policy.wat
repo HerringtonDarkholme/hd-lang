@@ -656,7 +656,7 @@
     local.set $value.1'3
     local.set $t2
     local.set $t3
-    i32.const 72
+    i32.const 32
     i32.const 1
     call $rt:new
     local.tee $t4
@@ -680,36 +680,6 @@
     local.get $t4
     local.get $t1
     i64.store $heap offset=8
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t4
-    i32.const 1
-    i32.store $heap offset=68
     i32.const 1
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_with_capacity[string, string]"
     local.set $t1
@@ -773,7 +743,7 @@
     local.set $value.1'3
     local.set $t2
     local.set $t3
-    i32.const 72
+    i32.const 32
     i32.const 2
     call $rt:new
     local.tee $t5
@@ -797,36 +767,6 @@
     local.get $t5
     local.get $t1
     i64.store $heap offset=8
-    local.get $t5
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t5
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t5
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t5
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t5
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t5
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t5
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t5
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t5
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t5
-    i32.const 1
-    i32.store $heap offset=68
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
     local.get $t5
     i32.const 1576 ;; &vtable[rt:dyn_slot]
@@ -1981,7 +1921,7 @@
     local.get $t0
     i64.load $heap offset=152
     local.set $values.seed
-    i32.const 72
+    i32.const 32
     i32.const 1
     call $rt:new
     local.tee $t1
@@ -2005,36 +1945,6 @@
     local.get $t1
     local.get $values.seed
     i64.store $heap offset=8
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t1
-    i32.const 1
-    i32.store $heap offset=68
     i32.const 1
     call $"impl[K < Eq & Hash, V] Map[K, V].with_capacity[string, string]"
     local.set $values.seed
@@ -2097,7 +2007,7 @@
     local.get $t0
     i64.load $heap offset=112
     local.set $values.seed
-    i32.const 72
+    i32.const 32
     i32.const 2
     call $rt:new
     local.tee $t2
@@ -2121,36 +2031,6 @@
     local.get $t2
     local.get $values.seed
     i64.store $heap offset=8
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=32
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=36
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=40
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=44
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=48
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=52
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=56
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=60
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=64
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=68
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
     local.get $t2

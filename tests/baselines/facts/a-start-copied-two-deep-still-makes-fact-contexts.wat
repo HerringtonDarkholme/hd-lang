@@ -5,7 +5,7 @@
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "impl Facts.find[Missing]" (func $"impl Facts.find[Missing]" (param i32) (result i32)))
@@ -83,9 +83,9 @@
     i32.load $heap offset=40
     local.set $t2
     ;; 22 |     x := args().len()
-    i32.const 32
+    i32.const 12
     i32.const -2147483647
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $block
     ;; 24 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T0 {})]) }, x)
     local.get $provider1
@@ -96,21 +96,6 @@
     local.get $block
     local.get $t2
     i32.store $heap offset=8
-    local.get $block
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $block
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $block
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $block
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $block
-    i32.const 1
-    i32.store $heap offset=28
     local.get $block
     local.get $provider1.vtable
     call $waste'1
@@ -172,9 +157,9 @@
     i32.load $heap offset=16
     local.set $provider1
     ;; 22 |     x := args().len()
-    i32.const 32
+    i32.const 12
     i32.const -2147483647
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $t2
     ;; 25 |     total += waste(Facts { items: box::[List[*dyn Inspectable]]([box(T1 {})]) }, x)
     local.get $block
@@ -185,21 +170,6 @@
     local.get $t2
     local.get $provider1
     i32.store $heap offset=8
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=28
     local.get $t2
     local.get $provider1.vtable
     call $waste'1

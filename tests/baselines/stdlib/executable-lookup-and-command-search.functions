@@ -515,20 +515,16 @@ std/rt.alloc/release_value#0 [List[(string, string?)]]
 std/rt.alloc/release_value#0 [std.meta.Member]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
 std/rt.alloc/release_value#0 [List[usize]]
-std/rt.alloc/release_value#0 [std.format.DebugWriter]
 std/rt.alloc/release_value#0 [std.meta.KeyRecord[(string, string?)]]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.process.ProcessOutput]
 std/rt.alloc/release_value#0 [std.process.ProcessError]
 std/rt.alloc/release_value#0 [Result[std.path.Path?, std.process.ProcessError]]
 std/rt.alloc/release_value#0 [std.host.HostError]
 std/rt.alloc/release_value#0 [List[string]]
-std/rt.alloc/release_value#0 [List[string]]
 std/rt.alloc/retain_value#0 [std.process.Stdio]
 std/rt.alloc/release_value#0 [std.process.Command]
-std/rt.alloc/release_value#0 [std.process.Stdio]
-std/rt.alloc/release_value#0 [std.process.Command]
 std/rt.alloc/release_value#0 [std.process.Stdio?]
+std/rt.alloc/release_value#0 [std.process.Stdio]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.meta.FieldRecord[std.process.Command, bool]]
 std/rt.alloc/retain_value#0 [std.process.ProcessOutput]
@@ -575,11 +571,15 @@ rt:panic#4
 rt:panic#5
 rt:release_spilled#0
 rt:drop#0
-rt:frame#2
 rt:drop#1
+rt:frame#2
 rt:drop#2
+rt:drop#3
+rt:drop#4
+rt:drop#5
 rt:panic#6
 rt:panic#7
+rt:drop#6
 rt:panic#8
 rt:release_spilled#1
 rt:frame#3
@@ -617,7 +617,7 @@ rt:dec#5
 rt:dec#6
 rt:panic#13
 rt:wake_slot
-rt:drop#3
+rt:drop#7
 rt:hd:Process/spawn.poll
 rt:wake_take
 rt:wake_remove
@@ -639,7 +639,7 @@ rt:panic#14
 rt:panic#15
 rt:dec#7
 rt:dec#8
-rt:drop#4
+rt:drop#8
 rt:hd:Process/which.poll
 rt:dec#9
 rt:hd:Process/status.poll
@@ -919,17 +919,14 @@ std/rt.alloc/release_value#0 [std.text.Lines]
 std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 std/rt.alloc/release_value#0 [std.meta.Member]
 std/rt.alloc/release_value#0 [std.format.DebugWriter]
-std/rt.alloc/release_value#0 [std.format.DebugWriter]
 std/rt.alloc/release_value#0 [List[string]]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.process.ProcessOutput]
 std/rt.alloc/release_value#0 [std.process.ProcessError]
 std/rt.alloc/release_value#0 [Result[std.path.Path?, std.process.ProcessError]]
 std/rt.alloc/release_value#0 [std.host.HostError]
 std/rt.alloc/release_value#0 [std.process.Command]
-std/rt.alloc/release_value#0 [std.process.Stdio]
-std/rt.alloc/release_value#0 [std.process.Command]
 std/rt.alloc/release_value#0 [std.process.Stdio?]
+std/rt.alloc/release_value#0 [std.process.Stdio]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/retain_value#0 [std.process.ProcessOutput]
 std/rt.alloc/release_value#0 [Result[i32, std.process.ProcessError]]
@@ -972,21 +969,24 @@ rt:panic#6
 rt:release_spilled#0
 rt:panic#7
 rt:panic#8
+rt:drop#0
 rt:panic#9
 rt:frame#2
-rt:drop#0
+rt:drop#1
 rt:panic_str
 rt:panic#10
 rt:panic#11
 rt:panic#12
-rt:drop#1
+rt:drop#2
 rt:panic#13
 rt:panic#14
+rt:drop#3
 rt:panic#15
 rt:panic#16
 rt:panic#17
 rt:release_spilled#1
 rt:panic#18
+rt:drop#4
 rt:panic#19
 rt:panic#20
 rt:panic#21
@@ -1035,7 +1035,7 @@ rt:dec#5
 rt:dec#6
 rt:panic#34
 rt:wake_slot
-rt:drop#2
+rt:drop#5
 rt:hd:Process/spawn.poll
 rt:wake_take
 rt:wake_remove
@@ -1058,7 +1058,7 @@ rt:panic#36
 rt:hd:Process/which
 rt:dec#7
 rt:dec#8
-rt:drop#3
+rt:drop#6
 rt:hd:Process/which.poll
 rt:hd:Process/status
 rt:dec#9

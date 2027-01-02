@@ -12,7 +12,7 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "alloc" (func $alloc (param i32) (result i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (func $"impl[T] FromListLiteral[T] for List[T].literal_push[*std.meta.Inspectable]" (param i32 i32 i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:panic'4" (func $rt:panic'4))
   (import "fixture" "binding'1" (global $binding'1 (mut i32)))
@@ -464,9 +464,9 @@
     local.get $t0
     i32.load $heap offset=16
     local.set $t2
-    i32.const 32
+    i32.const 12
     i32.const -2147483647
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $t3
     local.get $t1
     i32.store $heap
@@ -476,21 +476,6 @@
     local.get $t3
     local.get $t2
     i32.store $heap offset=8
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t3
-    i32.const 1
-    i32.store $heap offset=28
     local.get $t3
     if
       local.get $t3

@@ -4,7 +4,7 @@
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
@@ -128,9 +128,9 @@
   )
   (func $build (param $parts i32) (result i32 i32) (local $text.0 i32) (local $t0 i32) (local $sb i32) (local $size i32) (local $t1 i32)
     ;; 11 |     sb := StringBuilder::new()
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $size
     i32.const 1
     i32.store $heap
@@ -140,24 +140,6 @@
     local.get $size
     i32.const 0
     i32.store $heap offset=8
-    local.get $size
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $size
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $size
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $size
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $size
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $size
-    i32.const 1
-    i32.store $heap offset=32
     local.get $size
     local.set $sb
     ;; 12 |     for p in parts:

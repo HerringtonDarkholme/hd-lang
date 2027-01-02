@@ -1210,7 +1210,10 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   its header. No cleanup can observe the empty payload after a move.
   A slot initializes its count and borrow words where its `Box` makes it.
   A cell's value is followed by a drop flag for each path of it that owns
-  something (`Slots` in `emit/cell.hd`). A slot that no closure shares has
+  something (`Slots` in `emit/cell.hd`), if a statement of some body that
+  shares the cell clears one or the cell starts unfilled. Any other cell, such
+  as that of a `box`, has none, and its header names the release of the value
+  in place, as rustc's `Box` does. A slot that no closure shares has
   one only where a flag statement of its function names a part of it, as
   rustc's elaboration gives a flag only to a moved path: elsewhere the value
   is whole or gone. Then the slot has no flag, or the root's alone where its

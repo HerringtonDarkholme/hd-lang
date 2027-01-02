@@ -129,7 +129,6 @@ std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.ma
 std/rt.bytes/impl TextSink for TextRoom.append_text#0
 std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.PrettyLayout]]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
 std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.main.Row, std.encoding.json.TextWriter[std.encoding.json.TrustedText, std.encoding.json.CompactLayout]]
 std/collections.list/impl[T] Drop for List[T].drop#0 [app.main.Row]
@@ -147,7 +146,8 @@ rt:release_ref
 rt:panic#7
 rt:release_spilled
 rt:panic#8
-rt:new/class-3
+rt:drop
+rt:new/class-2
 rt:panic#9
 rt:type_info#0
 rt:panic#10
@@ -173,7 +173,7 @@ rt:panic#15
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:alloc_class/3
+rt:alloc_class/2
 rt:free_class_loaded
 rt:free_class
 rt:memory_copy/0/0

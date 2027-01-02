@@ -59,11 +59,12 @@ fn stored(cx: &Cx, b: &Body) -> string?:
     .None
 
 # The flags after a value of a type with a `Drop` hook: every body that shares
-# the local reads the same ones, a cell has all, as what frees it knows its
-# type alone, and a statement of a part's flag has one to write. A home has
+# the local reads the same ones, a cell has all or none, as what frees it reads
+# all, and a statement that clears a flag has one to write. A home has
 # none: ownership gives a local that needs a flag a slot.
 fn flagged(cx: &mut Cx, b: &Body) -> string?:
     let mut kinds: Map[u32, u8] = {}
+    let mut cells: Map[u32, bool] = {}
     for (_, l, kind) in &b.storage:
         # Nothing reads the flags of an unread slot, so it has none to write.
         if b.local_flags[usize(l)] & L_UNREAD_SLOT != 0 && kind == IN_SLOT:
@@ -78,8 +79,10 @@ fn flagged(cx: &mut Cx, b: &Body) -> string?:
             if flags != 0:
                 return .Some("the home of \$$l has drop flags")
             continue
-        if kind & STORED_IN != IN_SLOT && flags != FLAG_PATHS:
-            return .Some("the cell of \$$l has not every drop flag")
+        if kind & STORED_IN != IN_SLOT:
+            if flags != 0 && flags != FLAG_PATHS:
+                return .Some("the cell of \$$l has not every drop flag")
+            cells[l] = true
         if kinds.insert(l, flags).unwrap_or(flags) != flags:
             return .Some("two bodies share \$$l with other drop flags")
     if kinds.is_empty():
@@ -88,12 +91,15 @@ fn flagged(cx: &mut Cx, b: &Body) -> string?:
         if b.tags[i] != tag.FLAG_SET && b.tags[i] != tag.FLAG_CLEAR:
             continue
         p := view(b, b.a[i])
-        if p.whole() || p.has_deref(b):
+        let .Some(l) = p.local() else:
             continue
-        match p.local().and_then(fn(l): kinds.get(&l).copied()):
-            .Some(flags) if flags != FLAG_PATHS =>
-                return .Some("%$i names a part's flag that its slot does not have")
-            _ => pass
+        if p.has_deref(b) || kinds.get(&l).copied().unwrap_or(FLAG_PATHS) == FLAG_PATHS:
+            continue
+        if cells.contains_key(&l):
+            if b.tags[i] == tag.FLAG_CLEAR:
+                return .Some("%$i clears a flag that the cell of \$$l does not have")
+        else if !p.whole():
+            return .Some("%$i names a part's flag that its slot does not have")
     .None
 
 # What a function does with a local of a type that no register holds: how often

@@ -377,7 +377,7 @@
 )
 == @build: release
 (module
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.reserve" (func $"impl StringBuilder.reserve" (param i32 i32)))
   (import "fixture" "next_non_ascii" (func $next_non_ascii (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl TextBuffer #2.grow_bytes" (func $"impl TextBuffer #2.grow_bytes" (param i32 i32)))
@@ -534,9 +534,9 @@
   )
   (func $escape (param $t4 i32) (param $t2 i32) (result i32 i32) (local $t1 i32) (local $t3 i32) (local $t0 i32)
     ;; (no span)
-    i32.const 36
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $t0
     i32.const 1
     i32.store $heap
@@ -546,24 +546,6 @@
     local.get $t0
     i32.const 0
     i32.store $heap offset=8
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=28
-    local.get $t0
-    i32.const 1
-    i32.store $heap offset=32
     local.get $t0
     local.set $t1
     local.get $t0

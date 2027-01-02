@@ -107,16 +107,10 @@ b12:
   branch %31, b103, b109
 b13:
   # (no span)
-  %32 = call rt:new/class-3(36, releases(release_value[std.text.StringBuilder]))
+  %32 = call rt:new/class-2(12, releases(rt:drop'1))
   store.i32 heap[%32], 1
   store.i32 heap[%32] + 4, 0
   store.i32 heap[%32] + 8, 0
-  store.i32 heap[%32] + 12, 1
-  store.i32 heap[%32] + 16, 1
-  store.i32 heap[%32] + 20, 1
-  store.i32 heap[%32] + 24, 1
-  store.i32 heap[%32] + 28, 1
-  store.i32 heap[%32] + 32, 1
   set.i32 $v9, %32
   set.i32 $v15, 0
   jump b14
@@ -364,16 +358,11 @@ b50:
   jump b51
 b51:
   # (no span)
-  %133 = call rt:new/class-3(32, releases(release_value[List[string]]))
+  %133 = call rt:new/class-2(12, releases(rt:drop'2))
   set.i32 $v1, %133
   store.i32 heap[%133], %121
   store.i32 heap[%133] + 4, %122
   store.i32 heap[%133] + 8, %123
-  store.i32 heap[%133] + 12, 1
-  store.i32 heap[%133] + 16, 1
-  store.i32 heap[%133] + 20, 1
-  store.i32 heap[%133] + 24, 1
-  store.i32 heap[%133] + 28, 1
   set.i32 $v1, 0
   %134, %135, %136, %137, %138, %139, %140 = call impl Vm.groups(%109, %133)
   set.i32 $v19, %134
@@ -847,16 +836,10 @@ b12:
   branch %31, b103, b109
 b13:
   # (no span)
-  %32 = call rt:new/class-3(36, releases(release_value[std.text.StringBuilder]))
+  %32 = call rt:new/class-2(12, releases(rt:drop'1))
   store.i32 heap[%32], 1
   store.i32 heap[%32] + 4, 0
   store.i32 heap[%32] + 8, 0
-  store.i32 heap[%32] + 12, 1
-  store.i32 heap[%32] + 16, 1
-  store.i32 heap[%32] + 20, 1
-  store.i32 heap[%32] + 24, 1
-  store.i32 heap[%32] + 28, 1
-  store.i32 heap[%32] + 32, 1
   set.i32 $v9, %32
   set.i32 $v15, 0
   jump b14
@@ -1104,16 +1087,11 @@ b50:
   jump b51
 b51:
   # (no span)
-  %133 = call rt:new/class-3(32, releases(release_value[List[string]]))
+  %133 = call rt:new/class-2(12, releases(rt:drop'2))
   set.i32 $v1, %133
   store.i32 heap[%133], %121
   store.i32 heap[%133] + 4, %122
   store.i32 heap[%133] + 8, %123
-  store.i32 heap[%133] + 12, 1
-  store.i32 heap[%133] + 16, 1
-  store.i32 heap[%133] + 20, 1
-  store.i32 heap[%133] + 24, 1
-  store.i32 heap[%133] + 28, 1
   set.i32 $v1, 0
   %134, %135, %136, %137, %138, %139, %140 = call impl Vm.groups(%109, %133)
   set.i32 $v19, %134

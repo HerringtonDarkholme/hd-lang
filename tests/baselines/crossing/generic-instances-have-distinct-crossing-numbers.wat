@@ -25,10 +25,10 @@
   )
   (func $"apply[i32]" (param $t1 i32) (param $n i32) (result i32) (local $t0 i64)
     ;; 14 |     run(fn() -> i32: n + 1)
-    i32.const 860 ;; &vtable[apply#1]
+    i32.const 728 ;; &vtable[apply#1]
     call $retain_known
     i64.const 0
-    i32.const 860 ;; &vtable[apply#1]
+    i32.const 728 ;; &vtable[apply#1]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -38,7 +38,7 @@
     i32.const 10
     i32.store $heap
     local.get $t1
-    i32.const 860 ;; &vtable[apply#1]
+    i32.const 728 ;; &vtable[apply#1]
     i32.store $heap offset=4
     local.get $t1
     local.get $n
@@ -114,10 +114,10 @@
   )
   (func $"apply[u64]" (param $t0 i64) (param $n i32) (result i32) (local $t1 i32)
     ;; 14 |     run(fn() -> i32: n + 1)
-    i32.const 908 ;; &vtable[apply#1]
+    i32.const 776 ;; &vtable[apply#1]
     call $retain_known
     i64.const 1
-    i32.const 908 ;; &vtable[apply#1]
+    i32.const 776 ;; &vtable[apply#1]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -127,7 +127,7 @@
     i32.const 12
     i32.store $heap
     local.get $t1
-    i32.const 908 ;; &vtable[apply#1]
+    i32.const 776 ;; &vtable[apply#1]
     i32.store $heap offset=4
     local.get $t1
     local.get $n
@@ -169,10 +169,10 @@
   )
   (func $"apply[i32]" (param $t1 i32) (param $n i32) (result i32) (local $t0 i64)
     ;; 14 |     run(fn() -> i32: n + 1)
-    i32.const 1296 ;; &vtable[apply#1]
+    i32.const 1164 ;; &vtable[apply#1]
     call $rt:retain_known
     i64.const 0
-    i32.const 1296 ;; &vtable[apply#1]
+    i32.const 1164 ;; &vtable[apply#1]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -182,7 +182,7 @@
     i32.const 10
     i32.store $heap
     local.get $t1
-    i32.const 1296 ;; &vtable[apply#1]
+    i32.const 1164 ;; &vtable[apply#1]
     i32.store $heap offset=4
     local.get $t1
     local.get $n
@@ -258,10 +258,10 @@
   )
   (func $"apply[u64]" (param $t0 i64) (param $n i32) (result i32) (local $t1 i32)
     ;; 14 |     run(fn() -> i32: n + 1)
-    i32.const 1344 ;; &vtable[apply#1]
+    i32.const 1212 ;; &vtable[apply#1]
     call $rt:retain_known
     i64.const 1
-    i32.const 1344 ;; &vtable[apply#1]
+    i32.const 1212 ;; &vtable[apply#1]
     call $"crossing_number[fn((i32)) -> i32]"
     local.set $t0
     i32.const 24
@@ -271,7 +271,7 @@
     i32.const 12
     i32.store $heap
     local.get $t1
-    i32.const 1344 ;; &vtable[apply#1]
+    i32.const 1212 ;; &vtable[apply#1]
     i32.store $heap offset=4
     local.get $t1
     local.get $n

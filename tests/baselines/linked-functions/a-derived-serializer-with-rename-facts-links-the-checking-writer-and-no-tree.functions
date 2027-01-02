@@ -167,8 +167,6 @@ std/rt.alloc/release_value#0 [std.encoding.json.TextWriter[std.encoding.json.Tru
 std/rt.alloc/release_value#0 [std.encoding.serde.UniqueNames]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError?]
 std/rt.alloc/release_value#0 [std.encoding.json.JsonWriteError]
-std/rt.alloc/release_value#0 [List[*std.meta.Inspectable]]
-std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError?]
 std/rt.alloc/retain_value#0 [std.encoding.json.JsonWriteError]
 std/collections.list/impl[T] Drop for List[T].drop#0 [std.encoding.json.CheckedFrame]
@@ -194,13 +192,15 @@ rt:release_spilled
 rt:panic#3
 rt:panic#4
 rt:panic#5
-rt:new/class-3
+rt:drop#0
+rt:new/class-2
 rt:panic#6
 rt:panic#7
+rt:drop#1
 rt:panic#8
 rt:type_info#0
 rt:to_buf
-rt:drop
+rt:drop#2
 rt:new/class-1
 rt:panic#9
 rt:panic#10
@@ -224,7 +224,7 @@ rt:panic#14
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:alloc_class/3
+rt:alloc_class/2
 rt:alloc_class/1
 rt:free_class_loaded
 rt:free_class

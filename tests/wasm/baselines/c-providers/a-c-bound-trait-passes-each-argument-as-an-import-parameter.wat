@@ -4,12 +4,13 @@
   (import "fixture" "rt:alloc_class/1" (func $rt:alloc_class/1 (result i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
   (import "fixture" "push_in_room[u8]" (func $"push_in_room[u8]" (param i32 i32)))
-  (import "fixture" "rt:alloc_class/3" (func $rt:alloc_class/3 (result i32)))
+  (import "fixture" "rt:alloc_class/2" (func $rt:alloc_class/2 (result i32)))
   (import "fixture" "push_in_room[i32]" (func $"push_in_room[i32]" (param i32 i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:cancel_child" (func $rt:cancel_child (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:alloc_class/3" (func $rt:alloc_class/3 (result i32)))
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "rt:panic_with" (func $rt:panic_with (param i32 i32 i32 i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
@@ -29,7 +30,7 @@
   (import "fixture" "rt:dec" (func $rt:dec (param i32) (result i32 i32 i32 i32 i32)))
   (import "fixture" "ab_seen" (global $ab_seen (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 20 funcref))
+  (import "fixture" "table0" (table $table0 21 funcref))
   (func $main (param $frame i32) (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (result i32) (local $t0 i32) (local $t3 i32) (local $t11 i32) (local $t17 i32) (local $t12 i32) (local $t13 i32) (local $t14 i32) (local $t4 i32) (local $t10 i32) (local $t7 i32) (local $t6 i32) (local $t2 i32) (local $t5 i32) (local $t1 i32) (local $t8 i32) (local $t9 i32) (local $t26 i32) (local $t27 i32) (local $t28 i32) (local $t18 i64) (local $t21 i64) (local $t22 i64) (local $t24 i64) (local $t25 i64) (local $t15 i32) (local $t16 i32) (local $t19 i64) (local $t20 i64) (local $t23 i32)
     ;; 18 |     disk := $.use(Disk)
     block
@@ -223,17 +224,17 @@
               i32.load $heap offset=32
               local.set $t7
     ;; 18 |     disk := $.use(Disk)
-              i32.const 32
+              i32.const 12
               i32.const 1
               local.set $t15
               local.set $t16
-              call $rt:alloc_class/3
+              call $rt:alloc_class/2
               local.tee $t16
               i32.const 1
               i32.store $heap
               local.get $t16
               local.get $t15
-              i32.const 100663296
+              i32.const 67108864
               i32.or
               i32.store $heap offset=4
               local.get $t16
@@ -249,21 +250,6 @@
               local.get $t8
               local.get $t7
               i32.store $heap offset=8
-              local.get $t8
-              i32.const 1
-              i32.store $heap offset=12
-              local.get $t8
-              i32.const 1
-              i32.store $heap offset=16
-              local.get $t8
-              i32.const 1
-              i32.store $heap offset=20
-              local.get $t8
-              i32.const 1
-              i32.store $heap offset=24
-              local.get $t8
-              i32.const 1
-              i32.store $heap offset=28
     ;; 21 |     let mut into: List[i32] = [3]
               i32.const 1
               local.tee $t15
@@ -304,17 +290,17 @@
               i32.load $heap offset=56
               local.set $t2
     ;; 18 |     disk := $.use(Disk)
-              i32.const 32
+              i32.const 12
               i32.const 2
               local.set $t15
               local.set $t16
-              call $rt:alloc_class/3
+              call $rt:alloc_class/2
               local.tee $t16
               i32.const 1
               i32.store $heap
               local.get $t16
               local.get $t15
-              i32.const 100663296
+              i32.const 67108864
               i32.or
               i32.store $heap offset=4
               local.get $t16
@@ -334,21 +320,6 @@
               local.get $t13
               local.get $t2
               i32.store $heap offset=8
-              local.get $t13
-              i32.const 1
-              i32.store $heap offset=12
-              local.get $t13
-              i32.const 1
-              i32.store $heap offset=16
-              local.get $t13
-              i32.const 1
-              i32.store $heap offset=20
-              local.get $t13
-              i32.const 1
-              i32.store $heap offset=24
-              local.get $t13
-              i32.const 1
-              i32.store $heap offset=28
     ;; 22 |     n := disk.write("a.txt", &data, &mut at, 1.5)
               local.get $provider1
               i32.const 928 ;; &"a.txt"
@@ -603,7 +574,7 @@
       call $rt:release_ref
     ;; 18 |     disk := $.use(Disk)
       i32.const 32
-      i32.const 1
+      i32.const 3
       local.set $t15
       local.set $t16
       call $rt:alloc_class/3
@@ -1423,10 +1394,10 @@
       i32.const 36
       memory.fill $heap
       local.get $t2
-      i32.const 12
+      i32.const 13
       i32.store $heap
       local.get $t2
-      i32.const 13
+      i32.const 14
       i32.store $heap offset=4
       local.get $t2
       i32.const -1

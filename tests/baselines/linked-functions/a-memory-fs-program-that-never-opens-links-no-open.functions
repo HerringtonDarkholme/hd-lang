@@ -239,9 +239,6 @@ std/fs/impl MemoryFs.missing_parent#0
 std/collections.map/impl[K < Eq & Hash, V] Map[K, V].allocate_checked#0 [string, u64]
 std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.fs.MemoryFs]
-std/rt.alloc/release_value#0 [std.fs.MemoryFs]
-std/rt.alloc/release_value#0 [List[u8]]
-std/rt.alloc/release_value#0 [std.fs.StoredFile]
 std/rt.alloc/release_value#0 [std.fs.FsError]
 std/rt.alloc/release_value#0 [List[u8]?]
 std/rt.alloc/release_value#0 [std.text.Split]
@@ -264,8 +261,11 @@ rt:panic#5
 rt:release_spilled#0
 rt:frame#1
 rt:release_spilled#1
+rt:drop#0
 rt:release_spilled#2
-rt:drop
+rt:drop#1
+rt:drop#2
+rt:drop#3
 rt:release_spilled#3
 rt:release_spilled#4
 rt:release_spilled#5
@@ -286,15 +286,16 @@ rt:collect
 rt:cycle_trace
 rt:cycle_release
 rt:cycle_free
-rt:alloc_class/9
-rt:alloc_class/3
+rt:alloc_class/6
+rt:alloc_class/2
 rt:new
 rt:panic#9
 rt:panic#10
 rt:panic#11
 rt:alloc_class/4
+rt:alloc_class/3
 rt:entry_poll
-rt:alloc_class/14
+rt:alloc_class/11
 rt:free_class_loaded
 rt:memory_copy/0/0
 rt:memory_fill/0/0

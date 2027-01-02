@@ -5,7 +5,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "room" (func $room (param i32 i32 i32) (result i32)))
-  (import "fixture" "rt:alloc_class/11" (func $rt:alloc_class/11 (result i32)))
+  (import "fixture" "rt:alloc_class/8" (func $rt:alloc_class/8 (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
@@ -181,17 +181,17 @@
     local.get $t0
     local.get $t23
     i32.store $heap offset=116
-    i32.const 224
+    i32.const 120
     i32.const -2147483647
     local.set $t2
     local.set $t3
-    call $rt:alloc_class/11
+    call $rt:alloc_class/8
     local.tee $t3
     i32.const 1
     i32.store $heap
     local.get $t3
     local.get $t2
-    i32.const 369098752
+    i32.const 268435456
     i32.or
     i32.store $heap offset=4
     local.get $t3
@@ -202,85 +202,7 @@
     i32.const 120
     memory.copy $heap $heap
     local.get $t22
-    i32.const 1
-    i32.store $heap offset=120
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=124
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=128
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=132
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=136
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=140
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=144
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=148
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=152
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=156
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=160
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=164
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=168
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=172
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=176
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=180
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=184
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=188
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=192
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=196
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=200
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=204
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=208
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=212
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=216
-    local.get $t22
-    i32.const 1
-    i32.store $heap offset=220
-    local.get $t22
-    i32.const 10244 ;; &vtable[]
+    i32.const 7308 ;; &vtable[]
     local.get $t0
     i32.const 120
     i32.add
@@ -440,7 +362,7 @@
     local.get $t0
     local.get $t21
     i32.store $heap offset=116
-    i32.const 224
+    i32.const 120
     i32.const -2147483647
     call $rt:new
     local.tee $t20
@@ -448,85 +370,7 @@
     i32.const 120
     memory.copy $heap $heap
     local.get $t20
-    i32.const 1
-    i32.store $heap offset=120
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=124
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=128
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=132
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=136
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=140
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=144
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=148
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=152
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=156
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=160
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=164
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=168
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=172
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=176
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=180
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=184
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=188
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=192
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=196
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=200
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=204
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=208
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=212
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=216
-    local.get $t20
-    i32.const 1
-    i32.store $heap offset=220
-    local.get $t20
-    i32.const 10680 ;; &vtable[]
+    i32.const 7744 ;; &vtable[]
     local.get $t0
     i32.const 120
     i32.add
@@ -541,7 +385,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain_known" (func $retain_known (param i32)))
-  (import "fixture" "rt:new/class-11" (func $rt:new/class-11 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-8" (func $rt:new/class-8 (param i32 i32) (result i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -666,93 +510,15 @@
     local.get $t0
     local.get $t3
     i32.store $heap offset=116
-    i32.const 224
+    i32.const 120
     i32.const -2147483647
-    call $rt:new/class-11
+    call $rt:new/class-8
     local.tee $t2
     local.get $t0
     i32.const 120
     memory.copy $heap $heap
     local.get $t2
-    i32.const 1
-    i32.store $heap offset=120
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=124
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=128
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=132
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=136
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=140
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=144
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=148
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=152
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=156
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=160
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=164
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=168
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=172
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=176
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=180
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=184
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=188
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=192
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=196
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=200
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=204
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=208
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=212
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=216
-    local.get $t2
-    i32.const 1
-    i32.store $heap offset=220
-    local.get $t2
-    i32.const 6056 ;; &vtable[]
+    i32.const 4144 ;; &vtable[]
     local.get $t0
     i32.const 120
     i32.add
@@ -935,7 +701,7 @@
     local.get $t0
     local.get $t20
     i32.store $heap offset=116
-    i32.const 224
+    i32.const 120
     i32.const -2147483647
     call $rt:new
     local.tee $t19
@@ -943,85 +709,7 @@
     i32.const 120
     memory.copy $heap $heap
     local.get $t19
-    i32.const 1
-    i32.store $heap offset=120
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=124
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=128
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=132
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=136
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=140
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=144
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=148
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=152
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=156
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=160
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=164
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=168
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=172
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=176
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=180
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=184
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=188
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=192
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=196
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=200
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=204
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=208
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=212
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=216
-    local.get $t19
-    i32.const 1
-    i32.store $heap offset=220
-    local.get $t19
-    i32.const 6536 ;; &vtable[]
+    i32.const 4624 ;; &vtable[]
     local.get $t0
     i32.const 120
     i32.add

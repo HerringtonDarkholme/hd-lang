@@ -5,10 +5,10 @@
 ## and as there the box is made where the local's scope starts and the
 ## declaration fills it.
 ##
-## A cell of a type with a `Drop` hook has a flag slot after its value for
-## each node of the type that drops. They are the drop flags of rustc's
-## elaboration, kept in the cell since every body that shares it reads
-## them. The nodes are one list in preorder, each with its subtree's end:
+## A cell of a type with a `Drop` hook, part of which some body may take, has a
+## flag slot after its value for each node of the type that drops. They are the
+## drop flags of rustc's elaboration, kept in the cell since every body that
+## shares it reads them. The nodes are one list in preorder, each with its subtree's end:
 ## a path is a walk down it, what lies under a path is a range, and the
 ## nodes met on the way are the slots above it.
 ##
@@ -160,10 +160,10 @@ pub fn drop_parts(m: &Mem, parts: &List[(u32, Counted)]) -> Sym?:
         .Some(.Helper(with_parts(.DropParts(m.leaves.clone(), parts.clone()))))
 
 ## The release glue of a cell holding a `t` laid out as `m`: its slots' drop
-## shim, or one count less on the value whole.
-pub fn cell_glue(em: &mut Em, t: u32, m: &Mem) -> Result[Sym?, string]:
-    parts := typed_parts(em, t)?
-    if slots_of(em, t)?.is_none():
+## shim if it is `flagged`, or one count less on the value whole.
+pub fn cell_glue(em: &mut Em, t: u32, m: &Mem, flagged: bool) -> Result[Sym?, string]:
+    if !flagged || slots_of(em, t)?.is_none():
+        parts := typed_parts(em, t)?
         return .Ok(drop_parts(m, &parts))
     .Ok(.Some(.CellDrop(em.counts.cell_drop(&mut em.link.cx, &mut em.code.unit.shims, t)?)))
 

@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "map_seed" (func $map_seed (result i64)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V].with_capacity_seeded[u32, *List[u32]]" (param i32 i64) (result i32 i32 i32 i32 i32 i32 i64)))
-  (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Map[K, V] #2.grow[u32, *List[u32]]" (param i32)))
   (import "fixture" "rt:release_known" (func $rt:release_known (param i32)))
   (import "fixture" "impl[K < Eq & Hash, V] Drop for Map[K, V].drop[u32, *List[u32]]" (func $"impl[K < Eq & Hash, V] Drop for Map[K, V].drop[u32, *List[u32]]" (param i32)))
@@ -62,9 +62,9 @@
     local.get $t0
     local.get $pattern
     i64.store $heap offset=16
-    i32.const 32
+    i32.const 12
     i32.const 1
-    call $rt:new/class-3
+    call $rt:new/class-2
     local.tee $current
     ;; 12 |     children[7] = box::[List[u32]]([])
     i32.const 4
@@ -75,21 +75,6 @@
     local.get $current
     i32.const 0
     i32.store $heap offset=8
-    local.get $current
-    i32.const 1
-    i32.store $heap offset=12
-    local.get $current
-    i32.const 1
-    i32.store $heap offset=16
-    local.get $current
-    i32.const 1
-    i32.store $heap offset=20
-    local.get $current
-    i32.const 1
-    i32.store $heap offset=24
-    local.get $current
-    i32.const 1
-    i32.store $heap offset=28
     local.get $current
     local.set $value
     local.get $t0
