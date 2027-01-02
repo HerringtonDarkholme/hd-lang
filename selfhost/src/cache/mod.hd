@@ -2,7 +2,6 @@
 ## from, in one directory that every `hd` of the user shares
 ## (`docs/compiler/cache.md`, `cli.cache.obj.*`).
 pub use self.{
-    ahead,
     collect,
     entry,
     files,
