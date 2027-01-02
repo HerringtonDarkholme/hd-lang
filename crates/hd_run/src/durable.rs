@@ -816,6 +816,27 @@ mod tests {
         assert_eq!(heard, [op::HELD, op::BEFORE]);
     }
 
+    struct Crashed;
+
+    impl Stage for Crashed {
+        fn ask(&mut self, _: Vec<u8>, _: &mut dyn Probe) -> io::Result<Vec<u8>> {
+            Err(io::Error::other("the stage crashed"))
+        }
+    }
+
+    /// What is held is told at the latest as the input ends, so no input ends well whose
+    /// record is lost.
+    #[test]
+    fn an_input_whose_record_fails_says_why_at_its_end() {
+        let mut pipe = Pipe::session(Arc::new(Mutex::new(Crashed)));
+        pipe.input(1, "x").unwrap();
+        pipe.tell_op(op::WAKE, |_| {}).unwrap();
+        let why = pipe.end_input(End::Exit(0)).unwrap_err();
+        assert_eq!(why.to_string(), "the stage crashed");
+        let why = End::read(&mut Reader::new(&[99])).unwrap_err();
+        assert!(why.to_string().contains("99"), "{why}");
+    }
+
     #[test]
     fn opcodes_and_tags_match_selfhost_jobs_hd() {
         let mut hd_consts = std::collections::BTreeMap::new();
