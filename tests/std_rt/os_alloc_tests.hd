@@ -33,6 +33,7 @@ use std.rt.os_alloc.{
     free_sized,
     futex_lock_for_test,
     futex_unlock_for_test,
+    grow_block,
     heap_owner_of,
     live_huge_count,
     live_segment_count,
@@ -631,6 +632,32 @@ tests:
         c := alloc(60 << 20)
         free_block(b)
         free_block(c)
+        purge_empty_spans()
+        assert_equal(live_huge_count(), 0)
+        verify_clean_teardown()
+
+    it("a large block grows with its pages, and keeps what it held"):
+        start()
+        small := alloc(40_000)
+        assert_equal(grow_block(small, 80_000), 0)
+        free_block(small)
+        let at = alloc(3 << 20)
+        store_u32(at, 7)
+        store_u32(at + (3 << 20) - 4, 9)
+        bigger := grow_block(at, 9 << 20)
+        # Only Linux moves pages; elsewhere the caller copies, and the block is as it was.
+        if bigger != 0:
+            assert_equal(block_of(bigger + (9 << 20) - 1), bigger)
+            if bigger != at:
+                assert_equal(block_of(at + 100), 0)
+            assert_equal(load_u32(bigger + (3 << 20)), 0)
+            # The mapping is a multiple of 2 MiB, so a little more fits.
+            assert_equal(grow_block(bigger, (9 << 20) + 200_000), bigger)
+            at = bigger
+        assert_equal(load_u32(at), 7)
+        assert_equal(load_u32(at + (3 << 20) - 4), 9)
+        assert_equal(live_huge_count(), 1)
+        free_block(at)
         purge_empty_spans()
         assert_equal(live_huge_count(), 0)
         verify_clean_teardown()

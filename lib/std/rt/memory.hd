@@ -6,7 +6,7 @@
 # (spec/lang/10-modules.md#r-module.rt.std-only).
 use std.core.{Clone, Copy}
 use std.rt.Drop
-use std.rt.alloc.{alloc, free_sized}
+use std.rt.alloc.{alloc, free_sized, grow_block}
 use std.rt.cycle.hold_room
 use std.rt.hint.{allocator, inline}
 
@@ -319,6 +319,10 @@ pub fn needs_drop[T]() -> bool:
 pub fn is_copy[T]() -> bool:
     panic("intrinsic")
 
+# A room of more bytes than this may be one that grows without a copy
+# (`std.rt.os_alloc.MAX_SEG_LARGE_BYTES`).
+let LARGE: usize = 1048576
+
 ## Raw memory with one owner: room for `capacity()` values of `T`. It knows nothing about the values in it: dropping it frees the room and drops none of them.
 pub struct Buffer[T]:
     # The room's first value: the field's type names `T`, so a marker
@@ -336,6 +340,11 @@ impl[T] Buffer[T]:
             ptr: Ptr::[T] { address: room(capacity, size_of::[T](), align_of::[T]()) },
             capacity: capacity,
         }
+
+    ## The values at `address`, which others keep: the buffer has no room of its own and
+    ## frees none, as that of an empty list.
+    pub fn over(address: usize) -> Buffer[T]:
+        Buffer::[T] { ptr: Ptr::[T] { address: address }, capacity: 0 }
 
     ## How many values of `T` the buffer has room for.
     pub fn capacity(&self) -> usize:
@@ -363,6 +372,12 @@ impl[T] Buffer[T]:
         # argument. Keep ignored nonzero alignment operands identical:
         # equal-sized buffers can share the same grow code after linking.
         zero_alignment := if size == 0: align_of::[T]() else: 1
+        if self.capacity > 0 && size > 0 && self.capacity * size > LARGE:
+            larger := grown_room(self.ptr.address, capacity, size)
+            if larger != 0:
+                self.ptr = Ptr::[T] { address: larger }
+                self.capacity = capacity
+                return
         next := room(capacity, size, zero_alignment)
         if self.capacity > 0 && size > 0:
             copy(next, self.ptr.address, self.capacity * size)
@@ -497,6 +512,16 @@ pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
     store_u32(block, 1)
     store_u32(block + 4, 0)
     block + 8
+
+# The allocated room at `address` with room for `capacity` values of `size` bytes, wherever
+# it is then, or 0 for a caller that copies it.
+@inline(.Never)
+fn grown_room(address: usize, capacity: usize, size: usize) -> usize:
+    block := address - 8
+    if load_u32(block) == 0 || u64(capacity) > room_bytes() / u64(size):
+        return 0
+    larger := grow_block(block, capacity * size + 8)
+    if larger == 0: 0 else: larger + 8
 
 ## Frees an allocated room at `address` of `bytes` bytes, or of a size the caller does not know when `bytes` is 0, leaving null, zero-byte and static rooms alone. A known size frees its block by size class, with no page lookup (`std.rt.alloc.free_sized`). While the collector traces its holder, the collector keeps it, or frees it once the holder's references are released (`std.rt.cycle.hold_room`).
 @allocator(.Free)

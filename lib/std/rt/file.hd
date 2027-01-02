@@ -14,10 +14,11 @@ use std.core.{Clone, Copy}
 use std.num.Signed
 use std.ops.Fn
 use std.rt.Drop
-use std.rt.bytes.{ByteBuffer, bytes_len}
+use std.rt.bytes.{ByteBuffer, ByteView, bytes_len}
 use std.rt.cycle.marking
 use std.rt.hint.inline
 use std.rt.memory.{
+    AsSpan,
     Buffer,
     address_of,
     copy_bytes,
@@ -32,7 +33,7 @@ use std.rt.memory.{
     string_bytes,
 }
 use std.rt.reactor.Source
-use std.rt.sys.{LINUX, clear_error, is_arm, last_error, platform, signed}
+use std.rt.sys.{LINUX, clear_error, is_arm, last_error, map_file, os_free, platform, signed}
 
 # --- Errors ---
 
@@ -428,6 +429,31 @@ pub fn read_rest_at(file: i32, out: &mut List[u8], offset: u64, most: usize) -> 
         at = at.saturating_add(u64(got))
         left -= usize(got)
     0
+
+## The first bytes of a file, read where the system keeps them: nobody copies them, and
+## what nobody looks at is not read. The file may be closed or removed meanwhile, but not
+## be made shorter, as a look at a page that it no longer has stops the process. git maps
+## its packs so, and rustc the files of its incremental cache.
+pub struct Mapped:
+    bytes: List[u8]
+
+impl !Copy for Mapped
+impl !Clone for Mapped
+
+impl Mapped:
+    ## The first `len` bytes of `file`, which it has; `.None` where the system maps none
+    ## of it, whose caller reads them. Cost: one system call.
+    pub fn of(file: i32, len: usize) -> Mapped?:
+        at := map_file(file, len)
+        if at == 0: .None else: .Some(Mapped { bytes: List::[u8].over(at, len) })
+
+    pub fn bytes(&self) -> &List[u8]:
+        &self.bytes
+
+impl Drop for Mapped:
+    # module.rt.drop.caller-read: each loan of the bytes is one of this.
+    fn drop(&mut self) -> void:
+        os_free(self.bytes.span_base().address, self.bytes.len())
 
 @extern("c")
 fn pwritev2(file: i32, pieces: usize, count: i32, offset: i64, flags: i32) -> i64:

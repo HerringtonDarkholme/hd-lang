@@ -10,6 +10,7 @@ use std.core.Copy
 pub use std.rt.alloc.{alloc, free_block}
 pub use std.rt.bytes.{
     ByteBuffer,
+    ByteView,
     TextRoom,
     TextBuffer,
     TextBuilderValue,
@@ -133,6 +134,7 @@ pub use std.rt.file.{
     FIFO,
     Held,
     LINK,
+    Mapped,
     Moment,
     Opening,
     Place,

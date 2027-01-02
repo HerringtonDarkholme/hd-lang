@@ -331,6 +331,12 @@ pub trait ByteBuffer < TextSink:
     fn take_text(&mut self) -> string
     fn copy_text(&self) -> string
 
+## Bytes that are read where others keep them.
+pub trait ByteView:
+    ## The `len` bytes at `address`. Who makes it keeps them there, and gives no
+    ## more than a loan of it, as it has no room to change them.
+    fn over(address: usize, len: usize) -> Self
+
 @intrinsic("string_from_bytes")
 fn take_buffer_text(bytes: Buffer[u8], len: usize) -> string:
     panic("intrinsic")

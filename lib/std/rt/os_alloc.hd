@@ -72,7 +72,16 @@ use std.rt.memory.{
     store_usize,
     word,
 }
-use std.rt.sys.{atomic_notify, atomic_wait_u32, os_alloc, os_free, os_notify, os_wait_u32}
+use std.rt.sys.{
+    atomic_notify,
+    atomic_wait_u32,
+    ask_large,
+    os_alloc,
+    os_free,
+    os_grow,
+    os_notify,
+    os_wait_u32,
+}
 
 # Segment and page geometry.
 PAGE := 65536
@@ -391,12 +400,20 @@ fn bump_at(span: usize) -> usize:
 fn slots() -> usize:
     4 * word()
 
+# A heap that has this much asks for pages of 2 MiB for each mapping more: the part of
+# the last one that it does not use is then at most a sixteenth of it, and it has one
+# fault for 512. The system clears the page at once, in less time than those faults
+# take. TCMalloc and Go fill their heaps by large pages too.
+MUCH := u64(33554432)
+
 # The system gives `bytes`, and takes them back; `g` counts both.
 fn map(g: usize, bytes: usize, align: usize) -> usize:
     at := default_os_alloc(bytes, align)
     if at != 0:
         _ := atomic_add_u64(g + G_MAPS_OFF, 1)
-        _ := atomic_add_u64(g + G_MAPPED_OFF, u64(bytes))
+        before := atomic_add_u64(g + G_MAPPED_OFF, u64(bytes))
+        if before >= MUCH && is_os_memory():
+            ask_large(at, bytes)
     at
 
 fn unmap(g: usize, at: usize, bytes: usize) -> void:
@@ -1246,6 +1263,54 @@ fn alloc_huge(h: usize, size: usize) -> usize:
     rtree_set_range_u64(u64(run_base), u64(mapped_bytes), u64(run_base) | TAG_HUGE)
     account_taken(h, usable_pages)
     run_base + HUGE_HEADER_SIZE
+
+## Makes the huge block at `address` at least `size` bytes and gives where it is then, with
+## what it held; 0 for any other block, or where the system moves no pages, and then it is
+## as it was. A list that doubles to n bytes so copies and clears none of what it held,
+## which for a large one is most of what it costs to build it.
+##
+## Cost: [`os_grow`], and O(size / 2 MiB) radix writes; nothing if the mapping has room.
+@inline(.Never)
+pub fn grow_block(address: usize, size: usize) -> usize:
+    base := address & ~SEG_MASK
+    h := cur_heap
+    if !is_os_memory() || address - base >= PAGE:
+        return 0
+    if atomic_load_usize(base + HUGE_OWNER_OFF) != h:
+        return 0
+    usable_pages := allocation_pages(size)
+    usable_bytes := usable_pages * PAGE
+    if usable_bytes > ~usize(0) - HUGE_HEADER_SIZE - SEG_MASK:
+        return 0
+    old_bytes := load_usize(base + HUGE_MAPPED_OFF)
+    bytes := ((usable_bytes + HUGE_HEADER_SIZE) + SEG_MASK) & ~SEG_MASK
+    let at = base
+    if bytes > old_bytes:
+        g := get_global()
+        # Nobody looks it up while it moves: this thread has its one reference.
+        unlink_global_huge(g, base)
+        rtree_clear_range_u64(u64(base), u64(old_bytes))
+        moved := os_grow(base, old_bytes, bytes, SEG_SIZE)
+        now := if moved == 0: old_bytes else: bytes
+        at = if moved == 0: base else: moved
+        link_global_huge(g, at)
+        rtree_set_range_u64(u64(at), u64(now), u64(at) | TAG_HUGE)
+        if moved == 0:
+            return 0
+        store_usize(at + HUGE_MAPPED_OFF, bytes)
+        _ := atomic_add_u64(g + G_MAPPED_OFF, u64(bytes - old_bytes))
+        mutex_lock(g + G_LIST_LOCK_OFF)
+        used := load_usize(g + G_IN_USE_OFF) + (bytes - old_bytes)
+        store_usize(g + G_IN_USE_OFF, used)
+        if used > load_usize(g + G_MOST_OFF):
+            store_usize(g + G_MOST_OFF, used)
+        mutex_unlock(g + G_LIST_LOCK_OFF)
+        trim(g, false)
+    old_pages := load_usize(at + HUGE_USABLE_OFF) / PAGE
+    if usable_pages > old_pages:
+        store_usize(at + HUGE_USABLE_OFF, usable_bytes)
+        account_taken(h, usable_pages - old_pages)
+    at + HUGE_HEADER_SIZE
 
 ## Zero before the first allocation; returns this thread's `HeapRecord` address.
 pub fn metadata() -> usize:

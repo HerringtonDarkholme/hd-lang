@@ -307,6 +307,12 @@ fn alloc_from_span(class: usize) -> usize:
         store_usize(next_page(page), 0)
     slot
 
+## Makes the block that starts at `address` at least `size` bytes, more than it has, and
+## gives where it is then, with what it held. 0 says that it is as it was, and that the
+## caller copies it to a new one: only a large block of the system's memory grows so.
+pub fn grow_block(address: usize, size: usize) -> usize:
+    if is_os_memory(): os_alloc.grow_block(address, size) else: 0
+
 # Zero before the first allocation; callers never cache this across an
 # allocation or collection, since growing the table can relocate it.
 pub fn metadata() -> usize:

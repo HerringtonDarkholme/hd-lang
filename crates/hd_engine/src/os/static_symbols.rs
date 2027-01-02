@@ -74,6 +74,7 @@ functions! {
     madvise
     mkdirat
     mmap
+    mremap
     munmap
     openat
     pipe

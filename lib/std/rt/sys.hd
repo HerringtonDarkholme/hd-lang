@@ -80,6 +80,10 @@ fn mmap(address: usize, bytes: usize, protection: i32, flags: i32, file: i32, of
 fn munmap(address: usize, bytes: usize) -> i32:
     panic("extern")
 
+@extern("c", fixed=4)
+fn mremap(address: usize, old: usize, bytes: usize, flags: i32, to: usize) -> usize:
+    panic("extern")
+
 @extern("c")
 fn madvise(address: usize, bytes: usize, advice: i32) -> i32:
     panic("extern")
@@ -156,10 +160,43 @@ pub fn os_alloc(bytes: usize, align: usize) -> usize:
     at := if platform() == WINDOWS: windows_alloc(bytes, align) else: aligned(bytes, align)
     if at != 0:
         says(at, bytes)
-        if platform() == LINUX && bytes >= LARGE && align >= LARGE_PAGE:
-            # 14 is `MADV_HUGEPAGE`. A kernel without large pages refuses, which
-            # changes nothing.
-            _ := madvise(at, bytes, 14)
+        if bytes >= LARGE && align >= LARGE_PAGE:
+            ask_large(at, bytes)
+    at
+
+## Asks for pages of 2 MiB for the `bytes` from `address` on, where the system gives
+## those on request: Linux. Cost: one system call there.
+pub fn ask_large(address: usize, bytes: usize) -> void:
+    if platform() == LINUX:
+        # 14 is `MADV_HUGEPAGE`. A kernel without large pages refuses, which
+        # changes nothing.
+        _ := madvise(address, bytes, 14)
+
+## Makes the `old` bytes that [`os_alloc`] mapped at `address` into `bytes`, more of them,
+## and gives where they are then, a multiple of `align` too; what is added is zeros. Gives
+## 0 and changes nothing where the system can't, as only Linux does.
+##
+## Cost: one system call where there is room behind it, else one more than
+## [`os_alloc`]. The pages move, 2 MiB of them as one, and no byte of them is copied, as
+## in glibc's `realloc` of a large block.
+pub fn os_grow(address: usize, old: usize, bytes: usize, align: usize) -> usize:
+    if platform() != LINUX:
+        return 0
+    # Before another thread can have the address.
+    says(address, 0)
+    let at = mremap(address, old, bytes, 0, 0)
+    if at == MAP_FAILED:
+        place := aligned(bytes, align)
+        # 3 is `MREMAP_MAYMOVE | MREMAP_FIXED`: to `place`, whose own mapping goes.
+        at = if place == 0: MAP_FAILED else: mremap(address, old, bytes, 3, place)
+        if at == MAP_FAILED:
+            if place != 0:
+                _ := munmap(place, bytes)
+            says(address, old)
+            return 0
+    says(at, bytes)
+    if bytes >= LARGE && align >= LARGE_PAGE:
+        ask_large(at, bytes)
     at
 
 fn aligned(bytes: usize, align: usize) -> usize:
@@ -191,6 +228,22 @@ pub fn os_free(address: usize, bytes: usize) -> void:
         _ := VirtualFree(address, 0, 0x8000)
         return
     _ := munmap(address, bytes)
+
+## Maps the first `bytes` of `file` to read, and gives where, or 0 if the system has no
+## such mapping: Windows, whose files are the host's, or a file that is none of a disk.
+## Give it back with [`os_free`].
+##
+## Cost: one system call. A page is read, or found in the system's cache, at the first
+## look at it, and none is copied.
+pub fn map_file(file: i32, bytes: usize) -> usize:
+    if platform() == WINDOWS || bytes == 0:
+        return 0
+    # `PROT_READ` and `MAP_PRIVATE`.
+    at := mmap(0, bytes, 1, 2, file, 0)
+    if at == MAP_FAILED:
+        return 0
+    says(at, bytes)
+    at
 
 # --- Waiting at an address ---
 
