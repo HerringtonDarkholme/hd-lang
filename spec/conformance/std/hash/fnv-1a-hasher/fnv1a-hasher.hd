@@ -1,16 +1,21 @@
 # test: Fnv1a is 64-bit FNV-1a with its published digests, for any split of the bytes into writes
-# fixture-target: wasm32
 # Spec std Hash, FNV-1a Hasher: std-hash.fnv1a.declarations, std-hash.fnv1a.algorithm,
 # std-hash.fnv1a.new-value, std-hash.fnv1a.write, std-hash.fnv1a.finish,
 # std-hash.fnv1a.typed-writes, std-hash.fnv1a.fixed, std-hash.fnv1a.vectors.
 # Each digest is 64-bit FNV-1a over the bytes in its reason, computed outside any hd
 # implementation.
 use std.hash.{Fnv1a, Hasher}
+use std.num.Integer
 
 fn digest(bytes: List[u8]) -> u64:
     let mut hasher = Fnv1a::new()
     hasher.write(&bytes)
     hasher.finish()
+
+# The little-endian bytes of `value`, as many as the target gives a `usize`.
+fn usize_bytes(value: usize) -> List[u8]:
+    count := if u64(usize::max_value()) == 4294967295: 4u32 else: 8
+    [for k in 0..count => u8((u64(value) >> (8 * k)) & 255)]
 
 fn fnv[T < Hash](value: T) -> u64:
     let mut hasher = Fnv1a::new()
@@ -67,8 +72,9 @@ tests:
             typed.finish(),
             digest(
                 [
-                    171, 52, 18, 120, 86, 52, 18, 8, 7, 6, 5, 4, 3, 2, 1, 239, 205, 171, 137, 254,
-                    254, 255, 254, 255, 255, 255, 254, 255, 255, 255, 255, 255, 255, 255,
+                    [171, 52, 18, 120, 86, 52, 18, 8, 7, 6, 5, 4, 3, 2, 1]...,
+                    usize_bytes(2309737967)...,
+                    [254, 254, 255, 254, 255, 255, 255, 254, 255, 255, 255, 255, 255, 255, 255]...,
                 ],
             ),
             reason="each typed write, little-endian at its width",
