@@ -712,6 +712,7 @@ impl NativeInstance {
             None if replayed => Some(CancelStep::Cancel),
             None => return Ok(()),
         };
+        self.store.data_mut().cleanup = self.cleanup_deadline();
         let func = match step {
             Some(CancelStep::Cancel) => {
                 with_engine(self.store.data(), |pipe| {

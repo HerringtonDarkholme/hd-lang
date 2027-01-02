@@ -1,6 +1,6 @@
 # Native 64-Bit OS Memory Model
 
-Status: accepted direction, 2027-01-01; domain: compiler internals, runtime and host, CLI; owner approved moving native off Wasm linear memory onto direct 64-bit OS pointers, defaulting native `usize` to 64 bits, and moving REPL sessions and durable runs onto OS memory.
+Status: native programs, threads, REPL sessions and durable runs use OS memory, and a debug `hd build` writes `.wasm`. What is left is one native program for the whole compiler ([What Is Not Built](#what-is-not-built)).
 
 ## The Proposal
 
@@ -21,11 +21,6 @@ After (native on 64-bit OS pointers):
                     journal-replay REPL & durable runs.
   hd build --target wasm32|wasm64 -> explicit Wasm linear-memory output.
 ```
-
-## Open Questions
-
-1. Should debug `hd build` (without `--release`) on `native` write a native artifact (`build/debug/NAME`) or keep writing `build/debug/NAME.wasm`? Recommended: write a native executable/image by default and require `--target wasm32|wasm64` (or `--format wasm`) for `.wasm`.
-2. Does the switch wait for a bound on a REPL's replay after Ctrl-C? [Answer 2](#2-what-bounds-a-replay) gives what it costs: all that the kept inputs computed, and a record that no longer ends at `SESSION_CAP` (64 MiB), where a Wasm session writes a checkpoint (`cli.repl.checkpoint.continue`). Recommended: switch with replay, and add the image that bounds it after.
 
 ## Problems It Solves
 
@@ -83,9 +78,7 @@ After (native on 64-bit OS pointers):
 | Drop | No memory and no shared word; on Linux x86-64, 13 to 21% less time than the chunk stack that it replaces ([answer 3](#3-a-drop-takes-no-memory)) |
 | REPL Ctrl-C | The guest's computing of every kept input, once more ([answer 2](#2-what-bounds-a-replay)) |
 
-## Answers To The Review
-
-The five points of the orchestrator's review (#3384, comment 8273470765).
+## What It Costs And Bounds
 
 ### 1. What 8-Byte Pointers Cost
 
@@ -93,47 +86,10 @@ The five points of the orchestrator's review (#3384, comment 8273470765).
 falls by 4%** (geometric means: 0.996 and 0.959). Medians of 7 alternating
 release runs on Linux x86-64 against `2a32057ec8`, which kept a native program in
 32-bit linear memory. `hello` takes 3.8 ms on both and 18.8 MiB for 19.8 MiB.
-These programs take over 3% more time or memory:
+The most that a program pays is time for lists of strings (+27 to +47%) and
+memory for trees (`binary-trees`, +36%).
 
-| Program | Time, 4-byte | Time, 8-byte | Change | Peak memory, 4-byte | Peak memory, 8-byte |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| `list-mut-string` | 12.0 ms | 17.5 ms | +46.5% | 19.1 MiB | 18.3 MiB |
-| `list-pop-string` | 13.9 ms | 19.2 ms | +38.1% | 45.1 MiB | 51.1 MiB |
-| `list-push-string` | 13.4 ms | 18.0 ms | +33.9% | 45.3 MiB | 51.0 MiB |
-| `list-sort-string` | 21.4 ms | 27.2 ms | +27.2% | 19.1 MiB | 18.3 MiB |
-| `expr-eval` | 119.8 ms | 145.1 ms | +21.1% | 19.1 MiB | 18.2 MiB |
-| `map-keys-i32` | 14.3 ms | 17.1 ms | +19.8% | 19.1 MiB | 18.3 MiB |
-| `list-filter-string` | 17.9 ms | 21.4 ms | +19.6% | 19.1 MiB | 18.3 MiB |
-| `awfy-havlak` | 59.8 ms | 70.0 ms | +17.0% | 19.2 MiB | 22.8 MiB |
-| `binary-trees` | 233.7 ms | 272.7 ms | +16.7% | 22.0 MiB | 30.0 MiB |
-| `map-get-short-keys` | 78.6 ms | 91.0 ms | +15.7% | 19.1 MiB | 18.4 MiB |
-| `string-slice-compare` | 25.3 ms | 29.0 ms | +14.4% | 19.1 MiB | 18.4 MiB |
-| `string-split` | 28.7 ms | 32.6 ms | +13.8% | 19.2 MiB | 18.4 MiB |
-| `map-get-key-i32` | 22.7 ms | 25.3 ms | +11.8% | 19.1 MiB | 18.3 MiB |
-| `list-get-string` | 9.7 ms | 10.7 ms | +10.6% | 19.1 MiB | 18.3 MiB |
-| `string-format-int` | 32.1 ms | 35.4 ms | +10.5% | 19.1 MiB | 18.4 MiB |
-| `list-filter-i32` | 10.1 ms | 11.2 ms | +10.4% | 19.1 MiB | 18.3 MiB |
-| `map-keys-string` | 19.3 ms | 21.3 ms | +10.4% | 19.1 MiB | 18.3 MiB |
-| `map-get-varied-keys-i32` | 64.9 ms | 71.2 ms | +9.7% | 19.1 MiB | 18.3 MiB |
-| `resources` | 41.7 ms | 45.6 ms | +9.3% | 19.1 MiB | 18.3 MiB |
-| `task-pipeline` | 40.8 ms | 44.1 ms | +8.0% | 19.1 MiB | 18.3 MiB |
-| `json` | 101.7 ms | 109.4 ms | +7.6% | 68.6 MiB | 69.2 MiB |
-| `readonly-comparison` | 29.6 ms | 31.5 ms | +6.5% | 19.1 MiB | 18.3 MiB |
-| `string-concat-literal` | 204.0 ms | 214.0 ms | +4.9% | 19.1 MiB | 18.3 MiB |
-| `list-for-value-i32` | 9.2 ms | 9.6 ms | +4.6% | 19.1 MiB | 18.3 MiB |
-| `list-contains-string` | 54.5 ms | 56.8 ms | +4.2% | 19.2 MiB | 18.4 MiB |
-| `list-for-borrow-i32` | 9.1 ms | 9.4 ms | +4.0% | 19.1 MiB | 18.3 MiB |
-| `list-for-value-string` | 5.9 ms | 6.1 ms | +3.8% | 19.1 MiB | 18.3 MiB |
-| `shared-loans` | 23.9 ms | 24.8 ms | +3.8% | 19.1 MiB | 18.4 MiB |
-| `langarena-life` | 136.3 ms | 141.4 ms | +3.8% | 19.1 MiB | 18.4 MiB |
-| `list-for-borrow-string` | 5.9 ms | 6.1 ms | +3.7% | 19.2 MiB | 18.3 MiB |
-| `list-sort-i32` | 9.7 ms | 10.1 ms | +3.7% | 19.1 MiB | 18.2 MiB |
-| `empty` | 3.8 ms | 3.9 ms | +3.5% | 19.1 MiB | 18.2 MiB |
-| `merkletrees` | 85.6 ms | 87.1 ms | +1.7% | 19.4 MiB | 21.0 MiB |
-| `sieve` | 143.9 ms | 144.4 ms | +0.4% | 48.1 MiB | 49.9 MiB |
-| `list-stdlib-sort` | 43.0 ms | 29.0 ms | -32.5% | 22.1 MiB | 22.8 MiB |
-
-Most of them move, sort or chase what doubled: a string is 16 bytes in a list for
+The slower ones move, sort or chase what doubled: a string is 16 bytes in a list for
 8, and a tree's node has two references of 8. The same lane built for
 `--target wasm32` runs them about as fast as the base does, so this is the width
 itself.
@@ -392,27 +348,12 @@ Design choice: emits a 2-byte `ud2` on x86-64 and decodes the trap code from the
 
 ---
 
-## Appendix D. Today In hd
-
-- **Default target (`wasm32`):** `crates/hd_base/src/lib.rs:122-128`, `crates/hd_driver/src/lib.rs:728,988,2213`, `crates/hd_command/src/disk.rs:268`, `selfhost/src/command/compile.hd:209`.
-- **Linear-memory `low` & QBE assumptions:** `selfhost/src/low/func.hd` (`Heap`, `RefOf`, `Exchange`, `Slot`, `Pages`, `Grow`, `Data`), `selfhost/src/qbe/low.hd:186-193,280-303` (hardcoded `q.I32` refs/SP), `selfhost/src/qbe/inside.hd` (420 lines), `selfhost/src/emit/rt/object.hd:480-490` (`u32(block >> 3)` drain list), `selfhost/src/link/data.hd:387-393` & `number.hd:761,800-809` (4-byte static/vtable pointers), `selfhost/src/emit/code.hd:69` (`EMPTY_STRING = 16`), `selfhost/src/low/counted.hd:76-84` (`HeapFloor`).
-- **32-bit caps:** `lib/std/rt/memory.hd:409` (`room_bytes = 0xfffe0000`), `selfhost/src/emit/rt/glue.hd:69-105` (`rt:list_buf` `I32`), `lib/std/rt/alloc.hd:839` (`shared_pages = 16 GiB`), `lib/std/rt/alloc.hd:815` (`registry_word = 0`).
-- **Engine & host:** `crates/hd_engine/src/{memory.rs,layout.rs}` (`BELOW = 2 GiB`, `REACH_64 = 256 GiB`, `SharedMemory` `memfd`/temp file/`MapViewOfFile3`, `TRAPS` guard), `crates/hd_host/src/host/{reply.rs,package.rs,boundary.rs}` (`hd.x` copy, `c_heap` offset math), `crates/hd_host/src/session.rs` (`MemoryImage` 4 KiB page diffs, 32-bit relocations).
-- **Spec:** `spec/lang/04-type-system.md` (`types.usize.*`, `types.num.usize-width`), `spec/lang/10-modules.md` (`module.rt.memory.*`, `module.rt.thread.heap`), `spec/cli/command-line.md` (`cli.target.*`), `spec/std/num.md` (`std-num.parse.usize-type-range`).
-
----
-
-## Appendix E. Details And Implementation Phases
+## Appendix D. Details
 
 ### Domain Checklist
-- **Compiler internals:** `Target::Native` sets `ptr_bits = 64, linear_memory = false`; toolchain keys separate `"native"` from `"wasm32"`/`"wasm64"`; `Func.verify()` forbids Wasm-only ops on native; no new caps or quadratic passes; rollback via keeping Wasm targets intact until Phase 5 flip.
+- **Compiler internals:** `Target::Native` sets `ptr_bits = 64, linear_memory = false`; toolchain keys separate `"native"` from `"wasm32"`/`"wasm64"`; `Func.verify()` forbids Wasm-only ops on native; no new caps or quadratic passes.
 - **Runtime and host:** Object `HEADER` stays 8 bytes (`u32` count + `u32` desc); `release_drain` links through the dead headers and takes no memory; `grant.rs` capability checks stay unchanged; standalone executables (`hd-runtime-min`) use compact `VmCtx` + `.rodata` + OS allocator; panics, signals, stack traces, and cancellation stay identical.
 - **CLI and tooling:** Native defaults to 64-bit `usize`; `--target wasm32|wasm64` and `[build] target` select Wasm output; `BREAKING.md` logs default `usize` width, `--target`, C provider `size_t` header ABI, and incompatible pre-existing durable runs / `.native` artifacts.
 
-### Implementation Phases
-1. **Phase 1 (`lane/native-64-prep`):** Fix 64-bit backend landmines (`rt:release_drain`, 8-byte static/vtable pointers, static `EMPTY_STRING` symbol, 64-bit `qbe/low.hd`, 64-bit `room_bytes()` & `rt:list_buf`). *Test:* `--target wasm64` passes native `low -> QBE` tests + `lists-past-4-gib-of-heap-wasm64.hd`.
-2. **Phase 2 (`lane/engine-native-mem`):** Add `os_alloc`/`os_free`/`os_wait_u32`/`os_notify` (Linux/macOS/Windows), x86-64 `ud2` PC trap table, compact `VmCtx` (no `BELOW`/`Heap`/`SharedMemory`), and `.rodata` + 64-bit load-time fixups in `crates/hd_engine`. *Test:* `cargo test -p hd_native_engine` + Windows clippy.
-3. **Phase 3 (`lane/std-os-alloc`):** Implement 2 MiB aligned-segment allocator + 3-level 4 KiB lock-free radix directory in `lib/std/rt/` (preserving `block_of`, cycle collector, threads, `checked::first_live`, `checked_report::block_at`). *Test:* `std/rt` alloc, cycle, thread, checked, and >4 GiB tests.
-4. **Phase 4 (`lane/native-os-ptrs`):** Wire `Target::Native` end-to-end: first-class `Ty.Ptr` + native QBE stack `alloc8`/`alloc16` in `low`/`qbe`, zero-copy `(ptr, len)` + `reply_buf` in `hd_host` & `hd-runtime-min`, REPL `SessionInfo` v2 + journal rollback, durable `program.native`. *Test:* native engine, C host packages, REPL, durable, standalone-exe, and CompilerBench comparison.
-5. **Phase 5 (`lane/native-default-64`):** Flip native default to `Target::Native`, update `spec/`, `BREAKING.md`, and conformance fixtures; measure full CompilerBench (startup, RSS, peak cycles, disk). *Test:* conformance on native + `wasm32` + `wasm64`, command suite, >4 GiB test.
-6. **Phase 6 (`lane/single-binary-hd`):** Link `selfhost` compiler stages into one native 64-bit binary, retiring multi-stage `hd_driver`/`hd_stages`/`hd_stages_native`/`hd_native` Rust (~25K–35K LOC).
+### What Is Not Built
+Link `selfhost` compiler stages into one native 64-bit binary, retiring multi-stage `hd_driver`/`hd_stages`/`hd_stages_native`/`hd_native` Rust (~25K–35K LOC).

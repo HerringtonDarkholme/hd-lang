@@ -144,7 +144,12 @@ pub let LOWERINGS: List[(string, u32)] = [
     ("fn_mut_call", CALLS),
     ("format_int", CALLS),
     ("held_locks_add", CALLS),
+    ("host_child", CALLS),
+    ("host_idle", CALLS),
+    ("host_names", CALLS),
     ("host_scope", CALLS),
+    ("host_served", CALLS),
+    ("host_stop", CALLS),
     ("int_count_ones", 2),
     ("int_leading_zeros", 2),
     ("int_max", 3),
@@ -307,7 +312,18 @@ pub fn lowering(key: &string) -> u32?:
 ## Whether intrinsic `key` crosses to the host or the VM instead of being
 ## ordinary local work.
 pub fn crosses(key: &string) -> bool:
-    ["host_scope", "string_lower", "string_upper", "snapshot_update", "mem_grow"].contains(key)
+    [
+        "host_scope",
+        "host_served",
+        "host_child",
+        "host_idle",
+        "host_names",
+        "host_stop",
+        "string_lower",
+        "string_upper",
+        "snapshot_update",
+        "mem_grow",
+    ].contains(key)
 
 fn one_if(on: bool) -> usize:
     if on: 1 else: 0

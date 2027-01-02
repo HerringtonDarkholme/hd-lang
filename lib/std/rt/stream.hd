@@ -1,0 +1,109 @@
+# std.rt.stream: what an open pipe and an open socket of Linux and macOS have in common,
+# by C's own functions ([`std.rt.sys`]), and pipes. A runtime module, so only std may use
+# it (spec/lang/10-modules.md#r-module.rt.std-only).
+#
+# No call here waits: each file is made so that one which would have to gives `EAGAIN`
+# ([`std.rt.file.would_block`]), and the caller waits in [`std.rt.reactor`]. Each
+# function gives what C's gives or `errno` below zero, as [`std.rt.file`]'s do.
+use std.collections.List
+use std.rt.bytes.ByteBuffer
+use std.rt.file.{EINTR, read_some}
+use std.rt.memory.{Buffer, copy_bytes, keep_alive, load_u32}
+use std.rt.reactor.unwaiting
+use std.rt.sys.{LINUX, last_error, platform}
+
+@extern("c")
+fn pipe2(ends: usize, flags: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn pipe(ends: usize) -> i32:
+    panic("extern")
+
+@extern("c", fixed=2)
+fn fcntl(file: i32, command: i32, argument: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn write(file: i32, from: usize, bytes: usize) -> i64:
+    panic("extern")
+
+## The most that one read takes, and the longest datagram.
+pub let MOST: usize = 65536
+
+struct Room:
+    bytes: Buffer[u8]
+
+# Where a read goes whose size nobody knows, once for each thread that reads so, so that
+# a short one costs no more memory than it has.
+let all_room: *mut Room? = .None
+
+## The address of [`MOST`] bytes, which the next read may use as well.
+pub fn room() -> usize:
+    for shared in all_room:
+        return shared.bytes.at(0).address
+    shared := box(Room { bytes: Buffer::new(MOST) })
+    all_room = .Some(shared)
+    shared.bytes.at(0).address
+
+## Reads at most `most` bytes, none at the end. `usual` is how many came the last time:
+## a read of many goes to its list at once.
+pub fn read_list(file: i32, most: usize, usual: usize) -> Result[List[u8], i64]:
+    asked := if most < MOST: most else: MOST
+    let mut out: List[u8] = []
+    at := if asked <= 2 * usual || asked <= 256: out.spare(asked).address else: room()
+    got := read_some(file, at, asked)
+    if got < 0:
+        return .Err(got)
+    if asked > 2 * usual && asked > 256:
+        copy_bytes(out.spare(usize(got)).address, at, usize(got))
+    out.advance(usize(got))
+    .Ok(out)
+
+## Reads more bytes to the end of `out`, and gives how many: none at the end.
+pub fn read_more(file: i32, out: &mut List[u8]) -> i64:
+    # All that a short one has comes at once, and costs no more memory than it has.
+    if out.len() >= MOST:
+        got := read_some(file, out.spare(MOST).address, MOST)
+        out.advance(if got < 0: 0 else: usize(got))
+        return got
+    got := read_some(file, room(), MOST)
+    if got > 0:
+        copy_bytes(out.spare(usize(got)).address, room(), usize(got))
+        out.advance(usize(got))
+    got
+
+## Writes some of the `bytes` bytes at `from`, and gives how many.
+pub fn write_some(file: i32, from: usize, bytes: usize) -> i64:
+    # macOS refuses more than an `i32` of them.
+    most := if bytes < 0x7FFF_F000: bytes else: 0x7FFF_F000
+    while true:
+        got := write(file, from, most)
+        if got >= 0:
+            return got
+        error := -i64(last_error())
+        if error != -EINTR:
+            return error
+    0
+
+## A new pipe: the end to read and the end to write. A child process has neither, and
+## the calls of both wait until [`unwaiting`] says otherwise.
+pub fn new_pipe() -> Result[(i32, i32), i64]:
+    ends := Buffer::[u32].new(2)
+    at := ends.at(0).address
+    # `O_CLOEXEC`.
+    got := if platform() == LINUX: pipe2(at, 0o2_000_000) else: pipe(at)
+    if got < 0:
+        return .Err(-i64(last_error()))
+    let (reads, writes) = (i32(load_u32(at)), i32(load_u32(at + 4)))
+    keep_alive(&ends)
+    if platform() != LINUX:
+        # `F_SETFD`, `FD_CLOEXEC`.
+        for end in [reads, writes]:
+            _ := fcntl(end, 2, 1)
+    .Ok((reads, writes))
+
+## Makes the calls of `file` wait again, as a program that gets it expects.
+pub fn waiting(file: i32) -> void:
+    # `F_SETFL`, with no flag.
+    _ := fcntl(file, 4, 0)

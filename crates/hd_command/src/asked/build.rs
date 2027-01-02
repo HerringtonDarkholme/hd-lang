@@ -6,65 +6,42 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_run::artifact::Image;
 use hd_run::artifact::{Native, Source};
 
 use super::{flag, number, text, whole};
 use crate::engine::{self, EngineKind};
 
-/// A module, or a native image with its metadata.
-pub(crate) struct Module {
-    /// The module's Wasm bytes, or empty when [`Self::native`] holds an open
-    /// native image.
-    pub(crate) wasm: Vec<u8>,
-    /// Whether hd linked it, in this command.
-    pub(crate) linked: bool,
-    pub(crate) native: Option<Native>,
-    /// The key that its native image gets.
-    key: Hash128,
-    /// What names the program over its edits: where its sources or its file
-    /// are. None for one that a durable run or another process handed over.
-    pub(crate) program: Option<Hash128>,
+/// A module for Node, or the image that the program `hd` made of one for the engine in
+/// this process.
+pub(crate) enum Module {
+    Wasm(Vec<u8>),
+    Native(Native),
 }
 
 impl Module {
-    pub(crate) fn wasm(wasm: Vec<u8>) -> Module {
-        Module {
-            wasm,
-            linked: false,
-            native: None,
-            key: Hash128(0),
-            program: None,
+    /// What the engine in this process runs.
+    pub(crate) fn native(&self) -> Result<&Native, String> {
+        match self {
+            Module::Native(native) => Ok(native),
+            Module::Wasm(_) => Err("internal: a module has no machine code".to_owned()),
         }
     }
 
-    pub(crate) fn native(native: Native) -> Module {
-        Module {
-            wasm: Vec::new(),
-            linked: false,
-            key: native.key,
-            native: Some(native),
-            program: None,
-        }
-    }
-
-    /// What an engine runs of it.
-    pub(crate) fn image(&self) -> Image<'_> {
-        match &self.native {
-            Some(native) => Image::Native(native),
-            None if self.linked => Image::Linked(&self.wasm),
-            None => Image::Wasm(&self.wasm),
+    /// What Node runs.
+    pub(crate) fn wasm(&self) -> Result<&[u8], String> {
+        match self {
+            Module::Wasm(wasm) => Ok(wasm),
+            Module::Native(_) => Err("internal: Node runs no machine code".to_owned()),
         }
     }
 
     /// Complete Wasm bytes or full native metadata projection (including cold
     /// panic-position sections).
     pub(crate) fn full_metadata(&self) -> Result<Cow<'_, [u8]>, String> {
-        match &self.native {
-            Some(native) => native.full_metadata().map(Cow::Owned),
-            None => Ok(Cow::Borrowed(&self.wasm)),
+        match self {
+            Module::Native(native) => native.full_metadata().map(Cow::Owned),
+            Module::Wasm(wasm) => Ok(Cow::Borrowed(wasm)),
         }
     }
 }
@@ -128,22 +105,12 @@ pub(super) fn module(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     if flag(r) {
         let native = image(r)?;
         whole(r)?;
-        kept().put(at, Module::native(native))?;
+        kept().put(at, Module::Native(native))?;
         return Ok(Vec::new());
     }
-    let linked = flag(r);
-    let key = r.hash();
-    let program = flag(r).then(|| r.hash());
     let wasm = r.blob().to_vec();
     whole(r)?;
-    let module = Module {
-        wasm,
-        linked,
-        native: None,
-        key,
-        program,
-    };
-    kept().put(at, module)?;
+    kept().put(at, Module::Wasm(wasm))?;
     Ok(Vec::new())
 }
 
@@ -198,7 +165,7 @@ pub(super) fn open_image(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
                 out.hash(config);
                 out.hash(stub);
             }
-            kept().put(at, Module::native(image))?;
+            kept().put(at, Module::Native(image))?;
         }
         Err(why) => out.str(&why),
     }
@@ -229,36 +196,28 @@ pub(super) fn bytes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     module.full_metadata().map(std::borrow::Cow::into_owned)
 }
 
-/// The `.native` file of `module`: the image that the program `hd` made, or else one
-/// that the engine makes.
-fn image_bytes(module: Module, artifact: &Path, epochs: bool) -> Result<Vec<u8>, String> {
-    if let Some(native) = module.native {
-        return match native.into_source() {
-            Source::Memory(bytes) => Ok(bytes),
-            Source::File(_) => Err("internal: the module is an image of a file".to_owned()),
-        };
+/// The `.native` file of `module`.
+pub(crate) fn image_bytes(module: Module) -> Result<Vec<u8>, String> {
+    let Module::Native(native) = module else {
+        return Err("internal: a module has no machine code".to_owned());
+    };
+    match native.into_source() {
+        Source::Memory(bytes) => Ok(bytes),
+        Source::File(_) => Err("internal: the module is an image of a file".to_owned()),
     }
-    engine::in_process::precompile_reusing(&module.wasm, artifact, epochs, module.linked)
-        .and_then(|bytes| hd_run::artifact::encode(bytes, &module.wasm, module.key))
 }
 
-/// Compiles a module to a native image at a path, with the machine code of
-/// the image that is there where it still fits; the module's number then
-/// names the image.
+/// Writes the image of a module at a path; the module's number then names that file.
 pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let (at, epochs) = (number(r), flag(r));
+    let (at, _) = (number(r), flag(r));
     let path = PathBuf::from(r.str());
     whole(r)?;
     let module = kept().take(at)?;
-    // The pack of this output's last build, wherever it was run from.
-    let real = path.parent().zip(path.file_name());
-    let real = real.and_then(|(dir, name)| Some(hd_run::canonicalize(dir).ok()?.join(name)));
-    let artifact = real.as_deref().unwrap_or(&path);
-    let bytes = image_bytes(module, artifact, epochs)?;
+    let bytes = image_bytes(module)?;
     crate::publish(&path, &bytes)?;
     let native = Native::open(&path)?;
     if let Some(slot) = kept().modules.get_mut(at) {
-        *slot = Some(Module::native(native));
+        *slot = Some(Module::Native(native));
     }
     Ok(Vec::new())
 }
@@ -268,7 +227,7 @@ pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// precomputed `cli.cap.total.refuse` message, and lazy panic line-table stage
 /// (`frames`). The module's number then names the embedded image.
 pub(super) fn executable(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let (at, epochs) = (number(r), flag(r));
+    let (at, _) = (number(r), flag(r));
     let path = PathBuf::from(r.str());
     let program = r.str().to_owned();
     let config_key = r.hash();
@@ -277,10 +236,7 @@ pub(super) fn executable(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let c = super::run::libraries(r);
     whole(r)?;
     let module = kept().take(at)?;
-    let real = path.parent().zip(path.file_name());
-    let real = real.and_then(|(dir, name)| Some(hd_run::canonicalize(dir).ok()?.join(name)));
-    let artifact = real.as_deref().unwrap_or(&path);
-    let native_bytes = image_bytes(module, artifact, epochs)?;
+    let native_bytes = image_bytes(module)?;
     let exe_bytes = engine::in_process::package_standalone(
         &native_bytes,
         program,
@@ -292,7 +248,7 @@ pub(super) fn executable(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     hd_program::publish_executable(&path, &exe_bytes)?;
     let native = engine::in_process::open_standalone(&path)?;
     if let Some(slot) = kept().modules.get_mut(at) {
-        *slot = Some(Module::native(native));
+        *slot = Some(Module::Native(native));
     }
     Ok(Vec::new())
 }

@@ -107,9 +107,9 @@ fn VirtualFree(address: usize, bytes: usize, kind: u32) -> i32:
     panic("extern")
 
 PROT_READ_WRITE := 3i32
-# `MAP_PRIVATE | MAP_ANONYMOUS`. Without `MAP_NORESERVE`, as glibc's malloc: Linux then
-# refuses a request for more than the machine has, which panics `heap-exhausted`, and
-# does not kill the process once the pages are written.
+# `MAP_PRIVATE | MAP_ANONYMOUS`. Without Linux's `MAP_NORESERVE`, as glibc's malloc: the
+# kernel then refuses a request for more than the machine has, which panics
+# `heap-exhausted`, and does not kill the process once the pages are written.
 LINUX_MAP := i32(0x22)
 MACOS_MAP := i32(0x1002)
 MAP_FAILED := ~usize(0)
@@ -262,30 +262,29 @@ struct Time:
 fn futex_number() -> i64:
     if is_arm(): 98 else: 202
 
-# What the clock `number` of a system that is not Windows says: seconds, and the
-# nanoseconds after them.
-fn clock(number: i32) -> (i64, u32):
+# What C's clock `clock` has.
+fn read_clock(clock: i32) -> Time:
     time := Time { seconds: 0, nanos: 0 }
     at := address_of(&time)
-    _ := clock_gettime(number, at)
-    (i64(load_u64(at)), u32(load_u64(at + 8)))
+    _ := clock_gettime(clock, at)
+    Time { seconds: signed(load_u64(at)), nanos: i64(load_u64(at + 8)) }
 
-## The time since 1970 on Linux and macOS, in seconds and nanoseconds.
-pub fn wall_time() -> (i64, u32):
-    clock(0)
+## The bits of `v` as a signed number.
+pub fn signed(v: u64) -> i64:
+    if v <= 0x7FFF_FFFF_FFFF_FFFF: i64(v) else: -1 - i64(~v)
 
-## The time on a clock that never goes back, on Linux and macOS, and does not count the
-## time that the machine slept: `CLOCK_MONOTONIC`, and `CLOCK_UPTIME_RAW` on macOS.
-pub fn running_time() -> (i64, u32):
-    clock(if platform() == LINUX: 1 else: 8)
-
-# Nanoseconds on a clock that only goes on.
-fn now() -> i64:
+## Nanoseconds on a clock that only goes on: the system's, which the host reads too.
+pub fn monotonic() -> i64:
     system := platform()
     if system == WINDOWS:
         return i64(GetTickCount64()) * 1_000_000
-    let (seconds, nanos) = clock(if system == LINUX: 1 else: 6)
-    seconds * NANOS + i64(nanos)
+    time := read_clock(if system == LINUX: 1 else: 6)
+    time.seconds * NANOS + time.nanos
+
+## The seconds since 1970 and the nanoseconds after them, on Linux and macOS.
+pub fn since_1970() -> (i64, i64):
+    time := read_clock(0)
+    (time.seconds, time.nanos)
 
 fn at_most(n: i64, most: i64) -> i64:
     if n < most: n else: most
@@ -321,13 +320,13 @@ fn wait_once(address: usize, expected: u32, left: i64) -> u32?:
 ##
 ## Cost: one system call a wake-up, and the clock's only for a timeout.
 pub fn os_wait_u32(address: usize, expected: u32, timeout: i64) -> u32:
-    until := if timeout < 0: 0i64 else: now().saturating_add(timeout)
+    until := if timeout < 0: 0i64 else: monotonic().saturating_add(timeout)
     while true:
         if atomic_load_u32(address) != expected:
             return 1
         let left: i64 = -1
         if timeout >= 0:
-            left = until - now()
+            left = until - monotonic()
             if left <= 0:
                 return 2
         match wait_once(address, expected, left):
@@ -396,4 +395,41 @@ pub fn process_id() -> u32:
 ## replay or a test case's directory to keep, or a system whose calls std has not.
 @intrinsic("host_scope")
 pub fn host_scope(_capability: string) -> string:
+    panic("intrinsic")
+
+## What the host has for a program that is about to wait for the system itself: 0 if
+## something is there now, else the nanoseconds until its next deadline, or a negative
+## number for none. From then on a delivery writes to the open file `watch`, once.
+## Only [`std.rt.reactor`] calls it.
+@intrinsic("host_idle")
+pub fn host_idle(_watch: i32) -> i64:
+    panic("intrinsic")
+
+## Tells the host that the child `process`, which leads a group of its own, has started,
+## or with `runs` false that it has been reaped. The host kills the groups that are left
+## when the program ends, a panic included, or an unhandled signal ends it. Only
+## [`std.rt.process`] calls it.
+@intrinsic("host_child")
+pub fn host_child(_process: i32, _runs: bool) -> void:
+    panic("intrinsic")
+
+## Has the host look up `name` on a thread of its own, since C's `getaddrinfo` waits with
+## its thread. It writes the addresses to the open file `to`, which it closes in the end.
+## Only [`std.rt.names`] calls it.
+@intrinsic("host_names")
+pub fn host_names(_name: string, _to: i32) -> void:
+    panic("intrinsic")
+
+## The calls of another instance, which the host gives a program that serves them, by
+## `asks`: 0 is the bytes of the next message, or -1 if there is none now, or -2 once none
+## comes any more; 1 writes that message to `at`; 2 replies with the `bytes` bytes at `at`.
+## Only [`std.rt.served`] calls it.
+@intrinsic("host_served")
+pub fn host_served(_asks: i32, _at: usize, _bytes: usize) -> i64:
+    panic("intrinsic")
+
+## Has the host close the open file `to` once the system asks the program to stop
+## (SIGTERM), which does not end the program from now on. Only [`std.rt.names`] calls it.
+@intrinsic("host_stop")
+pub fn host_stop(_to: i32) -> void:
     panic("intrinsic")

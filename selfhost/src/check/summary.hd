@@ -444,12 +444,14 @@ tests:
 
     it("finds which values are written out (fn.crossing.global.written)"):
         # Nothing is `Send` here, so each value is text or made of it.
-        let mut source = "enum E:\n    Plain\n    Named(string)\n\nstruct S:\n    a: string\n    b: string = \"\"\n\nfn f() -> string: \"\"\n\nlet kept = \"a\"\n"
+        let mut source = "enum E:\n    Plain\n    Named(string)\n\nstruct S:\n    a: string\n    b: string = \"\"\n\nfn f() -> string: \"\"\n\nlet kept = \"a\"\n\na := \"a\"\n\nlet b = \"b\"\n"
         values := [
             (true, "\"a\""),
             (true, "(x0)"),
             (true, "(\"a\", (\"b\", x0))"),
             (true, "S { a: \"a\", b: x0 }"),
+            (true, "S { a, b: x0 }"),
+            (false, "S { a, b }"),
             (true, "(E.Plain, E.Named(\"a\"))"),
             (true, "E.Plain"),
             (true, "E.Named(x0)"),

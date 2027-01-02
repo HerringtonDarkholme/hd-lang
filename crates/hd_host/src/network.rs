@@ -1,7 +1,10 @@
 //! The providers that reach the network, `Http`, `HttpServer` and `Net`, as
 //! a value that an executable's `main` passes to each run.
 //!
-//! They hold more than half of the runtime's machine code: TLS, its
+//! On Linux and macOS they are hd's (`lib/std`), by the system's own TLS library, and
+//! this only says whether a program uses them: a static executable opens no library.
+//!
+//! On Windows they are Rust's and hold more than half of the runtime's machine code: TLS, its
 //! certificates and curves, an HTTP client and an HTTP server. Nothing else
 //! names them, so the linker leaves them out of an executable that passes
 //! [`Network::NONE`], with no second build of this crate. Go's linker drops
@@ -11,7 +14,7 @@
 use hd_engine::{Caller, Val};
 
 use crate::abi::{HostMethod, Trait};
-use crate::host::{Host, Ret, Stop, misrouted};
+use crate::host::{Host, Ret, Stop};
 
 type Call = fn(&'static HostMethod, bool, &mut Caller<'_, Host>, &[Val]) -> hd_engine::Result<Ret>;
 
@@ -33,6 +36,20 @@ impl Network {
         imports
             .iter()
             .any(|(module, _)| traits.iter().any(|t| t.module() == module))
+    }
+
+    /// Whether a program with these imports needs another one that makes its calls
+    /// (`served.rs`): on Linux and macOS, one that uses the network or starts
+    /// children and never asks what it may reach itself, as every program over a
+    /// Wasm memory.
+    #[cfg(feature = "compiler")]
+    #[must_use]
+    pub fn is_served(imports: &[(String, String)]) -> bool {
+        let asks = |(module, name): &(String, String)| module == "hd:prim" && name == "host_scope";
+        let starts = |(module, _): &(String, String)| module == Trait::Process.module();
+        cfg!(unix)
+            && (Self::is_used(imports) || imports.iter().any(starts))
+            && !imports.iter().any(asks)
     }
 
     /// A call of one of the three, which a program without them never makes:
@@ -62,6 +79,7 @@ impl Default for Network {
     }
 }
 
+#[cfg(windows)]
 fn route(
     method: &'static HostMethod,
     finish: bool,
@@ -72,6 +90,29 @@ fn route(
         Trait::Http => crate::http::call(method, finish, caller, params),
         Trait::HttpServer => crate::server::provider::call(method, finish, caller, params),
         Trait::Net => crate::net::call(method, finish, caller, params),
-        _ => Err(misrouted(method)),
+        _ => Err(crate::host::misrouted(method)),
     }
+}
+
+/// The providers of Linux and macOS are hd's. A run that may not call the system
+/// itself needs a program that does, which `hd` offers and another process may not.
+#[cfg(not(windows))]
+fn route(
+    method: &'static HostMethod,
+    _finish: bool,
+    _caller: &mut Caller<'_, Host>,
+    _params: &[Val],
+) -> hd_engine::Result<Ret> {
+    Err(unserved(method))
+}
+
+/// A call that only the serving program makes, in a process that offers none.
+#[cfg(not(windows))]
+pub(crate) fn unserved(method: &HostMethod) -> hd_engine::Error {
+    Stop::Internal(format!(
+        "this process offers no program that serves `{}` `{}`",
+        method.trait_.module(),
+        method.name
+    ))
+    .into()
 }

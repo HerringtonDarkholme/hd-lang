@@ -6,9 +6,9 @@ use std::ffi::CStr;
 
 use crate::code::{Module, Return, module_at};
 use crate::compile::meta::bad;
-use crate::switch::Activation;
+use crate::switch::{Activation, Fault};
 use crate::trace::{At, Stack};
-use crate::{Error, Result};
+use crate::{Error, Result, Trap};
 
 /// The QBE target name for this CPU and OS.
 #[cfg(target_os = "windows")]
@@ -18,11 +18,6 @@ pub const QBE_TARGET: &CStr = c"amd64_sysv";
 
 /// Padding byte between compiled functions (`int3`).
 pub const CODE_PAD: u8 = 0xCC;
-
-/// 2-byte x86-64 illegal trap instruction (`ud2`) paired with a PC-indexed
-/// [`crate::TrapTable`] so native-pointer modules need zero `BELOW` guard pages.
-#[allow(dead_code, reason = "used by x86-64 native codegen and trap tests")]
-pub const UD2: [u8; 2] = [0x0F, 0x0B];
 
 /// Relocations emitted in x86-64 code: PC-relative 32-bit calls and addresses.
 const PC32: u16 = 4;
@@ -80,330 +75,212 @@ pub fn apply_relocation(image: &mut [u8], at: usize, to: i64, add: i64, kind: u1
 }
 
 // ---------------------------------------------------------------------------
-// Stack switching (System V AMD64)
+// Stack switching
 // ---------------------------------------------------------------------------
 
+// What a call keeps, the last pushed first. System V: 6 registers.
+#[cfg(not(target_os = "windows"))]
+macro_rules! save {
+    () => {
+        "push rbp\npush rbx\npush r12\npush r13\npush r14\npush r15\n"
+    };
+}
+#[cfg(not(target_os = "windows"))]
+macro_rules! restore {
+    () => {
+        "pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp\n"
+    };
+}
+
+// Win64: `xmm6` to `xmm15` too, and the stack's limits in the thread's block
+// (`StackBase`, `StackLimit`, `DeallocationStack`), which the system reads.
+#[cfg(target_os = "windows")]
+macro_rules! save {
+    () => {
+        concat!(
+            "push rbp\npush rbx\npush rdi\npush rsi\n",
+            "push r12\npush r13\npush r14\npush r15\n",
+            "push qword ptr gs:[0x08]\npush qword ptr gs:[0x10]\n",
+            "push qword ptr gs:[0x1478]\n",
+            "sub rsp, 160\n",
+            "movaps [rsp], xmm6\nmovaps [rsp + 16], xmm7\n",
+            "movaps [rsp + 32], xmm8\nmovaps [rsp + 48], xmm9\n",
+            "movaps [rsp + 64], xmm10\nmovaps [rsp + 80], xmm11\n",
+            "movaps [rsp + 96], xmm12\nmovaps [rsp + 112], xmm13\n",
+            "movaps [rsp + 128], xmm14\nmovaps [rsp + 144], xmm15\n",
+        )
+    };
+}
+#[cfg(target_os = "windows")]
+macro_rules! restore {
+    () => {
+        concat!(
+            "movaps xmm6, [rsp]\nmovaps xmm7, [rsp + 16]\n",
+            "movaps xmm8, [rsp + 32]\nmovaps xmm9, [rsp + 48]\n",
+            "movaps xmm10, [rsp + 64]\nmovaps xmm11, [rsp + 80]\n",
+            "movaps xmm12, [rsp + 96]\nmovaps xmm13, [rsp + 112]\n",
+            "movaps xmm14, [rsp + 128]\nmovaps xmm15, [rsp + 144]\n",
+            "add rsp, 160\n",
+            "pop qword ptr gs:[0x1478]\n",
+            "pop qword ptr gs:[0x10]\npop qword ptr gs:[0x08]\n",
+            "pop r15\npop r14\npop r13\npop r12\n",
+            "pop rsi\npop rdi\npop rbx\npop rbp\n",
+        )
+    };
+}
+
+/// The words that `save` leaves below the return address, of which `rbp` is the
+/// last, and the place among them of the register that code has its context in.
+#[cfg(not(target_os = "windows"))]
+const SAVED: usize = 6;
+#[cfg(not(target_os = "windows"))]
+const CONTEXT: usize = 0;
+#[cfg(target_os = "windows")]
+const SAVED: usize = 31;
+#[cfg(target_os = "windows")]
+const CONTEXT: usize = 23;
+
+// `say` is how the code that runs until now left, which the call that takes its
+// place gives. The return is a jump, as its address is of another stack's call.
+#[cfg(not(target_os = "windows"))]
+macro_rules! switched {
+    () => {
+        concat!(
+            "mov rsp, rsi\nmov eax, edx\n",
+            restore!(),
+            "pop rcx\njmp rcx\n"
+        )
+    };
+}
+#[cfg(target_os = "windows")]
+macro_rules! switched {
+    () => {
+        concat!(
+            "mov rsp, rdx\nmov eax, r8d\n",
+            restore!(),
+            "pop rcx\njmp rcx\n"
+        )
+    };
+}
+
+/// Leaves this stack, whose pointer goes to `from`, for the one at `to`, whose own
+/// call of this gives `say` then.
+///
+/// # Safety
+/// `to` is what a call of this wrote, or [`first`] gave, and is used once.
+#[unsafe(naked)]
+pub unsafe extern "C" fn switch(from: *mut usize, to: usize, say: u32) -> u32 {
+    #[cfg(not(target_os = "windows"))]
+    naked_asm!(save!(), "mov [rdi], rsp", switched!());
+    #[cfg(target_os = "windows")]
+    naked_asm!(save!(), "mov [rcx], rsp", switched!());
+}
+
+/// [`switch`] for a stack that nothing goes on with: code that returned, or, by
+/// `os/trap.c`, that trapped.
+///
+/// # Safety
+/// That of [`switch`].
+#[unsafe(naked)]
+pub unsafe extern "C" fn switch_to(unused: usize, to: usize, say: u32) -> ! {
+    naked_asm!(switched!())
+}
+
+// Compiled code's call of the host's function `number`, by the address of its
+// activation in the first register: it leaves until the host goes on with it.
+// The jump keeps the code's own return address on top, where a trace reads it.
 #[cfg(not(target_os = "windows"))]
 macro_rules! leave {
-    ($status:literal) => {
-        concat!(
-            "mov rsp, [rdi]\n",
-            "mov eax, ",
-            $status,
-            "\n",
-            "pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp\n",
-            "pop rcx\njmp rcx\n",
-        )
-    };
-}
-
-/// Runs `entry(callee, buffer)` on the stack that ends at `stack`, aligned to
-/// 16 bytes, for the memory at `heap`.
-///
-/// # Safety
-/// `entry` is of `callee`'s type, and all of it is of one live instance.
-#[cfg(not(target_os = "windows"))]
-#[unsafe(naked)]
-pub unsafe extern "C" fn enter(
-    activation: *mut Activation,
-    stack: usize,
-    entry: *const u8,
-    callee: *const u8,
-    buffer: *mut u128,
-    heap: *mut u8,
-) -> u32 {
-    naked_asm!(
-        "push rbp\npush rbx\npush r12\npush r13\npush r14\npush r15",
-        "mov [rdi], rsp",
-        "mov rsp, rsi",
-        "push rdi",
-        "push rdi",
-        "mov r15, r9",
-        "mov rax, rdx",
-        "mov rdi, rcx",
-        "mov rsi, r8",
-        "call rax",
-        "pop rdi",
-        leave!("0"),
-    )
-}
-
-/// Compiled code's call of the host's function `number`: it leaves until
-/// [`resume`].
-///
-/// # Safety
-/// Only compiled code calls it, with the heap's address.
-#[cfg(not(target_os = "windows"))]
-#[unsafe(naked)]
-pub unsafe extern "C" fn call_host(heap: *mut u8, number: u64, buffer: *mut u128) {
-    naked_asm!(
-        "mov rdi, [rdi + {activation}]",
-        "push rbp\npush rbx\npush r12\npush r13\npush r14\npush r15",
-        "mov [rdi + 8], rsp",
-        "mov [rdi + 16], rsi",
-        "mov [rdi + 24], rdx",
-        leave!("1"),
-        activation = const crate::layout::ACTIVATION,
-    )
-}
-
-/// Native-pointer compiled code's call of the host's function `number`: reads
-/// `ACTIVATION` at offset 0 of `vmctx` (`rdi`) and leaves until [`resume`].
-///
-/// # Safety
-/// Only native-pointer compiled code calls it, with its `VmCtx` base address.
-#[cfg(not(target_os = "windows"))]
-#[unsafe(naked)]
-pub unsafe extern "C" fn call_host_native(vmctx: *mut u8, number: u64, buffer: *mut u128) {
-    naked_asm!(
-        "mov rdi, [rdi]",
-        "push rbp\npush rbx\npush r12\npush r13\npush r14\npush r15",
-        "mov [rdi + 8], rsp",
-        "mov [rdi + 16], rsi",
-        "mov [rdi + 24], rdx",
-        leave!("1"),
-    )
-}
-
-/// Goes on with the code that left by [`call_host`] or [`call_host_native`].
-///
-/// # Safety
-/// `activation` is of such code, and its host function has answered.
-#[cfg(not(target_os = "windows"))]
-#[unsafe(naked)]
-pub unsafe extern "C" fn resume(activation: *mut Activation) -> u32 {
-    naked_asm!(
-        "push rbp\npush rbx\npush r12\npush r13\npush r14\npush r15",
-        "mov [rdi], rsp",
-        "mov rsp, [rdi + 8]",
-        "pop r15\npop r14\npop r13\npop r12\npop rbx\npop rbp",
-        "pop rcx",
-        "jmp rcx",
-    )
-}
-
-/// Where the signal handler sends a thread whose code trapped, with the
-/// activation in `rdi`.
-///
-/// # Safety
-/// The thread runs the code of that activation.
-#[cfg(not(target_os = "windows"))]
-#[unsafe(naked)]
-pub unsafe extern "C" fn leave_trapped() {
-    naked_asm!(leave!("2"))
-}
-
-// ---------------------------------------------------------------------------
-// Stack switching (Win64 ABI + Windows TIB stack limits)
-// ---------------------------------------------------------------------------
-
-#[cfg(target_os = "windows")]
-const _: () = {
-    assert!(std::mem::offset_of!(Activation, host) == 0);
-    assert!(std::mem::offset_of!(Activation, code) == 8);
-    assert!(std::mem::offset_of!(Activation, number) == 16);
-    assert!(std::mem::offset_of!(Activation, buffer) == 24);
-    assert!(std::mem::offset_of!(Activation, low) == 32);
-    assert!(std::mem::offset_of!(Activation, high) == 40);
-    assert!(std::mem::offset_of!(Activation, host_stack_base) == 88);
-    assert!(std::mem::offset_of!(Activation, host_stack_limit) == 96);
-    assert!(std::mem::offset_of!(Activation, host_dealloc_stack) == 104);
-};
-
-#[cfg(target_os = "windows")]
-macro_rules! save_regs {
     () => {
         concat!(
-            "sub rsp, 232\n",
-            "movaps [rsp + 0], xmm6\n",
-            "movaps [rsp + 16], xmm7\n",
-            "movaps [rsp + 32], xmm8\n",
-            "movaps [rsp + 48], xmm9\n",
-            "movaps [rsp + 64], xmm10\n",
-            "movaps [rsp + 80], xmm11\n",
-            "movaps [rsp + 96], xmm12\n",
-            "movaps [rsp + 112], xmm13\n",
-            "movaps [rsp + 128], xmm14\n",
-            "movaps [rsp + 144], xmm15\n",
-            "mov [rsp + 168], rbx\n",
-            "mov [rsp + 176], rdi\n",
-            "mov [rsp + 184], rsi\n",
-            "mov [rsp + 192], r12\n",
-            "mov [rsp + 200], r13\n",
-            "mov [rsp + 208], r14\n",
-            "mov [rsp + 216], r15\n",
-            "mov [rsp + 224], rbp\n",
+            "mov [rdi + 16], rsi\nmov [rdi + 24], rdx\n",
+            "mov rsi, [rdi]\nadd rdi, 8\nmov edx, 1\njmp {switch}\n",
         )
     };
 }
-
-#[cfg(target_os = "windows")]
-macro_rules! restore_regs {
-    () => {
-        concat!(
-            "mov rbp, [rsp + 224]\n",
-            "mov r15, [rsp + 216]\n",
-            "mov r14, [rsp + 208]\n",
-            "mov r13, [rsp + 200]\n",
-            "mov r12, [rsp + 192]\n",
-            "mov rsi, [rsp + 184]\n",
-            "mov rdi, [rsp + 176]\n",
-            "mov rbx, [rsp + 168]\n",
-            "movaps xmm15, [rsp + 144]\n",
-            "movaps xmm14, [rsp + 128]\n",
-            "movaps xmm13, [rsp + 112]\n",
-            "movaps xmm12, [rsp + 96]\n",
-            "movaps xmm11, [rsp + 80]\n",
-            "movaps xmm10, [rsp + 64]\n",
-            "movaps xmm9, [rsp + 48]\n",
-            "movaps xmm8, [rsp + 32]\n",
-            "movaps xmm7, [rsp + 16]\n",
-            "movaps xmm6, [rsp + 0]\n",
-            "add rsp, 232\n",
-        )
-    };
-}
-
-#[cfg(target_os = "windows")]
-macro_rules! enter_tib {
-    () => {
-        concat!(
-            "mov rax, gs:[0x08]\n",
-            "mov [rcx + 88], rax\n",
-            "mov rax, gs:[0x10]\n",
-            "mov [rcx + 96], rax\n",
-            "mov rax, gs:[0x1478]\n",
-            "mov [rcx + 104], rax\n",
-            "mov rax, [rcx + 40]\n",
-            "mov gs:[0x08], rax\n",
-            "mov rax, [rcx + 32]\n",
-            "add rax, {guard}\n",
-            "mov gs:[0x10], rax\n",
-            "mov gs:[0x1478], rax\n",
-        )
-    };
-}
-
 #[cfg(target_os = "windows")]
 macro_rules! leave {
-    ($status:literal) => {
+    () => {
         concat!(
-            "mov rax, [rcx + 88]\n",
-            "mov gs:[0x08], rax\n",
-            "mov rax, [rcx + 96]\n",
-            "mov gs:[0x10], rax\n",
-            "mov rax, [rcx + 104]\n",
-            "mov gs:[0x1478], rax\n",
-            "mov rsp, [rcx]\n",
-            "mov eax, ",
-            $status,
-            "\n",
-            restore_regs!(),
-            "ret\n",
+            "mov [rcx + 16], rdx\nmov [rcx + 24], r8\n",
+            "mov rdx, [rcx]\nadd rcx, 8\nmov r8d, 1\njmp {switch}\n",
         )
     };
 }
 
-/// Runs `entry(callee, buffer)` on the stack that ends at `stack`, aligned to
-/// 16 bytes, for the memory at `heap`.
-///
-/// # Safety
-/// `entry` is of `callee`'s type, and all of it is of one live instance.
-#[cfg(target_os = "windows")]
-#[unsafe(naked)]
-pub unsafe extern "C" fn enter(
-    activation: *mut Activation,
-    stack: usize,
-    entry: *const u8,
-    callee: *const u8,
-    buffer: *mut u128,
-    heap: *mut u8,
-) -> u32 {
-    naked_asm!(
-        "mov r10, [rsp + 40]",
-        "mov r11, [rsp + 48]",
-        save_regs!(),
-        "mov [rcx], rsp",
-        "mov rsp, rdx",
-        enter_tib!(),
-        "sub rsp, 48",
-        "mov [rsp + 32], rcx",
-        "xor ebp, ebp",
-        "mov r15, r11",
-        "mov rax, r8",
-        "mov rcx, r9",
-        "mov rdx, r10",
-        "call rax",
-        "mov rcx, [rsp + 32]",
-        leave!("0"),
-        guard = const crate::store::GUARD,
-    )
-}
-
-/// Compiled code's call of the host's function `number`: it leaves until
-/// [`resume`].
-///
 /// # Safety
 /// Only compiled code calls it, with the heap's address.
-#[cfg(target_os = "windows")]
 #[unsafe(naked)]
 pub unsafe extern "C" fn call_host(heap: *mut u8, number: u64, buffer: *mut u128) {
-    naked_asm!(
-        "mov rcx, [rcx + {activation}]",
-        save_regs!(),
-        "mov [rcx + 8], rsp",
-        "mov [rcx + 16], rdx",
-        "mov [rcx + 24], r8",
-        leave!("1"),
-        activation = const crate::layout::ACTIVATION,
-    )
+    #[cfg(not(target_os = "windows"))]
+    naked_asm!("mov rdi, [rdi + {at}]", leave!(), at = const crate::layout::ACTIVATION, switch = sym switch);
+    #[cfg(target_os = "windows")]
+    naked_asm!("mov rcx, [rcx + {at}]", leave!(), at = const crate::layout::ACTIVATION, switch = sym switch);
 }
 
-/// Native-pointer compiled code's call of the host's function `number`: reads
-/// `ACTIVATION` at offset 0 of `vmctx` (`rcx`) and leaves until [`resume`].
-///
 /// # Safety
-/// Only native-pointer compiled code calls it, with its `VmCtx` base address.
-#[cfg(target_os = "windows")]
+/// Only native-pointer compiled code calls it, with its `VmCtx`'s address.
 #[unsafe(naked)]
 pub unsafe extern "C" fn call_host_native(vmctx: *mut u8, number: u64, buffer: *mut u128) {
-    naked_asm!(
-        "mov rcx, [rcx]",
-        save_regs!(),
-        "mov [rcx + 8], rsp",
-        "mov [rcx + 16], rdx",
-        "mov [rcx + 24], r8",
-        leave!("1"),
-    )
+    #[cfg(not(target_os = "windows"))]
+    naked_asm!("mov rdi, [rdi]", leave!(), switch = sym switch);
+    #[cfg(target_os = "windows")]
+    naked_asm!("mov rcx, [rcx]", leave!(), switch = sym switch);
 }
 
-/// Goes on with the code that left by [`call_host`] or [`call_host_native`].
-///
-/// # Safety
-/// `activation` is of such code, and its host function has answered.
-#[cfg(target_os = "windows")]
+/// What [`first`] puts above the return address: the arguments, as what they are
+/// in is not kept by a switch. Then room for the entry's own arguments on Win64.
+const WORDS: usize = 8;
+
+/// Where the first switch to a stack goes: it calls the entry, and leaves for good.
 #[unsafe(naked)]
-pub unsafe extern "C" fn resume(activation: *mut Activation) -> u32 {
+unsafe extern "C" fn start() {
+    #[cfg(not(target_os = "windows"))]
     naked_asm!(
-        save_regs!(),
-        "mov [rcx], rsp",
-        "mov rsp, [rcx + 8]",
-        enter_tib!(),
-        restore_regs!(),
-        "ret",
-        guard = const crate::store::GUARD,
-    )
+        "mov rax, [rsp + 32]\nmov rdi, [rsp + 40]\nmov rsi, [rsp + 48]",
+        "call rax",
+        "mov rdi, [rsp + 56]\nmov rsi, [rdi]\nxor edx, edx",
+        "jmp {to}",
+        to = sym switch_to,
+    );
+    #[cfg(target_os = "windows")]
+    naked_asm!(
+        "mov rax, [rsp + 32]\nmov rcx, [rsp + 40]\nmov rdx, [rsp + 48]",
+        "call rax",
+        "mov rcx, [rsp + 56]\nmov rdx, [rcx]\nxor r8d, r8d",
+        "jmp {to}",
+        to = sym switch_to,
+    );
 }
 
-/// Where the vectored exception handler sends a thread whose code trapped,
-/// with the activation in `rcx`.
+/// Makes the stack that ends at `stack` look as if it had left right before
+/// `entry(callee, buffer)`, with `context` in its register, and gives its pointer.
 ///
 /// # Safety
-/// The thread runs the code of that activation.
-#[cfg(target_os = "windows")]
-#[unsafe(naked)]
-pub unsafe extern "C" fn leave_trapped() {
-    naked_asm!(leave!("2"))
+/// The stack is `activation`'s, and nothing uses it below `stack`, a multiple of 16.
+pub unsafe fn first(
+    activation: *mut Activation,
+    stack: usize,
+    [entry, callee, buffer, context]: [usize; 4],
+) -> usize {
+    debug_assert!(stack.is_multiple_of(16));
+    let mut words = [0; SAVED + 1 + WORDS];
+    words[CONTEXT] = context;
+    #[cfg(target_os = "windows")]
+    {
+        // SAFETY: the caller's promise.
+        let Activation { low, high, .. } = unsafe { *activation };
+        // The small stack of `crate::trap` has no guard.
+        let guard = crate::store::GUARD;
+        let limit = if high - low > guard { low + guard } else { low };
+        (words[20], words[21], words[22]) = (limit, limit, high);
+    }
+    words[SAVED] = start as *const () as usize;
+    words[SAVED + 5..].copy_from_slice(&[entry, callee, buffer, activation as usize]);
+    let to = stack - size_of_val(&words);
+    // SAFETY: the caller's promise.
+    unsafe { (to as *mut [usize; SAVED + 1 + WORDS]).write(words) };
+    to
 }
 
 // ---------------------------------------------------------------------------
@@ -433,12 +310,18 @@ pub fn fill_fn() -> u64 {
     memset as *const () as u64
 }
 
-/// Where `call_host` left its caller's `rbp` and return address, above the
-/// registers that it saved: 6 pushed ones on System V.
-#[cfg(not(target_os = "windows"))]
-const SAVED_FP: usize = 40;
-#[cfg(target_os = "windows")]
-const SAVED_FP: usize = 224;
+/// Where `call_host` left its caller's `rbp`, which the return address is above.
+const SAVED_FP: usize = 8 * (SAVED - 1);
+
+/// Where code was that faulted.
+pub fn trace_fault_at(fault: &Fault) -> At {
+    At {
+        pc: fault.pc,
+        stack: fault.stack,
+        fp: fault.registers[5],
+        lr: 0,
+    }
+}
 
 pub fn trace_call_at(code: usize, stack: &Stack) -> Option<At> {
     let fp = stack.read(code + SAVED_FP)?;
@@ -508,33 +391,31 @@ pub fn from_c(stack: &Stack, at: At) -> Option<At> {
 // Hardware trap inspection
 // ---------------------------------------------------------------------------
 
-/// Decodes a faulting x86-64 `SIGILL` / `EXCEPTION_ILLEGAL_INSTRUCTION` at
-/// `rip` by binary-searching the active module's PC-indexed trap table.
-/// Lock-free and async-signal-safe; falls back to `Trap::UnreachableCodeReached`
-/// on miss inside the active module, or `TRAP_LOOKUP_SIGILL` for cross-module
-/// resolution outside signal context.
+/// The trap that the instruction of a fault names, if it is no access of memory:
+/// `ud2` is an `unreachable`, and a division has a divisor of zero or a quotient
+/// that overflows.
 ///
 /// # Safety
-/// If `activation.traps_len > 0`, `activation.traps_ptr` must point to
-/// `activation.traps_len` live, sorted `[[u8; 4]; 2]` trap-table rows.
-pub unsafe fn decode_trap_sigill(rip: usize, activation: &Activation) -> u64 {
-    let rows = if activation.traps_len > 0 && !activation.traps_ptr.is_null() {
-        // SAFETY: caller guarantees the active module's trap table is live.
-        unsafe { std::slice::from_raw_parts(activation.traps_ptr, activation.traps_len) }
+/// The fault is of code that is still mapped.
+pub unsafe fn named_trap(fault: &Fault) -> u64 {
+    if fault.kind != crate::trap::DIVIDE {
+        return Trap::UnreachableCodeReached as u64;
+    }
+    // SAFETY: the caller's promise.
+    if unsafe { divides_by_zero(fault) } {
+        Trap::IntegerDivisionByZero as u64
     } else {
-        &[]
-    };
-    crate::trap::decode_pc_trap(rip, activation.code_base, activation.code_len, rows)
+        Trap::IntegerOverflow as u64
+    }
 }
 
-/// Whether the divisor of the `idiv`/`div` instruction at `rip` is zero:
-/// the other reason for a division fault is a quotient that overflows.
-/// `reg(n)` returns register `n` in x86-64 encoding order (`0 = rax .. 15 = r15`).
+/// Whether the divisor of an `idiv` or `div` that faulted is zero.
 ///
 /// # Safety
-/// `rip` points to a mapped x86-64 `idiv`/`div` instruction that just faulted.
-pub unsafe fn divides_by_zero(rip: usize, reg: impl Fn(u8) -> i64) -> bool {
-    let mut at = rip as *const u8;
+/// That of [`named_trap`].
+unsafe fn divides_by_zero(fault: &Fault) -> bool {
+    let reg = |n: u8| fault.registers[usize::from(n)].cast_signed() as i64;
+    let mut at = fault.pc as *const u8;
     // SAFETY: an instruction's bytes and its operand are mapped, or it had
     // not come to divide.
     unsafe {

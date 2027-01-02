@@ -1,14 +1,13 @@
 //! `Process.spawn!` and the `std.process.Child` it drives
-//! (`std-process.spawn`, owner decision 1 of #2474). `.start` checks the
-//! command as `run!` does and resolves OS names asynchronously before
-//! `.finish` starts the child, in a process group
-//! (a Job on Windows) of its own; the child lives in the instance's handle
+//! (`std-process.spawn`, owner decision 1 of #2474). on Windows. `.start`
+//! checks the command as `run!` does and resolves OS names asynchronously before
+//! `.finish` starts the child, in a Job of its own; the child lives in the instance's handle
 //! registry under [`CHILD`], and each pipe the program takes under
 //! [`STDIN`] or [`OUTPUT`], so every number is checked in O(1) and never
 //! issued twice.
 //!
 //! `ChildProcess.release`, which `Child`'s drop calls, drops the entry:
-//! the group is killed at once and reaped on the `hd-io` runtime
+//! the Job is killed at once and reaped on the `hd-io` runtime
 //! (`native::Group`'s drop), as tokio's `kill_on_drop` does. The registry
 //! drops every entry when the instance ends, a panic included, so no
 //! child outlives the program (`std-process.child.panic`). `wait` takes the
@@ -19,11 +18,6 @@
 //! closing the pipe or ending the instance completes it with `Closed`.
 //! Cost: one host call per spawn, kill, release or take; one per pipe
 //! chunk, with at most the chunk held; `wait` holds the untaken output.
-//!
-//! In a test case the package provider starts the named program
-//! (`test_child::find`), as `run!` does: an OS child for a program of a
-//! separate engine, otherwise a child instance (`test_child::spawn`) that
-//! this `Child` drives through the same handles.
 
 use std::sync::Arc;
 
@@ -31,18 +25,16 @@ use hd_engine::{Caller, Val};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Mutex;
 
-use crate::abi::{Command as Call, Id, IoError, ProcessError, Stdio as OutputDestination};
+use crate::abi::{Id, IoError, ProcessError};
 use crate::codec::{Dec, Enc, Handle, Wire, encode};
 use crate::host::offload::{finished, not_completed, pending};
 use crate::host::{Host, Ret, Stop, bytes, int_arg, usize_arg};
 use crate::runtime::native_io::io_error;
 use crate::runtime::reactor::{Done, Owner};
 
-use super::native::{self, Group, Reader, Started, Writer};
-#[cfg(not(feature = "compiler"))]
-use super::test_child::Found;
-#[cfg(feature = "compiler")]
-use super::test_child::{self, Found, Running};
+use super::command::{self, Checked, failed, refused_input};
+use super::native::{self, Group, Started};
+use super::streams::{Reader, Writer};
 
 /// The handle registry interface of a spawned child.
 pub(crate) const CHILD: u32 = u32::MAX - 2;
@@ -52,32 +44,23 @@ pub(crate) const STDIN: u32 = u32::MAX - 3;
 pub(crate) const OUTPUT: u32 = u32::MAX - 4;
 
 /// The most bytes one read of a pipe asks the OS for.
-const CHUNK: usize = crate::net::CHUNK;
+const CHUNK: usize = crate::runtime::native_io::CHUNK;
 
 /// A spawned child until its release: what runs, and the pipes the
 /// program has not taken.
 struct Child {
     name: String,
-    /// The OS process id; 0 for a child instance, which has none, and
-    /// for a lost child.
+    /// The OS process id; 0 for a lost child.
     id: u32,
     /// `None` for a child a durable resume lost ([`lost_child`]): its
     /// process went with the run that started it. `wait` takes it with
     /// the entry, so no other entry lacks it.
-    run: Option<Run>,
+    run: Option<Group>,
     stdin: Option<Writer>,
     stdout: Option<Reader>,
     stderr: Option<Reader>,
     /// The number of the taken input pipe, which `wait` closes.
     taken_stdin: Option<u32>,
-}
-
-/// What a child runs as: an OS process group, or a test case's named
-/// program as a child instance.
-enum Run {
-    Process(Group),
-    #[cfg(feature = "compiler")]
-    Instance(Running),
 }
 
 /// A taken input pipe; `None` once closed. Shared with a pending write.
@@ -89,7 +72,7 @@ pub(super) struct Output(pub(super) Arc<Mutex<Option<Reader>>>);
 /// A resolved request owns no child; cancellation can drop it freely.
 pub struct Prepared {
     // Keep the start allocation out of Done/Work, including Windows' wider paths.
-    found: Found,
+    request: Box<native::Request>,
     routed: std::io::Result<super::routing::Prepared>,
     modes: [native::Mode; 3],
     path: std::io::Result<Option<std::path::PathBuf>>,
@@ -109,45 +92,17 @@ pub(crate) fn start(
     }
     let b = bytes(caller, params, 0)?;
     let host = caller.data_mut();
-    #[cfg(feature = "compiler")]
-    let cwd = host.environment.as_ref().map(|e| e.cwd.clone());
-    #[cfg(not(feature = "compiler"))]
-    let cwd: Option<std::path::PathBuf> = None;
-    let call = Call::dec(&mut Dec::new(&b))?;
-    let refused = |error| Ret::ready(native::failed(error));
-    // `run!`'s checks and refusals, in its order, by the same provider;
-    // then `input` may not append, since an input is no destination.
-    #[cfg(feature = "compiler")]
-    let found = match &host.environment {
-        Some(environment) if host.testing.is_some() => {
-            test_child::find(&b, &host.grants, environment, &host.env_overlay)?
-        }
-        _ => match native::start(&b, &host.grants, cwd.as_deref())? {
-            native::Start::Refused(encoded) => Found::Ready(encoded),
-            native::Start::Run(mut request) => {
-                request.inherit_environment(&host.env_overlay);
-                Found::Process(request)
-            }
-        },
+    let refused = |error| Ret::ready(failed(error));
+    // `run!`'s checks and refusals, in its order; then `input` may not append, since an
+    // input is no destination.
+    let accepted = match command::check(&b, host)? {
+        Checked::Refused(encoded) => return Ret::ready(encoded),
+        Checked::Accepted(accepted) => *accepted,
     };
-    #[cfg(not(feature = "compiler"))]
-    let found = match native::start(&b, &host.grants, cwd.as_deref())? {
-        native::Start::Refused(encoded) => Found::Ready(encoded),
-        native::Start::Run(mut request) => {
-            request.inherit_environment(&host.env_overlay);
-            Found::Process(request)
-        }
-    };
-    if !matches!(found, Found::Ready(_))
-        && matches!(call.input, Some(OutputDestination::Append { .. }))
-    {
+    let call = &accepted.command;
+    if let Some(message) = refused_input(call) {
         return refused(ProcessError::Other {
-            message: "standard input cannot append to a path".into(),
-        });
-    }
-    if !matches!(found, Found::Ready(_)) && matches!(call.input, Some(OutputDestination::Stdout)) {
-        return refused(ProcessError::Other {
-            message: "Stdio.Stdout is valid only for stderr".into(),
+            message: message.into(),
         });
     }
     let modes = [
@@ -155,42 +110,28 @@ pub(crate) fn start(
         native::mode(call.stdout.as_ref()),
         native::mode(call.stderr.as_ref()),
     ];
-    if let Found::Ready(encoded) = found {
-        return Ret::ready(encoded);
-    }
-    let sources = match super::routing::Sources::claim(host, &call, true) {
+    let sources = match super::routing::Sources::claim(host, call, true) {
         Ok(sources) => sources,
         Err(message) => return refused(ProcessError::Other { message }),
     };
-    let name = match &found {
-        Found::Ready(_) => unreachable!("ruled out: returned the refusal above"),
-        #[cfg(feature = "compiler")]
-        Found::Instance(named) => named.name.clone(),
-        Found::Process(request) => request.name.clone(),
-    };
+    let request = Box::new(native::Request::of(accepted));
+    let name = request.name.clone();
     pending(
         host.reactor.offload(async move {
-            let path = match &found {
-                Found::Process(request) => {
-                    super::lookup::resolve(
-                        request.program.clone(),
-                        request.cwd.clone(),
-                        request.env.clone(),
-                        request.env_cleared,
-                    )
-                    .await
-                }
-                #[cfg(feature = "compiler")]
-                Found::Instance(_) => Ok(None),
-                Found::Ready(_) => Ok(None),
-            };
+            let path = super::lookup::resolve(
+                request.program.clone(),
+                request.cwd.clone(),
+                request.env.clone(),
+                request.env_cleared,
+            )
+            .await;
             let routed = if path.is_ok() {
                 sources.prepare().await
             } else {
                 Ok(super::routing::Prepared::default())
             };
             Done::ProcessPrepared(Prepared {
-                found,
+                request,
                 routed,
                 modes,
                 path,
@@ -202,50 +143,17 @@ pub(crate) fn start(
 
 fn register(host: &mut Host, prepared: Prepared) -> hd_engine::Result<Ret> {
     let Prepared {
-        found,
+        mut request,
         routed,
         modes,
         path,
     } = prepared;
-    let routed = match routed {
+    request.routed = match routed {
         Ok(routed) => routed,
         Err(error) => {
-            return Ok(Ret::encoded(native::failed(ProcessError::Other {
+            return Ok(Ret::encoded(failed(ProcessError::Other {
                 message: error.to_string(),
             })));
-        }
-    };
-    let mut request = match found {
-        Found::Ready(encoded) => return Ok(Ret::encoded(encoded)),
-        #[cfg(feature = "compiler")]
-        Found::Instance(mut named) => {
-            let name = named.name.clone();
-            named.route(routed);
-            let runtime = crate::runtime::io::handle().map_err(Stop::Internal)?;
-            let started = {
-                let _context = runtime.enter();
-                // cost: one named test child per spawn call, nothing scanned.
-                test_child::spawn(named, modes, host.deadline())
-            };
-            return match started {
-                Ok(spawned) => Ok(Ret::encoded(insert(
-                    host,
-                    Child {
-                        name,
-                        id: 0,
-                        run: Some(Run::Instance(spawned.running)),
-                        stdin: spawned.stdin,
-                        stdout: spawned.stdout,
-                        stderr: spawned.stderr,
-                        taken_stdin: None,
-                    },
-                ))),
-                Err(encoded) => Ok(Ret::encoded(encoded)),
-            };
-        }
-        Found::Process(mut request) => {
-            request.routed = routed;
-            request
         }
     };
     request.program = match path.and_then(|path| {
@@ -275,7 +183,7 @@ fn register(host: &mut Host, prepared: Prepared) -> hd_engine::Result<Ret> {
     let child = Child {
         name: request.name,
         id,
-        run: Some(Run::Process(group)),
+        run: Some(group),
         stdin: stdin.map(|pipe| Box::new(pipe) as Writer),
         stdout,
         stderr: stderr.map(|pipe| Box::new(pipe) as Reader),
@@ -309,7 +217,7 @@ fn lost() -> ProcessError {
 fn insert(host: &mut Host, child: Child) -> Enc {
     match host.handles.insert_host(CHILD, Box::new(child)) {
         Ok(number) => encode(&Ok::<Handle, ProcessError>(Handle(u64::from(number)))),
-        Err(error) => native::failed(ProcessError::Other { message: error.0 }),
+        Err(error) => failed(ProcessError::Other { message: error.0 }),
     }
 }
 
@@ -325,17 +233,12 @@ pub(crate) fn call(
         return match finished(caller, params)? {
             Done::Process(ran) => Ok(Ret::encoded(native::finish(ran))),
             Done::Read(read) => Ok(Ret::encoded(chunk(read))),
-            Done::Fs(encoded) | Done::Child(Some(encoded)) => Ok(Ret::encoded(encoded)),
-            // A child instance that ran into the time limit ends the case.
-            Done::Child(None) => Err(Stop::TimeLimit.into()),
+            Done::Fs(encoded) => Ok(Ret::encoded(encoded)),
             _ => Err(not_completed()),
         };
     }
     let number = u32::try_from(int_arg(params, 0)?).unwrap_or(0);
     match id {
-        Id::ProcessChildStdinHostHandle | Id::ProcessChildOutputHostHandle => {
-            Ok(Ret::encoded(encode(&Some(u64::from(number)))))
-        }
         Id::ProcessChildStdinWrite => {
             let encoded = bytes(caller, params, 1)?;
             let chunk = Vec::<u8>::dec(&mut Dec::new(&encoded))?;
@@ -376,22 +279,9 @@ fn child(id: Id, host: &mut Host, number: u32) -> hd_engine::Result<Ret> {
     };
     match id {
         Id::ProcessChildProcessId => Ok(Ret::int(i64::from(child.id))),
-        Id::ProcessChildProcessKill => {
-            match &mut child.run {
-                Some(Run::Process(group)) => group.kill(),
-                #[cfg(feature = "compiler")]
-                Some(Run::Instance(running)) => running.kill(),
-                None => {}
-            }
-            Ok(Ret::void())
-        }
-        Id::ProcessChildProcessTerminate => {
-            if let Some(run) = &mut child.run {
-                match run {
-                    Run::Process(group) => group.terminate(),
-                    #[cfg(feature = "compiler")]
-                    Run::Instance(running) => running.terminate(),
-                }
+        Id::ProcessChildProcessKill | Id::ProcessChildProcessTerminate => {
+            if let Some(group) = &mut child.run {
+                group.kill();
             }
             Ok(Ret::void())
         }
@@ -429,24 +319,22 @@ fn child(id: Id, host: &mut Host, number: u32) -> hd_engine::Result<Ret> {
         }
         Id::ProcessChildProcessTryWait => {
             let result = match &mut child.run {
-                Some(Run::Process(group)) => group
+                Some(group) => group
                     .try_wait()
                     .map(|status| status.map(|(code, _)| code))
                     .map_err(|error| ProcessError::Other {
                         message: format!("try_wait: {error}"),
                     }),
-                #[cfg(feature = "compiler")]
-                Some(Run::Instance(running)) => running.try_wait()?,
                 None => Err(lost()),
             };
             Ret::ready(encode(&result))
         }
         Id::ProcessChildProcessWait => {
-            let Some(run) = child.run.take() else {
+            let Some(group) = child.run.take() else {
                 host.handles
                     .release(number, CHILD)
                     .map_err(|error| Stop::Contract(error.0))?;
-                return Ret::ready(native::failed(lost()));
+                return Ret::ready(failed(lost()));
             };
             // Closing the input lets a child that reads to its end exit.
             drop(child.stdin.take());
@@ -464,20 +352,11 @@ fn child(id: Id, host: &mut Host, number: u32) -> hd_engine::Result<Ret> {
             host.handles
                 .release(number, CHILD)
                 .map_err(|error| Stop::Contract(error.0))?;
-            let not_run = |error: &str| native::not_run(&name, error);
-            match run {
-                Run::Process(group) => pending(
-                    host.reactor
-                        .offload(native::wait(name.clone(), group, stdout, stderr)),
-                    not_run,
-                ),
-                #[cfg(feature = "compiler")]
-                Run::Instance(running) => pending(
-                    host.reactor
-                        .offload(running.wait(name.clone(), stdout, stderr)),
-                    not_run,
-                ),
-            }
+            pending(
+                host.reactor
+                    .offload(native::wait(name.clone(), group, stdout, stderr)),
+                |error| native::not_run(&name, error),
+            )
         }
         _ => Err(not_completed()),
     }

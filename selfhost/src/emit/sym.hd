@@ -855,6 +855,7 @@ pub enum Helper:
     WaitCell
     WaitCold
     WaitPoll
+    WaitCancel
     WaitSignal
     IdleHook
     IdleWake
@@ -1057,6 +1058,7 @@ impl Coded for Helper:
             .WaitCell => o.w.u8(127)
             .WaitCold => o.w.u8(128)
             .WaitPoll => o.w.u8(129)
+            .WaitCancel => o.w.u8(147)
             .WaitSignal => o.w.u8(130)
             .IdleHook => o.w.u8(131)
             .IdleWake => o.w.u8(132)
@@ -1138,6 +1140,7 @@ impl Coded for Helper:
             127 => .Some(.WaitCell)
             128 => .Some(.WaitCold)
             129 => .Some(.WaitPoll)
+            147 => .Some(.WaitCancel)
             130 => .Some(.WaitSignal)
             131 => .Some(.IdleHook)
             132 => .Some(.IdleWake)

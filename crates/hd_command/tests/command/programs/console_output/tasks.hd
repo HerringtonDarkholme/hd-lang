@@ -1,0 +1,20 @@
+# Two tasks that write long lines to one pipe in turn, one as bytes and one as text.
+use std.console.{Console, println}
+use std.io.Write
+use std.task.join
+use std.time.{Clock, ms, sleep}
+
+fn bytes!(long: string) -> void $ Clock + Console:
+    out := $.use(Console).stdout()
+    for k in 0..20:
+        out.write!("bytes $k $long\n".to_utf8()).unwrap()
+        sleep!(ms(1))
+
+fn text!(long: string) -> void $ Clock + Console:
+    for k in 0..20:
+        println("text $k $long")
+        sleep!(ms(1))
+
+pub fn main!() -> void $ Clock + Console:
+    long := "a".repeat(200_000)
+    _ := join!(bytes(long), text(long))

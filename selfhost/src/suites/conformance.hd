@@ -64,9 +64,6 @@ impl Suite for Host:
     fn clock!(&self) -> f64:
         read(self.asks.given(.Clock).expect("the suite has a clock"))
 
-    fn code_cache!(&self) -> string:
-        self.asks.given(.CodeCache).map(fn(b): string::from_utf8_lossy(b)).unwrap_or("")
-
 ## The answer of `job`, both JSON.
 pub fn answer!(asks: Asks, job: List[u8]) -> List[u8]:
     $.with(Suite=box(Host { asks })):

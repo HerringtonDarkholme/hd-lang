@@ -15,6 +15,7 @@ use std.num.Signed
 use std.ops.Fn
 use std.rt.Drop
 use std.rt.bytes.{ByteBuffer, bytes_len}
+use std.rt.cycle.marking
 use std.rt.hint.inline
 use std.rt.memory.{
     Buffer,
@@ -30,7 +31,8 @@ use std.rt.memory.{
     store_u8,
     string_bytes,
 }
-use std.rt.sys.{LINUX, clear_error, is_arm, last_error, platform}
+use std.rt.reactor.Source
+use std.rt.sys.{LINUX, clear_error, is_arm, last_error, platform, signed}
 
 # --- Errors ---
 
@@ -82,8 +84,8 @@ pub fn error_text(error: i64) -> List[u8]:
     keep_alive(&room)
     text
 
-# The bytes at `address` before the first zero.
-fn c_text(address: usize) -> List[u8]:
+## The bytes at `address` before the first zero.
+pub fn c_text(address: usize) -> List[u8]:
     let length: usize = 0
     while load_u8(address + length) != 0:
         length += 1
@@ -134,7 +136,8 @@ impl !Clone for Directory
 
 impl Drop for Directory:
     fn drop(&mut self) -> void:
-        close_file(self.number)
+        if !marking():
+            close_file(self.number)
 
 ## The file that a call acts on.
 pub struct Place:
@@ -196,11 +199,15 @@ struct Routed:
 let all_routed: (*mut Routed)? = .None
 
 ## A file that the program has open, in the one place that says so to all who have it.
+## It is closed when the last of them drops it, if none did so before: a program that
+## runs on, or a process that runs others after it, does not keep its number.
 pub struct Held:
     ## -1 once it is closed: another file may have the number then.
     pub number: i32
     # Its id ([`route`]), or 0.
     id: u64 = 0
+    ## What tasks wait on for it, if they do.
+    pub source: (*mut Source)? = .None
 
 impl Held:
     ## The open file `number`.
@@ -210,14 +217,28 @@ impl Held:
 
     pub fn close(&mut self) -> void:
         if self.number >= 0:
+            # Who waits for it hears that it is closed.
+            for source in self.source:
+                _ := source.take()
             close_file(self.number)
             self.number = -1
             if self.id != 0:
                 for all in all_routed:
                     _ := all.files.remove(&self.id)
 
+impl !Copy for Held
+impl !Clone for Held
+
+impl Drop for Held:
+    # `all_routed` has no file that is dropped: an entry there holds it.
+    fn drop(&mut self) -> void:
+        if !marking() && self.number >= 0:
+            close_file(self.number)
+
 ## The id of a file, which no other has or gets, for a value that says which file goes
-## to a child process (`Stdio` of `std.process`).
+## to a child process (`Stdio` of `std.process`). That value is a number and no
+## reference, so the file stays open until it is closed, as the child does that takes
+## it, or until the program ends.
 pub fn route(held: *mut Held) -> u64:
     if held.id == 0:
         all := all_routed.unwrap_or_else(fn(): box(Routed {}))
@@ -227,6 +248,11 @@ pub fn route(held: *mut Held) -> u64:
         if held.number >= 0:
             all.files[held.id] = held
     held.id
+
+impl Held:
+    ## Whether it has an id, by which a value may ask for it still.
+    pub fn has_id(&self) -> bool:
+        self.id != 0
 
 ## Whether `id` is one of [`route`].
 pub fn is_routed(id: u64) -> bool:
@@ -288,8 +314,10 @@ pub fn open_file(path: &Place, o: &Opening) -> i64:
 ##
 ## Cost: one system call.
 pub fn open_directory(directory: i32?, name: &Buffer[u8]) -> Result[Directory, i64]:
-    # `O_PATH` needs no permission to read the directory, as a path through it does not.
-    flags := directory_flags() | no_follow() | (if on_linux(): i32(0o10_000_000) else: 0)
+    # `O_PATH`, and `O_SEARCH` on macOS, need no permission to read the directory, as a
+    # path through it does not. A macOS older than `O_SEARCH` ignores its bit.
+    search := if on_linux(): i32(0o10_000_000) else: 0x4000_0000
+    flags := directory_flags() | no_follow() | search
     got := again(fn(): openat(directory.unwrap_or(here()), start(name), flags, 0))
     if got < 0: .Err(got) else: .Ok(Directory { number: i32(got) })
 
@@ -419,7 +447,9 @@ pub fn write_now(file: i32, from: usize, bytes: usize) -> i64:
         return -EINVAL
     piece := Piece { from, bytes }
     # -1 is the file's own position, and 8 is `RWF_NOWAIT`.
-    said(pwritev2(file, address_of(&piece), 1, -1, 8))
+    got := said(pwritev2(file, address_of(&piece), 1, -1, 8))
+    keep_alive(&piece)
+    got
 
 ## Writes the `bytes` bytes at the address `from` and gives 0 or the error.
 ##
@@ -499,10 +529,6 @@ fn here() -> i32:
 # `AT_SYMLINK_NOFOLLOW`.
 fn at_link() -> i32:
     if on_linux(): 0x100 else: 0x20
-
-# The bits of `v` as a signed number.
-fn signed(v: u64) -> i64:
-    if v <= 0x7FFF_FFFF_FFFF_FFFF: i64(v) else: -1 - i64(~v)
 
 # C's `struct timespec`, and the time of `struct statx`, which is as long.
 fn moment(at: usize, narrow: bool) -> Moment:
@@ -750,7 +776,9 @@ pub fn make_directory(path: &Place, mode: u32) -> i64:
 ## The same for the one name `name` in an open directory.
 pub fn make_directory_in(under: &Directory, name: string, mode: u32) -> i64:
     raw := c_path(name)
-    again(fn(): mkdirat(under.number, start(&raw), mode))
+    got := again(fn(): mkdirat(under.number, start(&raw), mode))
+    keep_alive(&raw)
+    got
 
 ## Removes the file or link `path`, or with `directory` an empty directory.
 pub fn remove(path: &Place, directory: bool) -> i64:
@@ -847,6 +875,8 @@ impl !Clone for Listing
 
 impl Drop for Listing:
     fn drop(&mut self) -> void:
+        if marking():
+            return
         if self.stream != 0:
             # This closes the file too.
             _ := closedir(self.stream)
@@ -946,6 +976,7 @@ pub fn stored_name(directory: i32, name: usize) -> List[u8]?:
     at := out.at(0).address
     # `FSOPT_NOFOLLOW`.
     got := getattrlistat(directory, name, wanted.at(0).address, at, 1024, 1)
+    keep_alive(&wanted)
     if got != 0 || load_u32(at) < 12:
         return .None
     offset := usize(load_u32(at + 4))
@@ -1023,7 +1054,9 @@ impl Removal:
             let .Some(entries) = &done.entries else:
                 return 0
             above := c_path("..")
-            match open_listing_at(entries.file, start(&above)):
+            opened := open_listing_at(entries.file, start(&above))
+            keep_alive(&above)
+            match opened:
                 .Err(error) => return error
                 .Ok(again) =>
                     level := &mut self.levels[depth - 1]
@@ -1039,7 +1072,9 @@ impl Removal:
             match &self.levels[depth - 1].entries:
                 .Some(entries) => holder = entries.file
                 .None => pass
-        remove_at(holder, start(&done.name), true)
+        got := remove_at(holder, start(&done.name), true)
+        keep_alive(&done)
+        got
 
     # Removes the next entry of the last level, or enters it. Gives 1 at the end of them.
     fn step(&mut self) -> i64:
@@ -1062,7 +1097,10 @@ impl Removal:
             got := remove_at(directory, name, false)
             return if got == -ENOENT: 0 else: got
         # The next entry takes the room of this one's name.
-        self.enter(directory, c_name(name)._1)
+        got := self.enter(directory, c_name(name)._1)
+        # It is gone already: a level that was opened again lists on macOS the directory
+        # that `leave` removed after that, as `fdopendir` reads the first entries there.
+        if got == -ENOENT: 0 else: got
 
 ## Removes the file tree at `path`, without following a link in it, or the link there,
 ## and nothing if nothing is there. With `owned` it also removes directories that the
@@ -1131,6 +1169,7 @@ pub fn working_directory() -> Result[List[u8], i64]:
 pub fn temporary_directory() -> List[u8]:
     name := c_path("TMPDIR")
     named := getenv(start(&name))
+    keep_alive(&name)
     if named != 0:
         return c_text(named)
     if !on_linux():

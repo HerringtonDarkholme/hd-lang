@@ -1,0 +1,16 @@
+# @dump: low
+# @build: native release
+# `OPS` is bound with `:=`, so only its init stores it and nothing
+# changes it in place: `run` calls `plus` and copies the closure's code
+# directly, as it does for a record in a local, and reads no field.
+struct Ops:
+    add: fn(i64, i64) -> i64
+    neg: fn(i64) -> i64
+
+fn plus(a: i64, b: i64) -> i64:
+    a + b
+
+OPS := Ops { add: plus, neg: fn(x): -x }
+
+fn run(a: i64, b: i64) -> i64:
+    (OPS.neg)((OPS.add)(a, b))

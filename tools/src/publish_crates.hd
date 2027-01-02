@@ -502,7 +502,7 @@ pub fn run!(
     engine := stage.join("crates/hd_engine")
     qbe := [for file in files!(root, ["vendor/qbe"])? if is_built_of_qbe(file) => file]
     copy_files!(root, qbe, engine.join("qbe"), "vendor/qbe/")?
-    copy!(root.join("target/stages/qbe.files"), engine.join("qbe.files"))
+    copy!(root.join("target/stages/image.files"), engine.join("image.files"))
         .map_err(fn(error): ToolError.Host("$error"))?
     programs := stage.join("crates/hd_program/programs")
     create_dir_all!(programs).map_err(fn(error): ToolError.Host("$error"))?

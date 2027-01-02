@@ -2,35 +2,60 @@
 ## engine: partial reads and ends, waits that a close, a time limit or their
 ## caller ends, and a server that sees its client leave.
 use pkg.session.engines
-use pkg.{place, program, unix}
-use std.fs.{FsRead, FsWrite}
+use pkg.{checkout, place, program, unix}
+use std.fs.{FsRead, FsWrite, read_text}
 use std.host.{Env, Sys}
 use std.process.Process
-use std.testing.{TestRunner, assert_equal}
+use std.testing.{TestRunner, assert, assert_equal}
 use std.time.minutes
 
-# Runs the program `name` of `programs` on each engine, under `grants`. Its
-# output on `native` has the second of `differs` for the first.
+# Runs the program `name` of `programs` on each engine and as a durable run, under
+# `grants`, with `files` beside it.
 fn runs!(
     name: string,
     grants: string,
-    differs: (string, string) = ("", ""),
+    files: List[(string, string)] = [],
 ) -> void $ Env + FsRead + FsWrite + Process + TestRunner:
     package := "[package]\nname = \"$name\"\n\n[capabilities]\nClock = true\nConsole = true\n"
-    at := place!(name, [("hd.toml", package + grants), ("src/main.hd", program!("$name/main.hd"))])
-    # cost: one run for each engine.
+    main := program!("$name/main.hd")
+    at := place!(name, [("hd.toml", package + grants), ("src/main.hd", main), files...])
+    let mut ways: List[List[string]] = []
     for engine in engines():
-        ran := at.hd!(["run", "--engine", engine])
+        ways.push(["--engine", engine])
+    ways.push(["--engine", "native", "--durable"])
+    # cost: one run for each way.
+    for way in ways:
+        ran := at.hd!(["run", way.clone()...])
         said := program!("$name/main.txt")
-        same := engine == "node" || differs._0 == ""
-        assert_equal(
-            (ran.stdout, ran.status),
-            (if same: said else: said.replace(differs._0, differs._1), 0),
-            "$engine: ${ran.stderr}",
-        )
+        assert_equal((ran.stdout, ran.status), (said, 0), "${way.join(" ")}: ${ran.stderr}")
+
+# The certificates and keys of `https/server.js` and of its client.
+PEMS := [
+    "chain",
+    "client-chain",
+    "client-key",
+    "client-root",
+    "ec-key",
+    "expired",
+    "root",
+    "rsa",
+    "rsa-key",
+]
 
 it("waits on sockets and gives up on them", timeout=2minutes):
     runs!("sockets", "Http = [\"127.0.0.1\"]\nNet = [\"127.0.0.1\"]\n")
+
+# `cli.test.leak`, in a process whose other test cases hold many calls at once.
+it("counts the sockets that a test case leaves open", timeout=2minutes):
+    package := "[package]\nname = \"held\"\n\n[dev-capabilities]\nClock = true\nNet = [\"127.0.0.1\"]\n"
+    at := place!(
+        "held",
+        [("hd.toml", package), ("src/lib.hd", ""), ("tests/held.hd", program!("sockets/held.hd"))],
+    )
+    ran := at.hd!(["test", "--engine", "native"])
+    left := "FAIL tests/held.hd:57: leaks\n    the test case ended with open handles: 1 TcpListener\n"
+    assert(ran.stdout.contains(left), ran.stdout + ran.stderr)
+    assert(ran.stdout.contains("2 passed; 1 failed"), ran.stdout)
 
 it("holds sockets to their grants and bounds", timeout=2minutes):
     unix("it refuses a connection that finds a full queue")
@@ -38,6 +63,14 @@ it("holds sockets to their grants and bounds", timeout=2minutes):
 
 it("reads answers and follows redirects", timeout=4minutes):
     grants := "Http = [\"127.0.0.1\", \"127.1\", \"localhost\"]\nNet = [\"127.0.0.1\"]\n"
-    # The HTTP library of the engine `native` stops at 128 headers.
-    differs := ("1001 headers: 1002", "1001 headers: 0")
-    runs!("http", grants + "Process = [\"node\"]\n", differs)
+    runs!("http", grants + "Process = [\"node\"]\n")
+
+it("trusts no server but the ones that its certificates vouch for", timeout=4minutes):
+    let mut files = [("server.js", program!("https/server.js"))]
+    certificates := checkout!().join("crates/hd_engine/tests/tls")
+    # cost: one read for each of a few files.
+    for name in &PEMS:
+        pem := read_text!(certificates.join("$name.pem")).expect(*name)
+        files.push(("pem/$name.pem", pem))
+    grants := "FsRead = [\"pem\"]\nHttp = [\"127.0.0.1\", \"localhost\"]\n"
+    runs!("https", grants + "Process = [\"node\"]\n", files)

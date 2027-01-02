@@ -1,0 +1,64 @@
+# Opens files that it never disposes: each is closed when nothing has it any more, and
+# not before.
+use std.console.print
+use std.fs.{Entry, File, FsRead, FsWrite, OpenOptions, list_dir, open, read_text, stat}
+use std.io.Read
+use std.path.Path
+use std.process.{Command, Process, Stdio}
+
+# The number of a file on its volume. The volume itself is left out: macOS gives one of
+# its own to each entry of `/dev/fd`.
+fn number(at: Entry) -> string:
+    debug(at.file_id.unwrap()).rsplit_once(":").unwrap()._1
+
+# How often the process has the file `name` open.
+fn held!(name: string) -> usize $ FsRead:
+    file := number(stat!(Path(name)).unwrap().unwrap())
+    let mut times: usize = 0
+    for entry in list_dir!(Path("/dev/fd")).unwrap():
+        # The directory's own number is gone by now.
+        match stat!(entry.path):
+            .Ok(.Some(at)) if at.file_id.is_some() && number(at) == file => times += 1
+            _ => pass
+    times
+
+# The holder of a file on a cycle, which only a collection ends.
+struct Ring:
+    file: (*mut dyn File)?
+    next: (*mut Ring)? = .None
+
+fn ring(file: (*mut dyn File)?) -> *mut Ring:
+    made := box(Ring { file })
+    made.next = .Some(made)
+    made
+
+fn reads!() -> usize $ FsRead:
+    let mut total: usize = 0
+    for _ in 0..100:
+        total += open!(Path("one.txt")).unwrap().read!(4).unwrap().len()
+    total
+
+fn rings!() -> void $ FsRead:
+    for _ in 0..10:
+        _ := ring(.Some(open!(Path("one.txt")).unwrap()))
+
+# The file goes to a child after the last use of it here.
+fn output!() -> Stdio $ FsWrite:
+    file := OpenOptions::new().write(true).create(true).open!(Path("out.txt")).unwrap()
+    Stdio::from(file).unwrap()
+
+pub fn main!() -> void $ Console + FsRead + FsWrite + Process:
+    println("read ${reads!()}, left open ${held!("one.txt")}")
+    stdout := output!()
+    println("kept for the child ${held!("out.txt")}")
+    _ := Command::new("echo").arg("from the child").stdout(stdout).status!().unwrap()
+    print("the child wrote ${read_text!(Path("out.txt")).unwrap()}")
+    println("left open ${held!("out.txt")}")
+    kept := ring(.Some(open!(Path("one.txt")).unwrap()))
+    rings!()
+    println("open on cycles ${held!("one.txt")}")
+    # So many that they are collected: each collection also looks at `kept`.
+    for _ in 0..100_000:
+        _ := ring(.None)
+    println("left open on a cycle ${held!("one.txt")}")
+    println("it reads ${kept.file.unwrap().read!(4).unwrap().len()}")

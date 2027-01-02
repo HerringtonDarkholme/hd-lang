@@ -2,10 +2,9 @@
 //! `Workers.send!` starts an OS thread with a second instance of the
 //! program's module, which runs `hd.init`, then `hd.worker`
 //! (`std.remote.worker_serve`). Its `WorkerPort.next` takes each frame
-//! from a channel, and `reply` answers the send that frame came from. A
-//! send waits on the `hd-io` runtime, so the program's other operations
-//! go on meanwhile. Cancelling it aborts that wait, which drops its reply's
-//! receiver, and the worker skips a frame whose receiver is gone. Cost:
+//! from a channel, and `reply` answers the send that frame came from, so
+//! the program's other operations go on meanwhile. The worker skips a frame
+//! whose send was cancelled, which wants no answer any more. Cost:
 //! one thread and one instance per run; per send, one copy of the frame
 //! and one of the reply each way.
 
@@ -14,19 +13,18 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
 use std::time::Duration;
 
 use hd_engine::{Caller, Val};
-use tokio::sync::oneshot;
 
 use crate::abi::{CrossError, HostMethod, Id};
 use crate::codec::{Enc, encode};
-use crate::host::offload::{finished, not_completed, pending};
+use crate::host::offload::{finished, not_completed};
 use crate::host::{Host, HostIo, Ret, bytes};
 use crate::native::Suspension;
-use crate::runtime::reactor::Done;
+use crate::runtime::reactor::{Answer, Done};
 
 /// A frame for the worker, and where its reply goes.
-type Job = (Vec<u8>, oneshot::Sender<Vec<u8>>);
+type Job = (Vec<u8>, Answer<Vec<u8>>);
 /// A worker's frames, and the reply of the one taken.
-pub type Port = (mpsc::Receiver<Job>, Option<oneshot::Sender<Vec<u8>>>);
+pub type Port = (mpsc::Receiver<Job>, Option<Answer<Vec<u8>>>);
 
 impl Spawn {
     /// The engine and module a durable run's step instance starts from.
@@ -100,35 +98,25 @@ pub(crate) fn call(
         Id::WorkersSend => {
             let frame = frame(caller, params)?;
             let host = caller.data_mut();
-            let (tx, rx) = oneshot::channel();
-            // A worker that ended takes no job: the next one starts.
-            let mut job = (frame, tx);
-            let mut sent = false;
+            let (h, answer) = host.reactor.answered(None, |reply| {
+                Done::Workers(reply.map_or_else(lost, |reply| encode(&Ok::<_, CrossError>(reply))))
+            });
+            // A worker that ended takes no job: the next one starts. With none, the
+            // job's end is the send's.
+            let mut job = (frame, answer);
             for _ in 0..2 {
                 let Some(link) = host.workers.link() else {
                     break;
                 };
                 match link.send(job) {
-                    Ok(()) => {
-                        sent = true;
-                        break;
-                    }
+                    Ok(()) => break,
                     Err(mpsc::SendError(back)) => {
                         job = back;
                         host.workers.link = None;
                     }
                 }
             }
-            if !sent {
-                return Ret::ready(lost());
-            }
-            let reply = async move {
-                Done::Workers(
-                    rx.await
-                        .map_or_else(|_| lost(), |reply| encode(&Ok::<_, CrossError>(reply))),
-                )
-            };
-            pending(host.reactor.offload(reply), |_| lost())
+            Ok(Ret::pair(1, h))
         }
         Id::WorkerPortNext => {
             let next = caller.data_mut().workers.port.as_mut().and_then(take);
@@ -139,8 +127,7 @@ pub(crate) fn call(
             if let Some((_, reply)) = &mut caller.data_mut().workers.port
                 && let Some(to) = reply.take()
             {
-                // ruled out: a parent that stopped waiting drops the reply.
-                let _ = to.send(frame);
+                to.give(frame);
             }
             Ok(Ret::void())
         }
@@ -150,12 +137,11 @@ pub(crate) fn call(
 
 /// The next frame whose send still waits, which `reply` then answers. A
 /// frame whose send was cancelled before the worker took it is dropped
-/// unrun (`std-host.op.cancel`), as tokio's `spawn_blocking` abort drops a
-/// task that has not started; one already taken runs to its end, and its
-/// reply finds no receiver. Cost: one closed check per frame.
+/// unrun (`std-host.op.cancel`); one already taken runs to its end, and its
+/// reply comes too late. Cost: one check per frame.
 #[must_use]
 pub fn take((frames, reply): &mut Port) -> Option<Vec<u8>> {
-    let (frame, to) = frames.iter().find(|(_, to)| !to.is_closed())?;
+    let (frame, to) = frames.iter().find(|(_, to)| to.is_wanted())?;
     *reply = Some(to);
     Some(frame)
 }

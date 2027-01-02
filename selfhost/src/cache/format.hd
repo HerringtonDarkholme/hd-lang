@@ -11,7 +11,7 @@
 ## A reader looks one row up in the bytes, by binary search, and builds no
 ## map; only a writer, which changes the rows, does.
 use pkg.cache.key.{Key, key_order, kind_of}
-use pkg.hash.le.{u32_at, u64_at}
+use pkg.hash.le.{u16_at, u32_at, u64_at}
 use pkg.hash.xxh3.{Hash128, hash_order}
 use pkg.hash.stable.stable
 use pkg.types.bytes_out.byte_slice
@@ -71,9 +71,6 @@ pub enum Change:
     Removed
 
 pub type Changes = Map[Key, Change]
-
-pub fn u16_at(b: &List[u8], at: usize) -> u16:
-    u16(b[at]) | u16(b[at + 1]) << 8
 
 pub fn hash_at(b: &List[u8], at: usize) -> Hash128:
     Hash128 { lo: u64_at(b, at), hi: u64_at(b, at + 8) }

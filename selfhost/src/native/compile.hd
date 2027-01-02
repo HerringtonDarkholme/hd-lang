@@ -64,6 +64,8 @@ pub struct Asked:
     pub threads: usize
     ## Where the globals of a module that shares another's memory are ([`wants_place`]).
     pub place: i64? = .None
+    ## What [`name_of`] gives for it, if the caller has it already.
+    pub name: Key = NO_KEY
 
 ## What became of it.
 pub struct Made:
@@ -100,7 +102,7 @@ pub fn compiled(asked: Asked, pack: Pack?) -> Result[Made, string]:
     let before: List[Before]? = .None
     let old: Facts = no_facts()
     if engine.is_some():
-        name = name_of(&asked)
+        name = if asked.name == NO_KEY: name_of(&asked) else: asked.name
         for last in last_of(pack.get(), asked.compatibility):
             if last.name == name:
                 for units in units_of(pack.get(), &last.units):
@@ -396,13 +398,23 @@ struct Last:
     facts: Facts
     units: List[Before]
 
-fn name_of(asked: &Asked) -> Key:
+## Names a module and the kind of engine that takes it.
+pub fn name_of(asked: &Asked) -> Key:
     module := asked.module.get()
     let mut all = bytes_out(1 + module.len())
     # A module that one engine takes, another may refuse.
     all.u8(if asked.linked: 1 else: 0)
     all.bytes(module, 0, module.len())
     hash_of(all.done())
+
+## Whether the last module of `pack` was the one of this `name`, for the engine of `asked`:
+## then it was checked too.
+pub fn is_last(pack: &Pack, asked: &Asked, name: Key) -> bool:
+    let (start, end) = pack.last()
+    if end - start < KEY_SIZE + 16:
+        return false
+    engine := u64_at(pack.bytes(), start + KEY_SIZE)
+    engine == asked.compatibility && key_at(pack.bytes(), start) == name
 
 fn last_of(pack: &Pack, engine: u64) -> Last?:
     bytes := pack.bytes()
@@ -461,3 +473,26 @@ fn written(
         unit.key.write(&mut out)
         out.bytes(unit.place.bytes.get(), unit.place.at, unit.place.at + unit.place.size)
     out.done()
+
+tests:
+    use pkg.hash.xxh3.Hash128
+    use pkg.native.pack.read_pack
+
+    it("knows a pack's last module again, for the engine that it was checked for"):
+        module := Arc::new("\0asm".to_utf8())
+        asked := Asked {
+            module,
+            linked: false,
+            target: Target { arm64: false },
+            compatibility: 7,
+            threads: 1,
+        }
+        name := name_of(&asked)
+        last := written(name, 7, &[], &[], &no_facts(), &[])
+        let (key, salt) = (Hash128 { lo: 1, hi: 2 }, Hash128 { lo: 3, hi: 4 })
+        pack := read_pack(no_pack().with(key, salt, &[], &last), key).unwrap()
+        assert(is_last(&pack, &asked, name))
+        assert(!is_last(&no_pack(), &asked, name))
+        assert(!is_last(&pack, &Asked { ...asked.clone(), compatibility: 8 }, name))
+        # As what hd's link wrote, the same bytes are another module.
+        assert(!is_last(&pack, &asked, name_of(&Asked { ...asked.clone(), linked: true })))

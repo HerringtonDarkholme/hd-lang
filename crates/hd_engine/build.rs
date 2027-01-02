@@ -1,5 +1,6 @@
 //! Builds the vendored QBE as a library (`vendor/qbe/README.md`) for the
-//! systems that the engine runs on.
+//! systems that the engine runs on, and the calls of the system's TLS
+//! (`src/os/tls/tls.h`).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -22,8 +23,21 @@ fn main() {
         }
     };
 
-    // A published package holds QBE's sources and the stage that makes its
-    // input (`tools/src/publish_crates.hd`); a checkout has them outside of
+    // It opens the library itself at its first use, so nothing is linked here.
+    let mut tls = cc::Build::new();
+    tls.std("c11")
+        .define("_GNU_SOURCE", None)
+        .opt_level(2)
+        .file(manifest.join(format!("src/os/tls/{os}.c")));
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("musl") {
+        // A distribution's GCC turns this on, and glibc's headers then call checked
+        // functions that musl has not.
+        tls.flag("-U_FORTIFY_SOURCE");
+    }
+    tls.compile("hd_tls");
+
+    // A published package holds QBE's sources and the program that makes images
+    // (`tools/src/publish_crates.hd`); a checkout has them outside of
     // this crate.
     let held = |name: &str, checkout: &str| {
         let own = manifest.join(name);
@@ -36,6 +50,9 @@ fn main() {
         path
     };
     let qbe = held("qbe", "../../vendor/qbe");
+    let mut shim = cc::Build::new();
+    shim.std("c11").file("src/os/trap.c");
+    shim.compile("hd_trap");
     if std::env::var_os("CARGO_FEATURE_COMPILER").is_some() {
         let mut build = cc::Build::new();
         // QBE compiles cleanly under GCC, Clang, clang-cl, and MSVC `/std:c11`
@@ -86,22 +103,22 @@ fn main() {
         }
         hash.compile("hd_sha256");
     }
-    // The stage that makes QBE's input, with that of itself.
-    let made = held("qbe.files", "../../target/stages/qbe.files");
+    // The program that makes images, as the input of QBE that it has of itself.
+    let made = held("image.files", "../../target/stages/image.files");
     assert!(
         made.is_file(),
         "{} is missing; run: bash scripts/build-stages.sh",
         made.display()
     );
-    println!("cargo::rustc-env=HD_QBE_FILES={}", made.display());
+    println!("cargo::rustc-env=HD_IMAGE_FILES={}", made.display());
     println!(
         "cargo::rustc-env=HD_ENGINE_SOURCES={:016x}",
         sources(&qbe, &made)
     );
 }
 
-/// What code depends on: the sources of QBE and of this crate, and the stage
-/// that makes QBE's input. An image has their hash, so no other engine loads
+/// What code depends on: the sources of QBE and of this crate, and the program
+/// that makes images. An image has their hash, so no other engine loads
 /// it.
 fn sources(qbe: &Path, stage: &Path) -> u64 {
     use std::hash::Hasher as _;

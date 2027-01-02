@@ -5,8 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use hd_engine::{InstancePre, Linker};
 
 use crate::host::{Host, define_test};
-use crate::{EngineConfig, Module, NativeEngine, RuntimeProfile};
-use hd_run::Grants;
+use crate::{EngineConfig, RuntimeProfile};
 
 /// Test-only providers are explicit, and never accepted by ordinary engines.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -84,28 +83,7 @@ impl TestEngine {
     /// preparing. Identical bytes return the shared compilation.
     pub fn compile(&self, wasm: &[u8]) -> Result<TestModule, String> {
         self.module(wasm, |inner| {
-            inner.cache.get_or_compile(&inner.engine, None, wasm)
-        })
-    }
-
-    /// Compile a test program whose pack can span source edits.
-    /// In-process module reuse still requires identical Wasm bytes.
-    pub fn compile_test(
-        &self,
-        wasm: &[u8],
-        program: hd_base::Hash128,
-    ) -> Result<TestModule, String> {
-        self.module(wasm, |inner| {
-            (inner.cache).get_or_compile(&inner.engine, Some(program), wasm)
-        })
-    }
-
-    /// [`TestEngine::compile`] for a module hd built itself, the property
-    /// engine (`std.testing.engine`): a warm run loads its whole image and
-    /// translates no function (`code_cache::compile_image`).
-    pub fn compile_image(&self, wasm: &[u8]) -> Result<TestModule, String> {
-        self.module(wasm, |inner| {
-            crate::code_cache::compile_image(&inner.engine, wasm).map(Arc::new)
+            inner.cache.get_or_compile(&inner.engine, wasm)
         })
     }
 
@@ -180,98 +158,13 @@ impl TestEngine {
     }
 }
 
-/// A package executable compiled once, on an ordinary on-demand engine.
+/// A program that a test case may start by name, as a process of its own.
 #[derive(Clone)]
 pub struct NamedProgram {
-    pub(crate) name: String,
-    pub(crate) code: NamedCode,
-}
-
-#[derive(Clone)]
-pub(crate) enum NamedCode {
-    Native {
-        engine: Arc<NativeEngine>,
-        module: Arc<Module>,
-        grants: Grants,
-        /// Here, where a child is made, so that a runtime which has no tests
-        /// does not name the network's providers (`network.rs`).
-        network: crate::Network,
-        /// The libraries of its C-bound root traits (`crate::native::c`).
-        c: Arc<[crate::native::c::Library]>,
-    },
-    Command {
-        program: String,
-        args: Vec<String>,
-    },
-}
-
-impl NamedProgram {
-    /// Compiles `wasm` as the child `name` with `grants` and `c`, the
-    /// libraries the invoker selected for the child's C-bound root traits,
-    /// which each run of the child binds before its guest starts
-    /// (`cli.host.c.create`).
-    pub fn compile_with_c(
-        config: EngineConfig,
-        name: String,
-        wasm: &[u8],
-        grants: Grants,
-        c: Vec<crate::native::c::Library>,
-    ) -> Result<Self, String> {
-        let engine = Arc::new(NativeEngine::new(config)?);
-        let module = Arc::new(engine.load(wasm).map_err(|error| format!("{error:?}"))?);
-        Ok(Self::of(name, engine, module, grants, c))
-    }
-
-    /// [`NamedProgram::compile_with_c`] of a program whose code hd made.
-    ///
-    /// # Safety
-    /// As [`crate::run_native`].
-    #[allow(unsafe_code)]
-    pub unsafe fn load_with_c(
-        name: String,
-        native: &hd_run::artifact::Native,
-        grants: Grants,
-        c: Vec<crate::native::c::Library>,
-    ) -> Result<Self, String> {
-        // SAFETY: the caller's contract.
-        let (engine, module) = unsafe { crate::load_native(native)? };
-        Ok(Self::of(
-            name,
-            Arc::new(engine),
-            Arc::new(module),
-            grants,
-            c,
-        ))
-    }
-
-    fn of(
-        name: String,
-        engine: Arc<NativeEngine>,
-        module: Arc<Module>,
-        grants: Grants,
-        c: Vec<crate::native::c::Library>,
-    ) -> Self {
-        Self {
-            name,
-            code: NamedCode::Native {
-                engine,
-                module,
-                grants,
-                network: crate::Network::ALL,
-                c: Arc::from(c),
-            },
-        }
-    }
-
-    /// A named child supplied by another engine's process launcher. Its
-    /// configuration remains owned by the caller for the test session.
-    #[must_use]
-    pub fn command(name: String, program: String, args: Vec<String>) -> Self {
-        Self {
-            name,
-            code: NamedCode::Command { program, args },
-        }
-    }
+    pub name: String,
+    /// What is started for it, with the words that come before the command's own.
+    pub program: String,
+    pub args: Vec<String>,
 }
 
 /// Per-host cwd avoids process-global chdir, including concurrent packages.
@@ -280,4 +173,11 @@ pub struct TestEnvironment {
     pub cwd: PathBuf,
     pub program: String,
     pub children: Vec<NamedProgram>,
+}
+
+impl TestEnvironment {
+    /// The child `name`.
+    pub(crate) fn named(&self, name: &str) -> Option<&NamedProgram> {
+        self.children.iter().find(|child| child.name == name)
+    }
 }

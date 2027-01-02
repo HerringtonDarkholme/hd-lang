@@ -8649,6 +8649,7 @@ std/sync/rwlock/readers-and-writers-share-one-value-without-a-torn-read.hd	36862
 std/task/a-module-function-takes-type-arguments-through-its-module.hd	140119	1
 std/task/block-on/block-on-a-non-entry-module-function-called-from-main-may-block-on.hd	208768	1
 std/task/block-on/block-on-abandoned.hd	237474	0
+std/task/block-on/block-on-cancelled-sleep.hd	237474	0
 std/task/block-on/block-on-in-a-defer-suite-of-a-suspending-function-panics.hd	79680	0
 std/task/block-on/block-on-outside-forbidden-contexts-runs.hd	103610	0
 std/task/block-on/block-on-through-a-helper-during-non-entry-module-initialization-panics.hd	257662	0

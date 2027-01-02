@@ -336,8 +336,8 @@ separate from the profile:
   (release). It decides overflow and shift checks and the debug-only
   checks ([`cli.profile.test`](../../spec/cli/command-line.md#r-cli.profile.test)).
 - The driver takes the profile as a build input (`F_RELEASE_PROFILE`,
-  checked for every goal but a program), and the emitter reads it through
-  `ProgramEnv::build_profile`. `prog_key` holds it, so a
+  checked for every goal but a program), and the emitter reads it from its
+  request. `prog_key` holds it, so a
   debug and a release build never share code.
 - The **pipeline** is not observable: dev or optimized. It decides which
   optimization passes run. A program's output,
@@ -997,7 +997,9 @@ thread (`selfhost/src/link/program.hd`), and links them into one module.
 - **Cleanup.** The link-time Wasm cleanup runs over every function
   (`selfhost/src/link/link.hd`; docs/compiler/tiering.md §2.2).
 - **Exports**: `hd.init`, `hd.poll`, `hd.wake`, the exchange buffer, and
-  test entries (docs/compiler/wasm.md §15.4). A package's unit-test
+  test entries (docs/compiler/wasm.md §15.4). A program on the system's memory
+  also exports `hd.trap`, std's `std.rt.trap.on_trap`, which says which trap
+  a fault was (`crates/hd_engine/src/trap.rs`). A package's unit-test
   program exports one init function per module with tests instead of one
   `hd.init`; each runs exactly the init groups its module reaches, in
   the module cycles' order (docs/compiler/engines-and-test-runner.md §19.1).

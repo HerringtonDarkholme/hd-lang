@@ -1,7 +1,7 @@
 //! Tests for Phase 2 native OS-memory primitives in `hd_engine`:
 //! 1. Multi-threaded `os_wait_u32` + `os_notify` on heap-allocated `AtomicU32`
 //!    (mismatch, wake-all, error handling).
-//! 2. `TrapTable` binary search, `ud2` / `udf` hardware trap decoding, and image round-trip.
+//! 2. Faults, each with the trap that the module's `hd.trap` gives it.
 //! 3. Compact `VmCtx` + `Rodata` 64-bit pointer fixups + hardware-enforced
 //!    `Protect::ReadOnly` execution with ZERO `Heap`.
 #![allow(unsafe_code)]
@@ -15,7 +15,7 @@ use std::time::Duration;
 use hd_engine::vmctx;
 use hd_engine::{
     Engine, Fixup, FixupTarget, FuncType, GlobalType, Instance, Module, Mutability, NativeExport,
-    NativeModuleSpec, Rodata, Store, Trap, TrapTable, Val, ValType, os_notify, os_wait_u32,
+    NativeModuleSpec, Rodata, Store, Trap, Val, ValType, WasmBacktrace, os_notify, os_wait_u32,
 };
 
 // ---------------------------------------------------------------------------
@@ -62,33 +62,31 @@ fn os_notify_wakes_every_waiter() {
 }
 
 // ---------------------------------------------------------------------------
-// 2. `TrapTable` standalone test
-// ---------------------------------------------------------------------------
-
-#[test]
-fn trap_table_binary_search_public_api() {
-    let table = TrapTable::new(vec![
-        (200, Trap::MemoryOutOfBounds as u8),
-        (10, Trap::IntegerDivisionByZero as u8),
-        (80, Trap::IntegerOverflow as u8),
-    ]);
-    assert_eq!(table.lookup(10), Some(Trap::IntegerDivisionByZero));
-    assert_eq!(table.lookup(80), Some(Trap::IntegerOverflow));
-    assert_eq!(table.lookup(200), Some(Trap::MemoryOutOfBounds));
-    assert_eq!(table.lookup(99), None);
-    assert_eq!(
-        table.decode_or_unreachable(99),
-        Trap::UnreachableCodeReached
-    );
-}
-
-// ---------------------------------------------------------------------------
-// 3. End-to-end native-pointer execution: `VmCtx` + `Rodata` (`ReadOnly`) +
+// 2. End-to-end native-pointer execution: `VmCtx` + `Rodata` (`ReadOnly`) +
 //    hardware traps (`ud2` / `udf`)
 // ---------------------------------------------------------------------------
 
+/// The module's `hd.trap`, which its code jumps to. What std's says of each fault is
+/// tested with it (`lib/std/rt/trap.hd`): this reads each word that the engine gives,
+/// on the stack that the engine runs it on.
+extern "C" fn on_trap(_callee: usize, buffer: *mut [u128; 7]) {
+    // SAFETY: the engine's buffer has the arguments, and then the result.
+    let words = unsafe { &mut *buffer };
+    let [kind, address, low, high, offset, rows, count] = words.map(|word| word as usize);
+    // SAFETY: the rows are the table of the module that stopped, which is loaded.
+    let rows = unsafe { std::slice::from_raw_parts(rows as *const [u32; 2], count) };
+    let named = rows.iter().find(|row| row[0] as usize == offset);
+    words[0] = match kind {
+        0 => named.map_or(Trap::UnreachableCodeReached as u128, |row| row[1].into()),
+        2 if !(low..high).contains(&address) => Trap::MemoryOutOfBounds as u128,
+        2 | 3 => Trap::StackOverflow as u128,
+        // No code here divides.
+        _ => u128::MAX,
+    };
+}
+
 #[cfg(target_arch = "aarch64")]
-fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
+fn build_native_test_code() -> (Vec<u8>, [u32; 7], Vec<(u32, u8)>) {
     fn emit(buf: &mut Vec<u8>, words: &[u32]) -> u32 {
         let start = u32::try_from(buf.len()).unwrap();
         for w in words {
@@ -121,22 +119,45 @@ fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
         ],
     );
     // 2: trap_div_zero() -> ()
-    // Executes `udf #(0x100 + Trap::IntegerDivisionByZero)`.
-    let f_trap_div = emit(
-        &mut code,
-        &[0x0000_0100 + Trap::IntegerDivisionByZero as u32],
-    );
-    // 3, 4: nothing, in place of what only the x86-64 code has.
+    let f_trap_div = emit(&mut code, &[0x0000_0108]); // udf
+    // 3: trap_unregistered() -> ()
+    let f_trap_unreg = emit(&mut code, &[0x0000_0108]); // udf
+    // 4: noop() -> ()
     let f_ret = emit(&mut code, &[0xD65F_03C0]);
+    // 5: deep() -> ()
+    let f_deep = emit(
+        &mut code,
+        &[
+            0xA9BF_7BFD, // stp x29, x30, [sp, #-16]!
+            0x97FF_FFFF, // bl deep
+        ],
+    );
+    // 6: `on_trap`
+    let f_on_trap = emit(
+        &mut code,
+        &[
+            0x5800_0050, // ldr x16, #8
+            0xD61F_0200, // br x16
+        ],
+    );
+    code.extend((on_trap as *const () as u64).to_le_bytes());
     (
         code,
-        [f_read_rodata, f_write_rodata, f_trap_div, f_ret, f_ret],
-        Vec::new(),
+        [
+            f_read_rodata,
+            f_write_rodata,
+            f_trap_div,
+            f_trap_unreg,
+            f_ret,
+            f_deep,
+            f_on_trap,
+        ],
+        vec![(f_trap_div, Trap::IntegerDivisionByZero as u8)],
     )
 }
 
 #[cfg(target_arch = "x86_64")]
-fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
+fn build_native_test_code() -> (Vec<u8>, [u32; 7], Vec<(u32, u8)>) {
     fn emit(buf: &mut Vec<u8>, bytes: &[u8]) -> u32 {
         let start = u32::try_from(buf.len()).unwrap();
         buf.extend(bytes);
@@ -176,6 +197,20 @@ fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
     // 4: noop() -> () (placeholder so 5-element array matches arm64 helper)
     let f_noop = emit(&mut code, &[0xC3]);
 
+    // 5: deep() -> ()
+    let f_deep = emit(
+        &mut code,
+        &[
+            0x53, // push rbx
+            0xE8, 0xFA, 0xFF, 0xFF, 0xFF, // call deep
+        ],
+    );
+
+    // 6: `on_trap`
+    let f_on_trap = emit(&mut code, &[0x48, 0xB8]); // mov rax, on_trap
+    code.extend((on_trap as *const () as u64).to_le_bytes());
+    code.extend([0xFF, 0xE0]); // jmp rax
+
     (
         code,
         [
@@ -184,6 +219,8 @@ fn build_native_test_code() -> (Vec<u8>, [u32; 5], Vec<(u32, u8)>) {
             f_trap_div,
             f_trap_unreg,
             f_noop,
+            f_deep,
+            f_on_trap,
         ],
         vec![(f_trap_div, Trap::IntegerDivisionByZero as u8)],
     )
@@ -216,6 +253,23 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
         (2, FuncType::new(&engine, [], [])),
         (3, FuncType::new(&engine, [], [])),
         (4, FuncType::new(&engine, [], [])),
+        (5, FuncType::new(&engine, [], [])),
+        (
+            6,
+            FuncType::new(
+                &engine,
+                [
+                    ValType::I32,
+                    ValType::I64,
+                    ValType::I64,
+                    ValType::I64,
+                    ValType::I32,
+                    ValType::I64,
+                    ValType::I64,
+                ],
+                [ValType::I32],
+            ),
+        ),
     ];
     let exports = vec![
         ("read_rodata".into(), NativeExport::Func(0)),
@@ -223,6 +277,8 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
         ("trap_div_zero".into(), NativeExport::Func(2)),
         ("fn3".into(), NativeExport::Func(3)),
         ("fn4".into(), NativeExport::Func(4)),
+        ("deep".into(), NativeExport::Func(5)),
+        ("hd.trap".into(), NativeExport::Func(6)),
         ("counter".into(), NativeExport::Global(0)),
     ];
     let text = u32::try_from(code.len()).unwrap();
@@ -291,7 +347,7 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
         .expect_err("write to Protect::ReadOnly rodata must trap");
     assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::MemoryOutOfBounds));
 
-    // 4. Execute live hardware trap (`udf` on ARM64, `ud2` + `TrapTable` on x86-64).
+    // 4. Execute a live `ud2` or `udf` that the module's table of traps has.
     let trap_div = instance
         .get_typed_func::<(), ()>(&mut store, "trap_div_zero")
         .expect("trap_div_zero");
@@ -301,15 +357,27 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
         Some(&Trap::IntegerDivisionByZero)
     );
 
-    #[cfg(target_arch = "x86_64")]
-    {
-        let trap_unreg = instance
-            .get_typed_func::<(), ()>(&mut store, "fn3")
-            .expect("unregistered ud2");
-        let err = trap_unreg.call(&mut store, ()).expect_err("must trap");
-        assert_eq!(
-            err.downcast_ref::<Trap>(),
-            Some(&Trap::UnreachableCodeReached)
-        );
+    // 5. And one that it has not.
+    let trap_unreg = instance
+        .get_typed_func::<(), ()>(&mut store, "fn3")
+        .expect("trap_unregistered");
+    let err = trap_unreg.call(&mut store, ()).expect_err("must trap");
+    assert_eq!(
+        err.downcast_ref::<Trap>(),
+        Some(&Trap::UnreachableCodeReached)
+    );
+
+    // 6. And a stack that is full, each time.
+    let deep = instance
+        .get_typed_func::<(), ()>(&mut store, "deep")
+        .expect("deep");
+    for _ in 0..3 {
+        let err = deep.call(&mut store, ()).expect_err("the stack ends");
+        assert_eq!(err.downcast_ref::<Trap>(), Some(&Trap::StackOverflow));
+        let trace = err.downcast_ref::<WasmBacktrace>().expect("a trace");
+        assert_eq!(trace.frames()[0].func_index(), 5);
     }
+
+    // The store runs on.
+    assert_eq!(read_rodata.call(&mut store, ()).expect("call"), sentinel);
 }

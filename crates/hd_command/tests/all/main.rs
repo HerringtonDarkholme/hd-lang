@@ -572,15 +572,18 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
     let net_exe = net_pkg
         .join("build/release")
         .join(if cfg!(windows) { "net.exe" } else { "net" });
-    let listening = std::process::Command::new(&net_exe)
-        .output()
-        .expect("run net exe");
-    assert_eq!(
-        String::from_utf8_lossy(&listening.stdout),
-        "LISTENING\n",
-        "{}",
-        String::from_utf8_lossy(&listening.stderr)
-    );
+    let listens = || {
+        let listening = std::process::Command::new(&net_exe)
+            .output()
+            .expect("run net exe");
+        assert_eq!(
+            String::from_utf8_lossy(&listening.stdout),
+            "LISTENING\n",
+            "{}",
+            String::from_utf8_lossy(&listening.stderr)
+        );
+    };
+    listens();
     // Given the runtime without the network, it is refused when it is built.
     let offline = scratch.join("hd-runtime-min-offline");
     std::fs::write(&offline, "not read").expect("offline");
@@ -594,13 +597,23 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
         !refused.status.success() && why.contains("has none of them"),
         "{why}"
     );
-    // A label of TLS's keys: TLS is the largest part of the network's providers.
+    // A label of TLS's keys: TLS is the largest part of the network's providers, which
+    // only Windows has: elsewhere they are hd's, which open the system's TLS.
     let has_tls = |exe: &std::path::Path| {
         let bytes = std::fs::read(exe).expect("read exe");
         bytes.windows(6).any(|at| at == b"tls13 ")
     };
-    assert!(has_tls(&net_exe), "the whole runtime has TLS");
+    assert_eq!(has_tls(&net_exe), cfg!(windows), "the whole runtime");
     assert!(!has_tls(&exe), "a runtime without the network has TLS");
+    // A program over a Wasm memory takes along the program that serves its sockets.
+    let wasm = ["--engine", "native", "--target", "wasm32"];
+    let built = run_hd(&net_pkg, &[&["build", "--release"][..], &wasm].concat());
+    assert!(
+        built.status.success(),
+        "hd build failed:\n{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    listens();
 
     // 7. Package named `files`: standalone release build collides with
     //    `build/release/files/` and is refused cleanly in both orders.

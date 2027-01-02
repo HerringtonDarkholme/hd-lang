@@ -5,13 +5,10 @@
 //! A program comes as `host/conformance-worker.ts` takes one: the length of a
 //! header in four bytes, the highest first, the header, which is JSON, and the
 //! module; and its answer goes back the same way. `HD_TEST_ENGINE` names the
-//! module of the property engine (`std.testing.engine`), and `HD_CACHE` a folder
-//! that keeps the machine code for a later run
-//! (`docs/compiler/engines-and-test-runner.md` §18.2).
+//! module of the property engine (`std.testing.engine`).
 
 use std::cell::RefCell;
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
@@ -48,10 +45,6 @@ struct Reply {
     status: i32,
     stdout_len: usize,
     stderr_len: usize,
-    /// How many functions had machine code in the cache since the last answer, and
-    /// how many were compiled.
-    reused: u64,
-    compiled: u64,
 }
 
 /// What a program wrote, and its status.
@@ -78,12 +71,7 @@ fn main() -> io::Result<()> {
 }
 
 fn serve() -> io::Result<()> {
-    // Its drop writes the sizes of what it has.
-    let _code = std::env::var_os("HD_CACHE").and_then(|dir| {
-        hd_host::install_code_cache(hd_host::LooseStore::new(PathBuf::from(dir).join("obj")))
-    });
     let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
-    let mut told = hd_host::code_cache_stats();
     loop {
         let mut length = [0; 4];
         match input.read_exact(&mut length) {
@@ -101,16 +89,12 @@ fn serve() -> io::Result<()> {
             stdout: Vec::new(),
             stderr: why.into_bytes(),
         });
-        let code = hd_host::code_cache_stats();
         let reply = serde_json::to_vec(&Reply {
             id: header.id,
             status: ran.status,
             stdout_len: ran.stdout.len(),
             stderr_len: ran.stderr.len(),
-            reused: (code.hits - told.hits) as u64,
-            compiled: (code.compiled - told.compiled) as u64,
         })?;
-        told = code;
         let length = u32::try_from(reply.len()).expect("a header is short");
         for part in [&length.to_be_bytes()[..], &reply, &ran.stdout, &ran.stderr] {
             output.write_all(part)?;
@@ -302,7 +286,7 @@ fn test_results(
         (PROPERTY.get_or_init(|| {
             let at = std::env::var_os("HD_TEST_ENGINE").ok_or("no HD_TEST_ENGINE")?;
             let wasm = std::fs::read(&at).map_err(|e| format!("{}: {e}", at.display()))?;
-            engine.prepare(&engine.compile_image(&wasm)?, TestHostKind::Unit)
+            engine.prepare(&engine.compile(&wasm)?, TestHostKind::Unit)
         }))
         .as_ref()
         .map_err(Clone::clone)

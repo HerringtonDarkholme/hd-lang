@@ -70,35 +70,24 @@ pub struct How {
 }
 
 impl Job {
-    /// Runs the call on the blocking pool and gives its encoded result.
+    /// Runs the call, on a thread for those that block (`runtime/pool.rs`), and
+    /// gives its encoded result.
     ///
-    /// Aborting drops only this future, which discards the result: the
-    /// blocking thread cannot be cancelled, so it lingers until its I/O
-    /// ends, such as a FIFO read until a writer arrives and closes. This
+    /// Aborting the operation discards the result: the thread cannot be
+    /// cancelled, so it lingers until its I/O ends, such as a FIFO read until a writer arrives and closes. This
     /// is within the spec: a special file has no deadline guarantee
     /// beyond "other tasks run" (`std-fs.special-file.deadline`), and a
     /// cancelled write may have happened (`std-fs.cancel.write`).
-    pub async fn run(self: Box<Self>) -> Done {
+    #[must_use]
+    pub fn run(self: Box<Self>) -> Done {
         if let Some(access) = self.access() {
             let path = self.path.clone();
-            return match tokio::task::spawn_blocking(move || self.opened(None)).await {
-                Ok(Some(opened)) => Done::Opened(opened, access, path),
-                Ok(None) => Done::Opened(
-                    Err(error_text("the open ran past a deadline")),
-                    access,
-                    path,
-                ),
-                Err(error) => Done::Opened(
-                    Err(error_text(&format!("the open failed: {error}"))),
-                    access,
-                    path,
-                ),
-            };
+            let opened = self
+                .opened(None)
+                .unwrap_or_else(|| Err(error_text("the open ran past a deadline")));
+            return Done::Opened(opened, access, path);
         }
-        match tokio::task::spawn_blocking(move || self.run_blocking()).await {
-            Ok(encoded) => Done::Fs(encoded),
-            Err(error) => Done::Fs(error_text(&format!("the file operation failed: {error}"))),
-        }
+        Done::Fs(self.run_blocking())
     }
 
     /// The call, run on this thread, which waits for the file.

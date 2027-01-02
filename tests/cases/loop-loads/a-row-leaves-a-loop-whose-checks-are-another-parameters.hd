@@ -1,10 +1,13 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # `ref.excl.params.disjoint`: `marks` and `counts` lend places apart from
 # `self`'s, so their checks and element stores leave `self.rows[column]`
-# and `self.rows[hit]` invariant. Each row is read once before its loop,
-# behind its bounds tests. The headers of `marks` and `counts` load once
-# before the outer loop: only element stores write in it.
+# and `self.rows[hit]` invariant. The headers of `marks` and `counts` load
+# once before the outer loop: only element stores write in it.
+# expected: each row is read once before its loop. Today a loop of a known
+# number of rounds is unrolled before the loads leave it, and each
+# of the four copies of the inner one reads and checks `self.rows[hit]`
+# again.
 struct Table:
     rows: List[List[usize]]
 

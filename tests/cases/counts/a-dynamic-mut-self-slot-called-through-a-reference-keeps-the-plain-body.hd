@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release program
 # Release (#2948): `Shape.grow` is called through a `*mut dyn Shape`, and
 # also through a `&mut dyn Shape` parameter, which its caller loans no

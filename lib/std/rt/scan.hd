@@ -250,6 +250,11 @@ pub fn utf8_valid_len(bytes: &List[u8]) -> usize:
         start = utf8_vector_start(address, size)
     utf8_decode(address, size, start)
 
+## The first index in `from..to` where a byte of the list equals `byte`, else `to`,
+## which is at most the list's length. cost: as [`bytes_index`].
+pub fn find_byte(bytes: &List[u8], from: usize, to: usize, byte: u8) -> usize:
+    if from >= to: to else: bytes_index(address_of(&bytes[0]), to, from, byte)
+
 # The scalar boundary up to which the `size` bytes at `address`, 16 or
 # more, are valid by the vector steps, at most 15 bytes before the end or
 # before the block with the first error.

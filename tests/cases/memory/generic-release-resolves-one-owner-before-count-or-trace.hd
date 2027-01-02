@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: std release | std native release
 # @helpers: std/rt.cycle/release
 # expected: one block_of lookup, then count or trace using that owner.

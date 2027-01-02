@@ -1,10 +1,8 @@
 //! macOS implementation of OS primitives: `MAP_JIT` with W^X toggle
 //! (`pthread_jit_write_protect_np`), unlinked-file shared memory backing,
-//! striped wait table for atomic wait/notify, and Mach-O/POSIX `sigaction`
-//! trap handling.
+//! and a striped wait table for atomic wait/notify.
 #![allow(unsafe_code)]
 
-use std::cell::Cell;
 use std::collections::VecDeque;
 use std::ffi::CString;
 use std::fs::File;
@@ -16,9 +14,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::{Protect, fault};
+use super::Protect;
 use crate::memory::WaitResult;
-use crate::switch::{Activation, leave_trapped};
+use crate::switch::Activation;
 use crate::{Error, Result};
 
 /// The host's memory protection granularity, queried once (16 KiB on Apple Silicon).
@@ -405,176 +403,6 @@ pub fn futex_wait(
                 .cond
                 .wait(map)
                 .unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Hardware trap handling (`sigaction` + `sigaltstack`)
-// ---------------------------------------------------------------------------
-
-thread_local! {
-    /// The activation whose code this thread runs, or null.
-    static RUNNING: Cell<*mut Activation> = const { Cell::new(null_mut()) };
-    static STACK: SignalStack = SignalStack::new();
-}
-
-/// Signal stack size (must exceed macOS `MINSIGSTKSZ` = 32 KiB on arm64).
-const STACK_SIZE: usize = 64 << 10;
-
-struct SignalStack(Option<*mut libc::c_void>);
-
-impl SignalStack {
-    fn new() -> SignalStack {
-        // SAFETY: valid pointers; stack stays mapped until thread exit.
-        unsafe {
-            let mut old: libc::stack_t = std::mem::zeroed();
-            libc::sigaltstack(std::ptr::null(), &raw mut old);
-            if old.ss_flags & libc::SS_DISABLE == 0 && old.ss_size >= STACK_SIZE {
-                return SignalStack(None);
-            }
-            let flags = libc::MAP_PRIVATE | libc::MAP_ANON;
-            let access = libc::PROT_READ | libc::PROT_WRITE;
-            let stack = libc::mmap(null_mut(), STACK_SIZE, access, flags, -1, 0);
-            if stack == libc::MAP_FAILED {
-                return SignalStack(None);
-            }
-            let new = libc::stack_t {
-                ss_sp: stack,
-                ss_flags: 0,
-                ss_size: STACK_SIZE,
-            };
-            libc::sigaltstack(&raw const new, null_mut());
-            SignalStack(Some(stack))
-        }
-    }
-}
-
-impl Drop for SignalStack {
-    fn drop(&mut self) {
-        if let Some(stack) = self.0 {
-            // SAFETY: nothing runs on this stack at thread exit.
-            unsafe {
-                let mut off: libc::stack_t = std::mem::zeroed();
-                off.ss_flags = libc::SS_DISABLE;
-                off.ss_size = STACK_SIZE;
-                libc::sigaltstack(&raw const off, null_mut());
-                libc::munmap(stack, STACK_SIZE);
-            }
-        }
-    }
-}
-
-const SIGNALS: [libc::c_int; 3] = [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL];
-
-static BEFORE: OnceLock<[libc::sigaction; 3]> = OnceLock::new();
-
-/// Prepares the thread to run compiled code.
-pub fn prepare_traps() {
-    BEFORE.get_or_init(|| {
-        SIGNALS.map(|signal| {
-            // SAFETY: handler only performs async-signal-safe register updates.
-            unsafe {
-                let mut new: libc::sigaction = std::mem::zeroed();
-                let mut old: libc::sigaction = std::mem::zeroed();
-                new.sa_sigaction = handle as *const () as usize;
-                new.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER;
-                libc::sigemptyset(&raw mut new.sa_mask);
-                libc::sigaction(signal, &raw const new, &raw mut old);
-                old
-            }
-        })
-    });
-    STACK.with(|_| ());
-}
-
-/// Says that this thread runs the code of `activation` until the result goes.
-pub struct Running(*mut Activation);
-
-impl Running {
-    pub fn new(activation: *mut Activation) -> Running {
-        Running(RUNNING.replace(activation))
-    }
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        RUNNING.set(self.0);
-    }
-}
-
-unsafe extern "C" fn handle(
-    signal: libc::c_int,
-    info: *mut libc::siginfo_t,
-    context: *mut libc::c_void,
-) {
-    let activation = RUNNING.get();
-    // SAFETY: kernel provides valid siginfo/ucontext; activation is live on this thread.
-    unsafe {
-        if handle_arch(signal, info, context, activation) {
-            return;
-        }
-        pass_on(signal, info, context);
-    }
-}
-
-#[cfg(target_arch = "aarch64")]
-unsafe fn handle_arch(
-    signal: libc::c_int,
-    info: *mut libc::siginfo_t,
-    context: *mut libc::c_void,
-    activation: *mut Activation,
-) -> bool {
-    // SAFETY: caller guarantees valid ucontext_t and live activation.
-    unsafe {
-        let uctx = &mut *context.cast::<libc::ucontext_t>();
-        let ss = &mut (*uctx.uc_mcontext).__ss;
-        let stack = ss.__sp as usize;
-        if activation.is_null() || stack < (*activation).low || stack > (*activation).high {
-            return false;
-        }
-        let activation = &mut *activation;
-        let pc = ss.__pc as usize;
-        let trap = match signal {
-            libc::SIGILL => crate::arch::decode_trap_insn(pc),
-            _ => fault((*info).si_addr as usize, ss.__x[28] as usize, activation),
-        };
-        activation.trap = trap;
-        activation.pc = pc;
-        activation.stack = stack;
-        activation.fp = ss.__fp as usize;
-        activation.lr = ss.__lr as usize;
-        ss.__x[0] = std::ptr::from_mut(activation) as u64;
-        ss.__pc = leave_trapped as *const () as u64;
-        true
-    }
-}
-
-unsafe fn pass_on(signal: libc::c_int, info: *mut libc::siginfo_t, context: *mut libc::c_void) {
-    let Some(at) = SIGNALS.iter().position(|s| *s == signal) else {
-        return;
-    };
-    let Some(before) = BEFORE.get().map(|before| &before[at]) else {
-        return;
-    };
-    // SAFETY: restores or chains the previous handler installed for this signal.
-    unsafe {
-        match before.sa_sigaction {
-            libc::SIG_DFL | libc::SIG_IGN => {
-                libc::sigaction(signal, before, null_mut());
-            }
-            old if before.sa_flags & libc::SA_SIGINFO != 0 => {
-                let old: unsafe extern "C" fn(
-                    libc::c_int,
-                    *mut libc::siginfo_t,
-                    *mut libc::c_void,
-                ) = std::mem::transmute(old);
-                old(signal, info, context);
-            }
-            old => {
-                let old: unsafe extern "C" fn(libc::c_int) = std::mem::transmute(old);
-                old(signal);
-            }
         }
     }
 }

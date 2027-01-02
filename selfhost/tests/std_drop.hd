@@ -192,6 +192,13 @@ let REVIEWED: List[(string, string)] = [
     # is private and `Child` is not `Copy`, so no snapshot or live reference of
     # a caller reaches the handle that `release` ends.
     ("process.hd", "Child"),
+    # `file` is a private field of a pipe that is not `Copy`, and every call reads the
+    # open file's number through the pipe itself, after each wait anew. So nobody has a
+    # reference into the file or a snapshot of it when the last owner of the pipe goes.
+    ("process.hd", "OsPipe"),
+    # An alarm is not `Copy`, and its hook takes its timer out of the reactor's heap,
+    # which only the reactor reads, between the calls that a task makes of it.
+    ("rt/reactor.hd", "Alarm"),
     # `home` is the private slot box of the VM that filled the capture set.
     # Only `Vm.groups` reads it, and it moves the buffer out with `replace`
     # before it builds a `Captures`, so no caller holds a reference into the
@@ -203,6 +210,11 @@ let REVIEWED: List[(string, string)] = [
     # read by a caller survives freeing a nonzero room. The hook skips
     # zero-byte dangling places; `free_room` also keeps traced rooms.
     ("rt/memory.hd", "Buffer"),
+    # The private pointer names the one place of this !Copy value, which only its
+    # methods reach. A loan that `as_mut` gives serves one call of the provider that
+    # holds this, and a call that waits keeps that provider, so none is left when the
+    # provider goes.
+    ("rt/memory.hd", "Kept"),
 ]
 
 it("std's hooks write through no pointer that a caller may read"):

@@ -15,12 +15,6 @@ use tokio::runtime::Handle;
 
 static RUNTIME: OnceLock<Result<Handle, String>> = OnceLock::new();
 
-/// Whether this process has started the `hd-io` runtime.
-#[must_use]
-pub fn io_started() -> bool {
-    RUNTIME.get().is_some()
-}
-
 /// The runtime's handle, starting its thread on the first call.
 pub fn handle() -> Result<&'static Handle, String> {
     RUNTIME

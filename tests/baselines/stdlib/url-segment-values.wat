@@ -14,7 +14,7 @@
   (import "fixture" "rt:panic_str" (func $rt:panic_str (param i32 i32)))
   (import "fixture" "impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (func $"impl[T] FromListLiteral[T] for List[T].literal_with_capacity[u8]" (param i32) (result i32 i32 i32)))
   (import "fixture" "string_to_bytes" (func $string_to_bytes (param i32 i32) (result i32 i32 i32)))
-  (import "fixture" "impl[T] Iterable[T] for List[T].into_iter[string]" (func $"impl[T] Iterable[T] for List[T].into_iter[string]" (param i32 i32 i32) (result i32 i32 i32 i32)))
+  (import "fixture" "impl[T] Iterable[T] for List[T].into_iter[u8]" (func $"impl[T] Iterable[T] for List[T].into_iter[u8]" (param i32 i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl[T] Iterator[T] for ListIntoIter[T].next[u8]" (func $"impl[T] Iterator[T] for ListIntoIter[T].next[u8]" (param i32) (result i32 i32)))
   (import "fixture" "url_component_byte" (func $url_component_byte (param i32 i32) (result i32)))
   (import "fixture" "impl[T] List[T].len[usize]" (func $"impl[T] List[T].len[usize]" (param i32) (result i32)))
@@ -88,7 +88,7 @@
       local.tee $t2
       local.get $t0
       i32.load $heap offset=8
-      i32.const 207 ;; &"/"
+      i32.const 206 ;; &"/"
       local.get $t2
       select
       i32.load8_u $heap
@@ -145,7 +145,7 @@
           br 2
         end
       end
-      i32.const 207 ;; &"/"
+      i32.const 206 ;; &"/"
       local.set $t5
       i32.const 1
       local.set $t6
@@ -168,7 +168,7 @@
     i32.eq
     local.tee $t2
     local.get $t3
-    i32.const 157 ;; &"."
+    i32.const 207 ;; &"."
     local.get $t2
     select
     i32.load8_u $heap
@@ -373,7 +373,7 @@
     local.get $t1
     local.get $t2
     call $string_to_bytes
-    call $"impl[T] Iterable[T] for List[T].into_iter[string]"
+    call $"impl[T] Iterable[T] for List[T].into_iter[u8]"
     local.set $t2
     local.set $t1
     local.set $t3
@@ -910,7 +910,7 @@
       local.get $t0
       i32.const 88
       i32.add
-      i32.const 207 ;; &"/"
+      i32.const 206 ;; &"/"
       i32.const 1
       call $"impl string.starts_with"
       if
@@ -1074,7 +1074,7 @@
     i32.store $heap offset=16
     local.get $t4
     local.get $t2
-    i32.const 207 ;; &"/"
+    i32.const 206 ;; &"/"
     i32.const 1
     call $"impl string.split"
     local.set $t5
@@ -1170,7 +1170,7 @@
         i32.const 3
         i32.ne
         if
-          i32.const 443 ;; &"encoded path segment preserves UTF-8"
+          i32.const 441 ;; &"encoded path segment preserves UTF-8"
           i32.const 36
           call $rt:panic_str
           unreachable
@@ -1812,7 +1812,7 @@
       i32.eq
       local.tee $t1
       local.get $t2
-      i32.const 190 ;; &"/"
+      i32.const 188 ;; &"/"
       local.get $t1
       select
       i32.load8_u $heap
@@ -1855,7 +1855,7 @@
           br 2
         end
       end
-      i32.const 190 ;; &"/"
+      i32.const 188 ;; &"/"
       local.set $t2
       i32.const 1
       local.set $t5
@@ -1879,7 +1879,7 @@
     i32.eq
     local.tee $t4
     local.get $t1
-    i32.const 66 ;; &"."
+    i32.const 189 ;; &"."
     local.get $t4
     select
     i32.load8_u $heap
@@ -1887,7 +1887,7 @@
     i32.eq
     i32.and
     if
-      i32.const 199 ;; &"%2E"
+      i32.const 198 ;; &"%2E"
       local.set $t7
       i32.const 3
       local.set $t4
@@ -1897,7 +1897,7 @@
       i32.eq
       local.tee $t4
       local.get $t1
-      i32.const 191 ;; &".."
+      i32.const 190 ;; &".."
       local.get $t4
       select
       i32.load16_u $heap
@@ -1905,7 +1905,7 @@
       i32.eq
       i32.and
       if
-        i32.const 193 ;; &"%2E%2E"
+        i32.const 192 ;; &"%2E%2E"
         local.set $t7
         i32.const 6
         local.set $t4
@@ -2192,7 +2192,7 @@
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 1680 ;; &"a/b +"
+    i32.const 1676 ;; &"a/b +"
     i32.const 5
     i32.const 1
     call $std/url_internal/url_encode_component'1
@@ -2267,12 +2267,12 @@
       local.get $t0
       local.get $t2
       i32.store $heap offset=20
-      i32.const 1685 ;; &"encoded component"
+      i32.const 1681 ;; &"encoded component"
       i32.const 17
       local.get $t0
       i32.const 8
       i32.add
-      i32.const 1672 ;; &vtable[_]
+      i32.const 1668 ;; &vtable[_]
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2301,7 +2301,7 @@
       call $skipped_test
     end
     ;; 13 |     let mut url = Url::parse("https://host/a/").expect("URL")
-    i32.const 1702 ;; &"https://host/a/"
+    i32.const 1698 ;; &"https://host/a/"
     i32.const 15
     local.get $t0
     i32.const 344
@@ -2371,12 +2371,12 @@
       local.get $t0
       local.get $text.1
       i32.store $heap offset=44
-      i32.const 1717 ;; &"URL"
+      i32.const 1713 ;; &"URL"
       i32.const 3
       local.get $t0
       i32.const 32
       i32.add
-      i32.const 1672 ;; &vtable[_]
+      i32.const 1668 ;; &vtable[_]
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
@@ -2420,7 +2420,7 @@
     local.get $t0
     i32.const 168
     i32.add
-    i32.const 1720 ;; &"a/b"
+    i32.const 1716 ;; &"a/b"
     i32.const 3
     call $"impl Url.push_segment"
     ;; 15 |     println(url.to_string())
@@ -2472,7 +2472,7 @@
     local.get $t0
     i32.const 144
     i32.add
-    i32.const 1723 ;; &"|"
+    i32.const 1719 ;; &"|"
     i32.const 1
     call $"impl[T < Display] List[T].join[string]"
     local.set $value.1
@@ -2972,7 +2972,7 @@
         i32.const 1
         select
         i32.const 1
-        i32.const 190 ;; &"/"
+        i32.const 188 ;; &"/"
         i32.const 1
         call $bytes_mismatch
         i32.const 1
@@ -3064,7 +3064,7 @@
     i32.const 4
     local.set $t3
     local.get $t0
-    i32.const 190 ;; &"/"
+    i32.const 188 ;; &"/"
     i32.load8_u $heap
     local.get $t0
     i64.const 0

@@ -12,22 +12,27 @@
 //! `__HD` segment):
 //!
 //! ```text
-//! [native image (HDNATIV2), page-aligned][config wire][optional frames image][pad][48B trailer]
+//! [native image (HDNATIV2), page-aligned][config wire][optional frames image]
+//! [optional serving image, page-aligned][pad][64B trailer]
 //! ```
 //!
-//! Trailer (48 bytes, little-endian):
+//! Trailer (64 bytes, little-endian):
 //! - `payload_offset: u64` — absolute file offset of the embedded native image
 //! - `native_len: u64` — length of the embedded native image (including 40B `HDNATIV2` tail)
 //! - `config_len: u64` — length of the encoded [`StandaloneConfig`]
 //! - `frames_offset: u64` — absolute file offset of the optional `frames.native` panic stage (0 if none)
 //! - `frames_len: u64` — length of the optional `frames.native` panic stage (0 if none)
-//! - `magic: [u8; 8]` — `b"HDEXEC02"`
+//! - `serving_offset: u64` — absolute file offset of the optional image that serves the calls
+//!   of a program over a Wasm memory (`served.rs`; 0 if none)
+//! - `serving_len: u64` — length of that image (0 if none)
+//! - `magic: [u8; 8]` — `b"HDEXEC03"`
 //!
 //! Startup cost: one `open` (`/proc/self/exe` on Linux, `current_exe()`
-//! elsewhere), one 48-byte trailer read (plus one <= 4 KiB header read on
+//! elsewhere), one 64-byte trailer read (plus one <= 4 KiB header read on
 //! Mach-O to locate `__HD`), one small `config` read, and one zero-copy `mmap`
 //! of the `.native` image. The optional `frames` panic line-table stage is
-//! never read or mapped unless the guest panics.
+//! never read or mapped unless the guest panics, and the serving image not unless
+//! the program uses the network or starts a child.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -44,12 +49,13 @@ use hd_run::{Consent, Grants, Instance as _, Limit, RunEnd, artifact::Native};
 
 use crate::native::c::Library as CLibrary;
 
-/// Trailer magic identifying a standalone `hd` executable (version 2).
-const MAGIC: &[u8; 8] = b"HDEXEC02";
+/// Trailer magic identifying a standalone `hd` executable (version 3).
+const MAGIC: &[u8; 8] = b"HDEXEC03";
 
 /// Fixed trailer length:
-/// `payload_offset(8) + native_len(8) + config_len(8) + frames_offset(8) + frames_len(8) + magic(8)`.
-const TRAILER_LEN: usize = 48;
+/// `payload_offset(8) + native_len(8) + config_len(8) + frames_offset(8) + frames_len(8) +
+/// serving_offset(8) + serving_len(8) + magic(8)`.
+const TRAILER_LEN: usize = 64;
 
 /// Alignment for ELF and PE payloads: 64 KiB covers both 4 KiB and 64 KiB
 /// Linux arm64 kernels as well as Windows `MapViewOfFile` allocation granularity.
@@ -236,9 +242,21 @@ pub struct Embedded {
     /// Absolute `(offset, len)` of the optional `frames.native` panic stage
     /// inside `native.file()`, validated at open time and read lazily on panic.
     frames_range: Option<(u64, u64)>,
+    /// The same of the optional image that serves the program's system calls.
+    serving_range: Option<(u64, u64)>,
 }
 
 impl Embedded {
+    /// The embedded image that serves the program's system calls, if it has one.
+    ///
+    /// cost: the image's tail and startup metadata.
+    pub fn serving(&self) -> Result<Option<Native>, String> {
+        let Some((offset, len)) = self.serving_range else {
+            return Ok(None);
+        };
+        Native::open_range(self.native.file()?, offset, len).map(Some)
+    }
+
     /// Lazily reads the embedded `frames.native` panic line-table stage bytes.
     /// Never called during normal (non-panicking) execution.
     ///
@@ -265,7 +283,7 @@ impl Embedded {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpenError {
     /// The executable is a bare `hd-runtime` stub with no embedded payload
-    /// (missing Mach-O `__HD` segment or ELF/PE `HDEXEC02` trailer).
+    /// (missing Mach-O `__HD` segment or ELF/PE `HDEXEC03` trailer).
     NotPackaged(String),
     /// The executable has a standalone payload marker or is truncated/damaged.
     Corrupted(String),
@@ -279,7 +297,7 @@ impl std::fmt::Display for OpenError {
     }
 }
 
-/// Parsed 48-byte trailer.
+/// Parsed 64-byte trailer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Trailer {
     payload_offset: u64,
@@ -287,38 +305,111 @@ struct Trailer {
     config_len: u64,
     frames_offset: u64,
     frames_len: u64,
+    serving_offset: u64,
+    serving_len: u64,
 }
 
 impl Trailer {
     #[cfg(feature = "compiler")]
     fn encode(&self) -> [u8; TRAILER_LEN] {
+        let words = [
+            self.payload_offset,
+            self.native_len,
+            self.config_len,
+            self.frames_offset,
+            self.frames_len,
+            self.serving_offset,
+            self.serving_len,
+            u64::from_le_bytes(*MAGIC),
+        ];
         let mut out = [0u8; TRAILER_LEN];
-        out[0..8].copy_from_slice(&self.payload_offset.to_le_bytes());
-        out[8..16].copy_from_slice(&self.native_len.to_le_bytes());
-        out[16..24].copy_from_slice(&self.config_len.to_le_bytes());
-        out[24..32].copy_from_slice(&self.frames_offset.to_le_bytes());
-        out[32..40].copy_from_slice(&self.frames_len.to_le_bytes());
-        out[40..48].copy_from_slice(MAGIC);
+        for (place, word) in out.as_chunks_mut::<8>().0.iter_mut().zip(words) {
+            *place = word.to_le_bytes();
+        }
         out
     }
 
     fn decode(bytes: &[u8; TRAILER_LEN]) -> Result<Self, String> {
-        if &bytes[40..48] != MAGIC {
+        let words = bytes.as_chunks::<8>().0;
+        if &words[7] != MAGIC {
             return Err("not a standalone hd executable (missing trailer magic)".into());
         }
-        let payload_offset = u64::from_le_bytes(bytes[0..8].try_into().expect("8 bytes"));
-        let native_len = u64::from_le_bytes(bytes[8..16].try_into().expect("8 bytes"));
-        let config_len = u64::from_le_bytes(bytes[16..24].try_into().expect("8 bytes"));
-        let frames_offset = u64::from_le_bytes(bytes[24..32].try_into().expect("8 bytes"));
-        let frames_len = u64::from_le_bytes(bytes[32..40].try_into().expect("8 bytes"));
+        let word = |at: usize| u64::from_le_bytes(words[at]);
         Ok(Self {
-            payload_offset,
-            native_len,
-            config_len,
-            frames_offset,
-            frames_len,
+            payload_offset: word(0),
+            native_len: word(1),
+            config_len: word(2),
+            frames_offset: word(3),
+            frames_len: word(4),
+            serving_offset: word(5),
+            serving_len: word(6),
         })
     }
+}
+
+/// The images of an executable: the program's, and two that may be empty.
+#[cfg(feature = "compiler")]
+#[derive(Clone, Copy, Debug)]
+pub struct Images<'a> {
+    pub native: &'a [u8],
+    /// What prints the line table of a panic.
+    pub frames: &'a [u8],
+    /// What serves the network and the children of a program that may not call the system itself
+    /// ([`crate::Network::is_served`]).
+    pub serving: &'a [u8],
+}
+
+#[cfg(feature = "compiler")]
+impl Images<'_> {
+    /// Where each part goes if the program's image goes at `payload_offset`, and
+    /// where the last one ends.
+    fn place(
+        &self,
+        payload_offset: u64,
+        config: &[u8],
+        align: u64,
+    ) -> Result<(Trailer, u64), String> {
+        let frames = place_after(payload_offset, self.native.len())
+            .and_then(|end| place_after(end, config.len()));
+        let placed = frames.and_then(|frames| {
+            let end = place_after(frames, self.frames.len())?;
+            let serving = if self.serving.is_empty() {
+                end
+            } else {
+                end.checked_next_multiple_of(align)?
+            };
+            Some((frames, serving, place_after(serving, self.serving.len())?))
+        });
+        let (frames, serving, end) = placed.ok_or("executable size overflows")?;
+        let trailer = Trailer {
+            payload_offset,
+            native_len: self.native.len() as u64,
+            config_len: config.len() as u64,
+            frames_offset: if self.frames.is_empty() { 0 } else { frames },
+            frames_len: self.frames.len() as u64,
+            serving_offset: if self.serving.is_empty() { 0 } else { serving },
+            serving_len: self.serving.len() as u64,
+        };
+        Ok((trailer, end))
+    }
+
+    /// Writes them after the bytes of `out`, whose length is the offset that
+    /// `place` was given for `trailer`.
+    fn write(&self, config: &[u8], trailer: &Trailer, out: &mut Vec<u8>) {
+        debug_assert_eq!(out.len() as u64, trailer.payload_offset);
+        out.extend_from_slice(self.native);
+        out.extend_from_slice(config);
+        out.extend_from_slice(self.frames);
+        if !self.serving.is_empty() {
+            out.resize(trailer.serving_offset as usize, 0);
+            out.extend_from_slice(self.serving);
+        }
+    }
+}
+
+#[cfg(feature = "compiler")]
+fn place_after(start: u64, len: usize) -> Option<u64> {
+    start.checked_add(len as u64)
 }
 
 /// Opens the currently running executable for reading embedded payloads.
@@ -343,9 +434,32 @@ pub fn open_self() -> Result<Embedded, OpenError> {
 ///
 /// Never falls back to executing `argv[1]`: an unpackaged or stripped binary
 /// exits with status 101 and an error message.
-#[allow(unsafe_code)]
 pub fn runtime_main(network: crate::Network) -> ExitCode {
-    let embedded = match open_self() {
+    let embedded = open_self();
+    #[cfg(unix)]
+    if embedded
+        .as_ref()
+        .is_ok_and(|embedded| embedded.serving_range.is_some())
+    {
+        crate::served::offer(own_serving);
+    }
+    run(embedded, std::env::args().skip(1).collect(), network)
+}
+
+/// Runs the program that [`pack`] made the file `path` of, with the arguments `args`, to
+/// its end in this process.
+#[cfg(feature = "compiler")]
+pub fn run_packed(path: &Path, args: Vec<String>) -> ExitCode {
+    run(open_embedded(path), args, crate::Network::ALL)
+}
+
+#[allow(unsafe_code)]
+fn run(
+    embedded: Result<Embedded, OpenError>,
+    args: Vec<String>,
+    network: crate::Network,
+) -> ExitCode {
+    let embedded = match embedded {
         Ok(embedded) => embedded,
         Err(OpenError::NotPackaged(why) | OpenError::Corrupted(why)) => {
             eprintln!("error: {why}");
@@ -359,7 +473,6 @@ pub fn runtime_main(network: crate::Network) -> ExitCode {
         }
         return ExitCode::from(101);
     }
-    let args: Vec<String> = std::env::args().skip(1).collect();
     let setup = hd_run::HostSetup {
         grants: embedded.config.grants.clone(),
         limits: hd_run::Limits {
@@ -378,10 +491,11 @@ pub fn runtime_main(network: crate::Network) -> ExitCode {
         sample: None,
         network,
         c: &embedded.config.c_libraries,
-        program: None,
         engine: None,
         bindings: None,
         of_hd: false,
+        #[cfg(unix)]
+        serving: None,
     };
     // SAFETY: `embedded.native` is embedded in this signed/validated executable
     // and held open across the run.
@@ -426,6 +540,15 @@ pub fn runtime_main(network: crate::Network) -> ExitCode {
             ExitCode::from(101)
         }
     }
+}
+
+/// The image in this executable that serves its system calls.
+#[cfg(unix)]
+fn own_serving() -> Result<Native, String> {
+    let embedded = open_self().map_err(|why| why.to_string())?;
+    embedded
+        .serving()?
+        .ok_or_else(|| "the executable has no image that serves system calls".into())
 }
 
 /// Opens the embedded native image and configuration from `exe_path`.
@@ -520,27 +643,37 @@ pub fn open_embedded(exe_path: &Path) -> Result<Embedded, OpenError> {
         ));
     }
 
-    let frames_range = if trailer.frames_len == 0 {
-        if trailer.frames_offset != 0 {
-            return Err(OpenError::Corrupted(
-                "standalone executable frames offset is non-zero with zero length".into(),
-            ));
+    // Each optional part has a place after the one before it, and none has neither.
+    let part = |what: &str, offset: u64, len: u64, from: u64| {
+        if (offset, len) == (0, 0) {
+            return Ok(None);
         }
-        None
-    } else {
-        let frames_end = trailer
-            .frames_offset
-            .checked_add(trailer.frames_len)
-            .ok_or_else(|| {
-                OpenError::Corrupted("standalone executable frames length overflows".into())
-            })?;
-        if trailer.frames_offset < config_end || frames_end > trailer_pos {
-            return Err(OpenError::Corrupted(
-                "standalone executable frames stage is truncated or out of bounds".into(),
-            ));
+        let end = offset.checked_add(len);
+        if len == 0 || offset < from || end.is_none_or(|end| end > trailer_pos) {
+            return Err(OpenError::Corrupted(format!(
+                "standalone executable {what} is truncated or out of bounds"
+            )));
         }
-        Some((trailer.frames_offset, trailer.frames_len))
+        Ok(Some((offset, len)))
     };
+    let frames_range = part(
+        "frames stage",
+        trailer.frames_offset,
+        trailer.frames_len,
+        config_end,
+    )?;
+    let frames_end = frames_range.map_or(config_end, |(offset, len)| offset + len);
+    let serving_range = part(
+        "serving image",
+        trailer.serving_offset,
+        trailer.serving_len,
+        frames_end,
+    )?;
+    if !trailer.serving_offset.is_multiple_of(required_align) {
+        return Err(OpenError::Corrupted(
+            "standalone executable serving image is unaligned".into(),
+        ));
+    }
 
     let config_len = usize::try_from(trailer.config_len)
         .map_err(|_| OpenError::Corrupted("standalone config too large".into()))?;
@@ -561,15 +694,15 @@ pub fn open_embedded(exe_path: &Path) -> Result<Embedded, OpenError> {
         native,
         config,
         frames_range,
+        serving_range,
     })
 }
 
-/// Packages a prebuilt `hd-runtime` stub with a compiled `.native` image,
-/// [`StandaloneConfig`], and optional `frames.native` panic line-table stage
-/// into a single standalone executable.
+/// Packages a prebuilt `hd-runtime` stub with the [`Images`] of a program and its
+/// [`StandaloneConfig`] into a single standalone executable.
 ///
 /// - On ELF (`\x7fELF`) and PE (`MZ`): pads the stub to 64 KiB and appends
-///   `[native][config][frames][48B trailer]`.
+///   `[native][config][frames][serving][64B trailer]`.
 /// - On 64-bit Mach-O (`0xFEEDFACF`): strips any existing `LC_CODE_SIGNATURE`,
 ///   injects a 16 KiB-aligned `__HD` segment before `__LINKEDIT`, shifts
 ///   `__LINKEDIT` and all linkedit load-command offsets, and writes a fresh
@@ -577,15 +710,23 @@ pub fn open_embedded(exe_path: &Path) -> Result<Embedded, OpenError> {
 ///   unchanged stub page hashes) so Apple Silicon starts the binary and
 ///   `codesign --verify --strict` passes.
 ///
-/// cost: O(stub + native + config + frames) bytes, single linear pass.
+/// cost: O(stub + images + config) bytes, single linear pass.
 #[cfg(feature = "compiler")]
 pub fn package(
     runtime_stub: &[u8],
-    native_image: &[u8],
+    images: &Images<'_>,
     config: &StandaloneConfig,
-    frames_image: Option<&[u8]>,
 ) -> Result<Vec<u8>, String> {
-    package_cached(runtime_stub, native_image, config, frames_image, None)
+    package_cached(runtime_stub, images, config, None)
+}
+
+/// A program with its grants, like [`package`] but with no runtime of its own:
+/// [`run_packed`] of another process runs it.
+///
+/// cost: O(images + config) bytes, single linear pass.
+#[cfg(feature = "compiler")]
+pub fn pack(images: &Images<'_>, config: &StandaloneConfig) -> Result<Vec<u8>, String> {
+    appended(&[], images, &config.encode())
 }
 
 /// Like [`package`], optionally caching the SHA-256 hashes of the unchanged
@@ -594,67 +735,51 @@ pub fn package(
 #[cfg(feature = "compiler")]
 pub fn package_cached(
     runtime_stub: &[u8],
-    native_image: &[u8],
+    images: &Images<'_>,
     config: &StandaloneConfig,
-    frames_image: Option<&[u8]>,
     cache_dir: Option<&Path>,
 ) -> Result<Vec<u8>, String> {
     if runtime_stub.len() < 4 {
         return Err("runtime stub is too small to be an executable".into());
     }
-    if native_image.len() < 40 {
+    if images.native.len() < 40 {
         return Err("native image is too small".into());
     }
     let config_bytes = config.encode();
-    let frames_bytes = frames_image.unwrap_or(&[]);
 
     let magic4 = u32::from_le_bytes(runtime_stub[0..4].try_into().expect("4 bytes"));
     if magic4 == macho::MH_MAGIC_64 {
         macho::inject_and_sign(
             runtime_stub,
-            native_image,
+            images,
             &config_bytes,
-            frames_bytes,
             &config.program,
             cache_dir,
         )
     } else if runtime_stub.starts_with(b"\x7fELF") || runtime_stub.starts_with(b"MZ") {
-        let payload_offset = (runtime_stub.len() as u64)
-            .checked_next_multiple_of(ELF_PE_ALIGN)
-            .ok_or("executable size overflows")?;
-        let frames_offset = if frames_bytes.is_empty() {
-            0
-        } else {
-            payload_offset
-                .checked_add(native_image.len() as u64)
-                .and_then(|n| n.checked_add(config_bytes.len() as u64))
-                .ok_or("executable size overflows")?
-        };
-        let trailer = Trailer {
-            payload_offset,
-            native_len: native_image.len() as u64,
-            config_len: config_bytes.len() as u64,
-            frames_offset,
-            frames_len: frames_bytes.len() as u64,
-        };
-        let total = usize::try_from(payload_offset)
-            .map_err(|_| "executable size overflows")?
-            .checked_add(native_image.len())
-            .and_then(|n| n.checked_add(config_bytes.len()))
-            .and_then(|n| n.checked_add(frames_bytes.len()))
-            .and_then(|n| n.checked_add(TRAILER_LEN))
-            .ok_or("executable size overflows")?;
-        let mut out = Vec::with_capacity(total);
-        out.extend_from_slice(runtime_stub);
-        out.resize(payload_offset as usize, 0);
-        out.extend_from_slice(native_image);
-        out.extend_from_slice(&config_bytes);
-        out.extend_from_slice(frames_bytes);
-        out.extend_from_slice(&trailer.encode());
-        Ok(out)
+        appended(runtime_stub, images, &config_bytes)
     } else {
         Err("unsupported runtime stub binary format (expected ELF, PE, or 64-bit Mach-O)".into())
     }
+}
+
+/// `stub`, and the parts of a program after it.
+#[cfg(feature = "compiler")]
+fn appended(stub: &[u8], images: &Images<'_>, config: &[u8]) -> Result<Vec<u8>, String> {
+    let payload_offset = (stub.len() as u64)
+        .checked_next_multiple_of(ELF_PE_ALIGN)
+        .ok_or("executable size overflows")?;
+    let (trailer, end) = images.place(payload_offset, config, ELF_PE_ALIGN)?;
+    let total = usize::try_from(end)
+        .ok()
+        .and_then(|end| end.checked_add(TRAILER_LEN))
+        .ok_or("executable size overflows")?;
+    let mut out = Vec::with_capacity(total);
+    out.extend_from_slice(stub);
+    out.resize(payload_offset as usize, 0);
+    images.write(config, &trailer, &mut out);
+    out.extend_from_slice(&trailer.encode());
+    Ok(out)
 }
 
 /// The name, without `.exe`, of the runtime stub for a program with these
@@ -1009,7 +1134,7 @@ mod macho {
         use hd_base::Hash128;
         use sha2::{Digest as _, Sha256};
 
-        use super::super::{MACHO_ALIGN, TRAILER_LEN, Trailer};
+        use super::super::{Images, MACHO_ALIGN, TRAILER_LEN};
         use super::{
             HEADER_SIZE, LC_CODE_SIGNATURE, LC_SEGMENT_64, LINKEDIT_DATA_CMD_SIZE, SEG64_SIZE,
             seg_name, u32_le, u64_le,
@@ -1069,14 +1194,13 @@ mod macho {
             b[off..off + 8].copy_from_slice(&v.to_le_bytes());
         }
 
-        /// Injects `[native_image][config_bytes][frames_bytes][pad][48B trailer]`
+        /// Injects `[native][config][frames][serving][pad][64B trailer]`
         /// into a new 16 KiB-aligned `__HD` segment immediately before `__LINKEDIT`
         /// and writes a fresh ad-hoc `LC_CODE_SIGNATURE` covering every 4 KiB page.
         pub(in super::super) fn inject_and_sign(
             stub: &[u8],
-            native_image: &[u8],
+            images: &Images<'_>,
             config_bytes: &[u8],
-            frames_bytes: &[u8],
             ident: &str,
             cache_dir: Option<&std::path::Path>,
         ) -> Result<Vec<u8>, String> {
@@ -1162,12 +1286,11 @@ mod macho {
             let linkedit_bytes = &stub[linkedit_fileoff as usize..linkedit_end as usize];
 
             // Compute __HD segment layout: starts at `linkedit_fileoff` (already 16 KiB aligned).
-            // Put the 48B trailer at the very end of the 16 KiB-aligned __HD segment so
-            // `open_embedded` finds it at `seg_off + seg_size - 48`.
-            let raw_payload_len = (native_image.len() as u64)
-                .checked_add(config_bytes.len() as u64)
-                .and_then(|n| n.checked_add(frames_bytes.len() as u64))
-                .and_then(|n| n.checked_add(TRAILER_LEN as u64))
+            // Put the 64B trailer at the very end of the 16 KiB-aligned __HD segment so
+            // `open_embedded` finds it at `seg_off + seg_size - 64`.
+            let (trailer, end) = images.place(linkedit_fileoff, config_bytes, MACHO_ALIGN)?;
+            let raw_payload_len = (end - linkedit_fileoff)
+                .checked_add(TRAILER_LEN as u64)
                 .ok_or("standalone payload size overflows")?;
             let hd_seg_size = raw_payload_len
                 .checked_next_multiple_of(MACHO_ALIGN)
@@ -1296,25 +1419,10 @@ mod macho {
                 cursor += cmd.len();
             }
 
-            // Write __HD segment: [native_image][config_bytes][frames_bytes][zero pad][48B trailer].
-            debug_assert_eq!(out.len() as u64, linkedit_fileoff);
-            out.extend_from_slice(native_image);
-            out.extend_from_slice(config_bytes);
-            let frames_offset = if frames_bytes.is_empty() {
-                0
-            } else {
-                out.len() as u64
-            };
-            out.extend_from_slice(frames_bytes);
+            // Write __HD segment: [native][config][frames][serving][zero pad][64B trailer].
+            images.write(config_bytes, &trailer, &mut out);
             let trailer_abs = linkedit_fileoff + hd_seg_size - TRAILER_LEN as u64;
             out.resize(trailer_abs as usize, 0);
-            let trailer = Trailer {
-                payload_offset: linkedit_fileoff,
-                native_len: native_image.len() as u64,
-                config_len: config_bytes.len() as u64,
-                frames_offset,
-                frames_len: frames_bytes.len() as u64,
-            };
             out.extend_from_slice(&trailer.encode());
             debug_assert_eq!(out.len() as u64, new_linkedit_fileoff);
 

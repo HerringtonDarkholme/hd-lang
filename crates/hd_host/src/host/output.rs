@@ -215,31 +215,13 @@ impl<T: std::os::fd::AsFd + Send> Write for ProcessStream<T> {
     }
 
     fn write_all(&mut self, mut bytes: &[u8]) -> std::io::Result<()> {
-        use std::io::{Error, ErrorKind};
-        use tokio::io::{Interest, unix::AsyncFd};
-
-        // Register only after backpressure. Files and writes that fit take
-        // the syscall-only path, without starting the I/O runtime.
-        let mut readiness: Option<AsyncFd<std::os::fd::OwnedFd>> = None;
+        use std::io::ErrorKind;
         while !bytes.is_empty() {
-            let result = if let Some(fd) = &readiness {
-                let handle = crate::runtime::io::handle().map_err(Error::other)?;
-                handle.block_on(fd.async_io(Interest::WRITABLE, |fd| write_nonblocking(fd, bytes)))
-            } else {
-                write_nonblocking(&self.0, bytes)
-            };
-            match result {
+            match write_nonblocking(&self.0, bytes) {
                 Ok(0) => return Err(ErrorKind::WriteZero.into()),
                 Ok(n) => bytes = &bytes[n..],
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
-                Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                    let handle = crate::runtime::io::handle().map_err(Error::other)?;
-                    let _entered = handle.enter();
-                    // Each writer needs its own registration key even when
-                    // several embedded instances share stdout's descriptor.
-                    let fd = rustix::io::fcntl_dupfd_cloexec(&self.0, 0)?;
-                    readiness = Some(AsyncFd::with_interest(fd, Interest::WRITABLE)?);
-                }
+                Err(error) if error.kind() == ErrorKind::WouldBlock => writable(&self.0)?,
                 Err(error) => return Err(error),
             }
         }
@@ -248,6 +230,22 @@ impl<T: std::os::fd::AsFd + Send> Write for ProcessStream<T> {
 
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(()) // Writes go directly to the descriptor, without a stdio buffer.
+    }
+}
+
+/// Waits until `fd` takes a write, or its reader is gone.
+#[cfg(unix)]
+fn writable(fd: &impl std::os::fd::AsFd) -> std::io::Result<()> {
+    use rustix::event::{PollFd, PollFlags, poll};
+    let mut fds = [PollFd::new(fd, PollFlags::OUT)];
+    match poll(&mut fds, None) {
+        // macOS cannot poll every device: try again soon.
+        Ok(_) if fds[0].revents().contains(PollFlags::NVAL) => {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            Ok(())
+        }
+        Ok(_) | Err(rustix::io::Errno::INTR) => Ok(()),
+        Err(error) => Err(error.into()),
     }
 }
 

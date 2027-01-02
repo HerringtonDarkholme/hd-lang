@@ -80,6 +80,8 @@ pub struct Declared:
     pub cx: *mut Cx
     pub params: Map[u32, List[u32]] = {}
     pub receivers: Map[u32, bool] = {}
+    ## The types that are like host handles.
+    pub handles: List[u32] = []
 
 impl Shapes for Declared:
     fn in_memory(&self, ty: u32) -> bool:
@@ -93,6 +95,9 @@ impl Shapes for Declared:
 
     fn strip(&self, ty: u32) -> u32:
         self.cx.strip(ty)
+
+    fn is_handle(&self, ty: u32) -> bool:
+        self.handles.contains(&ty)
 
     fn field(&self, ty: u32, k: u32) -> u32?:
         self.cx.product_fields(ty).get(usize(k))

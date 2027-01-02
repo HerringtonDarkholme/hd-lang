@@ -1,0 +1,9 @@
+# @dump: low
+# @build: native release
+# @helper: std/collections.list/impl[T] Drop for List[T].drop
+# A string's block holds nothing to release, so the list's glue takes each
+# element's count with one `rt:release_ref`, which frees the block itself at
+# its last count (#2931).
+fn count(text: string) -> usize:
+    parts := text.split(",").collect::[List[string]]()
+    parts.len()

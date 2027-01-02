@@ -1,4 +1,4 @@
-# @dump: stdout wat
+# @dump: stdout wat low
 # @build: dev | checked | release | native release
 # expected: activating a field's unloaned mutable receiver does not
 # activate its parent object's shared path loan as a whole receiver.

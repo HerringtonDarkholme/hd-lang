@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # #2374: `mix` is never inlined, but its write summary says it writes
 # nothing its caller reaches, so the loop stays read-only: the buffer

@@ -218,9 +218,9 @@ running. The driver and the link read a gate input only through
 `Gates::key` hashes every input: the flags, the knobs, the build profile,
 a checked build and the owned verifier. It is in every owned body, unit
 and program key. The table itself is code, so the store's toolchain key
-covers it, and a new, moved or regated step changes that key. The test
-`gate_flip` builds once per gate flipped in one store and asserts a miss
-and a cold build's module.
+covers it, and a new, moved or regated step changes that key. The check
+`selfhost/src/checks/keys.hd` builds once per gate flipped in one store and
+asserts a miss and a cold build's module.
 
 rustc's queries and Zig's InternPool key a result by the inputs it read,
 recorded as it runs, and validate them one by one. Here each row
@@ -243,10 +243,11 @@ across engines; changing a pass or knob changes the key.
 
 ## 5. How The Target Reaches Each Build Path
 
-`Packages` carries `target: EngineTarget` and `level: OptLevel`, which
-pick the pipeline; `Run` keeps only its `Gates` (§3.2). `build_profile`
+The driver's request (`selfhost/src/driver/request.hd`) carries the target
+(`F_NATIVE_TARGET`) and the level (`F_OPTIMIZED`), which pick the pipeline;
+a run keeps only its `Gates` (§3.2). The profile (`F_RELEASE_PROFILE`)
 stays separate (docs/compiler/tiering.md §5.3: profile and pipeline are
-different things). `Output` reports the target and level a build used.
+different things).
 
 | Path | Target | Level |
 | --- | --- | --- |
@@ -265,7 +266,7 @@ refactor can prove its output byte-identical.
 
 1. `hd build` resolves its target like `hd run`'s engine and takes
    `--engine`. A mismatch costs speed, never correctness.
-2. `Browser` uses `V8`'s rows.
+2. The browser uses `V8`'s rows.
 3. Conformance compare mode builds once per engine's target, since the
    targets can select different pass content. Every `.wasm` that `hd build`
    writes still runs on every engine.

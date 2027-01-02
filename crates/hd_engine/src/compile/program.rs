@@ -28,10 +28,7 @@ pub const TEXT: usize = 10;
 pub const BYTES: usize = 11;
 /// What the section of names of the module's file has.
 pub const NAMES: usize = 12;
-/// The parts after it are for the translation alone.
-pub const CODES: usize = 16;
-pub const REFERS: usize = 17;
-pub const CODE: usize = 18;
+/// The last three parts are for the translation alone, and empty here.
 const PARTS: usize = 19;
 
 /// Where the sizes of the parts are, after which the parts come.
@@ -119,21 +116,6 @@ impl<'a> Program<'a> {
     pub fn before_end(self, part: usize) -> Result<i64> {
         Ok(i64::try_from(self.place(part)?.start)? - i64::try_from(self.0.len())?)
     }
-
-    /// The program without what only the translation reads, which its last
-    /// parts are, and with `names`. Its [`BYTES`] are a multiple of 16 before its end,
-    /// as the static data in them is where the code starts at one.
-    pub fn without_code(self, names: &[u8]) -> Result<Vec<u8>> {
-        let kept = self.place(NAMES)?.start;
-        let mut out = self.0.get(..kept).ok_or_else(cut)?.to_vec();
-        let sizes = out.get_mut(SIZES + 4 * NAMES..HEAD).ok_or_else(cut)?;
-        sizes.fill(0);
-        sizes[..4].copy_from_slice(&u32::try_from(names.len())?.to_le_bytes());
-        out.extend(names);
-        let bytes = self.place(BYTES)?.start;
-        out.resize(bytes + (out.len() - bytes).next_multiple_of(16), 0);
-        Ok(out)
-    }
 }
 
 #[cfg(test)]
@@ -153,22 +135,17 @@ mod tests {
     #[test]
     fn a_program_that_is_cut_is_an_error() {
         let mut sizes = [0; PARTS];
-        (sizes[TEXT], sizes[BYTES], sizes[CODES]) = (3, 5, 12);
+        (sizes[TEXT], sizes[BYTES], sizes[NAMES]) = (3, 5, 12);
         let whole = program(sizes);
         let of = Program::of(&whole).unwrap();
-        assert_eq!(of.place(CODES).unwrap(), HEAD + 12..HEAD + 24);
-        let kept = of.without_code(b"names").unwrap();
-        assert_eq!(kept.len(), HEAD + 4 + 16);
-        let kept = Program::of(&kept).unwrap();
-        assert_eq!(kept.names().unwrap(), b"names");
-        assert_eq!(kept.rows::<3>(CODES).unwrap().len(), 0);
-        for length in MAGIC.len()..HEAD + 12 {
+        assert_eq!(of.place(NAMES).unwrap(), HEAD + 12..HEAD + 24);
+        for length in MAGIC.len()..whole.len() {
             let cut = Program::of(&whole[..length]).unwrap();
-            assert!(cut.without_code(b"").is_err(), "{length} bytes");
+            assert!(cut.names().is_err(), "{length} bytes");
         }
         // A size that is past the end of all.
         let mut wrong = whole;
         wrong[SIZES..SIZES + 4].fill(0xFF);
-        assert!(Program::of(&wrong).unwrap().without_code(b"").is_err());
+        assert!(Program::of(&wrong).unwrap().names().is_err());
     }
 }

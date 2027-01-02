@@ -23,12 +23,7 @@ impl From<u128> for V128 {
     }
 }
 
-impl V128 {
-    #[must_use]
-    pub fn as_u128(self) -> u128 {
-        self.0
-    }
-}
+impl V128 {}
 
 /// A value; a float is its bits.
 #[derive(Clone, Copy, Debug)]

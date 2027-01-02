@@ -9,7 +9,7 @@ use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
 use crate::layout::{EVERY_REQUEST, REQUEST, Request};
-use crate::os::{Mapping, Running};
+use crate::os::Mapping;
 use crate::store::{
     AsContextMut, Caller, ContextBacking, Core, Inner, Link, StoreContextMut, UpdateDeadline,
 };
@@ -326,7 +326,8 @@ impl<F: Future> Future for Movable<F> {
 /// ends: its future may go before it does.
 struct Nested {
     core: *mut Core,
-    activation: Activation,
+    /// Where its code goes on. It has read the rest, or writes it again.
+    code: usize,
     top: usize,
 }
 
@@ -334,7 +335,7 @@ impl Drop for Nested {
     fn drop(&mut self) {
         // SAFETY: the call that made this has borrowed the store.
         unsafe {
-            *(*self.core).activation = self.activation;
+            (*self.core).activation.code = self.code;
             (*self.core).top = self.top;
         }
     }
@@ -350,39 +351,24 @@ async fn drive<T: 'static>(
 ) -> Result<()> {
     store.core.prepare()?;
     let data = &store.core.instances[instance as usize];
-    let (ctx_ptr, native_mem) = match data.backing {
-        ContextBacking::Heap(heap) => (store.core.heaps[heap as usize].address(), 0u8),
-        ContextBacking::VmCtx(vmctx) => (store.core.vmctxs[vmctx as usize].as_ptr(), 1u8),
+    let context = match data.backing {
+        ContextBacking::Heap(heap) => store.core.heaps[heap as usize].address(),
+        ContextBacking::VmCtx(vmctx) => store.core.vmctxs[vmctx as usize].as_ptr(),
     };
-    let module = &data.module.0;
-    let (entry, callee) = module.entry(known);
-    let code_base = module.code_base();
-    let code_len = module.code_len();
-    let traps = module.traps();
-    let traps_ptr = traps.as_ptr();
-    let traps_len = traps.len();
+    let (entry, callee) = data.module.0.entry(known);
     let nested = Nested {
         core: &raw mut store.core,
-        activation: *store.core.activation,
+        code: store.core.activation.code,
         top: store.core.top,
     };
     let activation = &raw mut *store.core.activation;
-    // SAFETY: `activation` is uniquely owned here before guest code starts.
-    unsafe {
-        (*activation).code_base = code_base;
-        (*activation).code_len = code_len;
-        (*activation).traps_ptr = traps_ptr;
-        (*activation).traps_len = traps_len;
-        (*activation).native_mem = native_mem;
-    }
     // A new activation's frames go below the code that called the host.
     let stack = nested.top & !15;
     let mut left = {
-        let _running = Running::new(activation);
         let _mapping = Mapping::new(&store.core.segments);
-        // SAFETY: the entry is of the function's type, and the instance and
-        // the stack are of this store, which nothing else has.
-        unsafe { enter(activation, stack, entry, callee, buffer, ctx_ptr) }
+        // SAFETY: the entry is of the function's type, and the instance and the
+        // stack are of this store, which nothing else has.
+        unsafe { enter(activation, stack, entry, callee, buffer, context) }
     };
     loop {
         match left {
@@ -403,25 +389,14 @@ async fn drive<T: 'static>(
                 }
             }
             _ => {
-                let trap = if store.core.activation.trap == crate::trap::TRAP_LOOKUP_SIGILL {
-                    let pc = store.core.activation.pc;
-                    crate::code::module_at(pc)
-                        .and_then(|module| module.0.trap_at(pc))
-                        .and_then(Trap::from_code)
-                        .or(Some(Trap::UnreachableCodeReached))
-                } else {
-                    Trap::from_code(store.core.activation.trap)
-                };
                 let trace = store.core.trace_trap();
-                if trap == Some(Trap::StackOverflow) {
+                let trap = store.core.trapped(context);
+                if trap == Trap::StackOverflow {
                     crate::os::reset_stack_guard(&store.core.activation);
                 }
-                return Err(
-                    Error::new(trap.unwrap_or(Trap::MemoryOutOfBounds)).with_backtrace(trace)
-                );
+                return Err(Error::new(trap).with_backtrace(trace));
             }
         }
-        let _running = Running::new(activation);
         let _mapping = Mapping::new(&store.core.segments);
         // SAFETY: the code has left to call the host, which has answered.
         left = unsafe { resume(activation) };

@@ -46,8 +46,8 @@ pub mod vmctx;
 pub use call::{Func, TypedFunc, WasmParams, WasmResults};
 pub use code::{Module, NativeExport, NativeModuleSpec};
 #[cfg(feature = "compiler")]
-pub use compile::{StageFiles, check, keep_stage, stage_image};
-pub use engine::{CodeStore, Config, Engine, Profiler};
+pub use compile::{StageFiles, check, keep_stage};
+pub use engine::{Config, Engine, Profiler};
 pub use error::{Error, OutOfMemory, Result};
 pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};
 pub use layout::{REQUEST, Request, beside};
@@ -61,7 +61,7 @@ pub use store::{
     AsContext, AsContextMut, Caller, Store, StoreContext, StoreContextMut, UpdateDeadline,
 };
 pub use trace::{FrameInfo, WasmBacktrace};
-pub use trap::{Trap, TrapTable};
+pub use trap::Trap;
 pub use types::{
     ExportType, ExternType, FuncType, GlobalType, ImportType, MemoryType, MemoryTypeBuilder,
     Mutability, Ref, TableType, V128, Val, ValType,

@@ -5199,6 +5199,7 @@ lang/requirements/cancellation/race-cancelled-child.hd	runtime	accept	lang/11-re
 std/task/result-timeouts/timeout-work-cancelled-elsewhere.hd	runtime	accept	std/task.md#r-std-task.policy.time-limit.work-cancelled
 lang/requirements/suspending-functions/block-on-completed.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.drive.block-on.completed
 std/task/block-on/block-on-abandoned.hd	runtime	accept	std/task.md#r-std-task.block-on.abandoned
+std/task/block-on/block-on-cancelled-sleep.hd	runtime	accept	std/task.md#r-std-task.block-on.cancelled
 lang/requirements/suspending-functions/block-on-abandon-wakes-waiter.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.drive.block-on.deadlock
 lang/requirements/cancellation/await-abandoned-job-carries.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.abandon.carry
 std/task/block-on/task-block-on.hd	runtime	accept	std/task.md#r-std-task.block-on.decl

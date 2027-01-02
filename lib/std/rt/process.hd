@@ -1,0 +1,513 @@
+# std.rt.process: the child processes of a program on Linux and macOS, by C's own
+# functions ([`std.rt.sys`]). A runtime module, so only std may use it
+# (spec/lang/10-modules.md#r-module.rt.std-only). `std.process` makes its commands and
+# errors of what these say; Windows's processes are still the host's.
+#
+# Each child leads a process group of its own, so that it ends with all that it started.
+# It has the three standard files that it is given and no other. No call here waits but
+# for a child that has ended: a child's end is a change of a file that [`watch`] opens,
+# and the caller waits for that in [`std.rt.reactor`].
+#
+# Prior art: Rust's `std::process` (`posix_spawn`, an empty signal mask, `SIGPIPE` as the
+# system has it), Go's pidfd in `os`, and libuv's `EVFILT_PROC`.
+use std.cmp.Ord
+use std.collections.{List, Map}
+use std.core.Clone
+use std.iter.{Iterable, Iterator}
+use std.rt.file.{
+    DIRECTORY,
+    EACCES,
+    EINTR,
+    ENOENT,
+    ENOTDIR,
+    Opening,
+    Place,
+    REGULAR,
+    c_path,
+    c_text,
+    close_file,
+    open_file,
+    status,
+}
+use std.rt.memory.{
+    AsSpan,
+    Buffer,
+    copy_bytes,
+    fill,
+    keep_alive,
+    load_u32,
+    load_u8,
+    load_usize,
+    store_u32,
+    store_u64,
+    store_u8,
+    store_usize,
+}
+use std.rt.sys.{LINUX, last_error, platform, process_id}
+
+@extern("c")
+fn posix_spawn(
+    process: usize,
+    path: usize,
+    files: usize,
+    attributes: usize,
+    arguments: usize,
+    environment: usize,
+) -> i32:
+    panic("extern")
+
+@extern("c")
+fn posix_spawnattr_init(attributes: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn posix_spawnattr_destroy(attributes: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn posix_spawnattr_setflags(attributes: usize, flags: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn posix_spawnattr_setpgroup(attributes: usize, group: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn posix_spawnattr_setsigmask(attributes: usize, signals: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn posix_spawnattr_setsigdefault(attributes: usize, signals: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn posix_spawn_file_actions_init(files: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn posix_spawn_file_actions_destroy(files: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn posix_spawn_file_actions_adddup2(files: usize, from: i32, to: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn posix_spawn_file_actions_addchdir_np(files: usize, path: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn sigemptyset(signals: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn sigaddset(signals: usize, signal: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn pthread_sigmask(how: i32, signals: usize, before: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn waitpid(process: i32, status: usize, flags: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn kill(process: i32, signal: i32) -> i32:
+    panic("extern")
+
+@extern("c", "syscall", fixed=1)
+fn pidfd_open(number: i64, process: i64, flags: i64) -> i64:
+    panic("extern")
+
+@extern("c")
+fn kqueue() -> i32:
+    panic("extern")
+
+@extern("c")
+fn kevent(queue: i32, changes: usize, n: i32, events: usize, most: i32, time: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn access(path: usize, mode: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn getenv(name: usize) -> usize:
+    panic("extern")
+
+# The engine's own, as `environ` is no function.
+@extern("c")
+fn hd_environ() -> usize:
+    panic("extern")
+
+@extern("c")
+fn getpgrp() -> i32:
+    panic("extern")
+
+@extern("c")
+fn tcgetpgrp(terminal: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn tcsetpgrp(terminal: i32, group: i32) -> i32:
+    panic("extern")
+
+fn on_linux() -> bool:
+    platform() == LINUX
+
+# --- Starting ---
+
+## Texts as C has a list of them: the address of each, then a zero.
+pub struct Words:
+    # Those that the list has for its own.
+    texts: List[Buffer[u8]] = []
+    list: List[usize] = []
+
+impl Words:
+    pub fn new() -> Words:
+        Words {}
+
+    ## Adds `text`, in which the caller has seen that there is no zero.
+    pub fn add(&mut self, text: string) -> void:
+        self.add_bytes(&text.to_utf8())
+
+    pub fn add_bytes(&mut self, text: &List[u8]) -> void:
+        copied := c_bytes(text)
+        self.list.push(copied.at(0).address)
+        self.texts.push(copied)
+
+    # The list as C has it.
+    fn ended(&self) -> Buffer[usize]:
+        room := Buffer::[usize].new(self.list.len() + 1)
+        let at = room.at(0).address
+        for text in &self.list:
+            store_usize(at, *text)
+            at += 8
+        store_usize(at, 0)
+        room
+
+## The value of the variable `name` of this process.
+pub fn variable(name: string) -> List[u8]?:
+    at := c_path(name)
+    found := getenv(at.at(0).address)
+    keep_alive(&at)
+    if found == 0: .None else: .Some(c_text(found))
+
+# Where the name of the variable at `address` ends, if it is one: a name may begin with
+# a `=`.
+fn name_length(address: usize) -> usize?:
+    let length: usize = 0
+    while true:
+        byte := load_u8(address + length)
+        if byte == 0:
+            return .None
+        if byte == 61 && length != 0:
+            return .Some(length)
+        length += 1
+    .None
+
+## The variables of a child: this process's, or none if they are `cleared`, and then the
+## `edits` in their order, in which .None removes a variable. They are sorted by name.
+##
+## Cost: O(n log n) in the variables there are.
+pub fn environment(edits: &List[(string, string?)], cleared: bool) -> Words:
+    let mut all: Map[List[u8], (usize, string?)] = {}
+    if !cleared:
+        let at = hd_environ()
+        while load_usize(at) != 0:
+            text := load_usize(at)
+            for length in name_length(text):
+                let mut name = List::[u8].with_capacity(length)
+                for k in 0..length:
+                    name.push(load_u8(text + k))
+                all[name] = (text, .None)
+            at += 8
+    for (name, value) in edits:
+        match value:
+            .Some(value) => all[name.to_utf8()] = (0, .Some("$name=$value"))
+            .None => _ := all.remove(&name.to_utf8())
+    let mut sorted: List[(List[u8], (usize, string?))] = all.into_iter().collect()
+    sorted.sort_by(fn(a, b): a._0.cmp(&b._0))
+    let mut words = Words::new()
+    for (_, (text, own)) in &sorted:
+        match own:
+            .Some(own) => words.add(own)
+            .None => words.list.push(text)
+    words
+
+## A child to start.
+pub struct Starting:
+    ## The program's file.
+    pub path: Buffer[u8]
+    ## Its arguments, of which the first is its name.
+    pub arguments: Words
+    ## Its variables, or .None for this process's.
+    pub environment: Words? = .None
+    ## Where it starts, or .None for this process's working directory.
+    pub directory: Buffer[u8]? = .None
+    ## Its standard input, output and error: open files of this process.
+    pub files: (i32, i32, i32)
+
+# Room for each of C's `posix_spawnattr_t`, `posix_spawn_file_actions_t` and `sigset_t`.
+ATTRIBUTES := 512usize
+SIGNALS := 128usize
+
+## `SIGKILL`, `SIGTERM`.
+pub let KILL: i32 = 9
+pub let TERMINATE: i32 = 15
+
+## Starts a child, which leads a group of its own: its number, or the error.
+##
+## Cost: one `posix_spawn`, which copies no memory of this process.
+pub fn start(s: &Starting) -> i64:
+    room := Buffer::[u8].new(2 * ATTRIBUTES + 2 * SIGNALS + 8)
+    attributes := room.at(0).address
+    fill(attributes, 0, 2 * ATTRIBUTES + 2 * SIGNALS + 8)
+    files := attributes + ATTRIBUTES
+    none := files + ATTRIBUTES
+    broken := none + SIGNALS
+    number := broken + SIGNALS
+    # Only a lack of memory makes one of these fail.
+    let error = posix_spawnattr_init(attributes)
+    if error != 0:
+        return -i64(error)
+    error = posix_spawn_file_actions_init(files)
+    if error != 0:
+        _ := posix_spawnattr_destroy(attributes)
+        return -i64(error)
+    # `POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK`, and on
+    # macOS `POSIX_SPAWN_CLOEXEC_DEFAULT`, since there no call opens a file that is
+    # closed to children from the start.
+    _ := posix_spawnattr_setflags(attributes, if on_linux(): 0xE else: 0x400E)
+    _ := posix_spawnattr_setpgroup(attributes, 0)
+    # A program expects to end when its reader has gone, which this process does not.
+    _ := sigemptyset(none)
+    _ := sigemptyset(broken)
+    _ := sigaddset(broken, 13)
+    _ := posix_spawnattr_setsigmask(attributes, none)
+    _ := posix_spawnattr_setsigdefault(attributes, broken)
+    match &s.directory:
+        .Some(path) => error = posix_spawn_file_actions_addchdir_np(files, path.at(0).address)
+        .None => pass
+    # A file that goes to its own number stays open as well. Every other one has a number
+    # above these three, so none is replaced before it was used, but that errors may go
+    # where the child's output does, which has number 1 by then.
+    let (input, output, errors) = s.files
+    for (from, to) in [(input, 0i32), (output, 1), (errors, 2)]:
+        if error == 0:
+            error = posix_spawn_file_actions_adddup2(files, from, to)
+    if error == 0:
+        arguments := s.arguments.ended()
+        own := match &s.environment:
+            .Some(words) => words.ended()
+            .None => Buffer::[usize].new(1)
+        variables := if s.environment.is_some(): own.at(0).address else: hd_environ()
+        path := s.path.at(0).address
+        list := arguments.at(0).address
+        error = posix_spawn(number, path, files, attributes, list, variables)
+        keep_alive(&arguments)
+        keep_alive(&own)
+        # Its words have addresses of texts that it owns.
+        keep_alive(s)
+    _ := posix_spawn_file_actions_destroy(files)
+    _ := posix_spawnattr_destroy(attributes)
+    got := load_u32(number)
+    keep_alive(&room)
+    if error != 0: -i64(error) else: i64(got)
+
+# --- Ending ---
+
+## Opens a file that may be read once the child `process` has ended, or gives the error.
+## The child must not have been reaped. On macOS `-ESRCH` says that it ends just now.
+pub fn watch(process: i32) -> i64:
+    if on_linux():
+        # The number is the same on every machine.
+        got := pidfd_open(434, i64(process), 0)
+        return if got < 0: -i64(last_error()) else: got
+    queue := kqueue()
+    if queue < 0:
+        return -i64(last_error())
+    change := Buffer::[u8].new(32)
+    at := change.at(0).address
+    # `EVFILT_PROC`, `EV_ADD`, `NOTE_EXIT`.
+    store_u64(at, u64(process))
+    store_u32(at + 8, 0x1_FFFB)
+    store_u32(at + 12, 0x8000_0000)
+    store_u64(at + 16, 0)
+    store_u64(at + 24, 0)
+    got := kevent(queue, at, 1, 0, 0, 0)
+    error := -i64(last_error())
+    keep_alive(&change)
+    if got < 0:
+        close_file(queue)
+        return error
+    i64(queue)
+
+# Whether the system can say that a process ended, or nothing before the first asks.
+let watches: bool? = .None
+
+## Whether [`watch`] works here: Linux has it since 5.3, and a sandbox may refuse it.
+pub fn can_watch() -> bool:
+    for known in watches:
+        return known
+    got := watch(i32(process_id()))
+    if got >= 0:
+        close_file(i32(got))
+    watches = .Some(got >= 0)
+    got >= 0
+
+## How a child ended: its status, which is 128 and the signal's number if a signal ended
+## it, and that signal.
+pub type Ending = (i32, i32?)
+
+## Reaps the child `process` if it has ended, or with `waits` once it has. Its number may
+## be another's then.
+pub fn reap(process: i32, waits: bool) -> Result[Ending?, i64]:
+    room := Buffer::[u32].new(1)
+    at := room.at(0).address
+    while true:
+        # `WNOHANG`.
+        got := waitpid(process, at, if waits: 0 else: 1)
+        status := i32(load_u32(at))
+        keep_alive(&room)
+        if got == 0:
+            return .Ok(.None)
+        if got > 0:
+            signal := status & 0x7F
+            return .Ok(
+                .Some(
+                    if signal == 0: (status >> 8 & 0xFF, .None) else: (128 + signal, .Some(signal))
+                )
+            )
+        error := i64(last_error())
+        if error != EINTR:
+            return .Err(-error)
+    .Ok(.None)
+
+## Sends `signal` to the group that the child `process` leads, which has not been reaped.
+pub fn signal_group(process: i32, signal: i32) -> void:
+    _ := kill(-process, signal)
+
+# --- The terminal ---
+
+## The terminal while a child has it, whose group reads what is typed.
+pub struct Terminal:
+    # -1 if the child did not get it, or gave it back.
+    file: i32
+    parent: i32
+    child: i32
+
+## Gives the terminal to the group of `child`, if this process's group has one.
+##
+## Prior art: fish's `src/proc.rs`, whose child goes on if it read too early.
+pub fn give_terminal(child: i32) -> Terminal:
+    got := open_file(&Place::at(c_path("/dev/tty")), &Opening { read: true, write: true })
+    none := Terminal { file: -1, parent: 0, child }
+    if got < 0:
+        return none
+    file := i32(got)
+    parent := getpgrp()
+    if tcgetpgrp(file) != parent || !set_group(file, child):
+        close_file(file)
+        return none
+    # `SIGCONT`.
+    signal_group(child, if on_linux(): 18 else: 19)
+    Terminal { file, parent, child }
+
+impl Terminal:
+    ## Takes the terminal back, unless another group has got it since.
+    pub fn take_back(&mut self) -> void:
+        if self.file < 0:
+            return
+        now := tcgetpgrp(self.file)
+        # `ESRCH`: nobody is left in it.
+        if now == self.child || (now > 0 && kill(-now, 0) < 0 && last_error() == 3):
+            _ := set_group(self.file, self.parent)
+        close_file(self.file)
+        self.file = -1
+
+fn set_group(terminal: i32, group: i32) -> bool:
+    # This thread alone holds `SIGTTOU` back, which stops a process that is not in the
+    # terminal's group, and only for this call.
+    room := Buffer::[u8].new(2 * SIGNALS)
+    signals := room.at(0).address
+    fill(signals, 0, 2 * SIGNALS)
+    _ := sigemptyset(signals)
+    _ := sigaddset(signals, 22)
+    # `SIG_BLOCK`, `SIG_SETMASK`.
+    let (block, set) = if on_linux(): (0i32, 2i32) else: (1, 3)
+    blocked := pthread_sigmask(block, signals, signals + SIGNALS) == 0
+    got := if blocked: tcsetpgrp(terminal, group) else: -1
+    if blocked:
+        _ := pthread_sigmask(set, signals + SIGNALS, 0)
+    keep_alive(&room)
+    got == 0
+
+# --- Finding programs ---
+
+## `name` under `directory`, unless it is absolute.
+pub fn under(directory: &List[u8], name: List[u8]) -> List[u8]:
+    if name.first() == .Some(47) || directory.is_empty():
+        return name
+    let between: List[u8] = if directory.last() == .Some(47): [] else: [47]
+    let mut out = directory.clone()
+    out.extend(between)
+    out.extend(name)
+    out
+
+## `text`, which has no zero byte, as C has it.
+pub fn c_bytes(text: &List[u8]) -> Buffer[u8]:
+    room := Buffer::[u8].new(text.len() + 1)
+    at := room.at(0).address
+    copy_bytes(at, text.span_base().address, text.len())
+    store_u8(at + text.len(), 0)
+    room
+
+## Whether there is a directory at `path`.
+pub fn is_directory(path: &List[u8]) -> bool:
+    status(&Place::at(c_bytes(path)), false).is_ok_and(fn(s): s.kind() == DIRECTORY)
+
+# Whether the file at `path` may be run: an error if there is one that may not.
+fn runs(path: &List[u8]) -> Result[bool, i64]:
+    match status(&Place::at(c_bytes(path)), false):
+        .Ok(found) =>
+            if found.kind() != REGULAR:
+                return .Err(-EACCES)
+        .Err(error) =>
+            return if error == -ENOENT || error == -ENOTDIR: .Ok(false) else: .Err(error)
+    name := c_bytes(path)
+    # `X_OK`.
+    got := access(name.at(0).address, 1)
+    error := i64(last_error())
+    keep_alive(&name)
+    if got < 0: .Err(-error) else: .Ok(true)
+
+## The file of the program `name`, or .None: itself from `directory` if it has a `/`,
+## else the first that may be run in the directories that `path` lists. An empty one is
+## `directory`. One that may not be run is the error, unless another is found.
+##
+## Cost: two system calls for each directory until then.
+pub fn find(name: string, directory: &List[u8], path: &List[u8]) -> Result[List[u8]?, i64]:
+    text := name.to_utf8()
+    if text.contains(&47):
+        direct := under(directory, text)
+        return if runs(&direct)?: .Ok(.Some(direct)) else: .Ok(.None)
+    if path.is_empty():
+        return .Ok(.None)
+    let refused = false
+    let from: usize = 0
+    while from <= path.len():
+        let to = from
+        while to < path.len() && path[to] != 58:
+            to += 1
+        place := under(directory, under(&path.slice(from, to), text.clone()))
+        match runs(&place):
+            .Ok(true) => return .Ok(.Some(place))
+            .Ok(false) => pass
+            .Err(error) =>
+                if error != -EACCES:
+                    return .Err(error)
+                refused = true
+        from = to + 1
+    if refused: .Err(-EACCES) else: .Ok(.None)

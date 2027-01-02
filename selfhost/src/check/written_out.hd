@@ -38,16 +38,17 @@ pub fn shared(m: *Module, t: u32) -> bool:
     known := &m.u.names.known
     [known.send, known.sync].all(fn(of: &u32): *of == NONE || m.bounds.choice(t, *of).is_some())
 
-## The value that the statement `stmt` gives the one name that it binds.
+## The value that the statement `stmt` gives the name that it binds with `:=`, which
+## nothing sets again. None for a `let`, but for one of hd's own compiler.
 pub fn bound_value(m: *Module, stmt: usize) -> usize?:
     src := m.src
-    if src.kind(stmt) == EXPR_STMT:
-        binding := src.first_child(stmt)?
-        return if src.kind(binding) == BINDING_EXPR: src.children(binding).last() else: .None
-    if src.kind(stmt) != LET_STMT:
+    if src.kind(stmt) == LET_STMT && m.u.r.world.own_compiler:
+        parts := [for c in src.children(stmt) if src.kind(c) != DECORATOR => c]
+        return if parts.len() < 2: .None else: parts.last()
+    if src.kind(stmt) != EXPR_STMT:
         return .None
-    parts := [for c in src.children(stmt) if src.kind(c) != DECORATOR => c]
-    if parts.len() < 2: .None else: parts.last()
+    binding := src.first_child(stmt)?
+    if src.kind(binding) == BINDING_EXPR: src.children(binding).last() else: .None
 
 ## Whether the value `n` of the type `t` is written out. A binding that it names
 ## is one of the module that `:=` binds, or one of `kept`.
@@ -68,7 +69,7 @@ pub fn written_out(m: *Module, n: usize, t: u32, kept: &Set[string]) -> bool:
             n = inner
         kind := src.kind(n)
         kids := src.children(n)
-        if kind == NAME_EXPR:
+        if kind == NAME_EXPR || kind == DATA_FIELD_INIT:
             let .Some(token) = src.first_ident(n) else:
                 return false
             name := src.text(token)
@@ -114,28 +115,22 @@ pub fn written_out(m: *Module, n: usize, t: u32, kept: &Set[string]) -> bool:
                     return false
                 match &item.data:
                     .Struct(fields, _) if kind == DATA_EXPR =>
+                        let mut given: Map[u32, usize] = {}
                         for init in kids.slice(1, kids.len()):
+                            let .Some(token) = src.first_ident(init) else:
+                                return false
                             if src.kind(init) != DATA_FIELD_INIT:
                                 return false
-                            token := src.first_ident(init)
-                            let .Some(field) = (
-                                fields.iter()
-                                    .find(fn(f):
-                                        token.is_some_and(
-                                            fn(t): m.u.names.sym(src.text(t)) == f.name
-                                        )
-                                    )
-                            ) else:
-                                return false
-                            ty := names.pool.subst_owner(field.ty, def, &targs)
-                            # `Point { x }` names the binding `x`.
-                            work.push((src.first_child(init).unwrap_or(init), ty))
-                        # A default is an expression of the struct's own module.
-                        given := [for init in kids.slice(1, kids.len()) => src.first_ident(init)
-                            .map(fn(t): m.u.names.sym(src.text(t)))]
+                            given[m.u.names.sym(src.text(token))] = init
                         for f in fields:
-                            if !given.contains(&.Some(f.name)) && !shared(m, f.ty):
-                                return false
+                            match given.get(&f.name).copied():
+                                # `Point { x }` names the binding `x`.
+                                .Some(init) =>
+                                    value := src.first_child(init).unwrap_or(init)
+                                    work.push((value, names.pool.subst_owner(f.ty, def, &targs)))
+                                # A default is an expression of the struct's own module.
+                                .None if !shared(m, f.ty) => return false
+                                .None => pass
                     .Enum(shared_fields, variants, _) =>
                         let (head, given): (usize, List[usize]) = if (
                             kind == CALL_EXPR

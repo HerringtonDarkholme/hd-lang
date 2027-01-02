@@ -1,0 +1,87 @@
+# The hd tests of `std.rt.memory.kept`, which has a host's provider for one of std's own.
+use std.rt.{Drop, Kept, kept}
+use std.task.{Sender, channel, join}
+
+let ended: i32 = 0
+
+trait Says:
+    fn say(&mut self, more: i32) -> i32
+
+    fn wait!(&mut self, more: i32) -> i32
+
+struct Host:
+    said: i32
+
+impl !Copy for Host
+
+impl Drop for Host:
+    fn drop(&mut self) -> void:
+        ended += 1
+
+impl Says for Host:
+    fn say(&mut self, more: i32) -> i32:
+        self.said += more
+        self.said
+
+    fn wait!(&mut self, more: i32) -> i32:
+        rest!()
+        self.say(more)
+
+struct Name:
+    pass
+
+impl Says for Name:
+    fn say(&mut self, more: i32) -> i32:
+        more
+
+    fn wait!(&mut self, more: i32) -> i32:
+        rest!()
+        more
+
+# Waits for a task that runs beside this.
+fn rest!() -> void:
+    let (send, got) = channel::[i32](1)
+    _ := join!(got.recv(), give(send))
+
+fn give!(send: Sender[i32]) -> void:
+    _ := send.send!(1)
+
+struct Own[W]:
+    wire: Kept[W]
+
+impl[W < Says] Says for Own[W]:
+    fn say(&mut self, more: i32) -> i32:
+        self.wire.as_mut().say(more)
+
+    fn wait!(&mut self, more: i32) -> i32:
+        self.wire.as_mut().wait!(more)
+
+fn own[W < Says & 'static](wire: W) -> *mut dyn Says:
+    box(Own { wire: kept(wire) })
+
+fn twice(says: *mut dyn Says) -> i32:
+    _ := says.say(1)
+    says.say(2)
+
+tests:
+    use std.testing.{assert, assert_equal, it}
+
+    it("a kept value lives as long as what holds it, and ends once"):
+        ended = 0
+        assert_equal(twice(own(Host { said: 4 })), 7)
+        assert_equal(ended, 1)
+
+    it("a kept value may be a reference, or nothing at all"):
+        ended = 0
+        let inner: *mut dyn Says = box(Host { said: 4 })
+        assert_equal(twice(own(inner)), 7)
+        assert_equal(ended, 1)
+        assert_equal(twice(own(Name {})), 2)
+
+    it("a call that waits keeps the value that it waits in"):
+        ended = 0
+        says := own(Host { said: 4 })
+        assert_equal(says.wait!(1), 5)
+        assert_equal(says.wait!(2), 7)
+        assert_equal(own(Host { said: 1 }).wait!(1), 2)
+        assert_equal(own(Name {}).wait!(3), 3)

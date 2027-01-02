@@ -1,0 +1,234 @@
+# IP addresses and host names as text, and the grants that name them, for `std.net`,
+# `std.http` and `std.url`.
+use std.collections.List
+use std.rt.{Address}
+
+## The IPv4 address `text`, as four decimal numbers with no zeros before them.
+pub fn ipv4(text: &string) -> u32?:
+    let value: u32 = 0
+    let parts = 0
+    for part in text.split("."):
+        bytes := part.to_utf8()
+        if bytes.is_empty() || bytes.len() > 3 || (bytes.len() > 1 && bytes[0] == 48):
+            return .None
+        let number: u32 = 0
+        for byte in bytes:
+            if byte < 48 || byte > 57:
+                return .None
+            number = number * 10 + u32(byte - 48)
+        parts += 1
+        if number > 255 || parts > 4:
+            return .None
+        value = value << 8 | number
+    if parts == 4: .Some(value) else: .None
+
+## The IPv6 address `text` (RFC 4291, section 2.2), with no zone: its two halves.
+pub fn ipv6(text: &string) -> (u64, u64)?:
+    let .Some((left, right)) = text.split_once("::") else:
+        let (high, low, count) = groups(text, true)?
+        return if count == 8: .Some((high, low)) else: .None
+    let (a, b, before) = groups(&left, false)?
+    let (c, d, after) = groups(&right, true)?
+    if before + after > 7:
+        return .None
+    let (high, low) = raised(a, b, 8 - before)
+    .Some((high | c, low | d))
+
+# The groups between the colons of `text`, as the last of 128 bits, and how many there
+# are; with `ending` the last two may be an IPv4 address.
+fn groups(text: &string, ending: bool) -> (u64, u64, usize)?:
+    let (high, low, count) = (u64(0), u64(0), 0)
+    if text.is_empty():
+        return .Some((high, low, count))
+    let ended = false
+    for part in text.split(":"):
+        if ended || count > 7:
+            return .None
+        if ending && part.contains("."):
+            address := ipv4(&part)?
+            ended = true
+            (high, low) = raised(high, low, 2)
+            low |= u64(address)
+            count += 2
+            continue
+        bytes := part.to_utf8()
+        if bytes.is_empty() || bytes.len() > 4:
+            return .None
+        let value: u64 = 0
+        for byte in bytes:
+            value = value << 4 | u64(hex(byte)?)
+        (high, low) = raised(high, low, 1)
+        low |= value
+        count += 1
+    if count > 8: .None else: .Some((high, low, count))
+
+# Two halves, moved by `count` groups to the front.
+fn raised(high: u64, low: u64, count: usize) -> (u64, u64):
+    bits := u32(count) * 16
+    if bits == 0:
+        return (high, low)
+    if bits >= 128:
+        return (0, 0)
+    if bits >= 64:
+        return (low << (bits - 64), 0)
+    (high << bits | low >> (64 - bits), low << bits)
+
+fn hex(byte: u8) -> u8?:
+    match byte:
+        48..=57 => .Some(byte - 48)
+        65..=70 => .Some(byte - 55)
+        97..=102 => .Some(byte - 87)
+        _ => .None
+
+## The address of `text` if that is an IP address with no zone.
+pub fn ip_address(text: &string) -> Address?:
+    for low in ipv4(text):
+        return .Some(Address { v6: false, high: 0, low: u64(low) })
+    let (high, low) = ipv6(text)?
+    .Some(Address { v6: true, high, low })
+
+## The IPv6 address and the zone of `text`, as `fe80::1%eth0` has them.
+pub fn zoned(text: &string) -> (Address, string)?:
+    let (ip, zone) = text.split_once("%")?
+    let (high, low) = ipv6(&ip)?
+    for byte in zone.to_utf8():
+        if !name_byte(byte) && byte != 46 && byte != 58:
+            return .None
+    if zone.is_empty(): .None else: .Some((Address { v6: true, high, low }, zone))
+
+fn name_byte(byte: u8) -> bool:
+    letter_or_digit(byte) || byte == 45
+
+fn letter_or_digit(byte: u8) -> bool:
+    match byte:
+        48..=57 => true
+        65..=90 => true
+        97..=122 => true
+        _ => false
+
+## Whether `text` may name a host: an IP address, or labels of letters, digits and
+## inner hyphens (RFC 1123), at most 253 bytes, with a dot after the last at will.
+pub fn is_host(text: &string) -> bool:
+    if ip_address(text).is_some() || zoned(text).is_some():
+        return true
+    if text.is_empty() || text.len() > 253:
+        return false
+    names := text.strip_suffix(".").unwrap_or(*text)
+    for label in names.split("."):
+        bytes := label.to_utf8()
+        if (
+            bytes.is_empty()
+            || !letter_or_digit(bytes[0])
+            || !letter_or_digit(bytes[bytes.len() - 1])
+        ):
+            return false
+        for byte in bytes:
+            if !name_byte(byte):
+                return false
+    true
+
+## The text of an address, without its port and zone: for IPv6 as RFC 5952 has it.
+pub fn ip_text(address: &Address) -> string:
+    if !address.v6:
+        return ipv4_text(address.low)
+    if address.high == 0 && address.low >> 32 == 0xFFFF:
+        return "::ffff:${ipv4_text(address.low & 0xFFFF_FFFF)}"
+    let mut groups: List[u64] = List::with_capacity(8)
+    for half in [address.high, address.low]:
+        for k in 0..4u32:
+            groups.push(half >> (48 - 16 * k) & 0xFFFF)
+    # The first of the longest runs of zeros, if it has more than one.
+    let (start, length, at) = (0, 1, 0)
+    while at < 8:
+        first := at
+        while at < 8 && groups[at] == 0:
+            at += 1
+        if at - first > length:
+            (start, length) = (first, at - first)
+        at += 1
+    words := fn(from: usize, to: usize): [for k in from..to => "${groups[k]:x}"].join(":")
+    if length == 1:
+        return words(0, 8)
+    "${words(0, start)}::${words(start + length, 8)}"
+
+fn ipv4_text(value: u64) -> string:
+    "${value >> 24}.${value >> 16 & 255}.${value >> 8 & 255}.${value & 255}"
+
+## The text of an address with its port, as a message names it.
+pub fn address_text(address: &Address) -> string:
+    if !address.v6:
+        return "${ip_text(address)}:${address.port}"
+    zone := if address.scope == 0: "" else: "%${address.scope}"
+    "[${ip_text(address)}$zone]:${address.port}"
+
+# --- Grants ---
+
+## The hosts that a grant of `Net` covers, by its entries: `host`, `host:port`,
+## `*.suffix`, `[v6]` and `[v6]:port`. `hd_run::Grants` reads them the same way.
+pub struct HostGrant:
+    # Each host in lower case, and its port unless it covers every one.
+    entries: List[(string, u16?)]
+
+impl HostGrant:
+    pub fn new(entries: List[string]) -> HostGrant:
+        let mut all: List[(string, u16?)] = []
+        for entry in entries:
+            let (host, after) = host_part(entry)
+            lower := host.to_ascii_lowercase()
+            # What is no port number covers nothing, so a typo never widens a grant.
+            match after:
+                .None => all.push((lower, .None))
+                .Some(text) =>
+                    for port in port_number(text):
+                        all.push((lower, .Some(port)))
+        HostGrant { entries: all }
+
+    ## Whether an entry covers `host` at `port`.
+    pub fn covers(&self, host: string, port: u16) -> bool:
+        asked := host.to_ascii_lowercase()
+        for (entry, only) in &self.entries:
+            if only.is_some_and(fn(at): at != port):
+                continue
+            if host_matches(entry, asked):
+                return true
+        false
+
+    ## Whether an entry covers a lookup of `host`, whatever port it gives.
+    pub fn covers_name(&self, host: string) -> bool:
+        asked := host.to_ascii_lowercase()
+        self.entries.iter().any(fn(e): host_matches(e._0, asked))
+
+# Whether the entry's host `entry` is `asked`, or a `*.suffix` of it.
+fn host_matches(entry: string, asked: string) -> bool:
+    if entry == asked:
+        return true
+    let .Some(suffix) = entry.strip_prefix("*") else:
+        return false
+    # A name before the dot, which the suffix begins with.
+    suffix.starts_with(".") && asked.len() > suffix.len() && asked.ends_with(suffix)
+
+## An entry's host, and what it has for a port.
+pub fn host_part(entry: string) -> (string, string?):
+    for rest in entry.strip_prefix("["):
+        return match rest.split_once("]"):
+            .None => (rest, .None)
+            .Some((host, after)) =>
+                if after.is_empty():
+                    (host, .None)
+                else:
+                    # Anything else than `:port` is no number, and so covers nothing.
+                    (host, .Some(after.strip_prefix(":").unwrap_or("")))
+    match entry.rsplit_once(":"):
+        .Some((host, text)) if !host.contains(":") => (host, .Some(text))
+        _ => (entry, .None)
+
+## A port as digits alone.
+pub fn port_number(text: string) -> u16?:
+    if text.is_empty() || text.to_utf8().iter().any(fn(b): *b < 48 || *b > 57):
+        return .None
+    let value: u32 = 0
+    for byte in text.to_utf8():
+        value = value * 10 + u32(byte - 48)
+        if value > 0xFFFF:
+            return .None
+    .Some(u16(value))

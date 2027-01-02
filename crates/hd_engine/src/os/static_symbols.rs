@@ -33,11 +33,20 @@ macro_rules! functions {
 functions! {
     __errno_location
     __xpg_strerror_r
+    accept
+    accept4
+    access
+    bind
     clock_gettime
     close
     closedir
     confstr
+    connect
     copy_file_range
+    epoll_create1
+    epoll_ctl
+    epoll_wait
+    eventfd
     fchmod
     fchmodat
     fcntl
@@ -51,27 +60,60 @@ functions! {
     getcwd
     getentropy
     getenv
+    getpeername
+    getpgrp
     getpid
     getrandom
+    getsockname
+    getsockopt
+    if_nametoindex
+    kill
     linkat
+    listen
     lseek
     madvise
     mkdirat
     mmap
     munmap
     openat
+    pipe
+    pipe2
+    posix_spawn
+    posix_spawn_file_actions_addchdir_np
+    posix_spawn_file_actions_adddup2
+    posix_spawn_file_actions_destroy
+    posix_spawn_file_actions_init
+    posix_spawnattr_destroy
+    posix_spawnattr_init
+    posix_spawnattr_setflags
+    posix_spawnattr_setpgroup
+    posix_spawnattr_setsigdefault
+    posix_spawnattr_setsigmask
     pread
+    pthread_sigmask
     pwritev2
     read
     readdir
     readlinkat
     realpath
+    recv
+    recvfrom
     renameat
+    send
+    sendto
+    setsockopt
+    shutdown
+    sigaddset
+    sigemptyset
+    socket
     statx
     strerror_r
     symlinkat
     syscall
+    tcgetpgrp
+    tcsetpgrp
     unlinkat
+    waitpid
     write
 }
 
@@ -87,6 +129,7 @@ mod tests {
     fn declared() -> Vec<String> {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std/rt");
         let mut names = Vec::new();
+        // cost: one read of each file of `lib/std/rt`, in this test alone.
         for file in std::fs::read_dir(folder).unwrap() {
             let path = file.unwrap().path();
             if path.extension().is_none_or(|e| e != "hd") {

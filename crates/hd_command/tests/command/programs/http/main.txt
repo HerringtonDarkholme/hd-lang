@@ -70,5 +70,15 @@ refused: HttpError.Connect(message="connect ECONNREFUSED at")
 a method: HttpError.Other(message="Method must be a valid HTTP token [\"bad method\"]")
 a name: HttpError.InvalidHeader(name="bad name")
 a value: HttpError.InvalidHeader(name="x-test")
+a cut body: a broken answer
+a cut chunk: a broken answer
+no last chunk: a broken answer
+a size of no digit: a broken answer
+two lengths: a broken answer
+a length with a sign: a broken answer
+a space before a colon: a broken answer
+line feeds alone: a broken answer
+no HTTP: a broken answer
+nothing: a broken answer
 an alert: no TLS
 its own certificate: no TLS

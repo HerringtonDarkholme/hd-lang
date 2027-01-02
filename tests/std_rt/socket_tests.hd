@@ -1,0 +1,216 @@
+# The hd tests of std.rt.socket and std.ip_internal: the sockets of Linux and macOS by
+# C's own functions, which a native program alone can call, and addresses as text. What
+# std.net makes of them is compared with the other hosts in
+# `crates/hd_command/tests/command/tests/engine_parity.hd`.
+# `HD_CONFORMANCE_ENGINE=native HD_CONFORMANCE_ONLY=std/rt_tests/socket_tests.hd`.
+use std.ip_internal.{HostGrant, address_text, ip_address, ip_text, is_host, zoned}
+use std.rt.file.{close_file, would_block}
+use std.rt.memory.{AsSpan, is_os_memory}
+use std.rt.socket
+use std.rt.socket.Address
+use std.rt.stream.read_list
+use std.rt.sys.{WINDOWS, platform}
+use std.testing.{assert, assert_equal}
+
+fn has_sockets() -> bool:
+    is_os_memory() && platform() != WINDOWS
+
+fn bound(datagrams: bool) -> (i32, Address):
+    opened := i32(socket.open_socket(false, datagrams))
+    assert(opened >= 0)
+    here := Address { v6: false, high: 0, low: 0x7F00_0001 }
+    assert_equal(socket.bind_to(opened, &here, !datagrams), 0)
+    address := socket.own_address(opened).unwrap()
+    assert_equal(ip_text(&address), "127.0.0.1")
+    assert(address.port != 0)
+    (opened, address)
+
+# Asks until the system has something: loopback needs no other task.
+fn soon(ask: fn() -> i64) -> i64:
+    while true:
+        got := ask()
+        if got != -would_block():
+            return got
+    0
+
+fn send(to: i32, bytes: &List[u8]) -> i64:
+    socket.send_some(to, bytes.span_base().address, bytes.len())
+
+tests:
+    it("writes an IP address as RFC 5952 does, whatever form it had"):
+        for (text, written) in [
+            ("1.2.3.4", "1.2.3.4"),
+            ("255.255.255.255", "255.255.255.255"),
+            ("::", "::"),
+            ("::1", "::1"),
+            ("0:0:0:0:0:0:0:1", "::1"),
+            ("1::", "1::"),
+            ("2001:DB8:0:0:1:0:0:1", "2001:db8::1:0:0:1"),
+            ("2001:0db8::0001", "2001:db8::1"),
+            ("1:0:2:3:4:5:6:7", "1:0:2:3:4:5:6:7"),
+            ("1:2:3:4:5:6:7::", "1:2:3:4:5:6:7:0"),
+            ("::2:3:4:5:6:7:8", "0:2:3:4:5:6:7:8"),
+            ("0:0:1::", "0:0:1::"),
+            ("::ffff:1.2.3.4", "::ffff:1.2.3.4"),
+            ("::1.2.3.4", "::102:304"),
+            ("64:ff9b::1.2.3.4", "64:ff9b::102:304"),
+            ("1:2:3:4:5:6:7.8.9.10", "1:2:3:4:5:6:708:90a"),
+        ]:
+            assert_equal(ip_address(&text).map(fn(ip): ip_text(&ip)), .Some(written), text)
+
+    it("takes nothing else for an IP address"):
+        for text in [
+            "",
+            "1.2.3",
+            "1.2.3.4.5",
+            "01.2.3.4",
+            "256.1.1.1",
+            "1.2.3.",
+            "1.2.3.+4",
+            "4294967297.1.1.1",
+            ":",
+            ":::",
+            "1::2::3",
+            "1:2:3:4:5:6:7",
+            "1:2:3:4:5:6:7:8:9",
+            "1:2:3:4:5:6:7:8::",
+            "1:2:3:4::5:6:7:8",
+            "12345::",
+            "g::",
+            "1.2.3.4::",
+            "::1.2.3.4:5",
+            "::1%lo",
+            "[::1]",
+            " ::1",
+        ]:
+            assert(ip_address(&text).is_none(), text)
+        assert_equal(zoned(&"fe80::1%eth0").map(fn(found): found._1), .Some("eth0"))
+        for text in ["fe80::1%", "1.2.3.4%eth0", "fe80::1%a b", "fe80::1"]:
+            assert(zoned(&text).is_none(), text)
+
+    it("knows a host's name"):
+        for name in ["localhost", "a", "a-b.c1.", "1.2.3", "::1", "fe80::1%1"]:
+            assert(is_host(&name), name)
+        for name in [
+            "",
+            ".",
+            "a..b",
+            "-a",
+            "a-",
+            "a_b",
+            "bad host",
+            "a\0",
+            "bücher",
+            "a".repeat(254),
+        ]:
+            assert(!is_host(&name), name)
+        v6 := Address { v6: true, high: 0xFE80 << 48, low: 1, port: 80, scope: 2 }
+        assert_equal(address_text(&v6), "[fe80::1%2]:80")
+
+    # The same as `hd_run::Grants`, whose tests have these entries.
+    it("covers the hosts of a grant and no others"):
+        for (entry, host, port, covered) in [
+            ("db", "db", 80u16, true),
+            ("db", "DB", 81, true),
+            ("db", "db2", 80, false),
+            ("db:80", "db", 80, true),
+            ("db:80", "db", 81, false),
+            ("db:0080", "db", 80, true),
+            ("db:99999", "db", 34463, false),
+            ("db:+80", "db", 80, false),
+            ("db:", "db", 80, false),
+            ("db:", "db", 0, false),
+            ("db:80x", "db", 80, false),
+            ("", "db", 80, false),
+            ("*", "db", 80, false),
+            ("::1", "::1", 80, true),
+            ("[::1]", "::1", 80, true),
+            ("[::1]:9", "::1", 9, true),
+            ("[::1]:9", "::1", 10, false),
+            ("[::1]:99999", "::1", 34463, false),
+            ("[::1]x", "::1", 80, false),
+            ("*.example.com", "api.example.com", 1, true),
+            ("*.Example.com", "a.b.EXAMPLE.com", 1, true),
+            ("*.example.com", "example.com", 1, false),
+            ("*.example.com", ".example.com", 1, false),
+            ("*.example.com", "badexample.com", 1, false),
+            ("*.example.com:80", "api.example.com", 81, false),
+            ("\u{212A}iwi.example", "kiwi.example", 80, false),
+            ("*.\u{212A}iwi", "one.kiwi", 80, false),
+        ]:
+            assert_equal(HostGrant::new([entry]).covers(host, port), covered, "$entry $host:$port")
+        assert(!HostGrant::new([]).covers("db", 80))
+        assert(HostGrant::new(["a:1", "b:+2", "b:3"]).covers("b", 3))
+
+    it("covers a lookup by an entry's host, whatever its port"):
+        for (entry, host, covered) in [
+            ("db:5432", "DB", true),
+            ("*.example.com:443", "a.example.com", true),
+            ("*.example.com", "example.com", false),
+            ("db:http", "db", false),
+            ("[::1]:80", "::1", true),
+            ("db", "other", false),
+        ]:
+            assert_equal(HostGrant::new([entry]).covers_name(host), covered, "$entry $host")
+
+    it("connects, sends and ends a stream, and never waits"):
+        if !has_sockets():
+            return
+        let (listener, address) = bound(false)
+        assert_equal(socket.accept_next(listener), -would_block())
+        client := i32(socket.open_socket(false, false))
+        begun := socket.connect_to(client, &address)
+        assert(begun == 0 || socket.connecting(begun))
+        server := i32(soon(fn(): socket.accept_next(listener)))
+        assert(server >= 0)
+        assert_equal(socket.outcome(client), .Some(0))
+        assert_equal(socket.set_nodelay(client, true), 0)
+        assert_equal(socket.set_keepalive(client, .Some(30)), 0)
+        assert_equal(read_list(server, 8, 0), .Err(-would_block()))
+        assert_equal(send(client, &"hello".to_utf8()), 5)
+        assert_equal(
+            soon(fn():
+                read_list(server, 2, 0).map_or_else(fn(error): error, fn(bytes): i64(bytes.len()))
+            ),
+            2,
+        )
+        # Into the room that reads share, and into the list itself.
+        assert_equal(read_list(server, 65536, 0), .Ok("llo".to_utf8()))
+        _ := send(client, &"again".to_utf8())
+        assert_equal(read_list(server, 65536, 65536), .Ok("again".to_utf8()))
+        socket.shut(client)
+        assert_equal(read_list(server, 8, 0), .Ok([]))
+        for opened in [client, server, listener]:
+            close_file(opened)
+
+    it("says why a connection failed"):
+        if !has_sockets():
+            return
+        let (listener, address) = bound(false)
+        other := i32(socket.open_socket(false, false))
+        assert(socket.refused(socket.bind_to(other, &address, true)))
+        close_file(listener)
+        client := i32(socket.open_socket(false, false))
+        let went = socket.connect_to(client, &address)
+        while socket.connecting(went):
+            went = socket.outcome(client).unwrap_or(went)
+        assert(socket.refused(went), "$went")
+        close_file(client)
+        close_file(other)
+
+    it("keeps each datagram whole and says who sent it"):
+        if !has_sockets():
+            return
+        let (one, from) = bound(true)
+        let (two, to) = bound(true)
+        for text in ["hello", "", "last"]:
+            bytes := text.to_utf8()
+            sent := socket.send_to(one, bytes.span_base().address, bytes.len(), &to)
+            assert_equal(sent, i64(bytes.len()))
+        for (most, text) in [(2usize, "he"), (8, ""), (0, "")]:
+            let (bytes, sender) = socket.receive_from(two, most).unwrap()
+            assert_equal(bytes, text.to_utf8())
+            assert_equal((sender.low, sender.port), (from.low, from.port))
+        assert_equal(socket.receive_from(two, 8).map(fn(_got): ()).unwrap_err(), -would_block())
+        close_file(one)
+        close_file(two)

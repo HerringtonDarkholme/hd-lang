@@ -28,6 +28,7 @@ pub struct Merging:
 pub struct Links:
     pub checked: bool = false
     pub report: bool = false
+    pub os_memory: bool = false
     pub floats: List[u32] = []
 
 # What the module of an instance's item says of it.
@@ -74,11 +75,12 @@ pub fn runtime_of(out: &Collected, paths: *mut Paths, links: &Links) -> (Runtime
         if out.table.sub[k] == .Body(0) && out.table.args[k] == EMPTY_LIST:
             at[out.table.item[k]] = out.table.key[k]
     let mut keys: List[Hash128?] = []
-    for (module, name) in runtime_items(links.checked, links.report):
+    let (checked, report, os_memory) = (links.checked, links.report, links.os_memory)
+    for (module, name) in runtime_items(checked, report, os_memory):
         def := paths.item("std", module.replace("std.", ""), name)
         keys.push(at.get(&def).copied())
     floats := [for def in &links.floats => at.get(def).copied()]
-    (Runtime::of(links.checked, links.report, &keys), floats)
+    (Runtime::of(checked, report, os_memory, &keys), floats)
 
 tests:
     use pkg.mono.instances.FRESH
@@ -119,7 +121,7 @@ tests:
 
     it("the runtime's functions are found by name, or there is no runtime"):
         paths := box(Paths::new())
-        let mut items = [for (module, name) in runtime_items(true, false) => paths.item(
+        let mut items = [for (module, name) in runtime_items(true, false, false) => paths.item(
             "std",
             module.replace("std.", ""),
             name,

@@ -74,6 +74,35 @@ it("runs tests and durable steps", timeout=5minutes):
         exits(&ran, 1)
         assert(ran.stdout.contains("1 passed; 1 failed"), ran.stdout)
 
+# Each case runs in the same instance: a full stack leaves it able to run the next, and
+# what then says so writes over no frame.
+it("goes on after a stack that is full, and has its frames", timeout=5minutes):
+    at := place!("full", [("deep.hd", program!("native_engine/deep.hd"))])
+    # cost: two runs.
+    for how in [[], ["--release"]]:
+        ran := at.hd!(["test", "--engine", "native", how..., "deep.hd"])
+        exits(&ran, 1)
+        let mut lines: List[string] = []
+        for (name, line) in [("first", 6), ("second", 9), ("third", 12)]:
+            lines.extend(
+                [
+                    "PANIC deep.hd:${line - 1}: $name",
+                    "    panic: stack-exhausted: the call stack ran out; check for recursion that never ends",
+                    "    deep.hd:2 deep.deep",
+                    "    ... frame repeated N more times",
+                    "    deep.hd:$line test \"$name\"",
+                    "    repro: hd test deep.hd --filter \"$name\"",
+                ],
+            )
+        lines.push("test result: FAILED. 1 passed; 3 failed; 0 ignored")
+        assert_equal(
+            [for line in ran.stdout.lines() => match line.split_once(" repeated "):
+                .Some((what, _)) => "$what repeated N more times"
+                .None => line.to_string()],
+            lines,
+            ran.stderr,
+        )
+
 it("stops a durable run that goes on with hd resume", timeout=5minutes):
     at := place!("waits", [("main.hd", program!("native_engine/waits.hd"))])
     # One whose program is a Wasm module, as those that hd 0.0.16 started: the program

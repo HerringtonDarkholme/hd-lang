@@ -146,9 +146,6 @@ fn a_fifo_create_waits_for_a_reader_and_opens_it_for_writing() {
     let dir = temp_dir();
     let path = fifo(&dir);
     let creating = job("create", &path, None);
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
     let reader_path = path.clone();
     let reader = std::thread::spawn(move || {
         let mut text = String::new();
@@ -157,7 +154,7 @@ fn a_fifo_create_waits_for_a_reader_and_opens_it_for_writing() {
             .unwrap();
         text
     });
-    let Done::Opened(Ok(mut file), ..) = runtime.block_on(creating.run()) else {
+    let Done::Opened(Ok(mut file), ..) = creating.run() else {
         panic!("create of a FIFO did not open it");
     };
     file.write_all(b"into the pipe").unwrap();
@@ -166,41 +163,41 @@ fn a_fifo_create_waits_for_a_reader_and_opens_it_for_writing() {
 }
 
 #[test]
-fn dropping_a_waiting_job_returns_at_once_and_leaves_the_thread() {
+fn ending_a_waiting_call_returns_at_once_and_leaves_the_thread() {
+    use hd_host::internals::runtime::reactor::{Done, Reactor};
     let dir = temp_dir();
     let path = fifo(&dir);
     let waiting = job("read_text", &path, None);
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .unwrap();
+    let finished = Arc::new(AtomicBool::new(false));
+    let ends = Arc::clone(&finished);
+    let mut reactor = Reactor::new(None);
+    let work = move || {
+        let done = waiting.run();
+        ends.store(true, Ordering::SeqCst);
+        done
+    };
+    let read = reactor.block(None, work, || Done::Test(0)).unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        reactor.due().is_empty(),
+        "no writer has come, so the read waits"
+    );
     let started = Instant::now();
-    let outcome = runtime
-        .block_on(async { tokio::time::timeout(Duration::from_millis(100), waiting.run()).await });
-    assert!(outcome.is_err(), "no writer has come, so the read waits");
+    assert!(reactor.remove(read).is_some());
     assert!(started.elapsed() < Duration::from_secs(2));
-    // The lingering thread must end, and dropping the runtime waits for it.
+    // The lingering thread ends with its call.
     // A writer that opens and closes once can come before the reader's
     // `open` returns, which leaves the reader in `read` for good on macOS.
-    // So a helper keeps opening and closing an end that never blocks until
-    // the thread is gone; each close ends the read of a reader that is in.
-    let finished = Arc::new(AtomicBool::new(false));
-    let helper = {
-        let (path, finished) = (path.clone(), finished.clone());
-        std::thread::spawn(move || {
-            while !finished.load(Ordering::SeqCst) {
-                let end = fs::OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .open(&path)
-                    .unwrap();
-                std::thread::sleep(Duration::from_millis(20));
-                drop(end);
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        })
-    };
-    drop(runtime);
-    finished.store(true, Ordering::SeqCst);
-    helper.join().unwrap();
+    // So this keeps opening and closing an end that never blocks until
+    // the thread is done; each close ends the read of a reader that is in.
+    while !finished.load(Ordering::SeqCst) {
+        let end = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        drop(end);
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

@@ -1,10 +1,10 @@
 # @dump: wat
-# @build: native release
-# An innermost loop whose list buffer the loop never changes adds the
-# header's 16 bytes to it once, before the loop, and addresses each
-# element at offset 0 from that base (#2863): `sum`'s and `halve`'s
-# loops, and `pairs`' inner one. `pairs`' outer loop, which holds a loop,
-# keeps the offset, and so does `grow`, whose push may move the buffer.
+# @build: v8 release
+# An innermost loop whose list buffer the loop never changes takes its
+# elements' addresses from that buffer, which it reads once (#2863):
+# `sum`'s and `halve`'s loops, and `pairs`' inner one. The first element is
+# at the start of the buffer, so no access has an offset. `grow` reads the
+# buffer in each round, as its push may move it.
 fn sum(xs: &List[u32]) -> u32:
     let total: u32 = 0
     for i in 0..xs.len():

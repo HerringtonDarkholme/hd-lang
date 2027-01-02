@@ -1,7 +1,10 @@
-//! Native code that the engines compiled, each piece in a file of its own
-//! under `<root>/clpack/` (`docs/compiler/cache.md` §5.6), the framing of such a
-//! file, and the workspace's file locks. It is no part of the packed store, which is
-//! hd's (`selfhost/src/cache/store.hd`): starting that needs native code first.
+//! The machine code that the program `hd` makes and keeps for its next command
+//! (`selfhost/src/native/pack.hd`), each program's in a file of its own under
+//! `<root>/clpack/` (`docs/compiler/cache.md` §5.6), and the workspace's file locks. It
+//! is no part of the packed store (`selfhost/src/cache/store.hd`), since the engine runs
+//! what it holds: a file is written owner-only and read only when the reader owns it
+//! alone. On Windows, that is the file's owner SID and DACL, in a directory checked the
+//! same way ([`windows`], #2569).
 //!
 //! cost: a hit opens one file, and a write makes one and renames it. Nothing
 //! here lists a directory; `hd cache gc` measures and removes the files
@@ -16,8 +19,13 @@ use std::time::{Duration, SystemTime};
 
 use hd_base::Hash128;
 
+#[cfg(any(windows, feature = "testing"))]
+pub mod acl;
+#[cfg(windows)]
+pub mod windows;
+
 /// The folder of the files below the cache's.
-pub(crate) const FOLDER: &str = "clpack";
+const FOLDER: &str = "clpack";
 
 /// An entry used again within this age keeps its mtime.
 const USE_MARK_AGE: Duration = Duration::from_hours(1);
@@ -50,7 +58,7 @@ impl LooseStore {
     }
 
     /// The store's directory. The Windows code cache checks its owner and
-    /// DACL (`hd_host::code_cache`, `cfg(windows)`).
+    /// DACL ([`windows`]).
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
@@ -91,7 +99,7 @@ impl LooseStore {
     /// Publishes an entry by write-then-rename, the temporary file made by
     /// `create`. A failed publish is reported once and turns later puts
     /// off, so the run continues uncached (§5.4).
-    fn publish(
+    pub fn publish(
         &self,
         key: &Hash128,
         bytes: &[u8],
@@ -213,92 +221,64 @@ fn mark_used(path: &Path) {
     }
 }
 
-/// A file's start: `HDCE`, what the file is as the cache numbers its kinds, the
-/// layout of what is in it, its key, the engine's, how long the rest is and a
-/// checksum of it, how many sections it has, and 0. A row for each section follows:
-/// its kind, 0, a number of its own, and where it is, where its length is before
-/// it. Each number is little-endian.
-const MAGIC: &[u8; 4] = b"HDCE";
-const CLPACK: u16 = 4;
-const HEADER_LEN: usize = 64;
-const SECTION_LEN: usize = 16;
-
-/// A section of a file: its kind, its own number, and its bytes.
-pub(crate) type Section<'a> = (u16, u32, &'a [u8]);
-
-fn checksum(bytes: &[u8]) -> u64 {
-    let h = hd_base::hash128(bytes).0;
-    u64::try_from(h & u128::from(u64::MAX)).expect("low half")
+/// The entries of a store that only the running user can write.
+pub struct PrivateCode {
+    store: LooseStore,
+    #[cfg(unix)]
+    owner: u32,
+    #[cfg(windows)]
+    user: Vec<u8>,
 }
 
-/// The file of `sections`. cost: a copy of the bytes and a hash of them.
-pub(crate) fn encode(
-    layout: u16,
-    key: Hash128,
-    engine: Hash128,
-    sections: &[Section<'_>],
-) -> Vec<u8> {
-    let table = sections.len() * SECTION_LEN;
-    let payload: usize = sections.iter().map(|s| 4 + s.2.len()).sum();
-    let word = |n: usize| u32::try_from(n).expect("under 4 GiB").to_le_bytes();
-    let mut body = Vec::with_capacity(table + payload);
-    let mut at = HEADER_LEN + table;
-    for &(kind, rows, bytes) in sections {
-        body.extend_from_slice(&kind.to_le_bytes());
-        body.extend_from_slice(&[0; 2]);
-        body.extend_from_slice(&rows.to_le_bytes());
-        body.extend_from_slice(&(at as u64).to_le_bytes());
-        at += 4 + bytes.len();
+impl PrivateCode {
+    /// Those of `store`: none where the system or the directory does not keep others
+    /// out.
+    ///
+    /// cost: on Windows, one directory open and ACL read.
+    #[must_use]
+    pub fn of(store: LooseStore) -> Option<PrivateCode> {
+        #[cfg(unix)]
+        {
+            let owner = rustix::process::geteuid().as_raw();
+            Some(PrivateCode { store, owner })
+        }
+        #[cfg(windows)]
+        {
+            let user = windows::user()?;
+            let dir = store.root().join(FOLDER);
+            windows::private_dir(&dir, &user).then(|| PrivateCode { store, user })
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            drop(store);
+            None
+        }
     }
-    for (_, _, bytes) in sections {
-        body.extend_from_slice(&word(bytes.len()));
-        body.extend_from_slice(bytes);
-    }
-    [
-        &MAGIC[..],
-        &CLPACK.to_le_bytes(),
-        &layout.to_le_bytes(),
-        &key.0.to_le_bytes(),
-        &engine.0.to_le_bytes(),
-        &(body.len() as u64).to_le_bytes(),
-        &checksum(&body).to_le_bytes(),
-        &word(sections.len()),
-        &[0; 4],
-        &body,
-    ]
-    .concat()
-}
 
-/// The sections of the file of `key`, if `bytes` are one as it was made.
-/// cost: one hash of the bytes.
-pub(crate) fn decode(bytes: &[u8], layout: u16, key: Hash128) -> Option<Vec<Section<'_>>> {
-    fn le<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
-        bytes.get(at..)?.first_chunk().copied()
+    /// cost: one read of a file.
+    #[must_use]
+    pub fn read(&self, key: &Hash128) -> Option<Arc<[u8]>> {
+        #[cfg(unix)]
+        {
+            self.store.get_private(key, self.owner)
+        }
+        #[cfg(windows)]
+        {
+            let alone = |file: &File| windows::owned_alone(file, &self.user);
+            self.store.get_private(key, alone)
+        }
     }
-    let word = |at| le(bytes, at).map(|b| u32::from_le_bytes(b) as usize);
-    let (header, body) = bytes.split_at_checked(HEADER_LEN)?;
-    let start = [
-        &MAGIC[..],
-        &CLPACK.to_le_bytes(),
-        &layout.to_le_bytes(),
-        &key.0.to_le_bytes(),
-    ];
-    let sums = [
-        (body.len() as u64).to_le_bytes(),
-        checksum(body).to_le_bytes(),
-    ];
-    if !header.starts_with(&start.concat()) || header[40..56] != *sums.as_flattened() {
-        return None;
+
+    /// cost: one write of a file, and its rename.
+    pub fn write(&self, key: &Hash128, bytes: &[u8]) {
+        #[cfg(unix)]
+        self.store.put_private(key, bytes);
+        #[cfg(windows)]
+        {
+            let create = |tmp: &Path| windows::create_private(tmp, &self.user);
+            self.store.put_private(key, bytes, create);
+        }
     }
-    (0..word(56)?)
-        .map(|n| {
-            let row = HEADER_LEN + n * SECTION_LEN;
-            let at = usize::try_from(u64::from_le_bytes(le(bytes, row + 8)?)).ok()?;
-            let payload = bytes.get(at + 4..)?.get(..word(at)?)?;
-            let kind = u16::from_le_bytes(le(bytes, row)?);
-            Some((kind, u32::from_le_bytes(le(bytes, row + 4)?), payload))
-        })
-        .collect()
 }
 
 /// A locked file, and the workspace's only caller of std's file locks,
@@ -355,283 +335,5 @@ impl std::ops::DerefMut for LockFile {
 impl Drop for LockFile {
     fn drop(&mut self) {
         let _ = self.0.unlock();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{LockFile, LooseStore};
-    use hd_base::Hash128;
-    use std::path::PathBuf;
-    use std::sync::Arc;
-    use std::time::{Duration, SystemTime};
-
-    /// The bytes are as an `hd` of before this function wrote them.
-    #[test]
-    fn a_file_is_whole_or_a_miss() {
-        let key = Hash128(7);
-        let sections = [(1, 3, &b"abc"[..]), (3, 1, b"")];
-        let file = super::encode(2, key, Hash128(9), &sections);
-        assert_eq!(file.len(), 64 + 32 + 4 + 3 + 4);
-        assert_eq!(file[..8], *b"HDCE\x04\0\x02\0");
-        assert_eq!(
-            file[64..80],
-            [1, 0, 0, 0, 3, 0, 0, 0, 96, 0, 0, 0, 0, 0, 0, 0]
-        );
-        assert_eq!(super::decode(&file, 2, key).as_deref(), Some(&sections[..]));
-        assert_eq!(super::decode(&file, 3, key), None);
-        assert_eq!(super::decode(&file, 2, Hash128(8)), None);
-        for at in 0..file.len() {
-            assert_eq!(super::decode(&file[..at], 2, key), None);
-            // Nobody reads which engine it was.
-            if !(24..40).contains(&at) && at < 56 {
-                let mut other = file.clone();
-                other[at] ^= 1;
-                assert_eq!(super::decode(&other, 2, key), None, "{at}");
-            }
-        }
-    }
-
-    /// Entries that anybody may read, on every system.
-    impl LooseStore {
-        fn put_loose(&self, key: &Hash128, bytes: &[u8]) {
-            self.publish(key, bytes, |path| std::fs::File::create(path));
-        }
-        fn get_loose(&self, key: &Hash128) -> Option<Arc<[u8]>> {
-            self.read(key, |_, _, _| true)
-        }
-    }
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir = PathBuf::from(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../target/hd_host-tests"
-        ))
-        .join(format!("{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("scratch");
-        dir
-    }
-
-    /// A key in shard `shard`, told apart by `n`.
-    fn key(shard: u8, n: u128) -> Hash128 {
-        Hash128((u128::from(shard) << 120) | n)
-    }
-
-    /// A child any thread spawns shares each open file from its fork to
-    /// its exec, as the copy made here does; a dropped `LockFile` frees
-    /// its lock while that copy lives, for each of the four ways to take
-    /// it (#2055).
-    #[test]
-    fn a_dropped_lock_is_free_while_a_copy_of_its_file_lives() {
-        let root = scratch("lock-copy");
-        let path = root.join("lock");
-        let takes: [fn(&LockFile) -> bool; 4] = [
-            |f| f.lock().is_ok(),
-            |f| f.lock_shared().is_ok(),
-            |f| f.try_lock().is_ok(),
-            |f| f.try_lock_shared().is_ok(),
-        ];
-        for take in takes {
-            let file = LockFile::from(std::fs::File::create(&path).unwrap());
-            assert!(take(&file));
-            let copy = file.try_clone().unwrap();
-            let probe = LockFile::from(std::fs::File::open(&path).unwrap());
-            assert!(probe.try_lock().is_err(), "the lock is held");
-            drop(file);
-            assert!(probe.try_lock().is_ok(), "the copy keeps no lock");
-            drop((probe, copy));
-        }
-    }
-
-    #[test]
-    fn replacement_and_lost_publication_keep_the_committed_entry() -> std::io::Result<()> {
-        let root = scratch("replacement");
-        let store = LooseStore::new(root.clone());
-        let k = key(5, 1);
-        for size in [100, 300, 40, 40] {
-            store.put_loose(&k, &vec![0; size]);
-            assert_eq!(std::fs::metadata(store.path(&k))?.len(), size as u64);
-        }
-        // An open temporary can disappear while its bytes are written.
-        // The existing destination makes this a lost publication race.
-        store.publish(&k, &[0; 800], |tmp| {
-            let file = std::fs::File::create(tmp)?;
-            std::fs::remove_file(tmp)?;
-            Ok(file)
-        });
-        assert_eq!(std::fs::metadata(store.path(&k))?.len(), 40);
-        drop(store);
-        std::fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn private_publication_lands_through_a_selected_root_alias() -> std::io::Result<()> {
-        use std::os::unix::fs::MetadataExt as _;
-        let base = scratch("selected-root-alias");
-        let root = base.join("objects");
-        let alias = base.join("alias");
-        std::fs::create_dir(&root)?;
-        std::os::unix::fs::symlink(&root, &alias)?;
-        let store = LooseStore::new(alias);
-        let k = key(5, 1);
-        store.put_private(&k, b"native code");
-        assert!(
-            !store
-                .write_failed
-                .load(std::sync::atomic::Ordering::Relaxed)
-        );
-        assert_eq!(
-            std::fs::metadata(root.join(format!("clpack/05/{:032x}", k.0)))?.len(),
-            11
-        );
-        let owner = std::fs::metadata(store.path(&k))?.uid();
-        assert_eq!(
-            store.get_private(&k, owner).as_deref(),
-            Some(&b"native code"[..])
-        );
-        drop(store);
-        std::fs::remove_dir_all(base)?;
-        Ok(())
-    }
-
-    #[test]
-    fn a_recent_entry_keeps_its_mtime_on_a_hit() {
-        let root = scratch("mark");
-        let store = LooseStore::new(root.clone());
-        let k = key(1, 1);
-        store.put_loose(&k, b"x");
-        let path = store.path(&k);
-        let set = SystemTime::now() - Duration::from_mins(1);
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(&path)
-            .expect("entry")
-            .set_modified(set)
-            .expect("mtime");
-        assert!(store.get_loose(&k).is_some());
-        let now = std::fs::metadata(&path).and_then(|m| m.modified());
-        assert_eq!(now.expect("mtime"), set);
-        drop(store);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn a_vanished_entry_is_a_miss() {
-        let root = scratch("vanish");
-        let store = LooseStore::new(root.clone());
-        let k = key(2, 9);
-        store.put_loose(&k, b"bytes");
-        std::fs::remove_file(store.path(&k)).expect("remove");
-        assert!(store.get_loose(&k).is_none());
-        assert!(!store.path(&k).exists());
-        drop(store);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn readers_racing_eviction_see_whole_entries_or_misses() {
-        let root = scratch("race");
-        let store = LooseStore::new(root.clone());
-        let keys: Vec<Hash128> = (0..64).map(|n| key(n, u128::from(n) + 1)).collect();
-        let body: Vec<u8> = (0..=255).cycle().take(16 * 1024).collect();
-        std::thread::scope(|s| {
-            // cost: a fixed number of threads, for this test.
-            s.spawn(|| {
-                for _ in 0..10 {
-                    for k in &keys {
-                        store.put_loose(k, &body);
-                    }
-                    for k in &keys {
-                        std::fs::remove_file(store.path(k)).expect("evict");
-                    }
-                }
-            });
-            // cost: a fixed number of threads, for this test.
-            s.spawn(|| {
-                for _ in 0..200 {
-                    for k in &keys {
-                        if let Some(got) = store.get_loose(k) {
-                            assert_eq!(&got[..], &body[..]);
-                        }
-                    }
-                }
-            });
-        });
-        drop(store);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn threads_writing_one_key_publish_whole_entries() {
-        let root = scratch("same-key");
-        let store = LooseStore::new(root.clone());
-        let k = key(4, 1);
-        let body: Vec<u8> = (0..64 * 1024_u32)
-            .map(|i| u8::try_from(i % 251).expect("byte"))
-            .collect();
-        std::thread::scope(|s| {
-            for _ in 0..4 {
-                // cost: a fixed number of threads, for this test.
-                s.spawn(|| {
-                    for _ in 0..50 {
-                        store.put_loose(&k, &body);
-                    }
-                });
-            }
-        });
-        assert_eq!(store.get_loose(&k).as_deref(), Some(&body[..]));
-        let dir = store.path(&k);
-        // cost: the entries of one shard.
-        let left = std::fs::read_dir(dir.parent().expect("shard"))
-            .expect("shard")
-            .count();
-        assert_eq!(left, 1, "no temporary file is left behind");
-        drop(store);
-        let _ = std::fs::remove_dir_all(root);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_private_entry_is_read_only_when_its_owner_alone_can_use_it() {
-        use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let root = scratch("private");
-        let store = LooseStore::new(root.clone());
-        let k = key(9, 1);
-        store.put_private(&k, b"code");
-        let path = store.path(&k);
-        let meta = std::fs::metadata(&path).expect("entry");
-        assert_eq!(meta.mode() & 0o777, 0o600);
-        let me = meta.uid();
-        assert_eq!(store.get_private(&k, me).as_deref(), Some(&b"code"[..]));
-        // Another owner, or a looser mode, is a miss.
-        assert!(store.get_private(&k, me.wrapping_add(1)).is_none());
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).expect("chmod");
-        assert!(store.get_private(&k, me).is_none());
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("chmod");
-        // A second link to the file is a miss.
-        let other = root.join("other");
-        std::fs::hard_link(&path, &other).expect("link");
-        assert!(store.get_private(&k, me).is_none());
-        std::fs::remove_file(&other).expect("unlink");
-        assert!(store.get_private(&k, me).is_some());
-        // A symbolic link at the entry's path is a miss, even to an entry
-        // the reader owns.
-        let k2 = key(9, 2);
-        store.put_private(&k2, b"other code");
-        std::fs::remove_file(&path).expect("remove");
-        std::os::unix::fs::symlink(store.path(&k2), &path).expect("symlink");
-        assert!(store.get_private(&k, me).is_none());
-        // An ordinary entry, made with the default mode, is a miss too.
-        let k3 = key(9, 3);
-        store.put_loose(&k3, b"code");
-        let loose = std::fs::metadata(store.path(&k3)).expect("entry");
-        if loose.mode() & 0o777 != 0o600 {
-            assert!(store.get_private(&k3, me).is_none());
-        }
-        drop(store);
-        let _ = std::fs::remove_dir_all(root);
     }
 }

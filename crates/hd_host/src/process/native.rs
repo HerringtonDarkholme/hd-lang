@@ -1,59 +1,34 @@
-//! `Process.run!`: `.start` checks the grant
-//! and the arguments on the program thread, and a refusal returns at once.
-//! Otherwise the child runs as one task on the `hd-io` runtime, which
-//! spawns it in a process group of its own, feeds its standard input and
-//! reads its standard output and error together, then reaps it. The task
-//! delivers the output for `.finish` to encode.
+//! A child of `Process.run!` on Windows runs as one task on the `hd-io` runtime, which
+//! spawns it in a Job of its own, feeds its standard input and reads its standard output
+//! and error together, then reaps it. The task delivers the output for `.finish` to
+//! encode.
 //!
 //! Cancelling the operation drops the task, which kills the child and its
-//! descendants (`std-process.cancel`) and then reaps the child: on Unix
-//! its process group, on Windows its Job object (audit §5.3 Q1). The
-//! child is reaped only after both output pipes close, so its process
-//! group ID cannot be reused while the group can still be killed.
+//! descendants (`std-process.cancel`) and then reaps the child.
 
 use std::future::{Future, poll_fn};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::pin::pin;
 use std::process::{ExitStatus, Stdio};
 use std::task::Poll;
 
-use hd_run::{Grants, stdio::Destination};
+use hd_run::stdio::Destination;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{ChildStdin, Command};
 
-#[cfg(not(windows))]
-use tokio::process::Child;
-
-#[cfg(windows)]
 use process_wrap::tokio::{ChildWrapper, CommandWrap, JobObject};
 
-#[cfg(windows)]
 type ProcessChild = Box<dyn ChildWrapper>;
-#[cfg(not(windows))]
-type ProcessChild = Child;
 
-use crate::abi::{
-    Command as Call, ProcessError, ProcessOutput, ProcessOutputBytes, Stdio as OutputDestination,
-};
-use crate::codec::{Dec, Enc, Wire, encode};
+use super::command::{Accepted, failed};
+use super::streams::Reader;
+use crate::abi::{ProcessError, ProcessOutput, ProcessOutputBytes, Stdio as OutputDestination};
+use crate::codec::{Enc, encode};
 use crate::runtime::reactor::Done;
-
-/// The program's end of a spawned child's output pipe.
-pub(crate) use super::streams::Reader;
-/// The program's end of a spawned child's input pipe.
-pub(crate) use super::streams::Writer;
 
 /// The most bytes one read of an output pipe takes.
 const PIPE_CHUNK: usize = 8192;
-
-/// What `.start` decides.
-pub enum Start {
-    /// The encoded result of a refused start: no child runs.
-    Refused(Enc),
-    /// A child to run. Keep the wide native request out of the refusal enum.
-    Run(Box<Request>),
-}
 
 /// A child to run: the program, its arguments, its standard input, the
 /// pairs added to its environment, and the working directory it starts in
@@ -88,109 +63,6 @@ pub struct Ran {
     result: io::Result<Output>,
 }
 
-/// `run.start`'s checks, in the Node host's order: the grant, the empty
-/// name, then NUL bytes, then the working directory. `cwd` is the directory
-/// a relative `current_dir` is from (the process's own when `None`).
-pub fn start(bytes: &[u8], grants: &Grants, cwd: Option<&Path>) -> hd_engine::Result<Start> {
-    let call = Call::dec(&mut Dec::new(bytes))?;
-    if !grants.covers_name("Process", &call.program) {
-        return Ok(Start::Refused(failed(ProcessError::NotGranted)));
-    }
-    if call.program.is_empty() {
-        return Ok(Start::Refused(failed(ProcessError::NotFound {
-            program: call.program,
-        })));
-    }
-    if let Some(message) = validate(&call) {
-        return Ok(Start::Refused(failed(ProcessError::Other { message })));
-    }
-    let dir = match resolve_dir(&call, cwd) {
-        Ok(dir) => dir,
-        Err(message) => return Ok(Start::Refused(failed(ProcessError::Other { message }))),
-    };
-    let (stdout, stderr) = match destinations(&call, grants, cwd) {
-        Ok(streams) => streams,
-        Err(error) => return Ok(Start::Refused(failed(error))),
-    };
-    let merge_stderr = matches!(call.stderr, Some(OutputDestination::Stdout));
-    Ok(Start::Run(Box::new(Request {
-        merge_stderr,
-        sources: None,
-        routed: super::routing::Prepared::default(),
-        stdout,
-        stderr,
-        inherit: false,
-        program: call.program.clone().into(),
-        name: call.program,
-        argv: call.args,
-        input: call.stdin_bytes.unwrap_or_else(|| call.stdin.into_bytes()),
-        env: call.env,
-        env_cleared: call.env_cleared,
-        cwd: dir,
-    })))
-}
-
-/// Resolve and grant-check both destinations before opening either of them.
-/// Output paths are from the caller's directory, independently of `current_dir`.
-pub(crate) fn destinations(
-    call: &Call,
-    grants: &Grants,
-    cwd: Option<&Path>,
-) -> Result<(Option<Destination>, Option<Destination>), ProcessError> {
-    let paths = [&call.stdout, &call.stderr];
-    let append = paths
-        .iter()
-        .any(|stream| matches!(stream, Some(OutputDestination::Append { .. })));
-    let base = if append {
-        match cwd {
-            Some(base) => base.to_path_buf(),
-            None => std::env::current_dir().map_err(|error| ProcessError::Other {
-                message: format!("cannot resolve output directory: {error}"),
-            })?,
-        }
-    } else {
-        PathBuf::new()
-    };
-    for stream in paths {
-        if let Some(OutputDestination::Append { path }) = stream
-            && !grants.covers_path("FsWrite", Path::new(&path.0), &base)
-        {
-            return Err(ProcessError::OutputNotGranted {
-                path: path.0.clone(),
-            });
-        }
-    }
-    // `Piped` is the capture `run!` makes anyway; `spawn` reads it itself.
-    let resolve = |stream: &Option<OutputDestination>| {
-        stream.as_ref().and_then(|stream| match stream {
-            OutputDestination::Inherit => Some(Destination::Inherit),
-            OutputDestination::Null => Some(Destination::Null),
-            OutputDestination::Append { path } => Some(Destination::Append(base.join(&path.0))),
-            OutputDestination::Piped
-            | OutputDestination::Stdout
-            | OutputDestination::Handle { .. } => None,
-        })
-    };
-    Ok((resolve(&call.stdout), resolve(&call.stderr)))
-}
-
-/// The directory a child starts in: `current_dir`, from `base` when it is
-/// relative, or `base` itself. A directory that does not exist is refused
-/// here, so a missing directory is not read as a missing program.
-pub(crate) fn resolve_dir(call: &Call, base: Option<&Path>) -> Result<Option<PathBuf>, String> {
-    let dir = match (&call.current_dir, base) {
-        (Some(dir), Some(base)) => Some(base.join(&dir.0)),
-        (Some(dir), None) => Some(PathBuf::from(&dir.0)),
-        (None, base) => base.map(Path::to_path_buf),
-    };
-    if let (Some(given), Some(dir)) = (&call.current_dir, &dir)
-        && !dir.is_dir()
-    {
-        return Err(format!("working directory not found: {}", given.0));
-    }
-    Ok(dir)
-}
-
 /// The encoded result of a start that cannot run its task.
 pub(crate) fn not_run(name: &str, error: &str) -> Enc {
     failed(ProcessError::Other {
@@ -198,19 +70,39 @@ pub(crate) fn not_run(name: &str, error: &str) -> Enc {
     })
 }
 
-/// `run`'s result for a program that did not run.
-pub(crate) fn failed(error: ProcessError) -> Enc {
-    encode(&Err::<ProcessOutput, _>(error))
-}
-
 impl Request {
-    pub(crate) fn inherit_environment(&mut self, parent: &super::environment::Environment) {
-        if self.env_cleared || parent.is_default() {
-            return;
+    /// The child of a command that the host accepted.
+    pub(crate) fn of(accepted: Accepted) -> Self {
+        let Accepted { command, name } = accepted;
+        let destination = |stream: &Option<OutputDestination>| match stream {
+            Some(OutputDestination::Inherit) => Some(Destination::Inherit),
+            Some(OutputDestination::Null) => Some(Destination::Null),
+            Some(OutputDestination::Append { path }) => {
+                Some(Destination::Append(PathBuf::from(&path.0)))
+            }
+            // `Piped` is the capture `run!` makes anyway; `spawn` reads it itself.
+            Some(
+                OutputDestination::Piped
+                | OutputDestination::Stdout
+                | OutputDestination::Handle { .. },
+            )
+            | None => None,
+        };
+        Request {
+            inherit: false,
+            merge_stderr: matches!(command.stderr, Some(OutputDestination::Stdout)),
+            sources: None,
+            routed: super::routing::Prepared::default(),
+            stdout: destination(&command.stdout),
+            stderr: destination(&command.stderr),
+            name: name.unwrap_or_else(|| command.program.clone()),
+            program: command.program.into(),
+            argv: command.args,
+            input: (command.stdin_bytes).unwrap_or_else(|| command.stdin.into_bytes()),
+            env: command.env,
+            env_cleared: command.env_cleared,
+            cwd: command.current_dir.map(|dir| PathBuf::from(dir.0)),
         }
-        let selected = parent.child(&self.env, false);
-        self.env = selected.edits();
-        self.env_cleared = selected.cleared;
     }
 
     /// The task: runs the child to its end.
@@ -272,9 +164,9 @@ pub fn finish_bytes(ran: Ran) -> Enc {
 }
 
 fn run_error(program: String, error: &io::Error) -> ProcessError {
-    if error.to_string() == super::routing::STALE {
+    if error.to_string() == super::STALE {
         return ProcessError::Other {
-            message: super::routing::STALE.into(),
+            message: super::STALE.into(),
         };
     }
     match crate::runtime::native_io::error_kind(error) {
@@ -300,52 +192,6 @@ impl Ran {
     pub fn into_result(self) -> io::Result<Output> {
         self.result
     }
-}
-
-/// The first reason a command cannot start, in the Node host's order.
-pub(crate) fn validate(call: &Call) -> Option<String> {
-    if call.program.contains('\0') {
-        return Some("program name contains a NUL byte".into());
-    }
-    if let Some(index) = call.args.iter().position(|arg| arg.contains('\0')) {
-        return Some(format!("process argument {index} contains a NUL byte"));
-    }
-    if let Some(index) = call
-        .env
-        .iter()
-        .position(|(name, _)| name.is_empty() || name.contains(['=', '\0']))
-    {
-        return Some(format!(
-            "process environment name {index} is empty or holds = or a NUL byte"
-        ));
-    }
-    if let Some(index) = call
-        .env
-        .iter()
-        .position(|(_, value)| value.as_ref().is_some_and(|value| value.contains('\0')))
-    {
-        return Some(format!(
-            "process environment value {index} contains a NUL byte"
-        ));
-    }
-    if call
-        .current_dir
-        .as_ref()
-        .is_some_and(|dir| dir.0.contains('\0'))
-    {
-        return Some("working directory contains a NUL byte".into());
-    }
-    if matches!(call.stdout, Some(OutputDestination::Stdout)) {
-        return Some("Stdio.Stdout is valid only for stderr".into());
-    }
-    for (name, stream) in [("stdout", &call.stdout), ("stderr", &call.stderr)] {
-        if let Some(OutputDestination::Append { path }) = stream
-            && path.0.contains('\0')
-        {
-            return Some(format!("{name} output path contains a NUL byte"));
-        }
-    }
-    None
 }
 
 /// How `spawn` connects one of the child's streams
@@ -381,28 +227,6 @@ fn stdio(mode: Mode) -> Stdio {
     }
 }
 
-// Rust ChildStdout requires an asynchronous Windows HANDLE. std::io::pipe
-// returns a synchronous pipe there, so use Tokio's file blocking adapter;
-// Unix retains the ordinary nonblocking child-pipe adapter.
-#[cfg_attr(
-    windows,
-    expect(
-        clippy::unnecessary_wraps,
-        reason = "the Unix branch can fail; the Windows branch cannot"
-    )
-)]
-fn merged_reader(reader: std::fs::File) -> io::Result<Reader> {
-    #[cfg(windows)]
-    {
-        Ok(Box::new(tokio::fs::File::from_std(reader)))
-    }
-    #[cfg(not(windows))]
-    {
-        let reader = std::process::ChildStdout::from(std::os::fd::OwnedFd::from(reader));
-        Ok(Box::new(tokio::process::ChildStdout::from_std(reader)?))
-    }
-}
-
 // cost: one output setup per spawn. Merged output owns a single stream before
 // either descriptor is inherited, rather than merging independently read chunks.
 fn configure_outputs(
@@ -421,7 +245,10 @@ fn configure_outputs(
     if request.merge_stderr {
         let merged = hd_run::stdio::merged_output(stdout, capture)?;
         command.stdout(merged.stdout).stderr(merged.stderr);
-        return merged.reader.map(merged_reader).transpose();
+        // Rust's `ChildStdout` needs an asynchronous handle, and `std::io::pipe` gives a
+        // synchronous one.
+        let reader = |file| Box::new(tokio::fs::File::from_std(file)) as Reader;
+        return Ok(merged.reader.map(reader));
     }
     if let Some(output) = stdout {
         command.stdout(output.process()?);
@@ -461,34 +288,20 @@ pub(crate) fn spawn(request: &mut Request, modes: [Mode; 3]) -> io::Result<Start
     }
     let merged = configure_outputs(&mut command, request, modes[1] == Mode::Piped)?;
     // cost: one process start, as `run!` makes.
-    #[cfg(windows)]
     let mut child = CommandWrap::from(command).wrap(JobObject).spawn()?;
     // cost: one process start, as `run!` makes.
-    #[cfg(not(windows))]
-    // cost: one child start, O(argv/environment bytes); no locked asynchronous IO.
-    let mut child = hd_base::process::synchronized(|| command.spawn())?;
     // Command retains explicitly configured writer descriptors for another
     // spawn. Close the parent's copies before waiting for shared-pipe EOF.
-    #[cfg(not(windows))]
-    drop(command);
     request.routed.slots = [None, None, None];
-    #[cfg(windows)]
     let (stdin, stdout, stderr, id) = (
         child.stdin().take(),
         child.stdout().take(),
         child.stderr().take(),
         child.id(),
     );
-    #[cfg(not(windows))]
-    let (stdin, stdout, stderr, id) = (
-        child.stdin.take(),
-        child.stdout.take(),
-        child.stderr.take(),
-        child.id(),
-    );
     let stdout = merged.or_else(|| stdout.map(|pipe| Box::new(pipe) as Reader));
     Ok(Started {
-        group: Group::new(child, std::mem::take(&mut request.routed.relays))?,
+        group: Group::new(child, std::mem::take(&mut request.routed.relays)),
         id: id.unwrap_or(0),
         stdin,
         stdout,
@@ -528,8 +341,6 @@ fn command(request: &Request) -> Command {
         .args(&request.argv)
         // A backstop: `Group` kills and reaps the child itself.
         .kill_on_drop(true);
-    #[cfg(unix)]
-    command.process_group(0);
     if let Some(cwd) = &request.cwd {
         command.current_dir(cwd);
     }
@@ -567,36 +378,17 @@ async fn run_child(request: &mut Request) -> io::Result<Output> {
     // The wrapper creates the child suspended, assigns it to its Job, and
     // resumes it only after assignment. Even its first descendant belongs
     // to that Job. Group owns the wrapper until abort or normal completion.
-    #[cfg(windows)]
     let mut child = CommandWrap::from(command).wrap(JobObject).spawn()?;
-    #[cfg(not(windows))]
-    // cost: one child start, O(argv/environment bytes); no locked asynchronous IO.
-    let mut child = hd_base::process::synchronized(|| command.spawn())?;
     // Command retains explicitly configured writer descriptors for another
     // spawn. Close the parent's copies before waiting for shared-pipe EOF.
-    #[cfg(not(windows))]
-    drop(command);
     request.routed.slots = [None, None, None];
-    #[cfg(windows)]
     let (stdin, stdout, stderr) = (
         child.stdin().take(),
         child.stdout().take(),
         child.stderr().take(),
     );
-    #[cfg(not(windows))]
-    let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
     let stdout = merged.or_else(|| stdout.map(|pipe| Box::new(pipe) as Reader));
-    let mut group = Group::new(child, std::mem::take(&mut request.routed.relays))?;
-    #[cfg(unix)]
-    if request.inherit {
-        group.foreground = group
-            .child
-            .as_ref()
-            .and_then(Child::id)
-            .map(hd_run::foreground::Foreground::give_to)
-            .transpose()?
-            .flatten();
-    }
+    let mut group = Group::new(child, std::mem::take(&mut request.routed.relays));
     let piped = pipes(feed(stdin, &request.input), drain(stdout), drain(stderr)).await;
     match piped {
         Ok((written, out, err)) => {
@@ -685,44 +477,32 @@ pub(crate) async fn pipes(
 /// reaped. Dropping it before then, as an abort drops the task, kills the
 /// tree and leaves the child to a task that reaps it.
 pub(crate) struct Group {
-    #[cfg(unix)]
-    foreground: Option<hd_run::foreground::Foreground>,
     child: Option<ProcessChild>,
     completed: Option<(i32, Option<i32>)>,
-    tree: Tree,
     relays: super::streams::Relays,
 }
 
 impl Group {
-    fn new(child: ProcessChild, relays: super::streams::Relays) -> io::Result<Group> {
-        let tree = Tree::of(&child)?;
-        Ok(Group {
-            #[cfg(unix)]
-            foreground: None,
+    fn new(child: ProcessChild, relays: super::streams::Relays) -> Group {
+        Group {
             child: Some(child),
             completed: None,
-            tree,
             relays,
-        })
-    }
-
-    /// Kills the child and its descendants.
-    pub(crate) fn kill(&mut self) {
-        if let Some(child) = &mut self.child {
-            self.tree.kill(child);
         }
     }
 
-    /// Requests termination without waiting; a reaped leader is never signalled.
-    pub(crate) fn terminate(&mut self) {
+    /// Kills the child and its descendants: the wrapper assigned it to its Job before
+    /// it ran, and ends that whole Job. Windows has no signal that a child may catch, so
+    /// `terminate` is this too. One that ended leaves its Job, without an end to the
+    /// descendants.
+    pub(crate) fn kill(&mut self) {
         if let Some(child) = &mut self.child {
-            self.tree.terminate(child);
+            let _ = child.start_kill();
         }
     }
 
     /// Rust/Tokio `try_wait` semantics: one nonblocking OS poll, cached after
-    /// exit. Pipes are owned separately and remain untouched. Releasing the
-    /// process tree here also prevents killing a reused process-group id.
+    /// exit. Pipes are owned separately and remain untouched.
     /// cost: O(1) per poll, no work proportional to buffered output.
     pub(crate) fn try_wait(&mut self) -> io::Result<Option<(i32, Option<i32>)>> {
         if let Some(status) = self.completed {
@@ -731,17 +511,13 @@ impl Group {
         let Some(child) = &mut self.child else {
             return Err(io::Error::other("the child was already reaped"));
         };
-        #[cfg(windows)]
         let status = child.inner_mut().try_wait()?;
-        #[cfg(not(windows))]
-        let status = child.try_wait()?;
         let Some(status) = status else {
             return Ok(None);
         };
         let status = status_value(status);
         self.completed = Some(status);
         self.child = None;
-        self.tree.release();
         Ok(Some(status))
     }
 
@@ -759,7 +535,6 @@ impl Group {
         let status = wait_child(child).await?;
         self.relays.finish().await?;
         self.child = None;
-        self.tree.release();
         let status = status_value(status);
         self.completed = Some(status);
         Ok(status)
@@ -769,20 +544,11 @@ impl Group {
 /// The Job wrapper's wait includes descendants. Normal completion instead
 /// waits only for the direct child, after both output pipes have closed.
 async fn wait_child(child: &mut ProcessChild) -> io::Result<ExitStatus> {
-    #[cfg(windows)]
-    return child.inner_mut().wait().await;
-    #[cfg(not(windows))]
-    child.wait().await
+    child.inner_mut().wait().await
 }
 
-/// The status a program sees: the exit code, or on Unix 128 plus the number
-/// of the signal that ended the child (`std-process.child.signal`), with
-/// that signal (`std-process.output.signal`).
+/// The status a program sees: the exit code. Windows ends no child by a signal.
 fn status_value(status: ExitStatus) -> (i32, Option<i32>) {
-    #[cfg(unix)]
-    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
-        return (128 + signal, Some(signal));
-    }
     (status.code().unwrap_or(128), None)
 }
 
@@ -791,7 +557,7 @@ impl Drop for Group {
         let Some(mut child) = self.child.take() else {
             return;
         };
-        self.tree.kill(&mut child);
+        let _ = child.start_kill();
         // Reap it rather than leave it to tokio's best-effort orphan reaper.
         // The runtime started before this child did.
         if let Ok(runtime) = crate::runtime::io::handle() {
@@ -800,96 +566,4 @@ impl Drop for Group {
             });
         }
     }
-}
-
-/// On Unix the child leads a process group of its own; the group's ID is
-/// the child's process ID. Until its leader is reaped the group is in the
-/// table an unhandled Ctrl-C kills (`hd_run::groups`, `cli.cancel.kill`).
-#[cfg(unix)]
-struct Tree(Option<rustix::process::Pid>, Option<hd_run::groups::Lease>);
-
-#[cfg(unix)]
-impl Tree {
-    fn of(child: &Child) -> io::Result<Tree> {
-        let pgid = child
-            .id()
-            .and_then(|pid| i32::try_from(pid).ok())
-            .and_then(rustix::process::Pid::from_raw);
-        let lease = pgid
-            .map(|pgid| hd_run::groups::register(pgid.as_raw_nonzero().get()))
-            .transpose()
-            .map_err(io::Error::other)?;
-        Ok(Tree(pgid, lease))
-    }
-
-    /// Kills the group. Only called while its leader is not reaped, so
-    /// the group's ID cannot have been reused.
-    fn kill(&mut self, _child: &mut Child) {
-        if let Some(pgid) = self.0 {
-            let _ = rustix::process::kill_process_group(pgid, rustix::process::Signal::KILL);
-        }
-    }
-
-    /// Unix termination is catchable SIGTERM to the same owned process group.
-    fn terminate(&mut self, _child: &mut Child) {
-        if let Some(pgid) = self.0 {
-            let _ = rustix::process::kill_process_group(pgid, rustix::process::Signal::TERM);
-        }
-    }
-
-    /// The leader is reaped: its ID may be reused, so never signal it again.
-    fn release(&mut self) {
-        self.0 = None;
-        self.1 = None;
-    }
-}
-
-/// The Windows child wrapper already owns its Job before the child is
-/// resumed. Its `start_kill` terminates every member; normal completion
-/// releases the Job without kill-on-close so detached descendants survive.
-#[cfg(windows)]
-struct Tree;
-
-#[cfg(windows)]
-impl Tree {
-    #[expect(clippy::unnecessary_wraps, reason = "shared process-tree interface")]
-    fn of(_child: &ProcessChild) -> io::Result<Tree> {
-        Ok(Tree)
-    }
-
-    #[expect(clippy::unused_self, reason = "shared process-tree interface")]
-    fn kill(&mut self, child: &mut ProcessChild) {
-        let _ = child.start_kill();
-    }
-
-    // Windows has no catchable SIGTERM: the existing Job termination owns
-    // the whole tree and uses TerminateProcess/TerminateJobObject.
-    fn terminate(&mut self, child: &mut ProcessChild) {
-        self.kill(child);
-    }
-
-    #[expect(clippy::unused_self, reason = "shared process-tree interface")]
-    fn release(&mut self) {}
-}
-
-/// Elsewhere only the direct child is killed.
-#[cfg(not(any(unix, windows)))]
-struct Tree;
-
-#[cfg(not(any(unix, windows)))]
-impl Tree {
-    #[expect(clippy::unnecessary_wraps, reason = "shared process-tree interface")]
-    fn of(_child: &Child) -> io::Result<Tree> {
-        Ok(Tree)
-    }
-
-    fn kill(&mut self, child: &mut Child) {
-        let _ = child.start_kill();
-    }
-
-    fn terminate(&mut self, child: &mut Child) {
-        self.kill(child);
-    }
-
-    fn release(&mut self) {}
 }

@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
   (func $by_default (param $values i32) (param $key i32) (result i32) (local $found i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $gmask i32) (local $g i32) (local $at i32) (local $entry i32) (local $t6 i32) (local $t7 i32) (local $t3 i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t2 i32)
-    ;; 9 |     values.get(&key).copied().unwrap_or(+1)
+    ;; 10 |     values.get(&key).copied().unwrap_or(+1)
     block
       local.get $values
       i32.load $heap offset=16
@@ -223,7 +223,7 @@
     end
   )
   (func $by_index (param $xs i32) (param $i i32) (result f64) (local $t0 i32) (local $t1 f64)
-    ;; 21 |     xs.get(i).unwrap_or(0.5)
+    ;; 23 |     xs.get(i).unwrap_or(0.5)
     local.get $xs
     i32.load $heap offset=8
     local.get $i
@@ -249,7 +249,7 @@
     end
   )
   (func $by_let_else (param $values i32) (param $key i32) (result i32) (local $found i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $gmask i32) (local $g i32) (local $at i32) (local $entry i32) (local $t6 i32) (local $t7 i32) (local $t3 i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t2 i32)
-    ;; 17 |     let .Some(v) = values.get(&key).copied() else: return +4
+    ;; 18 |     let .Some(v) = values.get(&key).copied() else:
     block
       local.get $values
       i32.load $heap offset=16
@@ -464,13 +464,15 @@
     local.get $t6
     i32.eqz
     if
+    ;; 19 |         return +4
       i32.const 4
       return
+    ;; 18 |     let .Some(v) = values.get(&key).copied() else:
     end
     local.get $t7
   )
   (func $by_match (param $values i32) (param $key i32) (result i32) (local $found i32) (local $t0 i32) (local $t1 i32) (local $t4 i32) (local $t5 i32) (local $gmask i32) (local $g i32) (local $at i32) (local $entry i32) (local $t6 i32) (local $t7 i32) (local $t3 i32) (local $pattern i64) (local $ctrl i64) (local $m i64) (local $t2 i32)
-    ;; 12 |     match values.get(&key).copied():
+    ;; 13 |     match values.get(&key).copied():
     block
       local.get $values
       i32.load $heap offset=16
@@ -682,13 +684,13 @@
         end
       end
     end
-    ;; 13 |         .Some(v) => v + 2
+    ;; 14 |         .Some(v) => v + 2
     local.get $t6
     if (result i32)
       local.get $t7
       i32.const 2
       i32.add
-    ;; 12 |     match values.get(&key).copied():
+    ;; 13 |     match values.get(&key).copied():
     else
       i32.const 3
     end

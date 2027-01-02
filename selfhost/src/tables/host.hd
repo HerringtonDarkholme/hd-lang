@@ -161,7 +161,7 @@ fn handle_table(cx: &mut Cx, def: u32, package: bool, k: u64) -> Made[void]:
     # must not link one when no public method is called.
     let mut pool = cx.pool
     key := pool.intern_ty(&.TraitValue(def, EMPTY_LIST, []))
-    bridge := cx.env.host_bridge(key)
+    bridge := cx.env.host_bridge(key, true)
     enabled := (
         !package
         || bridge.is_none()

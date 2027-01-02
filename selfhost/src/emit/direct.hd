@@ -380,6 +380,7 @@ impl['a] Names['a]:
     # Stores `whole`, a function for the machine, as the one being written.
     fn keep(&mut self, whole: low.Func) -> void:
         let reference: low.Ty = if self.em.link.cx.wasm64: .I64 else: .I32
+        params := whole.params.len()
         f := if wide.needed(&whole):
             wide.run(&whole, reference, self.em.link.on(OS_MEMORY))
         else:
@@ -390,6 +391,7 @@ impl['a] Names['a]:
             self.stack()
         if self.em.link.on(ORIGINS):
             self.trace(&f)
+            self.name_locals(&f, params)
         names := replace(&mut self.names.ins, [])
         to := &mut self.em.code.f
         to.origins = .None
@@ -451,6 +453,18 @@ impl['a] Names['a]:
             to.f.count_sites += 1
             origins[i] = .Some(at)
         to.f.low_origins = origins
+
+    # Notes for tools what the parameters of `f`, which had `params` of them, and after
+    # them its variables are called.
+    fn name_locals(&mut self, f: &low.Func, params: usize) -> void:
+        let mut out: List[(u32, string)] = []
+        # One that takes them over the stack has the address alone.
+        if params <= f.params.len():
+            for (k, name) in &self.names.params:
+                out.push((*k, name.clone()))
+        for (x, name) in &self.names.vars:
+            out.push((u32(f.params.len()) + *x, name.clone()))
+        self.em.code.f.local_names = .Some(out)
 
     # The three names of the program's stack, which come last.
     fn stack(&mut self) -> void:

@@ -24,7 +24,7 @@ use std.fs.{
 use std.host.{Env, Sys}
 use std.process.{Process, ProcessOutput}
 use std.testing.TestRunner
-use std.time.{Timestamp, minutes}
+use std.time.{Timestamp, elapsed, minutes, monotonic, s}
 
 # `main.hd`, the program `name` of `programs/engine_parity`, in a directory
 # of its own.
@@ -337,7 +337,7 @@ it("serves the calls of one provider that wait at once", timeout=5minutes):
     at := alone!("side_by_side")
     ran := both!(&at, ["--cap", "Process=sh", "main.hd"])
     exits(&ran, 0)
-    assert_equal(ran.stdout, "a\nb\ntrue\ntrue true\ntrue true\n")
+    assert_equal(ran.stdout, "a\nb\ntrue\ntrue true\ntrue true\ntrue true\n")
 
 it("reads the lines of the console", timeout=5minutes):
     ran := both!(&alone!("input"), ["main.hd"], "one\r\ntwo\n\nlast")
@@ -501,6 +501,29 @@ it("answers each file call alike, whoever makes it", timeout=5minutes):
 it("keeps the bytes of a write until the system has them", timeout=5minutes):
     ran := both!(&alone!("large_write"), ["--release", "main.hd"])
     assert_equal((ran.status, ran.stdout), (0, "true\n40000000 true\n"))
+# A native program sleeps itself (`lib/std/rt/reactor.hd`), and hears of what the host
+# has meanwhile.
+it("waits for times and for the host together", timeout=5minutes):
+    unix("a program waits itself on Linux and macOS alone")
+    at := alone!("waits")
+    exits(&both!(&at, ["main.hd"]), 0)
+
+# A native program reads and writes its sockets itself (`lib/std/rt/socket.hd`).
+it("waits for sockets that many tasks share", timeout=5minutes):
+    unix("a program opens the sockets of Linux and macOS alone")
+    exits(&both!(&alone!("net_waits"), ["main.hd"]), 0)
+
+# A native program starts its children itself (`lib/std/rt/process.hd`), and the host
+# kills those that it leaves (std-process.child.panic).
+it("starts children that many tasks share, and leaves none", timeout=5minutes):
+    unix("a program starts the processes of Linux and macOS alone")
+    at := alone!("processes")
+    exits(&both!(&at, ["main.hd"]), 0)
+    # The reader of its output would wait for the child.
+    start := monotonic()
+    exits(&both!(&at, ["main.hd", "--", "end"]), 0)
+    exits(&both!(&at, ["main.hd", "--", "panic"]), 3)
+    assert(elapsed(start) < 200s, "a child outlived its program")
 
 it("leaves the calls that a grant limits to the host", timeout=5minutes):
     unix("a program makes the file calls of Linux and macOS alone")
@@ -731,16 +754,19 @@ it("starts a test's child in its command's environment and directory", timeout=5
 # socket, and a `using!` binding of a reference disposes the socket it refers
 # to.
 it("reaches one socket through each reference to it", timeout=5minutes):
-    ran := both!(&alone!("net_refs"), ["--cap", "Net=127.0.0.1", "main.hd"])
-    assert_equal(
-        (ran.status, ran.stdout, ran.stderr),
-        (
-            0,
-            "same true\nread [112, 105, 110, 103]\nResult.Ok(())\n"
-            + "Result.Err(NetError.Closed)\nResult.Ok([104, 105])\nResult.Ok([])\n",
-            "",
-        ),
-    )
+    at := alone!("net_refs")
+    # A grant that limits `Net` has the host open them, and no limit the program.
+    for args in [["--cap", "Net=127.0.0.1", "main.hd"], ["main.hd"]]:
+        ran := both!(&at, args)
+        assert_equal(
+            (ran.status, ran.stdout, ran.stderr),
+            (
+                0,
+                "same true\nread [112, 105, 110, 103]\nResult.Ok(())\n"
+                + "Result.Err(NetError.Closed)\nResult.Ok([104, 105])\nResult.Ok([])\n",
+                "",
+            ),
+        )
 
 # The stage case that looks a program up, given one to find: `which!`, `run!`,
 # `status!` and `spawn!` search the command's own `PATH`, in order, and never

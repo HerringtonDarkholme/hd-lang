@@ -1096,7 +1096,27 @@ pub let OWN_PROVIDERS: List[OwnProvider] = [
     OwnProvider { path: "std.time.Clock", adapter: "std.time.os_clock" },
     OwnProvider { path: "std.fs.FsRead", adapter: "std.fs.os_reader" },
     OwnProvider { path: "std.fs.FsWrite", adapter: "std.fs.os_writer" },
+    OwnProvider { path: "std.http.Http", adapter: "std.http.os_http" },
+    OwnProvider { path: "std.http.HttpServer", adapter: "std.http.os_server" },
+    OwnProvider { path: "std.net.Net", adapter: "std.net.os_net" },
     OwnProvider { path: "std.process.Process", adapter: "std.process.os_process" },
+]
+
+## The handles of those providers whose calls may wait, as host handles' do. Another
+## task may call one meanwhile, so no loan of the handle itself is checked, as of
+## none that is the host's: such a type only holds a pointer to its state, which it
+## never changes.
+pub let OWN_HANDLES: List[string] = [
+    "std.http_client_internal.OwnHttp",
+    "std.http_server_internal.OwnServer",
+    "std.net.OsListener",
+    "std.net.OsNet",
+    "std.net.OsStream",
+    "std.net.OsUdp",
+    "std.process.OsChild",
+    "std.process.OsChildOutput",
+    "std.process.OsChildStdin",
+    "std.process.OsProcess",
 ]
 
 ## The key by which a manifest grants the std trait at `path`, the public one of
@@ -1137,6 +1157,19 @@ pub let RUNTIME_IMPORTS: List[string] = [
     "step_mode",
     "step.start",
     "step.finish",
+    # A native program that waits for the system itself (`lib/std/rt/reactor.hd`):
+    # how long the host has nothing for it.
+    "idle",
+    # What such a program says of a child process that it starts itself
+    # (`lib/std/rt/process.hd`).
+    "child",
+    # A name that it looks up (`lib/std/rt/names.hd`).
+    "names",
+    # The file that the host closes once the program is to stop.
+    "stop",
+    # The calls of another instance that a program of std's own serves
+    # (`lib/std/served_internal.hd`).
+    "served",
 ]
 
 ## The host primitives, imports of module `hd:prim`: the std intrinsics whose

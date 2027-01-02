@@ -1,5 +1,6 @@
 # The hd tests of std.rt.sys: the system's own functions, which a native program
 # alone can call. `HD_CONFORMANCE_ENGINE=native HD_CONFORMANCE_ONLY=std/rt_tests/sys_tests.hd`.
+use std.rt.file.c_path
 use std.rt.memory.{
     address_of,
     atomic_load_u32,
@@ -17,6 +18,12 @@ use std.thread.scope
 
 PAGE := usize(65536)
 SEGMENT := usize(2097152)
+
+# The length of `text` as C counts it. The calls that read the address are in line in a
+# release build, and the buffer has no use after them.
+fn c_length(text: string) -> i32:
+    raw := c_path(text)
+    snprintf(0, 0, raw.at(0).address, 0.0, 0, 0.0)
 
 # Waits until the word at `at` is not 0, and gives it.
 fn word_past_zero(at: usize) -> u32:
@@ -48,6 +55,12 @@ tests:
         bytes := [for k in 0..written => load_u8(at + 64 + k)]
         assert_equal(bytes, "1.25 -7 1000.0".to_utf8())
         os_free(at, PAGE)
+
+    it("keeps a buffer until the C call that reads it is done"):
+        if !is_os_memory() || platform() == WINDOWS:
+            return
+        for text in ["a", "a name of some length", "", "a longer name, for another size of block"]:
+            assert_equal(c_length(text), i32(text.len()), text)
 
     it("maps zeros at any alignment, and gives them back"):
         if !is_os_memory():

@@ -20,7 +20,7 @@ use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.host.Launcher
 use pkg.native.arch.Target
 use pkg.native.artifact.artifact
-use pkg.native.compile.{Asked, compiled, place_wanted}
+use pkg.native.compile.{Asked, compiled, is_last, name_of, place_wanted}
 use pkg.native.pack.{no_pack, pack_key, read_pack, salt_of}
 use pkg.types.bytes_out.bytes_out
 use pkg.types.wire.Writer
@@ -94,11 +94,7 @@ impl Engine:
                 w.u8(if os_memory: 1 else: 0)
                 w.u64(u64(count))
                 place = .Some(asked!(w, fn(r): i64(r.u64()))?)
-        else:
-            let mut w = job("check module")
-            w.raw(wasm.get())
-            asked!(w, fn(_r): ())?
-        wanted := Asked {
+        let mut wanted = Asked {
             module: wasm.clone(),
             linked: module.linked,
             epochs,
@@ -125,6 +121,16 @@ impl Engine:
         if place.is_none():
             entry = kept!(key)?
         pack := entry.map(fn(entry): read_pack(entry, key).unwrap_or_else(no_pack))
+        if !module.linked:
+            # Only this user writes a pack, and only with the code of a module that passed.
+            let is_checked = false
+            for pack in pack.as_ref():
+                wanted.name = name_of(&wanted)
+                is_checked = is_last(pack, &wanted, wanted.name)
+            if !is_checked:
+                let mut w = job("check module")
+                w.raw(wasm.get())
+                asked!(w, fn(_r): ())?
         made := compiled(wanted, pack.clone())?
         for (pack, last) in pack.zip(made.last.as_ref()):
             let mut w = job("keep code")
