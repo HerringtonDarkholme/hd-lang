@@ -893,6 +893,113 @@ livephis(Blk *b, char *dead)
 	return 0;
 }
 
+/* the value that r is a copy of */
+static Ref
+copyof(Fn *fn, Ref r)
+{
+	Ins *i;
+
+	while (rtype(r) == RTmp) {
+		i = fn->tmp[r.val].def;
+		if (!i || i->op != Ocopy || i->cls != fn->tmp[r.val].cls
+		|| rtype(i->arg[0]) != RTmp
+		|| fn->tmp[i->arg[0].val].cls != i->cls)
+			break;
+		r = i->arg[0];
+	}
+	return r;
+}
+
+#define ROOT CALL(0) /* above every value */
+
+/* the last value that is on all ways to a and to b */
+static Ref
+joinof(Ref a, Ref b, Ref *up, uint *num)
+{
+	uint na, nb;
+
+	while (!req(a, b)) {
+		if (req(a, ROOT) || req(b, ROOT))
+			return ROOT;
+		na = rtype(a) == RTmp ? num[a.val] : 0;
+		nb = rtype(b) == RTmp ? num[b.val] : 0;
+		if (na < nb)
+			b = up[b.val];
+		else
+			a = na ? up[a.val] : ROOT;
+	}
+	return a;
+}
+
+/* Phis that merge just each other and one value more are that value, as where
+ * loops in each other carry one round that none of them changes. Each of them
+ * alone has two values, so phicopyref() sees none.
+ *
+ * Values go from phi to phi as control goes from block to block. A phi is the
+ * first value that all ways to it have, so this finds the dominators in that
+ * graph, by the algorithm of Cooper, Harvey and Kennedy. A phi comes after its
+ * dominator in the order of the blocks, as the value of a way without a cycle
+ * goes through the phis there is a way through. Braun et al., Simple and
+ * Efficient Construction of SSA Form, remove the same phis by their strongly
+ * connected components.
+ * O(arguments of the phis), once more for each loop that loops are in. */
+static void
+joinphis(Fn *fn)
+{
+	Blk *b;
+	Phi *p, **pp;
+	Ref *up, r, a;
+	uint *num, n, k, nphi;
+	int ch;
+
+	nphi = 0;
+	for (b=fn->start; b; b=b->link)
+		for (p=b->phi; p; p=p->link)
+			nphi++;
+	if (nphi < 2)
+		return;
+	num = alloc(fn->ntmp * sizeof num[0]);
+	up = alloc(fn->ntmp * sizeof up[0]);
+	nphi = 0;
+	for (n=0; n<fn->nblk; n++)
+		for (p=fn->rpo[n]->phi; p; p=p->link)
+			num[p->to.val] = ++nphi;
+	do {
+		ch = 0;
+		for (n=0; n<fn->nblk; n++)
+			for (p=fn->rpo[n]->phi; p; p=p->link) {
+				r = R;
+				for (k=0; k<p->narg; k++) {
+					a = copyof(fn, p->arg[k]);
+					if (rtype(a) == RTmp && num[a.val]
+					&& req(up[a.val], R))
+						continue; /* not known yet */
+					r = req(r, R) ? a : joinof(r, a, up, num);
+				}
+				if (!req(r, up[p->to.val])) {
+					up[p->to.val] = r;
+					ch = 1;
+				}
+			}
+	} while (ch);
+	for (n=0; n<fn->nblk; n++)
+		for (pp=&fn->rpo[n]->phi; (p=*pp);) {
+			r = up[p->to.val];
+			if (rtype(r) == RTmp && num[r.val])
+			if (!req(up[r.val], ROOT))
+				r = up[r.val];
+			up[p->to.val] = r;
+			if (req(r, ROOT) || req(r, R)
+			|| (rtype(r) == RTmp && fn->tmp[r.val].cls != p->cls)) {
+				pp = &p->link;
+				continue;
+			}
+			replaceuses(fn, p->to, r);
+			p->to = R;
+			*pp = p->link;
+		}
+}
+
 /* requires rpo pred ssa use dom
  * recreates rpo preds
  * breaks pred use dom ssa (GCM fixes ssa)
@@ -919,6 +1026,7 @@ gvn(Fn *fn)
 
 	for (n=0; n<(uint)fn->ntmp; n++)
 		fn->tmp[n].visit = 0;
+	joinphis(fn);
 	nins = nphi = 0;
 	for (b=fn->start; b; b=b->link) {
 		b->visit = 0;

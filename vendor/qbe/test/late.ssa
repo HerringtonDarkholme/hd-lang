@@ -81,10 +81,10 @@ function w $keep(w %n) {
 	%a2 =w phi @odd %a1, @even %b
 	%b2 =w phi @odd %b, @even %a
 	%c2 =w phi @odd %c, @even %b1
-	%d2 =w phi @odd %d, @even %d
+	%d2 =w phi @odd %d, @even %g
 	%e2 =w phi @odd %f, @even %e
 	%f2 =w phi @odd %e, @even %f
-	%g2 =w phi @odd %g, @even %g
+	%g2 =w phi @odd %g, @even %d
 	%h2 =w phi @odd %s, @even %h
 	%i1 =w add %i, 1
 	jmp @loop
@@ -120,6 +120,7 @@ function w $keep(w %n) {
 # 			h += a; a += x; t = e; e = f; f = t;
 # 		} else {
 # 			c = b ^ x; t = a; a = b; b = t;
+# 			t = d; d = g; g = t;
 # 		}
 # 	}
 # 	return ((((((a*3 + b)*3 + c)*3 + d)*3 + e)*3 + f)*3 + g)*3 + h;

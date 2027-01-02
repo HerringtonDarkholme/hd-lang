@@ -1,0 +1,86 @@
+# Phis that merge just each other and one value more.
+
+# %a and %b hold what %p holds, in both loops: no register is copied for them
+export function l $carried(l %p, w %n) {
+@start
+	%v =l loadl %p
+@outer
+	%i =w phi @start 0, @oend %i1
+	%a =l phi @start %v, @oend %b
+	%s =l phi @start 0, @oend %s1
+	%c =w csltw %i, %n
+	jnz %c, @mid, @end
+@mid
+@inner
+	%j =w phi @mid 0, @body %j1
+	%b =l phi @mid %a, @body %b
+	%s1 =l phi @mid %s, @body %s2
+	%d =w csltw %j, %n
+	jnz %d, @body, @oend
+@body
+	%s2 =l add %s1, %b
+	%j1 =w add %j, 1
+	jmp @inner
+@oend
+	%i1 =w add %i, 1
+	jmp @outer
+@end
+	ret %s
+}
+
+# the same two loops, which swap %a and %b after each round of the inner one: each
+# of the phis has both values in the end
+export function l $swapped(l %x, l %y, w %n) {
+@start
+@outer
+	%i =w phi @start 0, @oend %i1
+	%a =l phi @start %x, @oend %b1
+	%b =l phi @start %y, @oend %a1
+	%s =l phi @start 0, @oend %s1
+	%c =w csltw %i, %n
+	jnz %c, @mid, @end
+@mid
+@inner
+	%j =w phi @mid 0, @body %j1
+	%a1 =l phi @mid %a, @body %a1
+	%b1 =l phi @mid %b, @body %b1
+	%s1 =l phi @mid %s, @body %s2
+	%d =w csltw %j, %n
+	jnz %d, @body, @oend
+@body
+	%s0 =l mul %s1, 3
+	%s2 =l add %s0, %a1
+	%j1 =w add %j, 1
+	jmp @inner
+@oend
+	%i1 =w add %i, 1
+	jmp @outer
+@end
+	ret %s
+}
+
+# >>> driver
+# #include <assert.h>
+# extern long carried(long *, int), swapped(long, long, int);
+# int main(void) {
+# 	long v, a, b, t, s;
+# 	int i, j;
+# 	v = 7;
+# 	assert(carried(&v, 0) == 0 && carried(&v, 5) == 175);
+# 	a = 2, b = 5, s = 0;
+# 	for (i=0; i<3; i++) {
+# 		for (j=0; j<3; j++)
+# 			s = s * 3 + a;
+# 		t = a, a = b, b = t;
+# 	}
+# 	assert(swapped(2, 5, 3) == s);
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# carried 1 ^mov
+# <<<
+# >>> code arm64
+# carried 0 ^mov x[0-9]+, x
+# <<<

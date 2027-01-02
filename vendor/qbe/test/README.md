@@ -70,6 +70,7 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | No pair with a half just stored (`arm64_loadspair`) | | `forward` |
 | The place of a loop and of its jumps (`looppad`, `jumppad`) | `loopjump` | - x86-64's alone |
 | What a constant jump decides (`livephis`) | `deadphi` | `deadphi` |
+| Phis that only carry one value round (`joinphis`) | `carried` | `carried` |
 | Compile-time speedups | - they change no code; hd's benchmarks measure them | the same |
 | The bounds test of a table (`jtguard`) | `cold`, `jtbl` | - x86-64's alone |
 | Aggressive dead code elimination in GCM (`earlyblk` / `schedearly`) | `adce` | `adce` |
