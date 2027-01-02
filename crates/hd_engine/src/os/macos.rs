@@ -1,6 +1,5 @@
-//! macOS implementation of OS primitives: `MAP_JIT` with W^X toggle
-//! (`pthread_jit_write_protect_np`), unlinked-file shared memory backing,
-//! and a striped wait table for atomic wait/notify.
+//! macOS implementation of OS primitives: `mmap` and `mprotect`, unlinked-file
+//! shared memory backing, and a striped wait table for atomic wait/notify.
 #![allow(unsafe_code)]
 
 use std::collections::VecDeque;
@@ -29,10 +28,6 @@ pub fn page_size() -> usize {
     })
 }
 
-unsafe extern "C" {
-    fn pthread_jit_write_protect_np(enabled: libc::c_int);
-}
-
 /// The address of the function `name` of the libraries that the process has.
 pub fn symbol(name: &std::ffi::CStr) -> Option<usize> {
     // SAFETY: `name` ends in a zero, and a lookup runs no code of a library.
@@ -48,7 +43,6 @@ pub fn symbol(name: &std::ffi::CStr) -> Option<usize> {
 pub struct Map {
     first: *mut u8,
     length: usize,
-    jit: bool,
 }
 
 // SAFETY: the address space belongs to the process, not to a thread.
@@ -69,7 +63,6 @@ impl Map {
         Ok(Map {
             first: first.cast(),
             length,
-            jit: false,
         })
     }
 
@@ -98,7 +91,7 @@ impl Map {
         let start = from / page * page;
         let end = (from + length).next_multiple_of(page);
         assert!(end <= self.length, "a range past the mapping");
-        if start == end || self.jit {
+        if start == end {
             return Ok(());
         }
         let flags = match how {
@@ -113,52 +106,23 @@ impl Map {
         Ok(())
     }
 
-    /// Runs `write`, which writes pages that were opened for that: a `MAP_JIT`
-    /// mapping lets a thread write while it says so, and run no code there then.
-    pub fn written<R>(&self, write: impl FnOnce() -> R) -> R {
-        if !self.jit {
-            return write();
-        }
-        // SAFETY: this thread runs none of the process's compiled code in between.
-        unsafe { pthread_jit_write_protect_np(0) };
-        let done = write();
-        // SAFETY: as above.
-        unsafe { pthread_jit_write_protect_np(1) };
-        done
-    }
-
-    /// Maps `bytes` into a fresh `MAP_JIT` mapping ready to be made executable.
+    /// Maps `bytes` into a fresh mapping ready to be made executable. As in Wasmtime,
+    /// it is no `MAP_JIT` one: what keeps writes out of those is the processor's, and a
+    /// virtual machine may have none.
     pub fn from_bytes(bytes: &[u8]) -> Result<Map> {
-        let length = bytes.len().max(1).next_multiple_of(page_size());
-        let prot = libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC;
-        let flags = libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_JIT;
-        // SAFETY: a new MAP_JIT mapping at a free place.
-        let first = unsafe { libc::mmap(null_mut(), length, prot, flags, -1, 0) };
-        if first == libc::MAP_FAILED {
-            return Err(io::Error::last_os_error().into());
-        }
-        let map = Map {
-            first: first.cast(),
-            length,
-            jit: true,
-        };
+        let map = Map::reserve(bytes.len().max(1))?;
+        map.open(0, bytes.len())?;
         // SAFETY: the mapping is as long as `bytes`, and nothing else has it.
-        map.written(|| unsafe {
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), map.first, bytes.len());
-        });
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), map.first, bytes.len()) };
+        // Here and not in `make_executable`, which would read all of a file's pages.
+        // SAFETY: as above.
+        unsafe { crate::arch::flush_icache(map.first, bytes.len()) };
         Ok(map)
     }
 
-    /// Makes `[from..from + length]` executable. Only code that this process
-    /// wrote needs its instruction cache flushed: flushing a file's pages would
-    /// read all of them.
+    /// Makes `[from..from + length]` executable.
     pub fn make_executable(&self, from: usize, length: usize) -> Result<()> {
-        if !self.jit {
-            return self.protect(from, length, Protect::ReadExec);
-        }
-        // SAFETY: range is within the mapping.
-        unsafe { crate::arch::flush_icache(self.first.add(from), length) };
-        Ok(())
+        self.protect(from, length, Protect::ReadExec)
     }
 
     /// Puts `length` bytes of a file descriptor at `from`, shared with whoever
@@ -215,7 +179,6 @@ impl Map {
         Ok(Map {
             first: first.cast(),
             length: length.next_multiple_of(page_size()),
-            jit: false,
         })
     }
 }

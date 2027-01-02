@@ -158,10 +158,7 @@ struct Aligned:
 
 # Windows gives an aligned place itself. Its own alignment, 64 KiB, is written 0.
 fn windows_alloc(bytes: usize, align: usize) -> usize:
-    let mut wants = Aligned {
-        lowest: HEAP_START,
-        alignment: if align <= 65536: 0 else: u64(align),
-    }
+    let mut wants = Aligned { lowest: HEAP_START, alignment: if align <= 65536: 0 else: u64(align) }
     at := address_of(&wants)
     wants.requirements = u64(at)
     # This process; reserve and commit, to read and write.

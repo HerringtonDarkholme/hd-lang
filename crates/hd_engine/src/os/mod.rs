@@ -147,11 +147,10 @@ impl Map {
         change: impl FnOnce(&mut [u8]) -> Result<()>,
     ) -> Result<()> {
         self.protect(from, length, Protect::ReadWrite)?;
-        let done = self.written(|| {
-            // SAFETY: `protect` takes no range past the mapping, and who made this one
-            // has it alone.
-            change(unsafe { std::slice::from_raw_parts_mut(self.first().add(from), length) })
-        });
+        // SAFETY: `protect` takes no range past the mapping, and who made this one has it
+        // alone.
+        let done =
+            change(unsafe { std::slice::from_raw_parts_mut(self.first().add(from), length) });
         self.protect(from, length, Protect::ReadOnly)?;
         done
     }

@@ -146,15 +146,6 @@ impl Map {
         Ok(())
     }
 
-    /// Runs `write`, which writes pages that were opened for that.
-    #[expect(
-        clippy::unused_self,
-        reason = "macOS keeps some of its mappings from it"
-    )]
-    pub fn written<R>(&self, write: impl FnOnce() -> R) -> R {
-        write()
-    }
-
     /// Maps `bytes` into a fresh mapping ready to be made executable.
     pub fn from_bytes(bytes: &[u8]) -> Result<Map> {
         let map = Map::reserve_low(bytes.len().max(1))?;
