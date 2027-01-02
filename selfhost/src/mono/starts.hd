@@ -633,6 +633,7 @@ impl Started:
         let mut out = Starts {
             refs: [for (k, place) in &self.providers => (k, at(program, place).unwrap_or(ZERO))],
         }
+        out.refs.extend(program.ports.clone())
         if plan.goal == .Fixture:
             out.entry = .Fixture(self.kept(program, &*paths))
             return out

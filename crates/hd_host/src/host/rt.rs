@@ -96,6 +96,16 @@ pub(super) fn rt(
             caller.data_mut().tell_stop(to)?;
             Ret::void()
         }
+        Rt::Worker => {
+            let file = |i| int_arg(params, i).map(|n| i32::try_from(n).unwrap_or(-1));
+            let (ours, theirs) = (file(0)?, file(1)?);
+            // No program has such a socket on Windows (`Host::scope`).
+            #[cfg(unix)]
+            crate::workers::start(caller.data_mut(), ours, theirs);
+            #[cfg(not(unix))]
+            let _ = (ours, theirs);
+            Ret::void()
+        }
         // A read-only host fact, independent of grants or environment.
         Rt::PathIsWindows => Ret::int(i64::from(cfg!(windows))),
         // The run's map hash key: 64 random bits. The instance asks once
@@ -112,24 +122,7 @@ pub(super) fn rt(
         }
         Rt::ThreadSpawn => {
             let block = usize_arg(params, 0)?;
-            let host = caller.data();
-            let started = if host.is_native_memory() {
-                host.workers
-                    .threaded
-                    .store(true, std::sync::atomic::Ordering::Release);
-                host.workers.spawn.as_ref().is_some_and(|spawn| {
-                    crate::workers::start_native_thread(
-                        spawn,
-                        std::sync::Arc::clone(&host.workers.threaded),
-                        host.workers.rodata.clone(),
-                        block,
-                    )
-                })
-            } else {
-                (host.workers.spawn.as_ref())
-                    .zip(host.workers.heap.clone())
-                    .is_some_and(|(spawn, heap)| crate::workers::start_thread(spawn, heap, block))
-            };
+            let started = crate::workers::start_thread(caller.data(), block);
             Ret::int(i64::from(started))
         }
         // A task's wait for a thread's end (`module.rt.thread.running`):

@@ -1,0 +1,302 @@
+# The worker of a native program on Linux or macOS: what [`std.remote.Workers`] sends it,
+# and what it replies. The compiler puts both ends before the host's (`OWN_PROVIDERS` of
+# `selfhost/src/host_abi/table.hd`). The host's are left for a run that it records, a test
+# case, a program in Wasm memory and Windows (`host_scope`).
+#
+# A worker is an instance of its own (r-std-remote.workers.host), with memory of its own,
+# which only the host can start ([`host_worker`]). The two have a socket, and nothing else:
+#
+#     program                       worker
+#       number, size, frame  ---->    waits for what comes
+#       number, NEVER        ---->    leaves that frame out, unless it runs
+#       number, size, reply  <----    when the frame has run
+#
+# The worker reads all that has come before it runs the next frame, so a send that was
+# cancelled by then does not run (r-std-host.op.cancel). The host closes an end when its
+# instance ends, a panic included. So the other finds the end of what it reads.
+#
+# Prior art: Chrome's Mojo and Node's `child_process.fork`, which have a socket for each
+# process; Cap'n Proto's `Call` and `Finish` with the number of the question.
+#
+# Cost: one thread and one instance for all sends. A send is one write and one read of
+# each side, and two copies of its bytes each way by the system.
+use std.collections.{Deque, Map}
+use std.mem.replace
+use std.ops.defer
+use std.remote.{CrossError, WorkerPort, Workers}
+use std.rt.{
+    AsSpan,
+    ByteBuffer,
+    READ_MOST,
+    Source,
+    WaitCell,
+    add_source,
+    awaits,
+    close_file,
+    copy_bytes,
+    host_worker,
+    keep_alive,
+    load_u64,
+    socket_pair,
+    socket_receive_more,
+    socket_send_some,
+    wait_cell,
+    wake,
+    would_block,
+}
+use std.task.Suspend
+
+@intrinsic("task_wait_frame")
+fn wait_frame(cell: *mut WaitCell) -> Suspend[void]:
+    panic("intrinsic")
+
+# --- Messages ---
+
+# The bytes of a message before its frame: its number and the size of the frame.
+HEAD := 16usize
+
+# The size that says that nobody waits for the reply any more.
+NEVER := ~u64(0)
+
+struct Message:
+    number: u64
+    # .None once nobody waits for the reply.
+    frame: List[u8]?
+
+# The bytes that came of a stream, or that are still to go: those from `taken` on.
+struct Stream:
+    bytes: List[u8] = []
+    taken: usize = 0
+
+impl Stream:
+    fn len(&self) -> usize:
+        self.bytes.len() - self.taken
+
+    fn push_u64(&mut self, n: u64) -> void:
+        for k in 0..8u64:
+            self.bytes.push(u8(n >> 8 * k & 0xFF))
+
+    fn put(&mut self, number: u64, frame: &List[u8]) -> void:
+        self.bytes.reserve(HEAD + frame.len())
+        self.push_u64(number)
+        self.push_u64(u64(frame.len()))
+        copy_bytes(self.bytes.spare(frame.len()).address, frame.span_base().address, frame.len())
+        keep_alive(frame)
+        self.bytes.advance(frame.len())
+
+    # Says that nobody waits for that reply any more.
+    fn cancel(&mut self, number: u64) -> void:
+        self.push_u64(number)
+        self.push_u64(NEVER)
+
+    # The next message, once all of it is there.
+    fn next(&mut self) -> Message?:
+        if self.len() < HEAD:
+            return .None
+        at := self.bytes.span_base().address + self.taken
+        let (number, size) = (load_u64(at), load_u64(at + 8))
+        keep_alive(&self.bytes)
+        if size == NEVER:
+            self.skip(HEAD)
+            return .Some(Message { number, frame: .None })
+        if u64(self.len() - HEAD) < size:
+            # So that no part of it moves again.
+            self.bytes.reserve(HEAD + usize(size) - self.len())
+            return .None
+        from := self.taken + HEAD
+        frame := self.bytes.slice(from, from + usize(size))
+        self.skip(HEAD + usize(size))
+        .Some(Message { number, frame: .Some(frame) })
+
+    # Writes what the socket takes now, or all if its calls wait: false once the other
+    # side has ended.
+    fn flush(&mut self, file: i32) -> bool:
+        while self.len() > 0:
+            from := self.bytes.span_base().address + self.taken
+            got := socket_send_some(file, from, self.len())
+            keep_alive(&self.bytes)
+            if got < 0:
+                return got == -would_block()
+            self.skip(usize(got))
+        true
+
+    # cost: a byte moves only once as many before it are done with, so O(1) each. A long
+    # message leaves no long room behind.
+    fn skip(&mut self, count: usize) -> void:
+        self.taken += count
+        if self.taken == self.bytes.len():
+            if self.taken > READ_MOST:
+                self.bytes = []
+            else:
+                self.bytes.clear()
+            self.taken = 0
+        else if self.taken >= READ_MOST && self.taken >= self.len():
+            _ := self.bytes.drain(0..self.taken)
+            self.taken = 0
+
+# --- The program ---
+
+# A send that waits.
+struct Sent:
+    cell: *mut WaitCell
+    reply: Result[List[u8], CrossError]? = .None
+
+struct Sending:
+    # The program's end of the socket, which the host closes, while there is a worker.
+    source: *mut Source? = .None
+    out: Stream = Stream {}
+    came: Stream = Stream {}
+    # The last send's number.
+    last: u64 = 0
+    waits: Map[u64, *mut Sent] = {}
+
+## The program's end. Several tasks may wait in its `send!` at once, so it only holds a
+## pointer (`OWN_HANDLES` of `selfhost/src/host_abi/table.hd`).
+pub struct OwnWorkers:
+    sending: *mut Sending
+
+pub fn own_workers() -> OwnWorkers:
+    # The reactor's call has it too, while there is a worker. Both last as long as the
+    # program, whose end closes the socket.
+    OwnWorkers { sending: box(Sending {}) }
+
+impl Workers for OwnWorkers:
+    fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]:
+        sending := self.sending
+        # The reply finds it by its number.
+        sent := box(Sent { cell: wait_cell() })
+        number := post(sending, sent, &frame)
+        awaits(true)
+        defer(fn() -> void:
+            awaits(false)
+            if sending.waits.remove(&number).is_some():
+                sending.out.cancel(number)
+                for source in sending.source:
+                    # One that ended says so when it is heard.
+                    _ := sending.out.flush(source.file)
+        )
+        while true:
+            match replace(&mut sent.reply, .None):
+                .Some(reply) => return reply
+                .None => pass
+            let woken: Suspend[void] = wait_frame(sent.cell)
+            woken!()
+        .Err(.Unknown)
+
+# Begins a send: its number.
+fn post(sending: *mut Sending, sent: *mut Sent, frame: &List[u8]) -> u64:
+    sending.last += 1
+    number := sending.last
+    # A worker that ended takes no frame, so the next one gets it.
+    for _ in 0..2:
+        let .Some(source) = worker(sending) else:
+            break
+        sending.out.put(number, frame)
+        if sending.out.flush(source.file):
+            sending.waits[number] = sent
+            return number
+        # What it replied before is still there.
+        hears(sending)
+        lost(sending)
+    sent.reply = .Some(.Err(.Unreachable))
+    number
+
+# The program's end of the socket to the worker, which starts if there is none.
+fn worker(sending: *mut Sending) -> *mut Source?:
+    for source in sending.source:
+        return .Some(source)
+    let .Ok((ours, theirs)) = socket_pair() else:
+        return .None
+    let .Ok(source) = add_source(ours) else:
+        close_file(ours)
+        close_file(theirs)
+        return .None
+    source.then = .Some(fn() -> void: hears(sending))
+    sending.source = .Some(source)
+    # Both are the host's from now on. If there is no thread, it closes the worker's.
+    host_worker(ours, theirs)
+    .Some(source)
+
+# Takes the replies that came, and writes what did not fit before.
+fn hears(sending: *mut Sending) -> void:
+    let .Some(source) = sending.source else:
+        return
+    while true:
+        got := socket_receive_more(source.file, &mut sending.came.bytes, false)
+        if got == -would_block():
+            break
+        if got <= 0:
+            lost(sending)
+            return
+        while true:
+            let .Some(message) = sending.came.next() else:
+                break
+            for sent in sending.waits.remove(&message.number):
+                sent.reply = message.frame.clone().map(fn(reply): .Ok(reply))
+                wake(sent.cell)
+    # One that ended meanwhile is heard of again.
+    _ := sending.out.flush(source.file)
+
+# The worker has ended: no send that waits gets a reply, and the next one starts another.
+fn lost(sending: *mut Sending) -> void:
+    for source in replace(&mut sending.source, .None):
+        source.then = .None
+        _ := source.take()
+    sending.out = Stream {}
+    sending.came = Stream {}
+    for sent in replace(&mut sending.waits, {}).values():
+        sent.reply = .Some(.Err(.Unreachable))
+        wake(sent.cell)
+
+# --- The worker ---
+
+## The worker's end, whose calls wait with their thread.
+pub struct OwnPort:
+    file: i32
+    came: Stream = Stream {}
+    # The frames that came, by number, and their order, which has cancelled ones too.
+    frames: Map[u64, List[u8]] = {}
+    order: Deque[u64] = Deque::new()
+    # That of the frame that runs.
+    number: u64 = 0
+
+pub fn own_port(file: i32) -> OwnPort:
+    OwnPort { file }
+
+impl OwnPort:
+    # Reads what has come, and with `waits` waits for it: false once no more comes.
+    fn hears(&mut self, waits: bool) -> bool:
+        let waits = waits
+        while true:
+            got := socket_receive_more(self.file, &mut self.came.bytes, waits)
+            if got == -would_block():
+                return true
+            if got <= 0:
+                return false
+            while true:
+                let .Some(message) = self.came.next() else:
+                    break
+                match message.frame:
+                    .Some(frame) =>
+                        self.frames[message.number] = frame
+                        self.order.push_back(message.number)
+                    .None => _ := self.frames.remove(&message.number)
+            waits = false
+        true
+
+impl WorkerPort for OwnPort:
+    fn next(&mut self) -> List[u8]?:
+        while self.hears(self.order.is_empty()):
+            while true:
+                let .Some(number) = self.order.pop_front() else:
+                    break
+                for frame in self.frames.remove(&number):
+                    self.number = number
+                    return .Some(frame)
+        .None
+
+    fn reply(&mut self, frame: List[u8]) -> void:
+        let mut out = Stream {}
+        out.put(self.number, &frame)
+        # A program that ended wants no reply, and `next` says so.
+        _ := out.flush(self.file)

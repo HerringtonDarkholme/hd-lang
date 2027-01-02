@@ -431,8 +431,16 @@ impl Host {
     /// absolute and resolved. Nothing says that every call is this host's: it has a
     /// journal or a replay to keep, or a test's directory, or the system's calls are
     /// not in hd yet. `HD_SERVER_PORT` is part of what `HttpServer` may: `=` and its
-    /// text, if it is set.
+    /// text, if it is set. `WorkerPort` is a worker's end of its socket: its open file.
     pub(crate) fn scope(&self, key: &str) -> String {
+        if key == "WorkerPort" {
+            #[cfg(unix)]
+            if let Some(socket) = &self.workers.socket {
+                use std::os::fd::AsRawFd as _;
+                return socket.as_raw_fd().to_string();
+            }
+            return String::new();
+        }
         if key == "HD_SERVER_PORT" {
             let port = crate::sys::env::variable(key);
             return port.map_or_else(String::new, |port| format!("={port}"));
