@@ -21,8 +21,7 @@ fn of!(name: string) -> usize $ Env + FsRead + FsWrite + Process + TestRunner:
 # The program of a stage case, up to its `main`.
 fn chains!() -> string $ Env + FsRead:
     case := "fact-contexts-cross-helper-chains-without-changing-first-match.hd"
-    text := read_text!(checkout!().join("tests/cases/facts").join(case))
-        .expect(case)
+    text := read_text!(checkout!().join("tests/cases/facts").join(case)).expect(case)
     text.split_once("pub fn main()").expect(case)._0
 
 it("owns one copy of a repeated fact context, and not one for each call", timeout=10minutes):

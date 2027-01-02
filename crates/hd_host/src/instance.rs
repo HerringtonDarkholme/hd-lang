@@ -187,7 +187,7 @@ impl NativeInstance {
     }
 
     /// As [`Self::from_test`], with `poll` running `poll_name(case, ctx)`:
-    /// `hd.test`, or a step instance's `hd.test.step` (`cli.test.recorded`).
+    /// `hd.test`, or a step instance's `hd.test.step` (`cli.durable.step`).
     pub(crate) fn from_test_export(
         mut store: Store<Host>,
         engine: Arc<hd_engine::Engine>,
