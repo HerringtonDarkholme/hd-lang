@@ -11,7 +11,8 @@
 ## - `kept.hd`: `compile/kept.rs`.
 ## - `unit.hd`: `Key` and `Place` of `compile/units.rs`.
 ## - `object.hd`: `Object` of `compile/units.rs`, which is read where it is.
-## - `qbe.hd`: `compile/qbe.rs`, and with it all C code that the compiler calls.
+## - `qbe.hd`: `compile/qbe.rs`, and with it all of QBE that the compiler calls.
+## - `sha256.hd`: the crate `sha2`, by a C function beside the engine's.
 ## - `link.hd`: `link`, `named` and `align` of `compile/mod.rs`, and `Module::serialize` and
 ##   the header of `code.rs`.
 ## - `arch.hd`: `apply_relocation`, `PAD` and the patch of a trap of `arch/*.rs`.
@@ -22,9 +23,9 @@
 ## Rust keeps what loads and runs an image: `Module::deserialize` and the mapping of its code,
 ## `Meta::read`, the instances and their memory, and the trap handler. It also gives
 ## `compatibility`, a hash of its own sources, its target and its options, which a load
-## compares. A module that shares another's memory has no image: its place is in the
-## process that runs it, so the engine compiles it. A module that hd did not link is checked
-## by `wasmparser` before it comes here.
+## compares, and it gives a module that shares another's memory its place
+## ([`compile.Asked.place`]), so that the image of one is for its process alone. A module that
+## hd did not link is checked by `wasmparser` before it comes here.
 ##
 ## Only hd's own build may compile this (`module.rt.own-compiler`): `HD_BOOTSTRAP=1 hd check`.
-pub use self.{arch, artifact, compile, kept, link, module, object, pack, qbe, unit}
+pub use self.{absent, arch, artifact, compile, kept, link, module, object, pack, qbe, sha256, unit}

@@ -79,6 +79,15 @@ pub struct SessionInfo {
     pub relocations: Vec<u32>,
 }
 
+/// The program of an input: Wasm, or the code that hd made of it.
+struct Program<'a> {
+    /// What it says of itself, or all of it.
+    says: &'a [u8],
+    /// What the record of the session calls it.
+    code: Hash128,
+    native: Option<&'a hd_run::artifact::Native>,
+}
+
 /// Where the compiler counts the addresses of a module's data from.
 const SESSION_DATA_BASE: u32 = 16;
 
@@ -497,14 +506,48 @@ impl NativeSession {
         sources: &[(u32, &str)],
         live: Option<u32>,
     ) -> Result<Ran, String> {
-        let info = SessionInfo::read(wasm)?.ok_or("not a module of a linked session")?;
-        let code = hd_base::hash128(wasm);
+        let program = Program {
+            says: wasm,
+            code: hd_base::hash128(wasm),
+            native: None,
+        };
+        self.run_program(&program, sources, live)
+    }
+
+    /// [`NativeSession::run`] of a module whose code hd made, with epoch checks;
+    /// its key names the module.
+    ///
+    /// # Safety
+    /// As [`crate::run_native`].
+    #[allow(unsafe_code)]
+    pub unsafe fn run_image(
+        &mut self,
+        native: &hd_run::artifact::Native,
+        sources: &[(u32, &str)],
+        live: Option<u32>,
+    ) -> Result<Ran, String> {
+        let program = Program {
+            says: &native.metadata,
+            code: native.key,
+            native: Some(native),
+        };
+        self.run_program(&program, sources, live)
+    }
+
+    fn run_program(
+        &mut self,
+        program: &Program<'_>,
+        sources: &[(u32, &str)],
+        live: Option<u32>,
+    ) -> Result<Ran, String> {
+        let info = SessionInfo::read(program.says)?.ok_or("not a module of a linked session")?;
+        let code = program.code;
         let same_code = self
             .linked
             .as_ref()
             .is_some_and(|linked| linked.last_code == Some(code));
         if info.epoch == 0 && live.is_none() && !same_code {
-            let module = self.load(wasm, &info)?;
+            let module = self.load(program, &info)?;
             if sources
                 .iter()
                 .all(|(number, _)| module.get_export(&format!("hd.init.{number}")).is_some())
@@ -512,7 +555,7 @@ impl NativeSession {
                 return self.rebuild_linked(module, code, info, sources, None);
             }
         }
-        self.run_linked(wasm, code, info, sources, live)
+        self.run_linked(program, info, sources, live)
     }
 
     /// Replays historical evidence into a fresh linked base, then adopts
@@ -605,12 +648,12 @@ impl NativeSession {
 
     fn run_linked(
         &mut self,
-        wasm: &[u8],
-        code: Hash128,
+        program: &Program<'_>,
         info: SessionInfo,
         sources: &[(u32, &str)],
         live: Option<u32>,
     ) -> Result<Ran, String> {
+        let code = program.code;
         let mut linked = if let Some(linked) = self.linked.take() {
             linked
         } else {
@@ -690,7 +733,7 @@ impl NativeSession {
             if info.os_memory != linked.os_memory {
                 return Err("the module is for another memory than its session's".into());
             }
-            let module = self.load(wasm, &info)?;
+            let module = self.load(program, &info)?;
             // cost: inspect only this new module's exports. Exported code
             // or new table slots can be called by a later input.
             let keeps_code = info.epoch == 0
@@ -1220,9 +1263,14 @@ impl NativeSession {
         sources: &[(u32, &str)],
     ) -> Result<Ran, String> {
         let info = SessionInfo::read(wasm)?.ok_or("not a module of a linked session")?;
+        let program = Program {
+            says: wasm,
+            code: hd_base::hash128(wasm),
+            native: None,
+        };
         self.rebuild_linked(
-            self.load(wasm, &info)?,
-            hd_base::hash128(wasm),
+            self.load(&program, &info)?,
+            program.code,
             info,
             sources,
             Some(journal),
@@ -1516,7 +1564,13 @@ impl NativeSession {
 
     /// Compiles the session program, or names the first import that does
     /// not run on `native` yet.
-    fn load(&self, wasm: &[u8], info: &SessionInfo) -> Result<Arc<hd_engine::Module>, String> {
+    #[allow(unsafe_code)]
+    fn load(
+        &self,
+        program: &Program<'_>,
+        info: &SessionInfo,
+    ) -> Result<Arc<hd_engine::Module>, String> {
+        let wasm = program.says;
         let imports = hd_run::module_imports(wasm)?;
         if let Some((m, n)) = imports
             .iter()
@@ -1525,6 +1579,12 @@ impl NativeSession {
             return Err(unsupported_message(m, n));
         }
         let shared = cache::ondemand(&self.config)?;
+        if let Some(native) = program.native {
+            // SAFETY: the contract of `run_image`.
+            return unsafe { crate::precompiled::map(&shared.engine, native) }
+                .map(Arc::new)
+                .map_err(|e| format!("{e:#}"));
+        }
         // Each extension names a unique epoch. Replay uses LinkedModule
         // directly, so the engine LRU would pin an extra generation after
         // Store compaction. Keep the per-function code cache in both paths.

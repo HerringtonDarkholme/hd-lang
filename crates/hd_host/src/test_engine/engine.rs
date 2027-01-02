@@ -110,6 +110,27 @@ impl TestEngine {
         })
     }
 
+    /// The test program whose code hd made for this engine, with epoch checks.
+    ///
+    /// # Safety
+    /// As [`crate::run_native`].
+    #[allow(unsafe_code)]
+    pub unsafe fn load(&self, native: &hd_run::artifact::Native) -> Result<TestModule, String> {
+        // SAFETY: the caller's contract.
+        let module = unsafe { crate::precompiled::map(&self.0.engine, native) }
+            .map_err(|error| format!("{error:#}"))?;
+        Ok(self.compiled(Arc::new(module), &native.metadata))
+    }
+
+    fn compiled(&self, module: Arc<hd_engine::Module>, metadata: &[u8]) -> TestModule {
+        TestModule(Arc::new(Compiled {
+            report: crate::checked_report::Report::read(metadata),
+            module,
+            engine: Arc::clone(&self.0),
+            prepared: Mutex::default(),
+        }))
+    }
+
     fn module(
         &self,
         wasm: &[u8],
@@ -119,12 +140,7 @@ impl TestEngine {
             return Err("not a Wasm module".into());
         }
         let module = compile(&self.0).map_err(|error| format!("{error:#}"))?;
-        Ok(TestModule(Arc::new(Compiled {
-            report: crate::checked_report::Report::read(wasm),
-            module,
-            engine: Arc::clone(&self.0),
-            prepared: Mutex::default(),
-        })))
+        Ok(self.compiled(module, wasm))
     }
 
     /// Resolves one import table per program/kind, shared by every worker.
@@ -208,7 +224,39 @@ impl NamedProgram {
                 .load(wasm, &MemoryStore::default())
                 .map_err(|error| format!("{error:?}"))?,
         );
-        Ok(Self {
+        Ok(Self::of(name, engine, module, grants, c))
+    }
+
+    /// [`NamedProgram::compile_with_c`] of a program whose code hd made.
+    ///
+    /// # Safety
+    /// As [`crate::run_native`].
+    #[allow(unsafe_code)]
+    pub unsafe fn load_with_c(
+        name: String,
+        native: &hd_run::artifact::Native,
+        grants: Grants,
+        c: Vec<crate::native::c::Library>,
+    ) -> Result<Self, String> {
+        // SAFETY: the caller's contract.
+        let (engine, module) = unsafe { crate::load_native(native)? };
+        Ok(Self::of(
+            name,
+            Arc::new(engine),
+            Arc::new(module),
+            grants,
+            c,
+        ))
+    }
+
+    fn of(
+        name: String,
+        engine: Arc<NativeEngine>,
+        module: Arc<Module>,
+        grants: Grants,
+        c: Vec<crate::native::c::Library>,
+    ) -> Self {
+        Self {
             name,
             code: NamedCode::Native {
                 engine,
@@ -217,7 +265,7 @@ impl NamedProgram {
                 network: crate::Network::ALL,
                 c: Arc::from(c),
             },
-        })
+        }
     }
 
     /// A named child supplied by another engine's process launcher. Its

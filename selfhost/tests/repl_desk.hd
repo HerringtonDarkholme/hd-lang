@@ -34,8 +34,10 @@ use pkg.lsp.repl.{End, Ran, Session}
 use pkg.lsp.server.Ask
 use pkg.types.wire.{Writer, reader, writer}
 use pkg.unified.{Asked, Std, run, std_of}
+use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
 use pkg.unified.host.Shared
+use pkg.unified.images.Image
 use pkg.unified.repl_desk.{ReplDesk, open}
 use pkg.unified.sources.{SourceSet, load_std_sources, source_file, source_set}
 
@@ -126,7 +128,10 @@ impl Bench:
                 "repl" => self.desk.unwrap().answer!(&mut r, &self.sets.clone(), compile)
                 "serving" =>
                     assert_equal(r.str(), "repl")
-                    work := self.desk.unwrap().guest(&mut r)?
+                    # The program itself stands for its image.
+                    image := fn!(wasm: BlobSlice) -> Result[Image, string]:
+                        .Ok(Image { bytes: wasm.to_list() })
+                    work := self.desk.unwrap().guest!(&mut r, image)?
                     .Ok([0u8, self.host().compile!(work)?...])
                 kind => .Err("no job $kind")
 
@@ -195,7 +200,8 @@ it("builds each input over those that joined, and has the host run it"):
         assert_equal((r.str(), r.str()), ("guest", "run"))
         live := [for _ in 0..r.count() => r.u32()]
         runs.push((live, [for _ in 0..r.count() => (r.u32(), r.str())]))
-        program := r.rest()
+        assert_equal((r.u8(), r.u32(), r.u32(), r.u32(), r.u32()), (0, 1, 0, 0, 0))
+        program := r.blob()
         assert(program.starts_with(&[0, 0x61, 0x73, 0x6D]))
         assert(!programs.contains(&program))
         programs.push(program)

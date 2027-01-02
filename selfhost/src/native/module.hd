@@ -114,27 +114,42 @@ fn has_unshared(bytes: &List[u8], program: &Program, count: usize) -> bool:
             return true
     false
 
-## The shape of the program that starts at `at`, or why no image of it can be.
-pub fn shape_of(bytes: &List[u8], at: usize) -> Result[Shape, string]:
+# Whether a program has another's memory or table, so that the process which runs it says
+# where its globals are, among those of the other programs there.
+fn is_beside(bytes: &List[u8], program: &Program, memories: usize, with_table: bool) -> bool:
+    if program.os_memory: with_table else: has_unshared(bytes, program, memories)
+
+# How many globals, memories, tables and imported functions a program has.
+fn place_count(program: &Program, functions: usize) -> usize:
+    (
+        rows(program, GLOBALS, GLOBAL_ROW)
+        + rows(program, MEMORIES, LIMITS_ROW)
+        + rows(program, TABLES, LIMITS_ROW)
+        + functions
+    )
+
+## Of a program that needs a place from the process that runs it, such as an input of a
+## REPL: whether it has the system's memory, and for how many things the place is.
+pub fn wants_place(bytes: &List[u8], at: usize) -> (bool, usize)?:
     program := program_at(bytes, at)
     let (functions, memories, with_table) = imports(bytes, &program)
-    # One that has another's memory or table gets its place from the process that runs it.
-    beside := if program.os_memory: with_table else: has_unshared(bytes, &program, memories)
-    if beside:
-        return .Err("a module that shares another's memory has no image")
+    if !is_beside(bytes, &program, memories, with_table):
+        return .None
+    .Some((program.os_memory, place_count(&program, functions)))
+
+## The shape of the program that starts at `at`, or why no image of it can be. `place` is
+## what the process that runs it gave it ([`wants_place`]).
+pub fn shape_of(bytes: &List[u8], at: usize, place: i64?) -> Result[Shape, string]:
+    program := program_at(bytes, at)
+    let (functions, memories, with_table) = imports(bytes, &program)
     let end: i64 = 0
-    if !program.os_memory:
+    if is_beside(bytes, &program, memories, with_table):
+        end = place.ok_or("a module that shares another's memory has no image of its own")?
+    else if !program.os_memory:
         let (tables_at, tables_size) = program.part(TABLES)
         tables := tables_size / (4 * LIMITS_ROW)
         # At most 16 bytes for each place, above the store's part if they have room there.
-        places := (
-            rows(&program, GLOBALS, GLOBAL_ROW)
-            + rows(&program, MEMORIES, LIMITS_ROW)
-            + tables
-            + functions
-            + 2
-        )
-        size := 16 * i64(places)
+        size := 16 * i64(place_count(&program, functions) + 2)
         let first = STORE
         if -size < STORE + REL_RESULTS + RESULTS_SIZE:
             end = STORE

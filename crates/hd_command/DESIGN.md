@@ -212,14 +212,14 @@ is 47 MB, and those of the others are 2.3 MB.
 
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
 hd are one program, a module per command in `selfhost/src/command`, and `hd`
-starts it as `hd run` starts a program, on `native` in this process, on every
-build. That is `selfhost/src/bin/hd_native.hd`, which has the compiler in itself
-and keeps its heap in the system's memory (`StageDir::command`). Its module holds
-it in the low-level IR, and the engine's code of it is an image like a stage's.
-`selfhost/src/bin/hd.hd`, which asks the stages to compile, runs for `HD_WORK`,
-which counts the stages' work, and in a published hd-lang, whose packages have no
-room for the larger one while they hold the stages too
-(`tools/src/publish_crates.hd`, `STAGED`). Its files,
+starts it as `hd run` starts a program. On `native`, in this process, that is
+`selfhost/src/bin/hd_native.hd`, which has the compiler in itself and keeps its
+heap in the system's memory (`StageDir::command`). Its module holds it in the
+low-level IR, and the engine's code of it is an image like a stage's. The
+smaller `selfhost/src/bin/hd.hd`, which asks the stages to compile, runs for
+`HD_WORK`, which counts the stages' work, and in a
+published hd-lang, whose packages have no room for the larger one while they
+hold the stages too (`tools/src/publish_crates.hd`, `STAGED`). Its files,
 processes, clock and terminal are std's traits. What std has no name for is the
 one host trait `host.Launcher`: this toolchain's version, lock files that an
 `hd` of another version sees too, and, until the compiler is one program with

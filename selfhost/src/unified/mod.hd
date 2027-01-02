@@ -8,6 +8,7 @@ pub use self.{
     clerk,
     desk,
     host,
+    images,
     inside,
     kv,
     later,

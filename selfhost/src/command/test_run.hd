@@ -10,6 +10,9 @@
 ## | `test node` | that, the property engine if a property runs, and the directory and the programs of a [`Batch`] | nothing: they run on Node |
 ## | `tested` | | what happened since the last one, at least one thing |
 ##
+## The last two start with what the cases run: the places of the test programs, and the
+## numbers of the other modules.
+##
 ## Cost: one step for each case and result. An answer to `tested` has all that
 ## waits, so many short cases take few jobs. The cases that ended since the last
 ## answer are looked up in one listing of the temporary directories, which holds
@@ -197,7 +200,8 @@ impl Running:
                 native.push(child.clone())
         real := real_paths!(&[run.root, "${self.temporary.path}"])?
         let (root, temporary) = (real[0], Path(real[1]))
-        property := chosen.any(fn(one): one.seed.is_some())
+        draws := chosen.any(fn(one): one.seed.is_some())
+        property := if draws: Option.Some(property_engine!()?) else: .None
         placed := [for (place, one) in chosen.iter().enumerate() => of_host(
             &run,
             &cases[one.case],
@@ -215,11 +219,12 @@ impl Running:
                 .map(fn(_all):
                     self.started.iter().map(fn(one): (one.name, one.startable(run.root))).collect()
                 ),
-            classes: if property: .Some(classes!()?) else: .None
+            classes: if draws: .Some(classes!()?) else: .None
         }
         batch := batch!(placed, &shared)?
         let mut w = job("test node")
-        put_property!(&mut w, property)?
+        put_used(&mut w, [for program in &batch.programs => u32(*program)], &[], property)
+        put_property(&mut w, property)
         w.str(batch.directory())
         w.len(batch.programs.len())
         for program in &batch.programs:
@@ -232,9 +237,11 @@ impl Running:
         run: &Run,
         native: List[Child],
         placed: List[Placed],
-        property: bool,
+        property: u64?,
     ) -> Result[void, string] $ Launcher:
         let mut w = job("test run")
+        children := [for child in &native => child.module.number]
+        put_used(&mut w, [for one in &placed => u32(one.program)], &children, property)
         put_flag(&mut w, run.durable)
         put_flag(&mut w, run.time_limit.is_some())
         for limit in run.time_limit:
@@ -269,7 +276,7 @@ impl Running:
             for text in [case.snapshot.shown, one.regressions, case.snapshot.slug]:
                 w.str(text)
             put_flag(&mut w, case.snapshot.update)
-        put_property!(&mut w, property)?
+        put_property(&mut w, property)
         asked!(w, fn(_r): ())
 
     ## What happened in the run since the last call, which waits until something
@@ -396,11 +403,24 @@ fn of_host(run: &Run, case: &Case, one: &Chosen, place: usize, root: string, own
     }
 
 # The number of the property engine, if a property runs.
-fn put_property!(w: &mut Writer, runs: bool) -> Result[void, string] $ Launcher:
-    put_flag(w, runs)
-    if runs:
-        w.u64(property_engine!()?)
-    .Ok(())
+fn put_property(w: &mut Writer, property: u64?) -> void:
+    put_flag(w, property.is_some())
+    for number in property:
+        w.u64(number)
+
+# What a job runs, which it starts with: the places of the test programs, each once, and the
+# numbers of the other modules.
+fn put_used(w: &mut Writer, programs: List[u32], children: &List[u64], property: u64?) -> void:
+    let mut programs = programs
+    programs.sort()
+    programs.dedup()
+    w.len(programs.len())
+    w.words(&programs)
+    w.len(children.len() + (if property.is_some(): 1 else: 0))
+    for number in children:
+        w.u64(*number)
+    for number in property:
+        w.u64(number)
 
 fn classes!() -> Result[List[string], string] $ Launcher:
     asked!(job("test classes"), texts)

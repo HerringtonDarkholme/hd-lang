@@ -28,6 +28,7 @@ use pkg.host_abi.sections.{
     spans,
     spans_after,
 }
+use pkg.host_abi.sections.C_FUNCTIONS
 use pkg.link.write.{STARTS, starts_of}
 use pkg.types.bytes_out.bytes_out
 use pkg.types.wire.{Reader, Writer, cursor, reader, writer}

@@ -27,7 +27,7 @@ use hd_driver::WasmTarget;
 use hd_driver::command::CommandRun;
 use hd_driver::host::RawDriverOut;
 use hd_project::SourceSet;
-use hd_run::{RunEnd, journal::End};
+use hd_run::{RunEnd, artifact::Image, journal::End};
 
 use crate::asked::talk::Talk;
 use crate::asked::{self, flag, number, target};
@@ -274,7 +274,8 @@ impl Shell {
                     .map(|(n, text)| (*n, text.as_str()))
                     .collect();
                 let session = self.session.as_mut().ok_or(ON_NODE)?;
-                run(&mut **session, &built.wasm, &sources, live, &mut out);
+                let module = Image::Linked(&built.wasm);
+                run(&mut **session, module, &sources, live, &mut out);
             }
             "clear" => {
                 let session = self.session.as_mut().ok_or(ON_NODE)?;
@@ -318,11 +319,15 @@ impl Shell {
                 let live = numbers(&mut r).pop();
                 let sources: Vec<(u32, &str)> =
                     (0..r.count()).map(|_| (r.u32(), r.str())).collect();
-                let module = r.rest();
-                if !r.ok() {
-                    return Err("a malformed job for the session".to_owned());
-                }
-                run(&mut **session, module, &sources, live, &mut out);
+                let native = asked::build::image(&mut r)?;
+                asked::whole(&r)?;
+                run(
+                    &mut **session,
+                    Image::Native(&native),
+                    &sources,
+                    live,
+                    &mut out,
+                );
             }
             "clear" => {
                 asked::whole(&r)?;
@@ -491,7 +496,7 @@ const ON_NODE: &str = "internal: the session runs on Node";
 /// input `live`; into `out` what it did, and the state of the record.
 fn run(
     session: &mut dyn Session,
-    module: &[u8],
+    module: Image<'_>,
     sources: &[(u32, &str)],
     live: Option<u32>,
     out: &mut Writer,

@@ -690,6 +690,7 @@ impl Compiler:
             _ =>
                 let (how, ends) = started(&mut reader(r.blob()))
                 module := r.u64()
+                _ := r.u8()
                 provided := libraries(&mut r)
                 " $module $how$provided${shown(text(&mut r), "here")}$ends"
         self.said.push("$kind$said")
@@ -878,6 +879,7 @@ fn started(setup: &mut Reader) -> (string, string):
 ## The guest of a durable run.
 fn durable(r: &mut Reader) -> string:
     let (how, ends) = started(&mut reader(r.blob()))
+    _ := r.u8()
     module := if r.u8() == 0:
         "${r.u64()}"
     else:

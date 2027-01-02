@@ -95,7 +95,7 @@ build() {
       stand_aside "$package"
       export HD_JOBS="$cores"
       [[ -d "${given%/*}/lib/stages" ]] || export HD_STAGES="$out/given"
-      (cd "$package" && "$given" build --release --engine native --format native src/bin/bootstrap.hd)
+      (cd "$package" && HD_BOOTSTRAP=1 "$given" build --release --engine native --format native src/bin/bootstrap.hd)
       "$given" --engine native "$built/bootstrap.native" -- "${own[@]}" "$cores"
     else
       # It needs more memory than 32 bits address.

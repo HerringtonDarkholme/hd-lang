@@ -1,8 +1,7 @@
-//! Runs the program `hd` (`selfhost/src/bin/hd_native.hd`, or
-//! `selfhost/src/bin/hd.hd` where [`hd_stages::StageDir::command`] says so), which
-//! has the commands that are written in hd (#3384), as `hd run` runs a program on
-//! hd's own engine in this process. It answers the program's one host trait,
-//! `host.Launcher`, and decides nothing else.
+//! Runs the program `hd` (`selfhost/src/bin/hd_native.hd`), which has the commands
+//! that are written in hd (#3384), as `hd run` runs a program on hd's own engine in
+//! this process. It answers the program's one host trait, `host.Launcher`, and
+//! decides nothing else.
 //!
 //! The trait is this toolchain's version and thread count, the compiler
 //! (`crate::asked`), lock files, and workers, more instances of the program,

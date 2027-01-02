@@ -25,7 +25,7 @@ const TAIL: usize = 40;
 /// [`Native::full_metadata`] is requested (on a panic trace or profile).
 /// Holding the file also lets a running installation survive replacement.
 pub struct Native {
-    file: File,
+    from: Source,
     pub metadata: Vec<u8>,
     pub summary: crate::imports::StartupSummary,
     pub key: Hash128,
@@ -34,6 +34,13 @@ pub struct Native {
     meta_start: u64,
     startup_len: u64,
     cold_len: u64,
+}
+
+/// Where the image is: in a file, which stays open, or in memory, where hd's own
+/// code generation made it (`selfhost/src/native`).
+pub enum Source {
+    File(File),
+    Memory(Vec<u8>),
 }
 
 impl Native {
@@ -77,7 +84,7 @@ impl Native {
         let metadata = read_range(&mut file, meta_start, startup_len)?;
         let summary = crate::imports::validate_startup_metadata(&metadata)?;
         Ok(Self {
-            file,
+            from: Source::File(file),
             metadata,
             summary,
             key,
@@ -86,6 +93,26 @@ impl Native {
             meta_start,
             startup_len,
             cold_len,
+        })
+    }
+
+    /// The image in `bytes`, which a file [`Native::open`] takes would hold.
+    ///
+    /// cost: one copy of the startup metadata.
+    pub fn from_bytes(bytes: Vec<u8>) -> Result<Self, String> {
+        let parts = parse_bytes(&bytes)?;
+        let (key, metadata) = (parts.key, parts.startup.to_vec());
+        let summary = crate::imports::validate_startup_metadata(&metadata)?;
+        Ok(Self {
+            key,
+            summary,
+            base_offset: 0,
+            image_len: bytes.len() as u64,
+            meta_start: parts.code.len() as u64,
+            startup_len: metadata.len() as u64,
+            cold_len: parts.cold.len() as u64,
+            metadata,
+            from: Source::Memory(bytes),
         })
     }
 
@@ -109,13 +136,37 @@ impl Native {
     /// Reads the complete metadata projection (startup + cold debug/position
     /// sections) from the underlying file in one read.
     pub fn full_metadata(&self) -> Result<Vec<u8>, String> {
-        let mut file = self.file.try_clone().map_err(|e| e.to_string())?;
-        read_range(&mut file, self.meta_start, self.startup_len + self.cold_len)
+        let len = self.startup_len + self.cold_len;
+        match &self.from {
+            Source::File(file) => {
+                let mut file = file.try_clone().map_err(|e| e.to_string())?;
+                read_range(&mut file, self.meta_start, len)
+            }
+            Source::Memory(bytes) => {
+                let start = usize::try_from(self.meta_start).map_err(|e| e.to_string())?;
+                Ok(bytes[start..bytes.len() - TAIL].to_vec())
+            }
+        }
     }
 
-    /// A handle to the same image that supplied the metadata.
+    /// The same image that supplied the metadata.
+    #[must_use]
+    pub fn source(&self) -> &Source {
+        &self.from
+    }
+
+    /// [`Native::source`], for who needs no more of the image.
+    #[must_use]
+    pub fn into_source(self) -> Source {
+        self.from
+    }
+
+    /// A handle to the file of an image that is in one.
     pub fn file(&self) -> Result<File, String> {
-        self.file.try_clone().map_err(|e| e.to_string())
+        match &self.from {
+            Source::File(file) => file.try_clone().map_err(|e| e.to_string()),
+            Source::Memory(_) => Err("the image is in no file".into()),
+        }
     }
 }
 
