@@ -328,6 +328,8 @@ impl Host {
         wall_ms: Option<u64>,
         network: crate::Network,
     ) -> Host {
+        // Before the program's first instance, which looks its functions up.
+        network.offer();
         let time_limit = wall_ms.map(Duration::from_millis);
         let deadline = time_limit.and_then(|limit| Instant::now().checked_add(limit));
         Host {
