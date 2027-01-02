@@ -1,4 +1,4 @@
-import { readCompilerStd } from "../../src/std-assets.ts";
+import { readCompiler } from "../../src/std-assets.ts";
 // A REPL session in the JS host (host/core.ts `createSession`) over the
 // session programs the playground's compiler builds through the REPL
 // goals: each input runs after the kept ones replay from the journal, a
@@ -8,42 +8,30 @@ import { readCompilerStd } from "../../src/std-assets.ts";
 // same journal format is hd_host's
 // `a_session_runs_and_replays_the_same_on_node`.
 
-import { instantiateCompiler } from "../src/compiler-host.ts";
+import { loadCompiler } from "../src/compiler-host.ts";
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { before, test } from "node:test";
 
 import { createWebSession, type Session } from "../../../host/web.ts";
 import { recorded } from "../../../host/journal.ts";
-import { COMPILER_WASM } from "../../../host/web-build.ts";
+import { ensureCompiler } from "../../../host/web-build.ts";
 import {
   OUTCOME,
   STATUS,
-  compileRequest,
   encodeReplInput,
   encodeReplRebuildInput,
   encodeReplOutcome,
   encodeReplStart,
-  type CompilerExports,
+  type Compiler,
 } from "../src/compiler-wire.ts";
 
-let compiler: CompilerExports;
+let compiler: Compiler;
 
 before(async () => {
-  // The compiler wasm is a build output; build it when a fresh checkout
-  // has none (as runner.test.ts does).
-  if (!existsSync(COMPILER_WASM)) {
-    const script = join(import.meta.dirname, "../../../scripts/hd-tools.sh");
-    execFileSync("bash", [script, "build-web-compiler"], {
-      stdio: "inherit",
-      timeout: 40 * 60_000,
-    });
-  }
-  const { instance } = await instantiateCompiler(readFileSync(COMPILER_WASM), readCompilerStd());
-  compiler = instance.exports as unknown as CompilerExports;
+  ensureCompiler();
+  const { module, std } = readCompiler();
+  compiler = await loadCompiler(module, std);
 });
 
 /** A session with its compiler session, and what each input printed. */
@@ -80,13 +68,13 @@ class Repl {
 
   /** Starts the compiler's session. */
   start(): void {
-    const started = compileRequest(compiler, encodeReplStart({}));
+    const started = compiler.compile(encodeReplStart({}));
     assert.equal(started.status, STATUS.ok, JSON.stringify(started.json));
   }
 
   /** Builds and runs `source`; returns its status. `during` runs while it does. */
   async input(source: string, during?: (session: Session) => void): Promise<number | null> {
-    const compiled = compileRequest(compiler, encodeReplInput(source));
+    const compiled = compiler.compile(encodeReplInput(source));
     assert.equal(compiled.status, STATUS.ok, JSON.stringify(compiled.json));
     const number = compiled.json.input!;
     this.wasm = compiled.wasm;
@@ -105,7 +93,7 @@ class Repl {
     } else if (stopped) {
       outcome = OUTCOME.dropped;
     }
-    assert.equal(compileRequest(compiler, encodeReplOutcome(number, outcome)).status, STATUS.ok);
+    assert.equal(compiler.compile(encodeReplOutcome(number, outcome)).status, STATUS.ok);
     if (!stopped) {
       this.texts.set(number, source);
     }
@@ -115,16 +103,16 @@ class Repl {
   /** Build one complete base for replay, preserving recorded failed inputs. */
   baseForReplay(texts = this.texts): Uint8Array {
     const history = recorded(this.session.journal()!);
-    const started = compileRequest(compiler, encodeReplStart({}));
+    const started = compiler.compile(encodeReplStart({}));
     assert.equal(started.status, STATUS.ok);
     let wasm: Uint8Array = new Uint8Array();
     for (const [number, source] of texts) {
-      const built = compileRequest(compiler, encodeReplRebuildInput(source, number));
+      const built = compiler.compile(encodeReplRebuildInput(source, number));
       assert.equal(built.status, STATUS.ok, JSON.stringify(built.json));
       wasm = built.wasm;
       const end = history.inputs.find((i) => i.number === number)!.end!;
       const outcome = end.kind === "exit" && end.status === 0 ? OUTCOME.joined : OUTCOME.failed;
-      assert.equal(compileRequest(compiler, encodeReplOutcome(number, outcome)).status, STATUS.ok);
+      assert.equal(compiler.compile(encodeReplOutcome(number, outcome)).status, STATUS.ok);
     }
     this.wasm = wasm;
     return wasm;

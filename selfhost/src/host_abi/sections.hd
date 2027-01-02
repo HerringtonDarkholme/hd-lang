@@ -2,7 +2,8 @@
 ## ([WebAssembly core, 5.5](https://webassembly.github.io/spec/core/binary/modules.html)).
 ##
 ## Cost: one pass, which ends where the bytes do.
-use pkg.types.wire.{Reader, reader}
+use pkg.types.bytes_out.byte_slice
+use pkg.types.wire.{Reader, cursor, reader}
 
 ## A section: its number and its bytes, as `hd_run::sections_of` gives it.
 pub type Section = (u8, List[u8])
@@ -12,6 +13,7 @@ pub let CUSTOM: u8 = 0
 pub let IMPORTS: u8 = 2
 pub let FUNCTIONS: u8 = 3
 pub let EXPORTS: u8 = 7
+pub let CODE: u8 = 10
 
 ## That a section is not as long as it says.
 pub let CUT: string = "a section ends early"
@@ -77,37 +79,91 @@ pub fn read_section(r: &mut Reader) -> Section:
     id := r.u8()
     (id, r.blob())
 
+## Where a section is among the bytes that hold its module: its header is at
+## `head`, and its own bytes are those from `from` up to `to`.
+pub struct Span:
+    pub id: u8
+    pub head: usize
+    pub from: usize
+    pub to: usize
+
+impl Span:
+    ## Whether it is a custom section whose name is in `names`.
+    pub fn is_named(&self, held: &List[u8], names: &List[string]) -> bool:
+        if self.id != CUSTOM:
+            return false
+        let mut c = cursor(self.from, self.to)
+        size := c.small(held)
+        if !c.ok() || size > u64(c.left()):
+            return false
+        found := c.raw(held, usize(size))
+        names.iter().any(fn(name): name.len() == found.len() && name.to_utf8() == found)
+
+    pub fn section(&self, held: &List[u8]) -> Section:
+        (self.id, byte_slice(held, self.from, self.to))
+
+let MAGIC: List[u8] = [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0]
+
+## Where each section is of the module that `held` has from `start` up to
+## `end`, in order.
+##
+## Cost: one step per section.
+pub fn spans(held: &List[u8], start: usize, end: usize) -> Result[List[Span], string]:
+    if end - start < MAGIC.len() || byte_slice(held, start, start + MAGIC.len()) != MAGIC:
+        return .Err("not a Wasm module")
+    spans_after(held, start + MAGIC.len(), end)
+
+## Where each of the sections is that `held` has from `start` up to `end`.
+pub fn spans_after(held: &List[u8], start: usize, end: usize) -> Result[List[Span], string]:
+    let mut c = cursor(start, end)
+    let mut out: List[Span] = []
+    while !c.at_end():
+        head := c.pos()
+        id := c.u8(held)
+        size := c.small(held)
+        if !c.ok() || size > u64(c.left()):
+            return .Err("the module ends early")
+        from := c.pos()
+        c.skip(usize(size))
+        out.push(Span { id, head, from, to: c.pos() })
+    .Ok(out)
+
 ## The sections of `wasm` with an id in `ids`, and its custom sections whose
 ## name is in `named`: what `pkg.host_abi.module.said` reads.
 ##
-## Cost: one step per section, and the name of each custom section.
+## Cost: one step per section, the name of each custom section, and the bytes
+## of what it gives.
 pub fn sections_of(
-    wasm: List[u8],
+    wasm: &List[u8],
     ids: &List[u8],
     named: &List[string],
 ) -> Result[List[Section], string]:
-    if wasm.len() < 8 || wasm.slice(0, 8) != [0u8, 0x61, 0x73, 0x6D, 1, 0, 0, 0]:
-        return .Err("not a Wasm module")
-    let mut r = reader(wasm)
-    r.skip(8)
-    let mut out: List[Section] = []
-    while !r.at_end():
-        id := r.u8()
-        size := r.small()
-        if !r.ok() || size > u64(r.left()):
-            return .Err("the module ends early")
-        let n: usize = usize(size)
-        if ids.contains(&id):
-            out.push((id, r.raw(n)))
-        else if id == CUSTOM:
-            body := r.raw(n)
-            let mut cr = reader(body.clone())
-            custom := name(&mut cr)
-            if cr.ok() && named.contains(&custom):
-                out.push((id, body))
-        else:
-            r.skip(n)
-    .Ok(out)
+    .Ok(pick(wasm, &spans(wasm, 0, wasm.len())?, ids, named))
+
+## Those sections of `spans`, whose bytes `held` has.
+pub fn pick(
+    held: &List[u8],
+    spans: &List[Span],
+    ids: &List[u8],
+    named: &List[string],
+) -> List[Section]:
+    [for span in spans if ids.contains(&span.id) || span.is_named(held, named) => span.section(
+        held,
+    )]
+
+## The custom section with how many of C's functions the code of hd's own engine
+## calls. They are its first functions, and in no section of Wasm's.
+pub let C_FUNCTIONS: string = "hd.c.functions"
+
+## How many the `section` says there are: none, if it is another.
+pub fn c_functions(section: &Section) -> Result[u32, string]:
+    if section._0 != CUSTOM:
+        return .Ok(0)
+    let mut r = reader(section._1.clone())
+    if name(&mut r) != C_FUNCTIONS:
+        return .Ok(0)
+    count := r.small()
+    if r.ok(): .Ok(u32(count)) else: .Err(CUT)
 
 tests:
     use pkg.host_abi.bytes.Writer
@@ -131,7 +187,7 @@ tests:
         wasm.extend(section(IMPORTS, &[0u8]))
         wasm.extend(section(CUSTOM, &custom.bytes))
         wasm.extend(section(EXPORTS, &[0u8]))
-        found := sections_of(wasm, &[IMPORTS, EXPORTS], &["hd.capabilities"]).unwrap()
+        found := sections_of(&wasm, &[IMPORTS, EXPORTS], &["hd.capabilities"]).unwrap()
         assert_equal(found.len(), 3)
         assert_equal((found[0]._0, found[1]._0, found[2]._0), (IMPORTS, CUSTOM, EXPORTS))
-        assert(sections_of([1u8, 2, 3], &[IMPORTS], &[]).is_err())
+        assert(sections_of(&[1u8, 2, 3], &[IMPORTS], &[]).is_err())

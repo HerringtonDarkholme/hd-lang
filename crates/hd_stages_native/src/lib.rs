@@ -189,7 +189,10 @@ pub fn write_images(
         let path = dir.join(&file);
         if !hd_run::artifact::Native::open(&path).is_ok_and(|image| image.key == key) {
             let module = stages.read(program)?;
-            let native = hd_host::precompile_stage(&module, jobs, false)?;
+            let native = match program {
+                Program::Hd | Program::HdNative => hd_host::precompile_program(&module, jobs)?,
+                _ => hd_host::precompile_stage(&module, jobs, false)?,
+            };
             let image = hd_run::artifact::encode(native, &module, key)?;
             hd_stages::publish(&path, &image)?;
         }

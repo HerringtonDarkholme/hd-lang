@@ -12,9 +12,27 @@
 ## function type. LLVM's `Intrinsics.td` keeps the same facts as a table;
 ## a check here reads one row, found by its key, in O(its words).
 use std.text.Parse
-use pkg.resolve.item.FnSig
+use pkg.resolve.item.{FnSig, c_function}
 use pkg.resolve.names.Names
-use pkg.types.pool.{NEVER, PRIMS, PRIM_NAMES, U64, VOID}
+use pkg.types.pool.{
+    BOOL,
+    EMPTY_ROW,
+    F32,
+    F64,
+    I16,
+    I32,
+    I64,
+    I8,
+    NEVER,
+    PRIMS,
+    PRIM_NAMES,
+    U16,
+    U32,
+    U64,
+    U8,
+    USIZE,
+    VOID,
+}
 
 pub let INTRINSICS: Map[string, List[string]] = {
     "block_on": ["1 Suspend -> BlockOn"],
@@ -90,6 +108,7 @@ pub let INTRINSICS: Map[string, List[string]] = {
     "mem_fill": ["0 usize u8 usize -> void"],
     "mem_grow": ["0 usize -> ?"],
     "mem_is_os": ["0 -> bool"],
+    "mem_keep": ["1 & -> void"],
     "mem_load_u16": ["0 usize -> u16"],
     "mem_load_u32": ["0 usize -> u32"],
     "mem_load_u64": ["0 usize -> u64"],
@@ -102,10 +121,6 @@ pub let INTRINSICS: Map[string, List[string]] = {
     "mem_store_u64": ["0 usize u64 -> void"],
     "mem_store_u8": ["0 usize u8 -> void"],
     "mem_string_bytes": ["0 string -> Ptr"],
-    "os_alloc": ["0 usize usize -> usize"],
-    "os_free": ["0 usize usize -> void"],
-    "os_notify": ["0 usize u32 -> u32"],
-    "os_wait_u32": ["0 usize u32 i64 -> u32"],
     "panic": ["0 string string -> void", "0 string string -> never"],
     "path_is_windows": ["0 -> bool"],
     "ptr_align_of": ["1 -> usize"],
@@ -158,6 +173,7 @@ pub let INTRINSICS: Map[string, List[string]] = {
     "simd_to_bitmask": ["0 Mask -> u64"],
     "simd_widen": ["0 Simd -> (2)"],
     "simd_with_lane": ["0 Simd usize _ -> Simd", "0 Mask usize bool -> Mask"],
+    "host_scope": ["0 string -> string"],
     "snapshot_update": ["0 string -> bool"],
     "step_foreign": ["1 -> string"],
     "step_mode": ["0 -> u8"],
@@ -246,9 +262,54 @@ fn shown_kind(k: string) -> string:
             "(${[for _ in 0..n => "_"].join(", ")})"
         .None => k
 
+# What C's functions take and give: the types whose place in a call is the same
+# in every C ABI, one register or stack slot each. An address is a `usize`.
+let C_TYPES: List[u8] = [BOOL, I8, I16, I32, I64, U8, U16, U32, U64, USIZE, F32, F64]
+
+fn is_c_type(names: &Names, t: u32) -> bool:
+    match names.pool.get(t):
+        .Prim(p) => C_TYPES.contains(&p)
+        _ => false
+
+fn is_prim(names: &Names, t: u32, prim: u8) -> bool:
+    match names.pool.get(t):
+        .Prim(p) => p == prim
+        _ => false
+
+# Why a declaration with signature `sig` is not of the C function `name`, if it
+# is not (`module.rt.extern.signature`). Cost: O(the signature).
+fn c_misfit(names: &Names, name: string, sig: &FnSig) -> string?:
+    let (symbol, fixed) = name.split_once("/").unwrap_or((name, "0"))
+    if symbol.is_empty():
+        return .Some(
+            "a C function is declared by `@extern(\"c\")`, and after it at most its name there, as in `@extern(\"c\", \"open\")`, and `fixed` with the number of its parameters before `...`",
+        )
+    if !sig.generics.is_empty() || sig.row != EMPTY_ROW || sig.suspends || sig.variadic:
+        return .Some("a C function has no type parameters, requirements, `!` or `...name`")
+    declared := usize.parse(fixed).unwrap_or(0)
+    if declared > sig.params.len():
+        return .Some("`$symbol` has fewer than $fixed parameters")
+    if name.contains("/"):
+        for p in declared..sig.params.len():
+            if is_prim(names, sig.params[p]._1, F32):
+                return .Some(
+                    "C passes an `f32` after `...` as an `f64`, so the parameter has that type",
+                )
+    let fits = sig.ret == VOID || is_c_type(names, sig.ret)
+    for p in &sig.params:
+        fits = fits && is_c_type(names, p._1)
+    if fits:
+        return .None
+    .Some(
+        "a C function takes and gives `bool` and numbers, with an address as a `usize`, or gives `void`",
+    )
+
 ## Why the declaration `@intrinsic(key)` with signature `sig` does not fit
 ## the table, if it does not.
 pub fn misfit(names: &Names, key: string, sig: &FnSig) -> string?:
+    match c_function(key):
+        .Some(name) => return c_misfit(names, name, sig)
+        .None => pass
     let .Some(shapes) = INTRINSICS.get(&key) else:
         return .Some("no intrinsic has the key `$key`")
     let mut shown: List[string] = []

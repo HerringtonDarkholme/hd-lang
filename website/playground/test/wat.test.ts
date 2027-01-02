@@ -1,24 +1,12 @@
-import { readCompilerStd } from "../../src/std-assets.ts";
-import { instantiateCompiler } from "../src/compiler-host.ts";
+import { readCompiler } from "../../src/std-assets.ts";
+import { loadCompiler } from "../src/compiler-host.ts";
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import test from "node:test";
 
-import {
-  GOAL,
-  STATUS,
-  compileRequest,
-  encodeRequest,
-  type CompilerExports,
-} from "../src/compiler-wire.ts";
-import { printWat, type WatExports } from "../src/wat-printer.ts";
+import { ensureCompiler } from "../../../host/web-build.ts";
+import { GOAL, STATUS, encodeRequest } from "../src/compiler-wire.ts";
 import { tokenizeWat, type WatTokenKind } from "../src/wat.ts";
-
-const root = resolve(import.meta.dirname, "../../..");
 
 /** The non-plain tokens of `text`, as `kind:text`. */
 function styled(text: string): string[] {
@@ -145,28 +133,16 @@ test("quoted names", () => {
   assert.deepEqual(styled('$"open'), ['name:$"open']);
 });
 
-test("tokens concatenate back to the text the compiler wasm prints", async () => {
-  // The optional WAT module prints the same Run bytes; both modules are
-  // build outputs, built when a checkout has none.
-  const wasm = resolve(import.meta.dirname, "../assets/hd_web.wasm");
-  if (!existsSync(wasm) || !existsSync(resolve(import.meta.dirname, "../assets/hd_wat.wasm"))) {
-    execFileSync("bash", [resolve(root, "scripts/hd-tools.sh"), "build-web-compiler"], {
-      stdio: "inherit",
-      timeout: 40 * 60_000,
-    });
-  }
-  const { instance } = await instantiateCompiler(await readFile(wasm), readCompilerStd());
+test("tokens concatenate back to the text the compiler prints", async () => {
+  ensureCompiler();
+  const { module, std } = readCompiler();
+  const compiler = await loadCompiler(module, std);
   const source = 'pub fn main() -> void $ Console:\n    println("hi")\n';
-  const compiled = compileRequest(
-    instance.exports as unknown as CompilerExports,
+  const compiled = compiler.compile(
     encodeRequest({ "src/main.hd": source }, "src/main.hd", GOAL.run),
   );
   assert.equal(compiled.status, STATUS.ok);
-  const printer = await WebAssembly.instantiate(
-    await readFile(resolve(import.meta.dirname, "../assets/hd_wat.wasm")),
-    {},
-  );
-  const text = printWat(printer.instance.exports as unknown as WatExports, compiled.wasm);
+  const text = compiler.wat(compiled.wasm);
   assert.ok(text.startsWith("(module"), text.slice(0, 40));
   assert.match(text, /\(func \$playground\/main\/main#0 /);
   const tokens = tokenizeWat(text);

@@ -154,6 +154,8 @@ fn run_code_job(inst: &CodeSlot, mut job: List[u8]) -> List[u8]:
     let .Some(raw_tag) = job.pop() else:
         return []
     asked := raw_tag & ~CODE_TRACE
+    traced := raw_tag & CODE_TRACE != 0
+    host := DriverHost { compiler: inst.bridge }
     if asked == CODE_LINK:
         chunk_id := pop_u32_tail(&mut job)
         return link_chunk(inst.bridge, chunk_id, job)
@@ -161,10 +163,20 @@ fn run_code_job(inst: &CodeSlot, mut job: List[u8]) -> List[u8]:
         chunk_id := pop_u32_tail(&mut job)
         let mut asker = inst.units_asker
         asker.set_link_chunk(chunk_id)
-        return emitter.answer(job, asker)
+        if traced:
+            host.span_begin("link: emit units of ${emitter.bodies_asked(&job)} bodies")
+        answer := emitter.answer(job, asker)
+        if traced:
+            host.span_end()
+        return answer
     if asked == CODE_PART:
         let mut worker = inst.worker
-        return worker.run(job)
+        if traced:
+            host.span_begin("link: a part, ${job.len()} bytes")
+        answer := worker.run(job)
+        if traced:
+            host.span_end()
+        return answer
     []
 
 # ---- In-process `tir_view` stage (`SLOT_TIR_VIEW`) ----

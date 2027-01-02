@@ -7,6 +7,10 @@ declare module "*.hd" {
 declare module "*.css";
 
 declare module "*hd-std.json" {
-  const metadata: { readonly file: string };
+  const metadata: {
+    readonly compiler: string;
+    readonly file: string;
+    readonly engine: string;
+  };
   export default metadata;
 }

@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 #[cfg(feature = "compiler")]
 use hd_base::Hash128;
-use hd_run::{LoadError, artifact::Native};
+use hd_run::LoadError;
+use hd_run::artifact::{Native, Source};
 
 use crate::{EngineConfig, Module, NativeEngine, RuntimeProfile};
 
@@ -44,6 +45,12 @@ fn engine_of(config: EngineConfig) -> Result<NativeEngine, String> {
         engine: Arc::clone(&shared.engine),
         profile: RuntimeProfile::Default,
     })
+}
+
+/// What an image names as the engine that runs it, without or with epoch checks.
+#[cfg(feature = "compiler")]
+pub fn compatibility(epochs: bool) -> Result<u64, String> {
+    engine(1, epochs).map(|engine| engine.engine.compatibility())
 }
 
 /// The native compiler's version, target and compilation settings, with
@@ -132,6 +139,21 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
     Ok(path)
 }
 
+/// Compiles the image of hd's own program, which an ordinary run loads. hd's
+/// own link wrote the module `wasm` (`EngineConfig::linked`), so it may be one
+/// for the system's memory, whose functions are not in Wasm.
+#[cfg(feature = "compiler")]
+pub fn precompile_program(wasm: &[u8], jobs: usize) -> Result<Vec<u8>, String> {
+    let config = EngineConfig {
+        compilation_jobs: jobs,
+        epochs: false,
+        profiler: None,
+        linked: true,
+        ..EngineConfig::default()
+    };
+    precompile_on(&engine_of(config)?, wasm)
+}
+
 #[cfg(feature = "compiler")]
 fn precompile_on(engine: &NativeEngine, wasm: &[u8]) -> Result<Vec<u8>, String> {
     let _trace = precompile_span(engine.config.compilation_jobs);
@@ -206,6 +228,31 @@ pub(crate) unsafe fn load_stage(native: &Native) -> Result<(NativeEngine, Module
     }
 }
 
+/// The code of `native` on `engine`, which refuses another engine's.
+///
+/// # Safety
+/// As [`load`].
+pub(crate) unsafe fn map(
+    engine: &hd_engine::Engine,
+    native: &Native,
+) -> hd_engine::Result<hd_engine::Module> {
+    match native.source() {
+        // SAFETY: the caller chose this native-code artifact, or hd produced
+        // it. The open handle is the same file that supplied its metadata;
+        // build/install publish new files instead of rewriting mapped images.
+        Source::File(file) => unsafe {
+            hd_engine::Module::deserialize_open_file_at(
+                engine,
+                file.try_clone()?,
+                native.offset(),
+                usize::try_from(native.len())?,
+            )
+        },
+        // SAFETY: as above, and the engine copies the bytes.
+        Source::Memory(bytes) => unsafe { hd_engine::Module::deserialize(engine, bytes) },
+    }
+}
+
 /// Loads `native` on the first of `engines` that takes it.
 ///
 /// # Safety
@@ -220,19 +267,8 @@ unsafe fn load_on(
     let mut loaded = None;
     for engine in engines {
         let engine = engine()?;
-        let length = usize::try_from(native.len())
-            .map_err(|_| "native image length exceeds address space".to_owned())?;
-        // SAFETY: the caller chose this native-code artifact, or hd produced
-        // it. The open handle is the same file that supplied its metadata;
-        // build/install publish new files instead of rewriting mapped images.
-        match unsafe {
-            hd_engine::Module::deserialize_open_file_at(
-                &engine.engine,
-                native.file()?,
-                native.offset(),
-                length,
-            )
-        } {
+        // SAFETY: the caller's contract.
+        match unsafe { map(&engine.engine, native) } {
             Ok(module) => {
                 loaded = Some((engine, module));
                 break;

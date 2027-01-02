@@ -40,10 +40,10 @@ pub fn note_boundary_codecs(cx: &mut Cx, roots: &List[(u32, u32)]) -> Outcome[vo
         let .Some((key, root)) = keys.pop() else:
             break
         match cx.env.host_bridge(key):
-            .Some(bridge) =>
+            .Some(bridge) if bridge.wire != key =>
                 keys.push((bridge.wire, root))
                 continue
-            .None => pass
+            _ => pass
         # Each returned handle's method tree is collected once, whatever
         # providers and supertraits visited: only a handle's table links
         # its tree's default bodies.

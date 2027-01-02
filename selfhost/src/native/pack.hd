@@ -1,0 +1,197 @@
+## The machine code that a store keeps of a program: one `clpack` entry
+## (`pkg.cache.entry`) with the code of each function by its key
+## ([`pkg.native.unit.Key`]), and what the last module was linked of.
+##
+## The entry's own key only says where to look: a function's says whether the code is
+## its. rustc's reuse of a codegen unit by its name and fingerprint does the same, for a
+## unit of many functions. A function that no module had for [`MAX_IDLE`] writes of its
+## pack is dropped, so that undoing a recent edit finds the code from before it.
+##
+## Cost: a read takes a step for each function and copies no code, a find the logarithm
+## of how many there are, and a write one merge and one copy of all.
+use std.sync.Arc
+use pkg.cache.entry.{entry_out, is_whole, layout_at, places_of, toolchain_of}
+use pkg.cache.key.Key as EntryKey
+use pkg.hash.le.u32_at
+use pkg.hash.stable.stable
+use pkg.hash.xxh3.Hash128
+use pkg.native.object.{Slice, whole}
+use pkg.native.unit.{KEY_SIZE, Key, Unit, key_at}
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+
+# The layout of a pack; a change misses instead of misreading.
+let LAYOUT: u16 = 2
+let MAX_IDLE: u8 = 8
+# The sections: the functions in the order of their keys, each as its idle count, the
+# key's length, the key, the code's length and the code; and the last module.
+let FUNCTIONS: u16 = 1
+let LAST: u16 = 3
+
+## What of a pack's key stands for the engine, whose version and options `compatibility` is.
+pub fn salt_of(compatibility: u64) -> Hash128:
+    let mut h = stable("engine")
+    h.u64(compatibility)
+    h.finish()
+
+## The key of the pack of what `name` says, among those of one kind: `release` for the file of
+## a build, named by its path, `program` for a program that only runs, and `clpack` for a
+## module that nothing else names.
+pub fn pack_key(kind: string, salt: Hash128, name: &List[u8]) -> Hash128:
+    let mut h = stable(kind)
+    h.hash(salt)
+    h.u64(u64(name.len()))
+    h.bytes(name, 0, name.len())
+    h.finish()
+
+struct Row:
+    key: Key
+    at: usize
+    size: usize
+    idle: u8
+
+pub struct Pack:
+    entry: Slice
+    rows: List[Row] = []
+    last: (usize, usize) = (0, 0)
+
+pub fn no_pack() -> Pack:
+    Pack { entry: whole([]) }
+
+## The pack in `bytes`, the entry `key`; `.None` for anything else, which is a miss.
+pub fn read_pack(bytes: List[u8], key: Hash128) -> Pack?:
+    of := EntryKey { kind: .Clpack, hash: key }
+    if !is_whole(&bytes, 0, bytes.len()) || toolchain_of(&bytes, of).is_none():
+        return .None
+    if layout_at(&bytes, 0) != LAYOUT:
+        return .None
+    places := places_of(&bytes, 0, bytes.len())?
+    if places.len() != 2 || places[0].part != FUNCTIONS || places[1].part != LAST:
+        return .None
+    end := places[0].end
+    let at = places[0].start
+    let mut rows: List[Row] = []
+    for _ in 0..places[0].rows:
+        if end - at < 9 + KEY_SIZE || u32_at(&bytes, at + 1) != u32(KEY_SIZE):
+            return .None
+        code := at + 9 + KEY_SIZE
+        size := usize(u32_at(&bytes, code - 4))
+        if end - code < size:
+            return .None
+        rows.push(Row { key: key_at(&bytes, at + 5), at: code, size, idle: bytes[at] })
+        at = code + size
+    if !rows.is_sorted_by_key(fn(row): row.key):
+        return .None
+    .Some(Pack { entry: whole(bytes), rows, last: (places[1].start, places[1].end) })
+
+impl Pack:
+    pub fn find(&self, key: Key) -> Slice?:
+        at := self.rows.binary_search_by_key(&key, fn(row): row.key).ok()?
+        row := &self.rows[at]
+        .Some(Slice { bytes: self.entry.bytes.clone(), at: row.at, size: row.size })
+
+    pub fn bytes(&self) -> &List[u8]:
+        self.entry.bytes.get()
+
+    pub fn shared(&self) -> Arc[List[u8]]:
+        self.entry.bytes.clone()
+
+    ## The last module, and where it starts and ends in [`Pack.bytes`].
+    pub fn last(&self) -> (usize, usize):
+        self.last
+
+    ## The entry of the pack with the code of `units`, and with `last` as its last module.
+    ## `salt` stands for the engine.
+    pub fn with(
+        &self,
+        key: Hash128,
+        salt: Hash128,
+        units: &List[Unit],
+        last: &List[u8],
+    ) -> List[u8]:
+        let mut order = [for k in 0..units.len() => k]
+        order.sort_by_key(fn(k): units[*k].key)
+        let mut body = bytes_out(self.entry.size + 64)
+        let rows: u32 = 0
+        let old: usize = 0
+        for n in 0..order.len():
+            unit := &units[order[n]]
+            # Two functions may be alike.
+            if n > 0 && units[order[n - 1]].key == unit.key:
+                continue
+            while old < self.rows.len() && self.rows[old].key < unit.key:
+                rows += self.aged(old, &mut body)
+                old += 1
+            if old < self.rows.len() && self.rows[old].key == unit.key:
+                old += 1
+            add(&mut body, 0, unit.key, unit.code.bytes.get(), unit.code.at, unit.code.size)
+            rows += 1
+        while old < self.rows.len():
+            rows += self.aged(old, &mut body)
+            old += 1
+        size := body.written() + last.len()
+        entry := EntryKey { kind: .Clpack, hash: key }
+        let mut out = entry_out(entry, LAYOUT, salt, 0, 2, size)
+        out.section(body.raw_bytes(), 0, body.written(), part=FUNCTIONS, rows=rows)
+        out.section(last, 0, last.len(), part=LAST, rows=1)
+        out.done()
+
+    # Adds the function `k`, which this module has not, and says how many that are.
+    fn aged(&self, k: usize, out: &mut BytesOut) -> u32:
+        row := &self.rows[k]
+        if row.idle >= MAX_IDLE:
+            return 0
+        add(out, row.idle + 1, row.key, self.bytes(), row.at, row.size)
+        1
+
+fn add(out: &mut BytesOut, idle: u8, key: Key, from: &List[u8], at: usize, size: usize) -> void:
+    out.u8(idle)
+    out.len(KEY_SIZE)
+    key.write(out)
+    out.len(size)
+    out.bytes(from, at, at + size)
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.native.unit.{NO_KEY, hash_of}
+
+    fn unit(n: u8) -> Unit:
+        code := whole([n, n, n])
+        Unit { key: hash_of([n]), code, place: whole([]), kept: false }
+
+    # The key of a pack, and what stands for the engine.
+    fn key() -> Hash128:
+        Hash128 { lo: 7, hi: 9 }
+
+    fn salt() -> Hash128:
+        Hash128 { lo: 1, hi: 2 }
+
+    it("keeps what a module had, and for a while what the next ones have not"):
+        let mut pack = read_pack(
+            no_pack().with(key(), salt(), &[unit(1), unit(2), unit(2)], &[5, 6]),
+            key(),
+        )
+            .unwrap()
+        assert_equal(pack.rows.len(), 2)
+        let (start, end) = pack.last()
+        assert_equal(pack.bytes().slice(start, end), [5, 6])
+        for n in 1..=9usize:
+            assert_equal(pack.find(hash_of([2])).unwrap().copied(), [2, 2, 2])
+            assert_equal(pack.find(hash_of([1])).is_some(), n <= 9)
+            assert(pack.find(hash_of([3])).is_none() && pack.find(NO_KEY).is_none())
+            pack = read_pack(pack.with(key(), salt(), &[unit(2)], &[]), key()).unwrap()
+        assert(pack.find(hash_of([1])).is_none())
+        assert_equal(pack.rows.len(), 1)
+
+    it("is no pack of another key, and no damaged one"):
+        bytes := no_pack().with(key(), salt(), &[unit(1)], &[])
+        assert(read_pack(bytes.clone(), salt()).is_none())
+        for at in [70, bytes.len() - 1]:
+            let mut bad = bytes.clone()
+            bad[at] ^= 1
+            assert(read_pack(bad, key()).is_none())
+
+    it("is found where the engine looks for it"):
+        salt := salt_of(0xFFD60B415A5D9B97)
+        assert_equal(salt.hex(), "91238c9482623d527b0a0cc7468b7197")
+        file := "/tmp/work/hello/build/release/files/main.native".to_utf8()
+        assert_equal(pack_key("release", salt, &file).hex(), "c22ef64a7a7f67466c5ad2205b3a0f5d")

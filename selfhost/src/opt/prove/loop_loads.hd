@@ -128,7 +128,7 @@ fn field_writes(p: &Facts) -> FieldWrites:
 impl FieldWrites:
     # Whether instruction `x` writes only a private record's own slot: a
     # store the loop facts track, a drop that releases nothing, or the mark
-    # that empties a slot right after its move.
+    # that empties a slot right after its move. A temporary has no slot.
     fn private_write(&self, p: &Facts, x: u32) -> bool:
         b := &p.b
         i := usize(x)
@@ -162,7 +162,11 @@ impl FieldWrites:
                     && !self.exposed[usize(l)]
                     && (tag != DROP || !p.cx.release_effect(b.local_ty[usize(l)]))
                 )
-            .None => false
+            .None =>
+                match v.value():
+                    .Some(t) if tag == DROP && !is_const(t) =>
+                        !v.has_deref(b) && !p.cx.release_effect(b.ty[usize(t)])
+                    _ => false
 
 # A read group leaving its loop.
 struct Hoist:

@@ -24,12 +24,13 @@ use hd_driver::{CachePlace, Host, WasmTarget};
 use hd_project::{MemorySources, SourceEntry, SourceSet};
 
 use crate::disk::DiskSources;
-use crate::repl::Desk;
+use crate::repl::{Desk, Job};
 use crate::{Wall, lock, stdlib, test_cmd, test_run};
 
 pub(crate) mod build;
 mod durable;
 pub(crate) mod run;
+pub(crate) mod talk;
 
 /// `SetRef` wire tags mirrored in `selfhost/src/driver/request.hd`.
 const SET_REGISTERED: u8 = 0;
@@ -105,6 +106,24 @@ pub(crate) enum Dispatch {
     Later(Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>),
 }
 
+/// The next event of a trace.
+fn traced(r: &mut Reader<'_>) -> hd_base::trace::Event {
+    let cat = match r.u8() {
+        0 => "phase",
+        1 => "task",
+        2 => "made",
+        _ => "read",
+    };
+    let (thread, start_us, end) = (r.u32(), r.u64(), r.u64());
+    hd_base::trace::Event {
+        cat,
+        thread,
+        start_us,
+        dur_us: end.saturating_sub(start_us),
+        name: r.str().to_owned(),
+    }
+}
+
 /// Dispatches `job` inline or onto a worker thread, right where each job is
 /// handled. `desk` has the program's session of a REPL.
 pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
@@ -129,21 +148,51 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
             out.str(&hd.to_string_lossy());
             out.bytes
         })),
+        // How the user's program ended, for `hd --epilogue`.
+        "ended" => Dispatch::Now(whole(&r).map(|()| run::ended())),
+        // What the program `hd` has to say of the cache as it ends.
+        "cache failed" => {
+            let why = r.str();
+            crate::warn_cache_write(&crate::cache_dir(), &why);
+            Dispatch::Now(whole(&r).map(|()| Vec::new()))
+        }
+        "cache collect" => {
+            crate::spawn_collection(&crate::cache_dir());
+            Dispatch::Now(whole(&r).map(|()| Vec::new()))
+        }
+        // What the compiler in the program did and when
+        // (`selfhost/src/unified/trace.hd`).
+        "trace" => {
+            let now = r.u64();
+            let events: Vec<_> = (0..r.count()).map(|_| traced(&mut r)).collect();
+            Dispatch::Now(whole(&r).map(|()| {
+                hd_base::trace::adopt(now, events);
+                Vec::new()
+            }))
+        }
         "paths" => Dispatch::Now(build::paths(&mut r)),
         "prebuilt" => build::dispatch_prebuilt(&mut r),
         "exec" => run::dispatch_exec(&mut r),
-        _ => Dispatch::Later(Box::new(move || {
-            let mut r = Reader::new(&job);
-            let kind = r.str();
-            match without_stages_threaded(kind, &mut r) {
-                Some(answer) => answer,
-                None => with_stages().and_then(|()| compiled(kind, r, &desk)),
-            }
-        })),
+        "serving" => {
+            let (work, talk) = (r.rest().to_vec(), Arc::clone(&desk.talk));
+            Dispatch::Now(talk.serve(move || answer(&work, &desk)))
+        }
+        "stage" => Dispatch::Now(desk.talk.told(r.rest().to_vec())),
+        _ => Dispatch::Later(Box::new(move || answer(&job, &desk))),
     };
     match inline {
         Dispatch::Now(answer) => Dispatch::Now(finish(answer)),
         Dispatch::Later(wait) => Dispatch::Later(Box::new(move || finish(wait()))),
+    }
+}
+
+/// The answer to a job that waits for something.
+fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
+    let mut r = Reader::new(job);
+    let kind = r.str();
+    match without_stages_threaded(kind, &mut r, desk) {
+        Some(answer) => answer,
+        None => with_stages().and_then(|()| compiled(kind, r, desk)),
     }
 }
 
@@ -174,8 +223,17 @@ pub(crate) fn with_stages() -> Result<(), String> {
 /// Threaded jobs that ask nothing of the compiler's stages, but write files,
 /// copy large doc assets, probe Node, or `fsync` a directory, so they stay off
 /// the launcher thread.
-fn without_stages_threaded(kind: &str, r: &mut Reader<'_>) -> Option<Result<Vec<u8>, String>> {
+fn without_stages_threaded(
+    kind: &str,
+    r: &mut Reader<'_>,
+    desk: &Desk,
+) -> Option<Result<Vec<u8>, String>> {
     Some(match kind {
+        "durable" => durable::run(r, desk),
+        // What a REPL's session asks of the host where the program builds its
+        // inputs (`selfhost/src/unified/repl_desk.hd`).
+        "guest" => desk.answer(Job::Guest(r.rest().to_vec())),
+        "bytes" => build::bytes(r),
         // The files that this `hd` holds for the doc pages: the templates and `DOC_ASSETS`.
         "page-files" => whole(r).map(|()| {
             let mut out = Writer::default();
@@ -192,17 +250,52 @@ fn without_stages_threaded(kind: &str, r: &mut Reader<'_>) -> Option<Result<Vec<
             out.bytes
         }),
         "write" => build::write(r),
+        "module" => build::module(r),
+        // What the program `hd` needs to make the code of modules itself.
+        "target" => whole(r).and_then(|()| crate::engine::in_process::target()),
+        "code" => {
+            let key = r.hash();
+            whole(r).map(|()| crate::engine::in_process::code(key))
+        }
+        "keep code" => {
+            let key = r.hash();
+            crate::engine::in_process::keep_code(key, r.rest().to_vec());
+            Ok(Vec::new())
+        }
+        // A module that hd's own link did not write, which its code generation trusts.
+        "check module" => hd_host::check_module(r.rest())
+            .map(|()| Vec::new())
+            .map_err(|why| format!("{why:#}")),
+        // Where an input of a REPL has its globals beside the others'.
+        "place beside" => {
+            let (native_mem, places) = (flag(r), number(r));
+            whole(r).and_then(|()| {
+                let place = hd_host::place_beside(native_mem, places)
+                    .ok_or("the session has too many globals and tables")?;
+                Ok(place.to_le_bytes().to_vec())
+            })
+        }
         "node" => crate::node::site(r),
         "sync-dir" => {
             let path = r.str().to_owned();
             whole(r).and_then(|()| {
-                hd_run::durable::files::sync_dir(std::path::Path::new(&path))
+                sync_dir(&path)
                     .map(|()| Vec::new())
                     .map_err(|e| e.to_string())
             })
         }
         _ => return None,
     })
+}
+
+/// On Windows, nothing: NTFS logs a directory's changes in its metadata
+/// journal, and a directory handle opened to read cannot be flushed. `SQLite`
+/// skips the directory sync there too.
+fn sync_dir(path: &str) -> std::io::Result<()> {
+    if cfg!(windows) {
+        return Ok(());
+    }
+    std::fs::File::open(path)?.sync_all()
 }
 
 /// The answer to a job of the compiler or kept handles.
@@ -225,7 +318,7 @@ fn compiled(kind: &str, mut r: Reader<'_>, desk: &Desk) -> Result<Vec<u8>, Strin
             let set_ids: Vec<usize> = (0..r.count()).map(|_| number(&mut r)).collect();
             whole(&r).and_then(|()| desk.open(engine, terminal, &set_ids))
         }
-        "repl" => desk.answer(r.rest().to_vec()),
+        "repl" => desk.answer(Job::Session(r.rest().to_vec())),
         // `compiler`: the parts of this toolchain that a cached result depends
         // on, whether results are kept, and active runtime compiler flags.
         "compiler" => whole(&r).and_then(|()| {
@@ -233,7 +326,9 @@ fn compiled(kind: &str, mut r: Reader<'_>, desk: &Desk) -> Result<Vec<u8>, Strin
             let mut out = Writer::default();
             out.str(&hd_driver::compiler());
             out.hash(std.hash);
-            out.hash(crate::selfhost::stage_hash(hd_stages::Program::Hd)?);
+            out.hash(crate::selfhost::stage_hash(
+                crate::selfhost::command_program()?,
+            )?);
             let verify = std::env::var_os("HD_VERIFY").is_some();
             let wat = build::writes_text();
             let profile = hd_run::NativeProfiler::from_env().is_some();
@@ -243,15 +338,19 @@ fn compiled(kind: &str, mut r: Reader<'_>, desk: &Desk) -> Result<Vec<u8>, Strin
                 | (u8::from(wat) << 1)
                 | (u8::from(profile) << 2)
                 | (u8::from(cfg!(debug_assertions)) << 3)
-                | (u8::from(hd_base::trace::on()) << 4);
+                | (u8::from(hd_base::trace::on()) << 4)
+                // `COMP_BOOTSTRAP` of `pkg.driver.request`: hd's own build.
+                | (u8::from(std::env::var_os("HD_BOOTSTRAP").is_some()) << 5);
             out.u8(flags);
             Ok(out.bytes)
         }),
         "found" => cache_found(&mut r),
         "keep" => cache_keep(&mut r),
+        "open image" => build::open_image(&mut r),
+        "image keys" => build::image_keys(&mut r),
+        "test package" => test_cmd::handed(&mut r),
         "native" => build::native(&mut r),
         "executable" => build::executable(&mut r),
-        "resume" => durable::resume(&mut r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     }
 }
@@ -682,7 +781,6 @@ pub(crate) fn text<'a>(r: &mut Reader<'a>) -> Option<&'a str> {
     flag(r).then(|| r.str())
 }
 
-#[cfg(feature = "native")]
 pub(crate) fn text_owned(r: &mut Reader<'_>) -> Option<String> {
     text(r).map(str::to_owned)
 }

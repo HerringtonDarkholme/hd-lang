@@ -240,9 +240,8 @@ pub struct Compiler:
     ## Whether an image that a job names is there, of the same inputs.
     pub there: bool = false
     pub prebuilt: Written = Written.Module
-    ## Why a durable run is refused: 0 for one that is not, 1 for one that is
-    ## missing, 2 for the text.
-    pub refusal: (u8, string) = (0, "")
+    ## How a durable run's guest ends: its status, or why it stopped.
+    pub guest: Result[u8, string] = .Ok(0)
     ## Error returned by `sync-dir`, when set.
     pub sync_dir_error: string? = .None
     ## What the cache has.
@@ -619,6 +618,11 @@ impl Compiler:
                 return .Ok([])
             "paths" => return .Ok(taken(kind, &mut r).unwrap_or([]))
             "node" => return .Ok(taken(kind, &mut r).unwrap_or([]))
+            "serving" =>
+                let mut ended: List[u8] = [0]
+                ended.extend(self.answer(r.rest())?)
+                return .Ok(ended)
+            "bytes" => return .Ok([])
             "sync-dir" =>
                 _ := r.str()
                 return match self.sync_dir_error:
@@ -680,41 +684,15 @@ impl Compiler:
                         put_sections(&mut w, sections)
                         w.u64(7)
                 " $path${(if image: " image" else: "")}"
-            "resume" =>
-                run := " ${r.str()} ${r.str()}"
-                provided := match r.u8():
-                    0 =>
-                        _ := [for _ in 0..r.count() => r.str()]
-                        ""
-                    _ => " unprovided=${r.str()}"
-                _ := r.str()
-                setup_bytes := r.blob()
-                let mut extra = ""
-                if !setup_bytes.is_empty():
-                    let mut sr = reader(setup_bytes)
-                    _ := sr.str()
-                    _ := [for _ in 0..sr.count() => sr.str()]
-                    _ := engine(&mut sr)
-                    _ := limits(&mut sr)
-                    if sr.u8() == 1:
-                        extra += " limit=${sr.u64()}"
-                    _ := text(&mut sr)
-                    _ := text(&mut sr)
-                    extra += flag(&mut sr, "json")
-                libs := libraries(&mut r)
-                if !r.at_end():
-                    _ := r.u8()
-                w.u8(self.refusal._0)
-                if self.refusal._0 == 2:
-                    w.str(self.refusal._1)
-                "$run$extra$provided$libs"
+            "durable" =>
+                self.said.push("$kind${durable(&mut r)}")
+                return self.guest.clone().map(fn(status): [status])
             _ =>
-                let mut setup = reader(r.blob())
-                let (said, durable) = exec(&mut setup, &mut r)
-                w.u8(if durable: 1 else: 0)
-                if durable:
-                    w.str("abc")
-                said
+                let (how, ends) = started(&mut reader(r.blob()))
+                module := r.u64()
+                _ := r.u8()
+                provided := libraries(&mut r)
+                " $module $how$provided${shown(text(&mut r), "here")}$ends"
         self.said.push("$kind$said")
         .Ok(w.bytes)
 
@@ -888,37 +866,28 @@ fn libraries(r: &mut Reader) -> string:
         said += " library=${[for _ in 0..5 => r.str()].join(",")}"
     said
 
-## The job, and whether it starts a durable run.
-fn exec(setup: &mut Reader, r: &mut Reader) -> (string, bool):
+## How a program starts: what it runs on, and what it may do and ends with.
+fn started(setup: &mut Reader) -> (string, string):
     name := setup.str()
     args := [for _ in 0..setup.count() => setup.str()]
     how := engine(setup)
-    let lim = limits(setup)
-    let limit = ""
-    if setup.u8() == 1:
-        limit = " limit=${setup.u64()}"
+    lim := limits(setup)
+    limit := if setup.u8() == 1: " limit=${setup.u64()}" else: ""
     ends := "${shown(text(setup), "profile")}${shown(text(setup), "site")}${flag(setup, "json")} ${setup.u64()}/${setup.u64()}"
-    module := r.u64()
+    ("$name(${args.join(",")})$how", "$lim$limit$ends")
+
+## The guest of a durable run.
+fn durable(r: &mut Reader) -> string:
+    let (how, ends) = started(&mut reader(r.blob()))
+    _ := r.u8()
+    module := if r.u8() == 0:
+        "${r.u64()}"
+    else:
+        native := flag(r, "native")
+        "stored ${r.blob().len()}$native"
     provided := libraries(r)
-    here := shown(text(r), "here")
-    let durable = ""
-    if r.u8() == 1:
-        root := r.str()
-        let mut cr = reader(r.blob())
-        _ := [for _ in 0..cr.count() => cr.str()]
-        _ := cr.str()
-        _ := cr.str()
-        _ := cr.str()
-        _ := limits(&mut cr)
-        if cr.u8() == 1:
-            _ := cr.u64()
-        _ := [for _ in 0..cr.count() => cr.str()]
-        _ := cr.str()
-        package := text(&mut cr)
-        entry := text(&mut cr).unwrap_or("")
-        durable = " durable=$root${shown(package, "of")}:$entry"
-    said := " $module $name(${args.join(",")})$how$provided$here$durable$lim$limit$ends"
-    (said, durable != "")
+    cwd := r.str()
+    " $module $how$provided in=$cwd${flag(r, "resumed")}${flag(r, "replaying")}$ends"
 
 tests:
     use pkg.driver.request.target_flags

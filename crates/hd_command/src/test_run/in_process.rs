@@ -10,12 +10,14 @@ use hd_base::wire::Reader;
 use hd_host::testing::PropertyEngine;
 use hd_host::{
     EngineConfig, NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment,
-    TestHostKind,
+    TestHostKind, TestModule,
 };
+use hd_run::artifact::Native;
 use hd_run::case::{CaseRun, Snapshot, TestCase};
 use hd_run::{Consent, Grants, HostSetup, Limit};
 
-use super::{CASE, Tell, program, property};
+use super::{CASE, Tell, program};
+use crate::asked::build::Module;
 use crate::asked::run::{consent, grants, libraries, limits};
 use crate::asked::{flag, put_text, put_texts, text_owned as text};
 use crate::engine::{ProgramLimits, in_process as engine};
@@ -35,12 +37,12 @@ pub(super) struct Run {
     commands: Vec<(String, Vec<String>)>,
     cases: Vec<Case>,
     /// The module of the property engine, if a property runs.
-    property: Option<Vec<u8>>,
+    property: Option<Module>,
 }
 
 struct Child {
     name: String,
-    wasm: Vec<u8>,
+    module: Module,
     grants: Grants,
     c: Vec<CLibrary>,
 }
@@ -62,7 +64,7 @@ impl Run {
             .map(|_| {
                 Ok(Child {
                     name: r.str().to_owned(),
-                    wasm: crate::asked::module(r)?.wasm,
+                    module: crate::asked::module(r)?,
                     grants: grants(r),
                     c: libraries(r),
                 })
@@ -75,7 +77,8 @@ impl Run {
             })
             .collect();
         let cases = (0..r.count()).map(|_| case(r, &package)).collect();
-        let property = property(r)?;
+        // Of `std.testing.engine`, if a property runs.
+        let property = flag(r).then(|| crate::asked::module(r)).transpose()?;
         Ok(Run {
             package,
             durable,
@@ -108,8 +111,14 @@ impl Run {
         let engine = TestEngine::new(config)?;
         let programs = self.prepared(&engine)?;
         // One instance of the property engine for each worker.
-        let prepare = |wasm| engine.prepare(&engine.compile_image(wasm)?, TestHostKind::Unit);
-        let property = self.property.as_deref().map(prepare).transpose()?;
+        let prepare = |module: &Module| {
+            let compiled = match &module.native {
+                Some(native) => loaded(&engine, native)?,
+                None => engine.compile_image(&module.wasm)?,
+            };
+            engine.prepare(&compiled, TestHostKind::Unit)
+        };
+        let property = self.property.as_ref().map(prepare).transpose()?;
         let children = self.children(config)?;
         let taken = AtomicUsize::new(0);
         let (run, taken) = (&self, &taken);
@@ -181,7 +190,10 @@ impl Run {
             id.hash(stable);
             id.str(&built[at].file);
             id.u64(at as u64);
-            let compiled = engine.compile_test(program(&self.package, at)?, id.finish())?;
+            let compiled = match &built[at].native {
+                Some(native) => loaded(engine, native)?,
+                None => engine.compile_test(program(&self.package, at)?, id.finish())?,
+            };
             let kind = if built[at].here {
                 TestHostKind::Integration
             } else {
@@ -192,12 +204,18 @@ impl Run {
         runs.into_iter().enumerate().map(prepare).collect()
     }
 
+    #[allow(unsafe_code)]
     fn children(&mut self, config: EngineConfig) -> Result<Vec<NamedProgram>, String> {
         let mut children = std::mem::take(&mut self.native)
             .into_iter()
             .map(|child| {
-                let c = engine::libraries(&child.c);
-                NamedProgram::compile_with_c(config, child.name, &child.wasm, child.grants, c)
+                let (c, name) = (engine::libraries(&child.c), child.name);
+                if let Some(native) = &child.module.native {
+                    // SAFETY: as in `loaded`.
+                    return unsafe { NamedProgram::load_with_c(name, native, child.grants, c) };
+                }
+                let wasm = &child.module.wasm;
+                NamedProgram::compile_with_c(config, name, wasm, child.grants, c)
             })
             .collect::<Result<Vec<_>, _>>()?;
         let node = crate::node::node_program().to_string_lossy();
@@ -251,6 +269,13 @@ impl Run {
         });
         hd_host::testing::execute_case(&case.test, &mut runner, property, &mut done)
     }
+}
+
+/// The program of `native`, whose code the program `hd` made.
+#[allow(unsafe_code)]
+fn loaded(engine: &TestEngine, native: &Native) -> Result<TestModule, String> {
+    // SAFETY: the image is one that hd made in this process.
+    unsafe { engine.load(native) }
 }
 
 fn case(r: &mut Reader<'_>, package: &Package) -> Case {

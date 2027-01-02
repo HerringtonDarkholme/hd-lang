@@ -1,0 +1,236 @@
+# Every call of `std.fs` on ordinary files, and the ways it fails. A failure that has
+# no variant of its own has each host's own words, which are left out (`told`).
+use std.console.{Console, println}
+use std.format.debug
+use std.fs
+use std.fs.{Entry, File, FsError, FsRead, FsWrite, FileTimes, OpenOptions}
+use std.io.{IoError, Read, ReadAt, Seek, SeekFrom, Write}
+use std.path.Path
+use std.time.Timestamp
+
+fn told[T < Debug](got: Result[T, FsError]) -> string:
+    match got:
+        .Err(.Other(_)) => "another failure"
+        .Err(error) => debug(error)
+        .Ok(value) => debug(value)
+
+fn io[T < Debug](got: Result[T, IoError]) -> string:
+    match got:
+        .Err(.Other(_)) => "another failure"
+        .Err(error) => debug(error)
+        .Ok(value) => debug(value)
+
+fn say!(what: string, got: string) -> void $ Console:
+    println("$what: $got")
+
+fn plain(e: Entry) -> string:
+    "${debug(e.path)} ${debug(e.name)} ${debug(e.kind)} ${e.size} ${debug(e.mode)} ${e.readonly} ${e.modified.is_some()} ${e.accessed.is_some()} ${e.changed.is_some()} ${e.file_id.is_some()}"
+
+fn st!(p: string) -> void $ FsRead + Console:
+    println("stat $p: ${told(fs.stat!(Path(p)).map(fn(o): o.map(fn(e): plain(e))))}")
+    println("lstat $p: ${told(fs.lstat!(Path(p)).map(fn(o): o.map(fn(e): plain(e))))}")
+
+fn ls!(p: string) -> void $ FsRead + Console:
+    println(
+        "list $p: ${told(fs.list_dir!(Path(p)).map(fn(l): l.iter().map(fn(e): plain(*e)).collect::[List[string]]()))}"
+    )
+
+pub fn main!() -> void $ FsRead + FsWrite + Console:
+    r := "work"
+    fs.remove_dir_all!(Path(r)).unwrap()
+    say!("mkdir", told(fs.create_dir!(Path(r))))
+    say!("mkdir again", told(fs.create_dir!(Path(r))))
+    say!("mkdir deep", told(fs.create_dir!(Path("$r/x/y"))))
+    say!("mkdir nul", told(fs.create_dir!(Path("$r/x\0/y"))))
+    say!("all", told(fs.create_dir_all!(Path("$r/a/b/c/d"))))
+    say!("all again", told(fs.create_dir_all!(Path("$r/a/b/c/d"))))
+    say!("all empty", told(fs.create_dir_all!(Path(""))))
+    say!("write", told(fs.write_text!(Path("$r/f"), "hello wörld\n")))
+    say!("all on file", told(fs.create_dir_all!(Path("$r/f"))))
+    say!("all under file", told(fs.create_dir_all!(Path("$r/f/g"))))
+    say!("all under file2", told(fs.create_dir_all!(Path("$r/f/g/h"))))
+    say!("all long", told(fs.create_dir_all!(Path("$r/${"n".repeat(300)}/b"))))
+    say!("read", told(fs.read_text!(Path("$r/f"))))
+    say!("append", told(fs.append_text!(Path("$r/f"), "more")))
+    say!("readb", told(fs.read_bytes!(Path("$r/f"))))
+    say!("write bytes", told(fs.write_bytes!(Path("$r/bad"), [104, 255, 105])))
+    say!("read bad", told(fs.read_text!(Path("$r/bad"))))
+    say!("read none", told(fs.read_text!(Path("$r/none"))))
+    say!("read dir", told(fs.read_text!(Path("$r/a"))))
+    say!("read under file", told(fs.read_bytes!(Path("$r/f/x"))))
+    say!("read empty path", told(fs.read_bytes!(Path(""))))
+    say!("read nul", told(fs.read_bytes!(Path("a\0b"))))
+    say!("read long", told(fs.read_bytes!(Path("$r/${"q\"\$é\n\\".repeat(60)}"))))
+    say!("write dir", told(fs.write_text!(Path("$r/a"), "x")))
+    say!("write under none", told(fs.write_text!(Path("$r/none/x"), "x")))
+    say!("dev null", told(fs.read_text!(Path("/dev/null"))))
+    st!("$r/f")
+    st!("$r/a")
+    st!("$r/a/")
+    st!("$r/none")
+    st!("$r/f/x")
+    st!("")
+    st!("/dev/null")
+    st!("a\0b")
+    st!("$r/${"n".repeat(300)}")
+    say!("sym", told(fs.symlink!(Path("f"), Path("$r/l"))))
+    say!("sym again", told(fs.symlink!(Path("f"), Path("$r/l"))))
+    say!("sym dangling", told(fs.symlink!(Path("nowhere"), Path("$r/dl"))))
+    say!("sym loop", told(fs.symlink!(Path("loop"), Path("$r/loop"))))
+    say!("sym empty", told(fs.symlink!(Path(""), Path("$r/el"))))
+    say!("sym nul", told(fs.symlink!(Path("a\0"), Path("$r/el"))))
+    say!("sym none", told(fs.symlink!(Path("a"), Path("$r/none/el"))))
+    for n in ["l", "dl", "loop"]:
+        st!("$r/$n")
+        say!("readlink $n", told(fs.read_link!(Path("$r/$n"))))
+        say!("canon $n", told(fs.canonicalize!(Path("$r/$n"))))
+        say!("read $n", told(fs.read_text!(Path("$r/$n"))))
+        say!("write $n", told(fs.write_text!(Path("$r/$n"), "via $n")))
+    say!("readlink f", told(fs.read_link!(Path("$r/f"))))
+    say!("readlink none", told(fs.read_link!(Path("$r/none"))))
+    say!("readlink none", told(fs.read_link!(Path("$r/f/x"))))
+    say!("all via loop", told(fs.create_dir_all!(Path("$r/loop"))))
+    say!("all via loop/x", told(fs.create_dir_all!(Path("$r/loop/x"))))
+    say!("canon empty", told(fs.canonicalize!(Path(""))))
+    say!("canon", told(fs.canonicalize!(Path("$r/a/../a/./b"))))
+    say!("hard", told(fs.hard_link!(Path("$r/f"), Path("$r/h"))))
+    say!("hard again", told(fs.hard_link!(Path("$r/f"), Path("$r/h"))))
+    say!("hard none", told(fs.hard_link!(Path("$r/none"), Path("$r/h2"))))
+    say!("hard dir", told(fs.hard_link!(Path("$r/a"), Path("$r/h2"))))
+    say!("hard nul", told(fs.hard_link!(Path("$r/f"), Path("h2\0"))))
+    say!("copy", told(fs.copy!(Path("$r/f"), Path("$r/c"))))
+    say!("copied", told(fs.read_text!(Path("$r/c"))))
+    say!("copy none", told(fs.copy!(Path("$r/none"), Path("$r/c"))))
+    say!("copy dir", told(fs.copy!(Path("$r/a"), Path("$r/c"))))
+    say!("copy to dir", told(fs.copy!(Path("$r/f"), Path("$r/a"))))
+    say!("copy self", told(fs.copy!(Path("$r/f"), Path("$r/h"))))
+    say!("copy to none", told(fs.copy!(Path("$r/f"), Path("$r/none/a"))))
+    say!("copy nul", told(fs.copy!(Path("$r\0/f"), Path("$r/none/a"))))
+    say!("perm", told(fs.set_permissions!(Path("$r/c"), 0o750)))
+    st!("$r/c")
+    say!("ro", told(fs.set_readonly!(Path("$r/c"), true)))
+    st!("$r/c")
+    say!("rw", told(fs.set_readonly!(Path("$r/c"), false)))
+    st!("$r/c")
+    say!("ro none", told(fs.set_readonly!(Path("$r/none"), false)))
+    say!("perm none", told(fs.set_permissions!(Path("$r/none"), 0o700)))
+    say!("rename", told(fs.rename!(Path("$r/c"), Path("$r/c2"))))
+    say!("rename none", told(fs.rename!(Path("$r/none"), Path("$r/c2"))))
+    say!("rename on dir", told(fs.rename!(Path("$r/f"), Path("$r/a"))))
+    say!("rename dir on file", told(fs.rename!(Path("$r/a"), Path("$r/f"))))
+    say!("rename into self", told(fs.rename!(Path("$r/a"), Path("$r/a/b/z"))))
+    say!("create new", told(fs.create_dir_all!(Path("$r/many"))))
+    for n in ["z", "b", "ä", "B", "0", "a b", "a\nb"]:
+        _ := fs.write_text!(Path("$r/many/$n"), n)
+    ls!("$r/many")
+    ls!("$r/many/")
+    ls!("$r/f")
+    ls!("$r/none")
+    ls!("")
+    ls!("$r")
+    say!("rm dir as file", told(fs.remove_file!(Path("$r/many"))))
+    say!("rm file as dir", told(fs.remove_dir!(Path("$r/f"))))
+    say!("rm full", told(fs.remove_dir!(Path("$r/many"))))
+    say!("rm any full", told(fs.remove!(Path("$r/many"))))
+    say!("rm any link", told(fs.remove!(Path("$r/l"))))
+    say!("rm any dir", told(fs.remove!(Path("$r/a/b/c/d"))))
+    say!("rm any none", told(fs.remove!(Path("$r/none"))))
+    say!("rm any under", told(fs.remove!(Path("$r/f/none"))))
+    say!("rm none", told(fs.remove_file!(Path("$r/none"))))
+    say!("rm all", told(fs.remove_dir_all!(Path("$r/many"))))
+    say!("rm all none", told(fs.remove_dir_all!(Path("$r/many"))))
+    files!(r)
+
+fn opened(r: Result[*mut dyn File, FsError]) -> string:
+    match r:
+        .Ok(_) => "ok"
+        .Err(error) => told::[string](.Err(error))
+
+fn files!(r: string) -> void $ FsRead + FsWrite + Console:
+    p := Path("$r/file")
+    say!("no access", opened(OpenOptions::new().open!(p)))
+    say!("create read", opened(OpenOptions::new().read(true).create(true).open!(p)))
+    say!("append trunc", opened(OpenOptions::new().append(true).truncate(true).open!(p)))
+    say!("nul", opened(OpenOptions::new().write(true).open!(Path("x\0"))))
+    say!("not there", opened(OpenOptions::new().write(true).open!(p)))
+    say!("dir", opened(OpenOptions::new().write(true).open!(Path("$r/a"))))
+    say!("open dir", opened(fs.open!(Path("$r/a"))))
+    say!("open none", opened(fs.open!(p)))
+    f := OpenOptions::new().read(true).write(true).create_new(true).open!(p).unwrap()
+    say!("new again", opened(OpenOptions::new().read(true).write(true).create_new(true).open!(p)))
+    say!("write", io(f.write!("0123456789abcdef".bytes().collect::[List[u8]]())))
+    say!("flush", io(f.flush!()))
+    say!("eof", io(f.read!(10)))
+    say!("seek", io(f.seek!(.Start(3))))
+    say!("read", io(f.read!(4)))
+    say!("read0", io(f.read!(0)))
+    say!("cur", io(f.seek!(.Current(-2))))
+    say!("read", io(f.read!(100)))
+    say!("end", io(f.seek!(.End(-1))))
+    say!("before", io(f.seek!(.Start(0))))
+    say!("neg", io(f.seek!(.Current(-1))))
+    say!("huge", io(f.seek!(.Start(~u64(0)))))
+    say!("past", io(f.seek!(.Start(100))))
+    say!("read past", io(f.read!(5)))
+    say!("at", io(f.read_at!(2, 3)))
+    say!("at end", io(f.read_at!(14, 30)))
+    say!("at past", io(f.read_at!(140, 30)))
+    say!("at huge", io(f.read_at!(~u64(0), 30)))
+    say!("size", io(f.size!()))
+    say!("len", io(f.set_len!(5)))
+    say!("size", io(f.size!()))
+    say!("len", io(f.set_len!(50)))
+    say!("sync", [io(f.sync_all!()), io(f.sync_data!())].join(", "))
+    say!("times none", io(f.set_times!(FileTimes::new())))
+    for ms in [0i64, 1_234_567, -1_500, -1, 4_000_000_000_000]:
+        t := Timestamp::from_unix_milliseconds(ms)
+        say!("times $ms", io(f.set_times!(FileTimes::new().set_modified(t).set_accessed(t))))
+        say!("meta", io(f.metadata!().map(fn(e): (plain(e), e.modified, e.accessed))))
+    say!("mod", io(f.set_modified!(Timestamp::from_unix_milliseconds(77))))
+    say!("meta", io(f.metadata!().map(fn(e): (e.modified, e.accessed))))
+    f.dispose!()
+    f.dispose!()
+    say!(
+        "closed",
+        [
+            io(f.read!(1)),
+            io(f.write!([1])),
+            io(f.flush!()),
+            io(f.size!()),
+            io(f.seek!(.Start(0))),
+            io(f.set_len!(1)),
+        ].join(", "),
+    )
+    say!(
+        "closed",
+        [
+            io(f.sync_all!()),
+            io(f.metadata!().map(fn(e): e.size)),
+            io(f.set_times!(FileTimes::new())),
+            io(f.read_at!(0, 1)),
+        ].join(", ")
+    )
+    w := OpenOptions::new().append(true).open!(p).unwrap()
+    say!("w read", [io(w.read!(1)), io(w.read_at!(0, 1)), io(w.size!())].join(", "))
+    say!("w write", [io(w.seek!(.Start(0))), io(w.write!([65, 66])), io(w.size!())].join(", "))
+    w.dispose!()
+    o := fs.open!(p).unwrap()
+    say!(
+        "o write",
+        [
+            io(o.write!([1])),
+            io(o.set_len!(0)),
+            io(o.sync_all!()),
+            io(o.set_times!(FileTimes::new())),
+            io(o.flush!()),
+        ].join(", "),
+    )
+    say!("o read", io(o.read!(60)))
+    o.dispose!()
+    c := fs.create!(Path("$r/made")).unwrap()
+    say!("c", [io(c.write!([65, 66])), io(c.write!([67])), io(c.flush!())].join(", "))
+    c.dispose!()
+    say!("c", io(c.write!([67])))
+    say!("made", told(fs.read_text!(Path("$r/made"))))
+    say!("atomic", told(fs.write_atomic!(Path("$r/made"), [66])))
+    say!("made", told(fs.read_text!(Path("$r/made"))))

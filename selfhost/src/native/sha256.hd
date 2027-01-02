@@ -1,0 +1,79 @@
+## SHA-256 (FIPS 180-4) by the processor's own instructions for it, where it has them, as
+## hd code cannot name them (`crates/hd_engine/src/os/sha256.c`). std's is in hd alone, and
+## is what hashes on any other processor.
+##
+## Prior art: Go's `crypto/internal/fips140/sha256` and Rust's `sha2`, which ask the
+## processor once.
+##
+## Cost: some 0.65 ns a byte with the instructions and 3 without, and no allocation with them.
+use std.crypto.sha256.sha256
+use std.rt.bytes.ByteBuffer
+use std.rt.memory.{AsSpan, address_of, copy_bytes, keep_alive, store_u8, store_u64}
+use pkg.hash.le.u64_at
+
+@extern("c", "hd_sha256")
+fn blocks(state: usize, from: usize, count: usize) -> u32:
+    panic("extern")
+
+let BLOCK: usize = 64
+
+type State = (u32, u32, u32, u32, u32, u32, u32, u32)
+
+# The last bytes of a message with their padding: two blocks.
+type Last = (u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64, u64)
+
+fn joined(high: u32, low: u32) -> u64:
+    (u64(high) << 32) | u64(low)
+
+## `n` with its bytes in the other order.
+pub fn swapped(n: u64) -> u64:
+    halves := (n >> 32) | (n << 32)
+    pairs := ((halves >> 16) & 0x0000FFFF0000FFFF) | ((halves & 0x0000FFFF0000FFFF) << 16)
+    ((pairs >> 8) & 0x00FF00FF00FF00FF) | ((pairs & 0x00FF00FF00FF00FF) << 8)
+
+## The hash of `bytes`, as the numbers that its bytes are with the first one highest.
+pub fn hash(bytes: &List[u8]) -> (u64, u64, u64, u64):
+    size := bytes.len()
+    let mut state: State = (
+        0x6a09e667,
+        0xbb67ae85,
+        0x3c6ef372,
+        0xa54ff53a,
+        0x510e527f,
+        0x9b05688c,
+        0x1f83d9ab,
+        0x5be0cd19,
+    )
+    words := address_of(&mut state)
+    from := bytes.span_base().address
+    if blocks(words, from, size / BLOCK) == 0:
+        given := sha256(bytes).bytes
+        return (
+            swapped(u64_at(&given, 0)),
+            swapped(u64_at(&given, 8)),
+            swapped(u64_at(&given, 16)),
+            swapped(u64_at(&given, 24)),
+        )
+    # What is left, a bit that is set, zeros, and how many bits the message has.
+    let mut last: Last = (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    to := address_of(&mut last)
+    left := size % BLOCK
+    copy_bytes(to, from + size - left, left)
+    keep_alive(bytes)
+    store_u8(to + left, 0x80)
+    let count: usize = if left < BLOCK - 8: 1 else: 2
+    store_u64(to + count * BLOCK - 8, swapped(u64(size) << 3))
+    _ := blocks(words, to, count)
+    keep_alive(&last)
+    let (a, b, c, d, e, f, g, h) = state
+    (joined(a, b), joined(c, d), joined(e, f), joined(g, h))
+
+tests:
+    use std.testing.assert_equal
+
+    it("gives std's hash of each length of a last block"):
+        for size in 0usize..300:
+            bytes := [for k in 0..size => u8((k * 7 + 3) % 256)]
+            by_std := sha256(&bytes).bytes
+            let (a, b, c, d) = hash(&bytes)
+            assert_equal([a, b, c, d], [for k in 0usize..4 => swapped(u64_at(&by_std, 8 * k))])

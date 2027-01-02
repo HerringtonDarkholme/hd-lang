@@ -64,7 +64,7 @@ fn sizes(ran: &ProcessOutput) -> (string, string):
 
 it("collects outside a package, prints both sizes and makes no entries", timeout=5minutes):
     at := place!("outside", [])
-    own_images!(&at, ["hd"])
+    own_images!(&at)
     assert_equal(sizes(&collect!(&at)), ("0 B", "0 B (cap 10.0 GiB)"))
     assert(!list_dir!(at.cache).unwrap().any(fn(entry): entry.name == "obj"))
     # `cli.cache.gc.anywhere`: it reads no manifest, so a broken one is fine.
@@ -73,7 +73,7 @@ it("collects outside a package, prints both sizes and makes no entries", timeout
 
 it("prints no size of a cache that it cannot list", timeout=3minutes):
     at := place!("unlisted", [])
-    own_images!(&at, ["hd"])
+    own_images!(&at)
     part := at.cache.join("obj/clpack/00")
     create_dir_all!(part).unwrap()
     set_permissions!(part, 0o000).unwrap()
@@ -90,7 +90,7 @@ it("prints no size of a cache that it cannot list", timeout=3minutes):
 
 it("rejects an invalid cap and extra words", timeout=5minutes):
     at := place!("usage", [])
-    own_images!(&at, ["hd"])
+    own_images!(&at)
     # cost: five commands that do nothing.
     for (cap, args) in [
         ("10X", ["cache", "gc"]),
@@ -355,7 +355,7 @@ it("leaves the files of one check after eight at once", timeout=10minutes):
         at.own_objects!()
         # The commands make the lexer's image, which `--tests` needs, once
         # together.
-        own_images!(at, ["front", "hd"])
+        own_images!(at, ["front"])
     exits(&alone.hd!(["check", "--tests"]), 0)
     for _ in 0..2:
         # cost: eight processes, run together.
@@ -407,16 +407,13 @@ it("stays under its cap over a hundred edits", timeout=20minutes):
     names := [for entry in list_dir!(entries).unwrap() => entry.name]
     assert(!names.contains(&"gc"), "a check asked for a collection")
 
-# `hd clean --cache` takes a cache that commands filled: a check of tests
-# leaves the image of the lexer there, and `hd doc --std` its pages
+# `hd clean --cache` takes a cache that commands filled: it has the images of
+# programs, the entries of a check, and the pages of `hd doc --std`
 # (`cli.clean.cache.owned-entries`).
 it("cleans a cache that commands filled", timeout=5minutes):
     shop := shop!()
-    own_images!(&shop, ["front", "hd"])
-    images := shop.cache.join("native/stages")
-    given := list_dir!(images).unwrap().len()
+    own_images!(&shop, ["front"])
     exits(&shop.hd!(["check", "--tests"]), 0)
-    assert(list_dir!(images).unwrap().len() > given, "the check leaves an image")
     create_dir_all!(shop.cache.join("doc")).unwrap()
     exits(&shop.hd!(["clean", "--cache"]), 0)
     assert_equal(list_dir!(shop.cache).unwrap(), [])

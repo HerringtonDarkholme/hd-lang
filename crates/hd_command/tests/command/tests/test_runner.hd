@@ -34,18 +34,24 @@ fn tested!(
 it("runs the bodies of a case in one instance, and a replay in a fresh one", timeout=5minutes):
     at := place!(
         "runner",
-        [("hd.toml", prints("runner")), ("src/lib.hd", program!("test_runner/lib.hd"))],
+        [
+            ("hd.toml", prints("runner")),
+            ("src/lib.hd", program!("test_runner/lib.hd")),
+            ("src/hangs.hd", program!("test_runner/hangs.hd")),
+        ],
     )
-    # cost: one run for each engine.
+    # cost: two runs for each engine. Only the case that hangs has the short limit, which
+    # the others may need on a slow machine.
     for engine in engines():
-        cases := tested!(&at, engine, ["--time-limit", "2s"])
+        let mut cases = tested!(&at, engine, ["--time-limit", "1min", "src/lib.hd"])
+        cases.extend(tested!(&at, engine, ["--time-limit", "2s", "src/hangs.hd"]))
         for (name, outcome, message) in [
             ("starts in an instance of its own", "passed", ""),
             ("starts each row in one[2]", "passed", ""),
             ("fails by what ran before it", "failed", "seed 12"),
             ("fails by what ran before it", "failed", "state left by earlier cases"),
             ("skips its replay", "ignored", "no second look"),
-            ("hangs in its replay", "failed", ""),
+            ("hangs in its replay", "failed", "three"),
             ("drops before it panics", "failed", "the property discarded 21 cases"),
             ("spins", "failed", "the test case ran longer than its timeout of 20ms"),
         ]:

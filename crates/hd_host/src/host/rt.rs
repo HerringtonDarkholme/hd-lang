@@ -176,6 +176,17 @@ pub(super) fn rt(
     })
 }
 
+/// A string that a primitive gives. On OS memory the reply is the string's own
+/// bytes, whose length the context says; in the exchange buffer its length is
+/// before it.
+fn string(host: &Host, value: String) -> Ret {
+    if host.is_native_memory() {
+        Ret::bytes(value.into_bytes())
+    } else {
+        Ret::value(&value)
+    }
+}
+
 /// An `hd:prim` import: answered from its arguments alone.
 pub(super) fn prim(
     import: Prim,
@@ -193,13 +204,12 @@ pub(super) fn prim(
             } else {
                 t.to_uppercase()
             };
-            // On OS memory the reply is the string's own bytes, whose length
-            // the context says; in the exchange buffer its length is before it.
-            if caller.data().is_native_memory() {
-                Ret::bytes(s.into_bytes())
-            } else {
-                Ret::value(&s)
-            }
+            string(caller.data(), s)
+        }
+        Prim::Scope => {
+            let key = text(caller, params, 0)?;
+            let scope = caller.data().scope(&key);
+            string(caller.data(), scope)
         }
         // `std.testing.snapshot`'s hook: the failing call's text, which
         // holds its site, goes to the case's state in an update run.

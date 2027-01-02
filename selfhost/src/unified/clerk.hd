@@ -4,7 +4,8 @@
 ## One task takes a request and does it. When the request waits for another
 ## command, the task does, and an idle one takes the next: so a request that
 ## waits for nobody costs no switch of tasks, as in [`pkg.cache.jobs`]. With
-## nothing to do the thread sleeps, unless a task waits for a time.
+## nothing to do the thread sleeps, unless a task is not done with a request:
+## what that waits for, a time or the host, reaches it on this thread.
 ##
 ## What is put waits in memory, and goes to the disk together with what was put
 ## before it: when much waits, when it is asked, or at the end.
@@ -16,7 +17,7 @@ use std.collections.Set
 use std.mem.take
 use std.fs.{File, FsRead, FsWrite}
 use std.random.Random
-use std.sync.Arc
+use pkg.unified.sync.Arc
 use std.task.{Receiver, Sender, channel, map_join}
 use std.time.{Clock, Duration, Instant, Timestamp, ms, sleep}
 use pkg.cache.files.{CacheError, Disk, Shared, read_range}
@@ -29,6 +30,7 @@ use pkg.cache.run.{Owner, Run}
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
 use pkg.unified.desk.{Ask, Desk, Keep, Miss}
+use pkg.unified.trace.{PHASE, READ, Trace, begin, micros}
 
 # This many bytes that wait go to the disk.
 let MUCH: usize = 16_777_216
@@ -44,16 +46,24 @@ struct Clerk:
     clock: *mut dyn Clock
     # Tasks with nothing to do; true tells one to take the next request.
     idle: List[Sender[bool]] = []
-    # How many tasks wait for a time.
-    sleeping: usize = 0
+    # How many tasks have a request, but for the one that takes the next.
+    away: usize = 0
+    trace: Arc[Trace]?
     # The puts that wait, and the bytes of them.
     waiting: List[(Key, u64)] = []
     bytes: usize = 0
     lost: Set[Key] = Set::new()
 
-## Does what is asked until the desk closes. `threads` may ask at once.
-pub fn serve!(desk: Arc[Desk], cache: Arc[Cache], run: *mut Run, threads: usize) -> void $ Disk:
-    clerk := box(Clerk { desk, cache, run, clock: $.use(Clock) })
+## Does what is asked until the desk closes. `threads` may ask at once. It tells
+## `trace` the time, and looks for what is asked each millisecond to do so.
+pub fn serve!(
+    desk: Arc[Desk],
+    cache: Arc[Cache],
+    run: *mut Run,
+    threads: usize,
+    trace: Arc[Trace]? = .None,
+) -> void $ Disk:
+    clerk := box(Clerk { desk, cache, run, clock: $.use(Clock), trace })
     # The last task starts with all others idle.
     task := fn!(n: usize) -> void:
         clock := box(Pausing { clerk })
@@ -78,16 +88,15 @@ impl Clock for Pausing:
         if !self.relieved:
             for next in self.clerk.idle.pop():
                 self.relieved = true
+                self.clerk.away += 1
                 next.send!(true)
         self.clerk.sleep!(duration)
 
 impl Clerk:
     fn sleep!(*mut self, duration: Duration) -> void:
-        self.sleeping += 1
         # Every task may sleep on it at once, as its provider.
         $.with(Clock=self.clock):
             sleep!(duration)
-        self.sleeping -= 1
 
     # One task: it takes requests until another one does.
     fn work!(*mut self, first: bool, clock: *mut Pausing) -> void $ Disk:
@@ -100,11 +109,18 @@ impl Clerk:
                     return
                 clock.relieved = false
             desk := self.desk.clone()
-            # The thread may not sleep while a task of it waits for a time.
-            next := if self.sleeping == 0: desk.get().wait() else: desk.get().look()
+            for trace in self.trace.as_ref():
+                trace.get().tell(micros(self.clock.monotonic()))
+            waits := self.away == 0 && self.trace.is_none()
+            next := if waits: desk.get().wait() else: desk.get().look()
             match next:
-                .Do(ask) => self.serve!(ask)
+                .Do(ask) =>
+                    self.serve!(ask)
+                    if clock.relieved:
+                        self.away -= 1
                 .Nothing => self.sleep!(ms(1))
+                # A task that is away goes idle before all may end.
+                .Closed if self.away > 0 => self.sleep!(ms(1))
                 .Closed =>
                     for idle in &self.idle:
                         idle.send!(false)
@@ -114,6 +130,10 @@ impl Clerk:
         match ask:
             .Find(ticket, keys, miss, owner) =>
                 found := self.find!(&keys, miss, owner)
+                for trace in self.trace.as_ref():
+                    for slice in &found:
+                        size := slice.as_ref().map(fn(s): s.len).unwrap_or(0)
+                        begin(trace, "entry $size").end(trace, READ, 0)
                 self.desk.get().answer(ticket, found)
             .Keep(keep) => self.keep!(keep)
             .Abandon(key) => self.run.abandon!(key)
@@ -211,7 +231,11 @@ impl Clerk:
     fn publish!(*mut self) -> void $ Disk:
         waiting := take(&mut self.waiting)
         self.bytes = 0
+        began := self.trace.as_ref().map(fn(trace): begin(trace, "publish"))
         self.run.publish!()
+        for (trace, began) in self.trace.as_ref().zip(began):
+            trace.get().tell(micros(self.clock.monotonic()))
+            began.end(trace, PHASE, 0)
         if self.run.failed.is_none():
             self.cache.get().published(&waiting)
 

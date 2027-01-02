@@ -1,0 +1,25 @@
+## The program `hd` with the compiler in itself: `hd.hd` over the
+## launcher of [`pkg.unified.inside`].
+##
+## Cost: its command's.
+use pkg.command.commands.command
+use pkg.command.words.format_after_command
+use pkg.host.Launcher
+use pkg.unified.inside.inside
+use std.cli.{Args, args}
+use std.console.ConsoleInput
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.http.Http
+use std.process.{ExitCode, Process}
+use std.random.Random
+use std.time.Clock
+
+pub fn main!(
+) -> ExitCode $ Args + Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Http + Launcher + Process + Random + Sys:
+    words := format_after_command(args())
+    launcher := inside(words.clone())
+    status := $.with(Launcher=launcher):
+        command!(words)
+    launcher.finish!()
+    ExitCode(status)

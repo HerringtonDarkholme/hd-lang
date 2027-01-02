@@ -10,8 +10,8 @@
 ## for it. With one thread, every job is a call.
 use std.collections.Set
 use std.mem.replace
-use std.sync.{Arc, Atomic, Mutex}
-use std.thread.{Scope, scope}
+use pkg.unified.sync.{Arc, Atomic, Mutex}
+use pkg.unified.sync.{Scope, scope}
 use pkg.cache.key.Key
 use pkg.cache.run.Owner
 use pkg.driver.protocol.{
@@ -72,6 +72,7 @@ use pkg.unified.cache.{Cache, KINDS}
 use pkg.unified.kv.Claim
 use pkg.unified.sources.Sources
 use pkg.unified.stages.{LocalStages, SLOTS, new_local_stages}
+use pkg.unified.trace.{Begun, PHASE, TASK, Trace, begin}
 
 let MAX_STAGE_DEPTH: u8 = 3
 let MAX_RUN_DEPTH: usize = 8
@@ -101,6 +102,7 @@ pub struct Shared:
     stop: Atomic[bool]
     why: Mutex[Stopped?]
     work: List[Atomic[u64]]
+    trace: Arc[Trace]?
     ## The run that its caller reads the answer's blobs from.
     pub root: Arc[Run]
 
@@ -109,6 +111,7 @@ pub fn new_shared(
     cache: Arc[Cache],
     sources: Sources,
     threads: usize,
+    trace: Arc[Trace]? = .None,
 ) -> Arc[Shared]:
     threads := if threads < 2: 1 else: threads
     Arc::new(
@@ -120,6 +123,7 @@ pub fn new_shared(
             stop: Atomic::new(false),
             why: Mutex::new(.None),
             work: [for _ in 0..WORK_KINDS => Atomic::new(0u64)],
+            trace,
             root: new_run(sources),
         }
     )
@@ -157,17 +161,21 @@ pub fn run_job(shared: &Arc[Shared], job: List[u8]) -> List[u8]:
         answer
     )
 
-fn coordinate(shared: Arc[Shared], job: List[u8]) -> List[u8]:
-    let mut thread = new_thread(shared.clone(), 0)
+## [`run_job`] on the calling thread alone. A program that starts no thread calls
+## it, so that it links none.
+pub fn coordinate(shared: Arc[Shared], job: List[u8]) -> List[u8]:
+    let mut thread = new_thread(shared.clone())
     root := shared.get().root.clone()
     spec := JobSpec.Raw(BlobSlice::from_list(job))
+    coordinator := begun(&shared, "coordinator")
     answer := thread.run(Job { run: root, slot: SLOT_DRIVER, coord: true, depth: 0, spec })
+    thread.note(PHASE, coordinator)
     thread.end()
     answer.unwrap_or([])
 
 # What a thread that works for the coordinator does until the run ends.
 fn work(shared: Arc[Shared], w: usize) -> void:
-    let mut thread = new_thread(shared.clone(), w + 1)
+    let mut thread = new_thread(shared.clone())
     board := &shared.get().board
     while true:
         match board.next(w, thread.turn()):
@@ -176,6 +184,10 @@ fn work(shared: Arc[Shared], w: usize) -> void:
             .Changed => thread.follow()
             .Closed => break
     thread.end()
+
+# The span `name`, from now on, if there is a trace.
+fn begun(shared: &Arc[Shared], name: string) -> Begun?:
+    shared.get().trace.as_ref().map(fn(trace): begin(trace, name))
 
 # A job that a thread is in.
 struct Frame:
@@ -192,14 +204,19 @@ struct Frame:
     owed: Set[Key] = Set::new()
     before: Set[Key] = Set::new()
     pool: Arc[Pool]? = .None
+    # What a trace notes of it: its task, and the phases that it is in.
+    traced: Begun? = .None
+    phases: List[Begun] = []
 
 struct Thread:
     shared: Arc[Shared]
-    number: usize
+    # Its number in a trace.
+    number: u32
     stages: (*mut LocalStages)? = .None
     frames: List[Frame] = []
 
-fn new_thread(shared: Arc[Shared], number: usize) -> *mut Thread:
+fn new_thread(shared: Arc[Shared]) -> *mut Thread:
+    number := shared.get().trace.as_ref().map(fn(t): t.get().thread()).unwrap_or(0)
     let mut thread = box(Thread { shared, number })
     thread.stages = .Some(new_local_stages(fn(request): thread.answer(request)))
     thread
@@ -227,12 +244,19 @@ impl Thread:
             .Err(why) =>
                 shared.get().record_stop("", why)
                 return .None
-        self.frames.push(Frame { run: job.run.clone(), coord: job.coord, depth: job.depth })
+        let traced: Begun? = if job.name.is_empty():
+            .None
+        else:
+            begun(&shared, string::from_utf8_lossy(job.name))
+        self.frames.push(Frame { run: job.run.clone(), coord: job.coord, depth: job.depth, traced })
         let .Some(stages) = self.stages else:
             return .None
         answer := stages.call(job.slot, payload)
         let .Some(frame) = self.frames.pop() else:
             return .None
+        for phase in frame.phases:
+            self.note(PHASE, .Some(phase))
+        self.note(TASK, frame.traced)
         for pool in frame.pool.as_ref():
             shared.get().board.end_pool(pool)
         for claim in frame.claims:
@@ -246,6 +270,12 @@ impl Thread:
             .Err(why) =>
                 shared.get().record_stop("", why)
                 .None
+
+    # Ends a span, if one has begun.
+    fn note(&self, cat: u8, begun: Begun?) -> void:
+        for span in begun:
+            for trace in self.shared.get().trace.as_ref():
+                span.end(trace, cat, self.number)
 
     fn answer(*mut self, request: &List[u8]) -> List[u8]:
         match self.serve(request):
@@ -358,7 +388,7 @@ impl Thread:
             at := usize(r.u32())
             key := r.u32()
             kind := r.str()
-            _ := r.str()
+            name := r.str()
             spec := read_job_spec(&mut r)?
             if !r.ok() || !r.at_end():
                 return .Err("a malformed OP_POOL_SEND request")
@@ -366,7 +396,8 @@ impl Thread:
                 return .Err("an empty task kind in OP_POOL_SEND")
             let .Some(pool) = self.frame().pool.clone() else:
                 return .Err("an out-of-range worker index $at in OP_POOL_SEND")
-            shared.board.send(&pool, at, key, spec)?
+            traced := if shared.trace.is_some(): name.to_utf8() else: []
+            shared.board.send(&pool, at, key, spec, traced)?
             return .Ok([])
         if opcode == OP_POOL_WAIT:
             if !r.at_end():
@@ -517,9 +548,10 @@ impl Thread:
             if !frame.coord:
                 return .Err("coordinator-only RT_TASK_BEGIN outside coordinator")
             kind := r.str()
-            _ := r.str()
+            name := r.str()
             if !r.ok() || !r.at_end() || kind.is_empty():
                 return .Err("a malformed RT_TASK_BEGIN request")
+            frame.traced = begun(&shared, name)
             frame.task = .Some(frame.claims.len())
             for key in replace(&mut frame.owed, Set::new()):
                 _ := frame.before.insert(key)
@@ -529,6 +561,7 @@ impl Thread:
                 return .Err("coordinator-only RT_TASK_END outside coordinator")
             if !r.at_end():
                 return .Err("a malformed RT_TASK_END request")
+            traced := frame.traced.take()
             let .Some(claims) = frame.task.take() else:
                 return .Ok([])
             while frame.claims.len() > claims:
@@ -536,6 +569,7 @@ impl Thread:
                     claim.release()
             for key in replace(&mut frame.owed, Set::new()):
                 shared.get().cache.get().abandon(key)
+            self.note(TASK, traced)
             return .Ok(if shared.get().stops(): [] else: [1u8])
         if sub == RT_ABORT:
             stage := r.str()
@@ -552,12 +586,23 @@ impl Thread:
                 return .Err("a malformed RT_CACHE_COUNT request")
             shared.get().cache.get().record_counts(kind, hits, misses)
             return .Ok([])
-        # A trace is off.
         if sub == RT_SPAN_BEGIN:
+            name := r.str()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed RT_SPAN_BEGIN request")
+            for phase in begun(&shared, name):
+                frame.phases.push(phase)
             return .Ok([])
         if sub == RT_SPAN_END:
+            phase := frame.phases.pop()
+            self.note(PHASE, phase)
             return .Ok([])
         if sub == RT_TRACE_EVENT:
+            cat := r.u8()
+            name := r.str()
+            if !r.ok() || !r.at_end():
+                return .Err("a malformed RT_TRACE_EVENT request")
+            self.note(cat, begun(&shared, name))
             return .Ok([])
         .Err("an unknown OP_RUNTIME sub-opcode $sub")
 
@@ -582,7 +627,7 @@ tests:
     it("gives a job its run, and lets go of it after"):
         shared := shared_of(1)
         root := shared.get().root.clone()
-        let mut thread = new_thread(shared.clone(), 0)
+        let mut thread = new_thread(shared.clone())
         for _ in 0..3:
             n := Arc::strong_count(&root)
             spec := JobSpec.Raw(BlobSlice::from_list([1, 2, 3]))

@@ -177,12 +177,9 @@ pub fn install_code_cache(store: hd_cache::LooseStore) -> Option<CodeCache> {
     owned(store).map(install)
 }
 
-/// The packs of `store`, where only the running user can write one.
-#[cfg_attr(
-    unix,
-    expect(clippy::unnecessary_wraps, reason = "Windows refuses some")
-)]
-pub(crate) fn owned(store: hd_cache::LooseStore) -> Option<Arc<dyn Packs>> {
+/// The packs of `store`, where only the running user can write one: none where the
+/// system or the directory does not keep others out.
+pub fn owned(store: hd_cache::LooseStore) -> Option<Arc<dyn Packs>> {
     #[cfg(unix)]
     {
         Some(Arc::new(Private {

@@ -131,6 +131,7 @@ fn run(wasm: &[u8], profile: RuntimeProfile, engine: &Wrapped) -> (Outcome, Stri
         out: Box::new(Shared::default()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let setup = HostSetup {
         grants: Grants::default(),

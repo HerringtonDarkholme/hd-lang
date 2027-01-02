@@ -247,7 +247,7 @@ pub fn checked_intrinsic(l: &mut Lower, n: usize, s: &FnSig) -> (u32?, u8?):
             .None => (.None, .None)
     # Outside std, `@intrinsic` names no binding
     # (`trait.impl.intrinsic.std-only`), which decorator checking reports.
-    if l.in_std():
+    if l.in_std() || l.may_call_c():
         match misfit(l.names, key, s):
             .Some(why) => l.error("invalid-intrinsic", l.src.span(d), why)
             .None => pass

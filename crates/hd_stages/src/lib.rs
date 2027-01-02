@@ -2,8 +2,7 @@
 //! modules that the last release built (`scripts/build-stages.sh`). Native
 //! binaries and tests load them from files (`lib/stages/`, `$HD_HOME/stages/`,
 //! `HD_STAGES`, or `target/stages/`) through [`StageDir`], verified against
-//! `hd-stages.manifest`, so editing `selfhost/` rebuilds no Rust. Only
-//! `hd_web` (`feature = "page"`) embeds its packed `page` stage.
+//! `hd-stages.manifest`, so editing `selfhost/` rebuilds no Rust.
 //!
 //! `hd_stages_native` runs them in process, as the shipped `hd` does.
 //! [`node`] runs them in a Node process: `hd_command`'s builds without
@@ -21,8 +20,6 @@ use std::sync::OnceLock;
 use hd_base::{Hash128, SliceSort as _, hash128};
 
 pub mod columns;
-#[cfg(feature = "node")]
-pub mod durable;
 pub mod host_abi;
 #[cfg(feature = "node")]
 pub mod node;
@@ -53,17 +50,14 @@ pub enum Program {
     /// top-level compilation orchestration (`pkg.driver.run`), module discovery,
     /// diagnostics ordering/rendering, and source frame placement ([`Texts`]).
     Driver,
-    /// The playground's combined stage module (`selfhost/src/bin/page_stage.hd`),
-    /// embedded packed in `hd_web` and run natively by `hd_web`'s tests ([`testing::page`]).
-    Page,
     /// The host bindings' generators, an instance per command that writes
     /// one. No stage of a build either.
     HostAbi,
     /// One command's use of the compile cache, an instance per command
     /// (`crates/hd_cache/src/packed.rs`).
     Cache,
-    /// The engine of a durable run, an instance per run ([`durable`]). No
-    /// stage of a build.
+    /// The engine of a durable run and the record of a REPL's session, which
+    /// only `hd_host`'s tests run: `hd` has them in its own program.
     Durable,
     /// The panic line-table formatter embedded into standalone executables and
     /// mapped lazily only on a panic (`selfhost/src/bin/frames_stage.hd`).
@@ -81,19 +75,24 @@ pub enum Program {
     Conformance,
     /// The program `hd`, which `hd` starts for the commands that it has. It
     /// is no stage: the ordinary runner runs it, with std's traits
-    /// (`crates/hd_command/src/launcher.rs`).
+    /// (`crates/hd_command/src/launcher.rs`). This one asks the stages to
+    /// compile, and V8 runs it too ([`StageDir::command`]).
     Hd,
+    /// The program `hd` with the compiler in itself, for hd's own engine and
+    /// the system's memory. Its functions are in hd's low-level IR, and not in
+    /// Wasm (`scripts/build-stages.sh`).
+    HdNative,
 }
 
 impl Program {
-    /// The programs that a command may run: all but those for tests.
-    pub const RUN: [Program; 9] = [
+    /// The programs that a command of a shipped `hd` may run: all but those for
+    /// tests, and [`Program::Hd`].
+    pub const RUN: [Program; 8] = [
         Program::Cache,
         Program::Code,
-        Program::Durable,
         Program::Frames,
         Program::Front,
-        Program::Hd,
+        Program::HdNative,
         Program::HostAbi,
         Program::Driver,
         Program::Opt,
@@ -131,7 +130,7 @@ impl Program {
     }
 
     /// The name in `selfhost/`: `src/bin/<name>_stage.hd`, or
-    /// `src/bin/hd.hd`.
+    /// `src/bin/hd.hd` and `src/bin/hd_native.hd`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -139,7 +138,6 @@ impl Program {
             Program::Opt => "opt",
             Program::Code => "code",
             Program::Driver => "driver",
-            Program::Page => "page",
             Program::HostAbi => "host_abi",
             Program::Cache => "cache",
             Program::Durable => "durable",
@@ -149,6 +147,7 @@ impl Program {
             Program::Cases => "cases",
             Program::Conformance => "conformance",
             Program::Hd => "hd",
+            Program::HdNative => "hd_native",
         }
     }
 
@@ -381,6 +380,28 @@ impl StageDir {
                     self.remedy
                 )
             })
+    }
+
+    /// The program `hd` that hd's own engine runs: the one with the compiler
+    /// in itself, or [`Program::Hd`] where this folder lists no other. The
+    /// published crates have room for that one alone while they hold the
+    /// stages too (`tools/src/publish_crates.hd`, `STAGED`).
+    /// cost: O(log N).
+    #[must_use]
+    pub fn command(&self) -> Program {
+        match self.hash(Program::HdNative) {
+            Ok(_) => Program::HdNative,
+            Err(_) => Program::Hd,
+        }
+    }
+
+    /// [`Program::RUN`], with the program `hd` of this folder.
+    #[must_use]
+    pub fn run(&self) -> [Program; 8] {
+        Program::RUN.map(|program| match program {
+            Program::HdNative => self.command(),
+            other => other,
+        })
     }
 
     #[must_use]

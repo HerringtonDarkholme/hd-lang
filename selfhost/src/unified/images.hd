@@ -1,0 +1,158 @@
+## The machine code of the modules that a command runs or builds, which [`pkg.native`] makes
+## in this process. The host gives what only it knows, by these jobs:
+##
+## | job | holds | answer |
+## | --- | --- | --- |
+## | `target` | | whether the processor is an AArch64, the size of a page, and what an image names as its engine, without and with checks of the time |
+## | `code` | a key | 0 if no code is kept, 1 if none is there, or 2 and the entry |
+## | `keep code` | a key and the entry | |
+## | `check module` | Wasm that hd's link did not write | nothing, or why it is none |
+## | `place beside` | whether a program has the system's memory, and for how many things it needs a place | the place |
+##
+## The entries have machine code, which the host runs: only it can say that no other user
+## wrote a file, and it writes them beside what the command does next.
+##
+## Cost: [`compiled`]'s, one read of the code that the last command left, and one write if
+## that changed.
+use pkg.command.compile.{asked, job}
+use pkg.hash.stable.ZERO
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.host.Launcher
+use pkg.native.arch.Target
+use pkg.native.artifact.artifact
+use pkg.native.compile.{Asked, compiled, place_wanted}
+use pkg.native.pack.{no_pack, pack_key, read_pack, salt_of}
+use pkg.types.bytes_out.bytes_out
+use pkg.types.wire.Writer
+use pkg.unified.artifact.Module
+use std.sync.Arc
+
+## The engine that runs the images.
+pub struct Engine:
+    target: Target
+    # What an image names, without and with checks of the time.
+    plain: u64
+    timed: u64
+
+pub fn engine!() -> Result[Engine, string] $ Launcher:
+    asked!(
+        job("target"),
+        fn(r):
+            Engine {
+                target: Target { arm64: r.u8() == 1, page: usize(r.u64()) },
+                plain: r.u64(),
+                timed: r.u64(),
+            }
+    )
+
+## What names the code that a module leaves for the next one in its place.
+pub enum Name:
+    ## The file that a build writes.
+    Output(path: string)
+    ## What the module says ([`Module.program`]), or else its bytes.
+    Own
+
+## The `.native` file of a module, and for a trace whether a build writes it, the threads
+## that made it, and how much of its code was there before.
+pub struct Image:
+    pub bytes: List[u8]
+    pub is_written: bool = false
+    pub threads: usize = 1
+    pub compiled: usize = 0
+    pub reused: usize = 0
+    pub translated: usize = 0
+
+impl Image:
+    ## Writes it for the host, which reads it by `image` of
+    ## `crates/hd_command/src/asked/build.rs`.
+    pub fn write(&self, w: &mut Writer) -> void:
+        w.u8(if self.is_written: 1 else: 0)
+        for count in [self.threads, self.compiled, self.reused, self.translated]:
+            w.u32(u32(count))
+        w.blob(&self.bytes)
+
+impl Engine:
+    fn named(&self, epochs: bool) -> u64:
+        if epochs: self.timed else: self.plain
+
+    ## The salt of the keys of its images ([`pkg.unified.artifact.Keys.native`]).
+    pub fn key(&self, epochs: bool) -> Hash128:
+        salt_of(self.named(epochs))
+
+    ## The image of `module`, which is no image, on `threads` threads. With `epochs` its code
+    ## looks at the time.
+    pub fn image!(
+        &self,
+        module: &Module,
+        epochs: bool,
+        name: Name,
+        threads: usize,
+    ) -> Result[Image, string] $ Launcher:
+        wasm := if module.wasm.is_whole():
+            module.wasm.bytes.clone()
+        else:
+            Arc::new(module.wasm.to_list())
+        let place: i64? = .None
+        if module.linked:
+            for (os_memory, count) in place_wanted(wasm.get()):
+                let mut w = job("place beside")
+                w.u8(if os_memory: 1 else: 0)
+                w.u64(u64(count))
+                place = .Some(asked!(w, fn(r): i64(r.u64()))?)
+        else:
+            let mut w = job("check module")
+            w.raw(wasm.get())
+            asked!(w, fn(_r): ())?
+        wanted := Asked {
+            module: wasm.clone(),
+            linked: module.linked,
+            epochs,
+            target: self.target,
+            compatibility: self.named(epochs),
+            threads,
+            place,
+        }
+        salt := self.key(epochs)
+        is_written := match name:
+            .Output(_) => true
+            .Own => false
+        key := match name:
+            .Output(path) => pack_key("release", salt, &path.to_utf8())
+            .Own =>
+                match module.program:
+                    .Some(program) =>
+                        let mut bytes = bytes_out(16)
+                        bytes.pair(program.lo, program.hi)
+                        pack_key("program", salt, &bytes.done())
+                    .None => pack_key("clpack", salt, wasm.get())
+        # One with a place of its own here is no other process's.
+        let entry: List[u8]? = .None
+        if place.is_none():
+            entry = kept!(key)?
+        pack := entry.map(fn(entry): read_pack(entry, key).unwrap_or_else(no_pack))
+        made := compiled(wanted, pack.clone())?
+        for (pack, last) in pack.zip(made.last.as_ref()):
+            let mut w = job("keep code")
+            w.hash(key)
+            w.raw(&pack.with(key, salt, &made.units, last))
+            asked!(w, fn(_r): ())?
+        # An image that nothing may use again names its module, as the record of a session does.
+        of := if module.key == ZERO: xxh3_128(wasm.get()) else: module.key
+        .Ok(
+            Image {
+                bytes: artifact(made.image, wasm.get(), of)?,
+                is_written,
+                threads,
+                compiled: made.compiled,
+                reused: made.hits,
+                translated: made.translated,
+            },
+        )
+
+# What earlier commands left under `key`: nothing in place of an entry that is not there, or
+# none if no code is kept.
+fn kept!(key: Hash128) -> Result[List[u8]?, string] $ Launcher:
+    let mut w = job("code")
+    w.hash(key)
+    let (is_kept, entry) = asked!(w, fn(r): (r.u8() != 0, r.rest()))?
+    .Ok(if is_kept: .Some(entry) else: .None)

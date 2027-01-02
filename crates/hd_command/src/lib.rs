@@ -46,7 +46,6 @@ mod jobs_tests {
 }
 #[cfg(any(unix, windows))]
 mod process_job;
-#[cfg(feature = "native")]
 mod prompt;
 mod repl;
 mod test_cmd;
@@ -83,7 +82,6 @@ pub fn main() -> ExitCode {
     work::allow_huge_pages();
     let work = work::start();
     let trace = work::start_trace();
-    #[cfg(feature = "native")]
     engine::stages::keep_own();
     let status = run_main();
     join_publishing();
@@ -240,8 +238,6 @@ fn dispatch_command() -> ExitCode {
     #[cfg(any(unix, windows))]
     match std::env::args_os().nth(1).as_deref() {
         Some(arg) if arg == "--process-job" => return process_job::run(),
-        Some(arg) if arg == "--launcher" => return launcher::serve(std::env::args_os().skip(2)),
-        #[cfg(feature = "native")]
         Some(arg) if arg == "--stage-images" => {
             let Some(dir) = std::env::args_os().nth(2) else {
                 // The list of the commands.
@@ -349,14 +345,9 @@ fn run_record_name() -> hd_base::Hash128 {
     let mut h = hd_base::StableHasher::new("run-record");
     let cwd = std::env::current_dir().unwrap_or_default();
     h.str(&cwd.to_string_lossy());
-    let mut args = std::env::args_os().peekable();
+    let mut args = std::env::args_os();
     let program = args.next().unwrap_or_default();
     h.str(&program.to_string_lossy());
-    // `hd --launcher` has a file of its own before the command's words, and two
-    // runs of one command share no file.
-    if args.peek().is_some_and(|arg| arg == "--launcher") {
-        args.by_ref().take_while(|arg| arg != "--").for_each(drop);
-    }
     // cost: one word for each of the command line.
     for arg in args {
         h.str(&arg.to_string_lossy());
@@ -369,7 +360,6 @@ fn run_record_name() -> hd_base::Hash128 {
 /// The native code that the native engine compiled, in the same directory.
 /// The scale check runs only `check` and `build`, which go through
 /// [`disk_store`], so none of its work is counted.
-#[cfg(feature = "native")]
 pub(crate) fn native_code() -> hd_cache::LooseStore {
     hd_cache::LooseStore::new(cache_dir())
         .on_write_failure(|root, error| warn_cache_write(root, error))
@@ -417,8 +407,7 @@ fn spawn_collection(_root: &std::path::Path) {
     }
 }
 
-/// Whether this command has warned that the cache cannot be written: this
-/// process, or the one that started it as `hd --launcher`.
+/// Whether this command has warned that the cache cannot be written.
 static CACHE_WARNED: std::sync::Once = std::sync::Once::new();
 
 /// Warns once per command that the compiled cache cannot be written; the
@@ -458,7 +447,6 @@ pub(crate) fn warn(line: String) {
 /// Sends [`warn`]'s lines to `to` from now on, or with `None` to standard
 /// error again. The REPL routes them to its line editor while it reads a
 /// line.
-#[cfg(any(test, feature = "native"))]
 pub(crate) fn route_warnings(to: Option<std::sync::mpsc::Sender<String>>) {
     *lock(&EDITING) = to;
 }

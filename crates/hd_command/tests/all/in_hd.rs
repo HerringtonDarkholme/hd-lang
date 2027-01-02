@@ -21,11 +21,6 @@ fn the_tests_of_the_command_pass() {
     let cache = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "command-tests-cache");
     let shared = crate::shared();
     let released = crate::released();
-    let engine = if cfg!(feature = "native") {
-        "native"
-    } else {
-        "node"
-    };
     // For the tests that change std: a folder of the std that `hd` was made with.
     let sdk = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "command-tests-std");
     hd_testkit::copy_std_fixture(&sdk).expect("a copy of std");
@@ -36,10 +31,8 @@ fn the_tests_of_the_command_pass() {
     });
     let verifies = if cfg!(debug_assertions) { "yes" } else { "no" };
     let mut command = crate::hd_cmd(root, &cache);
-    if cfg!(feature = "native") {
-        // Some of them build a C library.
-        command.env("HD_TESTED_RUSTC", hd_testkit::cdylib::rustc());
-    }
+    // Some of them build a C library.
+    command.env("HD_TESTED_RUSTC", hd_testkit::cdylib::rustc());
     let out = command
         // Three workers for every two cores: many cases wait for a time limit
         // or another process. With one for each, 4 cores were busy 84% of the
@@ -51,19 +44,14 @@ fn the_tests_of_the_command_pass() {
             "HD_TESTED_CHECKOUT",
             concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         )
-        .env("HD_TESTED_ENGINE", engine)
         .env("HD_TESTED_VERIFIES", verifies)
         .env("HD_TESTED_OBJECTS", &shared.objects)
         .env("HD_TESTED_IMAGES", &shared.images)
         .env("HD_TESTED_STD_OBJECTS", &std_objects)
         .env("HD_TESTED_VERIFIED_OBJECTS", &verified_objects)
-        .envs(
-            released
-                .iter()
-                .map(|dir| ("HD_TESTED_RELEASED", dir.path())),
-        )
+        .env("HD_TESTED_RELEASED", released.path())
         .env("HD_TESTED_STD", sdk.path())
-        .args(["test", "--engine", engine])
+        .args(["test", "--engine", "native"])
         .output()
         .expect("run hd test");
     let printed = [out.stdout, out.stderr].concat();

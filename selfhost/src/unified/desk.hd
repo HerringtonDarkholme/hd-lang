@@ -8,7 +8,7 @@
 ## Cost: a request that wants an answer wakes the clerk and is woken by it, about
 ## 20 µs; one that wants none takes the lock once. So a batch of keys is one
 ## request.
-use std.sync.{Condvar, Mutex}
+use pkg.unified.sync.{Condvar, Mutex}
 use pkg.cache.key.Key
 use pkg.cache.run.Owner
 use pkg.hash.xxh3.Hash128
@@ -118,6 +118,10 @@ impl Desk:
     ## As [`Desk.look`], but the thread waits until there is something.
     pub fn wait(&self) -> Next:
         self.asked.wait_while(&self.state, fn(state): state.asks.is_empty() && !state.closed, taken)
+
+    ## Opens it again after [`Desk.close`].
+    pub fn open(&self) -> void:
+        self.state.lock(fn(state): state.closed = false)
 
     ## Tells the clerk that no more is asked.
     pub fn close(&self) -> void:

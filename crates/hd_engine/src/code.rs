@@ -22,7 +22,7 @@ use crate::compile::units::Units;
 #[cfg(feature = "compiler")]
 use crate::compile::{self, Code, Compiled};
 use crate::compile::{FRAMED, INLINED, NO_LOC, SITE_WORDS};
-use crate::layout::{Layout, is_beside};
+use crate::layout::{Layout, is_beside, is_given};
 use crate::os::{Map, page_size};
 use crate::rodata::Rodata;
 use crate::types::{ExportType, ExternType, FuncType, GlobalType, ImportType, TableType, Val};
@@ -60,6 +60,8 @@ pub(crate) struct Inner {
     pub rodata_rw_offset: usize,
     /// Initial values for defined globals in a native-pointer module.
     pub native_globals: Box<[Val]>,
+    /// Where C's functions are (`Meta::c_functions`), once an instance asked.
+    c_functions: OnceLock<Box<[usize]>>,
 }
 
 fn native_parts(
@@ -267,6 +269,8 @@ struct Header {
 
 const HEADER: usize = 14 * 8;
 
+const OTHER: &str = "of another version or other options";
+
 impl Header {
     fn words(&self) -> [u64; 14] {
         [
@@ -440,6 +444,7 @@ impl Module {
             rodata,
             rodata_rw_offset,
             native_globals: Box::default(),
+            c_functions: OnceLock::new(),
         };
         Module::register(inner)
     }
@@ -613,6 +618,7 @@ impl Module {
             rodata: spec.rodata,
             rodata_rw_offset: 0,
             native_globals: native_globals.into_boxed_slice(),
+            c_functions: OnceLock::new(),
         };
         Module::register(inner)
     }
@@ -699,6 +705,10 @@ impl Module {
     /// [`Engine::precompile_module`] returned: the code in them runs.
     pub unsafe fn deserialize(engine: &Engine, bytes: impl AsRef<[u8]>) -> Result<Module> {
         let bytes = bytes.as_ref();
+        // Before the copy, as a caller may try the next engine.
+        if Header::read(bytes).is_some_and(|of| of.compatibility != engine.compatibility()) {
+            return Err(Error::msg(format!("the image is {OTHER}")));
+        }
         let map = Map::from_bytes(bytes)?;
         Module::of_image(engine, map, bytes.len())
     }
@@ -752,7 +762,7 @@ impl Module {
         let header = Header::read(bytes).filter(|header| header.magic == MAGIC);
         let header = header.ok_or_else(|| refuse("not one of a module"))?;
         if header.compatibility != engine.compatibility() {
-            return Err(refuse("of another version or other options"));
+            return Err(refuse(OTHER));
         }
         // Something else may follow the image.
         let starts = header
@@ -760,9 +770,9 @@ impl Module {
             .filter(|starts| starts[3] <= length && header.text <= header.image);
         let [numbers, rest, code, end] = starts.ok_or_else(|| refuse("cut"))?;
         let part_end = header.end.cast_signed();
-        if is_beside(part_end) {
+        if is_beside(part_end) && !is_given(part_end) {
             return Err(refuse(
-                "of a module that shares another's memory, whose place is this process's",
+                "of a module that shares another's memory, whose place is another process's",
             ));
         }
         let tables = table_starts(
@@ -804,6 +814,7 @@ impl Module {
             rodata,
             rodata_rw_offset,
             native_globals: Box::default(),
+            c_functions: OnceLock::new(),
         };
         Module::register(inner)
     }
@@ -937,6 +948,16 @@ impl Inner {
     pub fn trap_at(&self, pc: usize) -> Option<u64> {
         let offset = u32::try_from(pc.checked_sub(self.code_base())?).ok()?;
         crate::trap::lookup_trap_rows(self.traps(), offset)
+    }
+
+    /// The address of each of C's functions that the code calls.
+    ///
+    /// cost: a lookup by name of each, once for all of the module's instances.
+    pub fn c_functions(&self) -> &[usize] {
+        self.c_functions.get_or_init(|| {
+            let names = self.meta.c_functions.iter();
+            names.map(|name| crate::os::c_function(name)).collect()
+        })
     }
 
     /// The code of a function, or of an import's way to the host.

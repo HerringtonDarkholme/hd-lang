@@ -49,10 +49,12 @@ fn publishable(crate: &Crate) -> bool:
 let LARGEST: u64 = 10_485_760
 
 # What an installed hd holds of selfhost/STAGES, by the crate whose package
-# has it: together they are above `LARGEST`. The other stages are the page's
-# and those that only tests run.
+# has it: together they are above `LARGEST`. The other stages are those that only
+# tests run, and `hd_native`, the program `hd` with the compiler in itself: it is
+# 23 MB in a package. An installed hd runs `hd`, which asks these stages to compile
+# (`StageDir::command` of crates/hd_stages), until the stages leave their room to it.
 let STAGED: List[(string, List[string])] = [
-    ("hd_stages", ["front", "hd", "driver", "durable", "frames", "host_abi", "cache"]),
+    ("hd_stages", ["front", "hd", "driver", "frames", "host_abi", "cache"]),
     ("hd_stages_code", ["opt", "code"]),
 ]
 

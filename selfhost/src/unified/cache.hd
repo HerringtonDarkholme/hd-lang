@@ -13,7 +13,7 @@
 ## from, or of the file that it was read from, uncopied.
 use std.collections.Set
 use std.mem.take
-use std.sync.{Arc, Mutex}
+use pkg.unified.sync.{Arc, Mutex}
 use pkg.cache.entry.{HEADER_LEN, entry_out, is_whole, layout_at, places_of, toolchain_at, unpacked}
 use pkg.cache.key.{Key, Kind, kind_of}
 use pkg.cache.keys.LAYOUT_VERSION
@@ -120,6 +120,17 @@ impl Cache:
     ## How many entries memory has.
     pub fn len(&self) -> usize:
         self.entries.lock(fn(entries): entries.now.len() + entries.before.len())
+
+    ## The bytes of the entries that were put or used since the last [`Cache.turn`].
+    ## Cost: a step for each section of them.
+    pub fn fresh_bytes(&self) -> usize:
+        self.entries.lock(fn(entries):
+            let total: usize = 0
+            for held in entries.now.values():
+                for section in held.sections.get():
+                    total += section.len
+            total
+        )
 
     ## The toolchains that entries were asked or put under.
     pub fn toolchains(&self) -> List[Hash128]:
@@ -239,8 +250,8 @@ impl Cache:
         for desk in self.desk.as_ref():
             let size: usize = [for s in held.get() => s.len].sum()
             let mut out = entry_out(key, LAYOUT_VERSION, toolchain, 0, held.get().len(), size)
-            for s in held.get():
-                out.section(s.bytes.get(), s.start, s.start + s.len)
+            for (at, s) in held.get().iter().enumerate():
+                out.section(s.bytes.get(), s.start, s.start + s.len, part=u16(at))
             desk.get().post(.Keep(self.kept(key, toolchain, out.done(), number)))
 
     # `slice` as an entry has it: what memory keeps beyond the run holds no buffer
@@ -476,11 +487,14 @@ fn whole_of(
             return .None
     whole.done().map(fn(bytes): BlobSlice::from_list(bytes))
 
-# The plain sections of the entry `stored`.
+# The plain sections of the entry `stored`, if each has the number of its place,
+# as all but the parts of a large value of an older `hd` have.
 fn sections_in(stored: &BlobSlice) -> Sections?:
     bytes := stored.bytes.get()
     let mut out: List[BlobSlice] = []
     for place in places_of(bytes, stored.start, stored.start + stored.len)?:
+        if usize(place.part) != out.len():
+            return .None
         if place.packed:
             out.push(BlobSlice::from_list(unpacked(bytes, place)?))
         else:

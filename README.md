@@ -173,7 +173,7 @@ which embeds the Node host during the build:
 git clone https://github.com/HerringtonDarkholme/hd-lang
 cd hd-lang
 bash scripts/build-stages.sh   # the last release compiles the compiler
-cargo build -j 2 -p hd_command --features native
+cargo build -j 2 -p hd_command
 target/debug/hd --engine native examples/contracts.hd
 ```
 

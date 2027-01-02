@@ -9,14 +9,11 @@ include.workspace = true
 description = "Engine-neutral program loading and run outcomes (hd compiler internals, no stable API; install `hd-lang`)"
 
 [features]
-default = ["durable-files", "serde"]
-durable-files = ["dep:hd_cache"]
+default = ["serde"]
 serde = ["dep:serde"]
 
 [dependencies]
 hd_base = { workspace = true }
-# `LockFile`, the workspace's one file lock: a durable run's `lock` (`durable::files`).
-hd_cache = { workspace = true, features = ["disk"], optional = true }
 hd_host_abi = { workspace = true }
 serde = { version = "1", features = ["derive"], optional = true }
 
@@ -33,7 +30,6 @@ nix = { version = "=0.31.3", default-features = false, features = ["signal"] }
 rustix = { version = "=1.1.6", default-features = false, features = ["fs", "process", "termios", "std"] }
 
 [target.'cfg(windows)'.dependencies]
-# Native image mappings require an executable file handle on Windows; a
-# run's lock is a byte-range lock (`durable/files.rs`).
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO"] }
+# Native image mappings require an executable file handle on Windows.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 ctrlc = "=3.5.2"

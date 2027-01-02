@@ -207,6 +207,7 @@ impl Stage {
             out: Box::new(std::io::sink()),
             err: Box::new(err.clone()),
             input: None,
+            process: false,
         };
         let mut host = Host::new(
             io,

@@ -130,6 +130,7 @@ impl NativeBodyRunner {
                 out: Box::new(self.out.clone()),
                 err: Box::new(self.err.clone()),
                 input: None,
+                process: false,
             },
             self.setup.args.clone(),
             self.environment.program.clone(),

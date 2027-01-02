@@ -1,9 +1,9 @@
 [package]
 name = "selfhost"
 
-# The front stage, the optimizer and the code stage for the playground, in
-# one program with a browser's limits, whose page takes control back between
-# jobs. It answers the editor's hover too.
+# The whole compiler for the playground, in one program with a browser's
+# limits, whose page takes control back between jobs
+# (website/playground/DESIGN.md). `tools/src/web_build.hd` builds it.
 [[executable]]
 name = "page-stage"
 module = "bin.page_stage"
@@ -63,6 +63,12 @@ module = "bin.qbe_stage"
 name = "qbe-files"
 module = "bin.qbe_files"
 
+# Not a stage: makes machine code as `pkg.native` does, to compare with the engine's.
+# It builds only with `HD_BOOTSTRAP=1` (`module.rt.own-compiler`).
+[[executable]]
+name = "native-image"
+module = "bin.native_image"
+
 # Not a stage: writes the Rust companions that the compiler's tests compile.
 [[executable]]
 name = "bindings-files"
@@ -89,6 +95,12 @@ module = "bin.cache_stage"
 [[executable]]
 name = "durable-stage"
 module = "bin.durable_stage"
+
+# Not a stage: compiles the program `hd` for the system's memory, which
+# `scripts/build-stages.sh` runs.
+[[executable]]
+name = "bootstrap"
+module = "bin.bootstrap"
 
 # Writes the files of the ABI model, for `crates/hd_host_abi/tests/abi_model.rs`.
 [[executable]]

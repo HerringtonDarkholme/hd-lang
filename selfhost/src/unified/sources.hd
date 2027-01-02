@@ -5,7 +5,7 @@
 ## search. Its text goes into the run's blobs once, uncopied.
 use std.fs.{EntryKind, FsRead, list_dir, read_text}
 use std.path.Path
-use std.sync.{Arc, Mutex}
+use pkg.unified.sync.{Arc, Mutex}
 use pkg.driver.protocol.{
     RUN_SET_MEM,
     RUN_SET_PARENT,
@@ -35,22 +35,45 @@ impl SourceFile:
     pub fn name(&self) -> string:
         string::from_utf8_lossy(self.path.clone())
 
+## As [`source_file`], for what a disk holds.
+pub fn source_bytes(path: string, text: List[u8]) -> SourceFile:
+    source_file(path, string::from_utf8_lossy(text))
+
 pub fn source_file(path: string, text: string) -> SourceFile:
     SourceFile { path: path.to_utf8(), text: Arc::new(text.to_utf8()), stamp: content_stamp(text) }
 
-## The files of a package, in the order of their paths.
+## The files of a package, in the order that a request names them in.
 @derive(Clone)
 pub struct SourceSet:
     pub files: List[SourceFile] = []
     pub identity: Hash128? = .None
+    ## What a run may ask for by its path and no list names: `hd.toml`.
+    pub beside: List[SourceFile] = []
+    # The places in `files`, in the order of the paths.
+    by_path: List[u32] = []
 
 impl SourceSet:
     pub fn find(&self, path: string) -> (&SourceFile)?:
-        want := path.to_utf8()
-        at := self.files.partition_point(fn(f): f.path < want)
-        self.files.get_ref(at).filter(fn(f): f.path == want)
+        self.files.get_ref(self.place(&path.to_utf8())?)
 
-## The set of `files`. Of two that have one path, the later counts.
+    # Where the file of `path` is among `files`.
+    fn place(&self, path: &List[u8]) -> usize?:
+        at := self.by_path.partition_point(fn(k): self.files[usize(*k)].path < *path)
+        k := usize(self.by_path.get(at)?)
+        if self.files[k].path == *path: .Some(k) else: .None
+
+## The set of `files` in their order, which have a path each.
+##
+## Cost: a sort of their places.
+pub fn listed_set(files: List[SourceFile], identity: Hash128? = .None) -> SourceSet:
+    let mut set = SourceSet { files, identity }
+    let mut by_path: List[u32] = [for k in 0..set.files.len() => u32(k)]
+    by_path.sort_by(fn(a, b): set.files[usize(*a)].path.cmp(&set.files[usize(*b)].path))
+    set.by_path = by_path
+    set
+
+## The set of `files` in the order of their paths. Of two that have one path, the
+## later counts.
 pub fn source_set(mut files: List[SourceFile], identity: Hash128? = .None) -> SourceSet:
     files.sort_by(fn(a, b): a.path.cmp(&b.path))
     let mut out: List[SourceFile] = List::with_capacity(files.len())
@@ -58,12 +81,21 @@ pub fn source_set(mut files: List[SourceFile], identity: Hash128? = .None) -> So
         if out.last_ref().is_some_and(fn(last): last.path == file.path):
             _ := out.pop()
         out.push(file)
-    SourceSet { files: out, identity }
+    listed_set(out, identity)
 
-## `base` with `files` over it.
+## `base` with `files` over it: each in the place of the one of its path. Others
+## go among them, and all are then in the order of their paths, as
+## `filtered_root` of [`pkg.command.compile`] has them.
 pub fn overlay(base: &SourceSet, files: List[SourceFile]) -> SourceSet:
     let mut all = base.files.clone()
-    all.extend(files)
+    let mut more: List[SourceFile] = []
+    for file in files:
+        match base.place(&file.path):
+            .Some(at) => all[at] = file
+            .None => more.push(file)
+    if more.is_empty():
+        return listed_set(all)
+    all.extend(more)
     source_set(all)
 
 ## The `.hd` files under `root`.
@@ -113,7 +145,8 @@ impl Sources:
     fn set(&self, id: u32) -> Result[Arc[SourceSet], string]:
         self.sets.get(usize(id)).ok_or("an unknown source set id $id")
 
-    fn module(&self, m: u32) -> (&SourceFile)?:
+    ## The file of the run's module `m`, if it has one.
+    pub fn module(&self, m: u32) -> (&SourceFile)?:
         let (p, at) = self.bound.lock(fn(bound): bound.modules.get(usize(m)))?
         self.sets.get_ref(p)?.get().files.get_ref(at)
 
@@ -210,7 +243,9 @@ impl Sources:
             return .Ok(
                 match set.get().find(path):
                     .Some(f) => f.text.get().clone()
-                    .None => []
+                    .None =>
+                        beside := set.get().beside.iter().find(fn(f): f.name() == path)
+                        beside.map_or([], fn(f): f.text.get().clone())
             )
         if mode == SRC_MOD_META:
             modules := [for _ in 0..r.count() => r.u32()]
@@ -257,6 +292,20 @@ tests:
             assert_equal(byte_slice(&first, 4, first.len()), "a".to_utf8())
             assert_equal(first, read(&sources, &blobs, SRC_MOD_BLOB_AND_BYTES, 1))
             assert_equal(read(&sources, &blobs, SRC_MOD_BYTES, 9), [])
+
+    it("keeps the order of a request's files, and finds each by its path"):
+        files := [source_file("a/b.hd", "1"), source_file("a.hd", "2")]
+        set := listed_set(files)
+        name := fn(set: SourceSet) -> List[string]: [for f in &set.files => f.name()]
+        text := fn(f: &SourceFile) -> List[u8]: f.text.get().clone()
+        assert_equal(set.find("a.hd").map(text), .Some("2".to_utf8()))
+        assert_equal(set.find("a/b.hd").map(text), .Some("1".to_utf8()))
+        assert(set.find("a/c.hd").is_none() && set.find("").is_none())
+        # One in the place of another changes no place.
+        over := overlay(&set, [source_file("a.hd", "3")])
+        assert_equal(over.find("a.hd").map(text), .Some("3".to_utf8()))
+        assert_equal(name(over), ["a/b.hd", "a.hd"])
+        assert_equal(name(overlay(&set, [source_file("b.hd", "4")])), ["a.hd", "a/b.hd", "b.hd"])
 
     it("gives a run inside this one its sets, with files of its own over them"):
         set := Arc::new(source_set([source_file("b.hd", "bb"), source_file("a.hd", "a")]))

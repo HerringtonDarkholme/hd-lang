@@ -551,10 +551,8 @@ stands in for it. It
 gives a unit's interface entry, and the driver reads that as it reads a
 stored one.
 
-**In a page** it is `page-stage`: the same jobs, the optimizer's, the emitter's
-and the linker's, and the editor's documentation. A page's Wasm cannot wait inside a call for
-its next job, so `main!` suspends for it (`Page.next!`); see
-[crates/hd_web/DESIGN.md](../../crates/hd_web/DESIGN.md).
+**In a page** it is a part of `page-stage`, the whole compiler in one program; see
+[website/playground/DESIGN.md](../../website/playground/DESIGN.md).
 
 **An instance per thread of the run.** A run holds up to `HD_JOBS`
 instances of the program, each of a worker thread that does one job after

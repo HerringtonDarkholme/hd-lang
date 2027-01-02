@@ -1,0 +1,191 @@
+## What an edit leaves of a module: the functions whose words the translation would
+## write again as they were.
+##
+## Those of a function are made of its code, of the codes of the bodies in place
+## of its calls, of one word for each of those and of each function that it calls,
+## and of what the module has for all (the job `e` of [`pkg.qbe.jobs`]). So a store
+## has a hash of each code and that word, beside what it keeps of its last module,
+## and a function for which none of them changed is neither translated nor hashed
+## again. It gets its new place alone. rustc's query system marks a result green by
+## the same rule: its own inputs are as they were, and so is each result that it read.
+##
+## Cost: a hash of all code, and a step for each name of each function. So an edit of
+## one function has the program read once, and translates that function and those that
+## its body is in.
+use pkg.hash.le.u32_at
+use pkg.low.program.{CODE, CODES, CODE_ROW, NONE, REFERS, REFER_ROW, program_at}
+use pkg.native.object.{Slice, whole}
+use pkg.native.unit.{KEY_SIZE, Key, NO_KEY, SITE, hash_of, key_at, moved}
+use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
+
+# The bits of a function's word that say how its callers take it, which are zeros
+# for one that is moved into its only caller and so has no code of its own
+# (`pkg.qbe.uses.SEEN`).
+let SEEN: u32 = 31
+
+## The hash of a function's code with what it names, and what its locations count from.
+pub struct Coded:
+    pub hash: Key
+    pub place: u32
+
+## Of each function of the program in `bytes` from `at` on that is no import, or none if the
+## program is cut.
+pub fn codes(bytes: &List[u8], at: usize) -> List[Coded]?:
+    program := program_at(bytes, at)
+    let (rows, rows_size) = program.part(CODES)
+    let (code, code_size) = program.part(CODE)
+    let (refers, refers_size) = program.part(REFERS)
+    let mut out: List[Coded] = List::with_capacity(rows_size / (4 * CODE_ROW))
+    let next: usize = 0
+    for row in 0..rows_size / (4 * CODE_ROW):
+        at := rows + 4 * CODE_ROW * row
+        let (from, size) = (usize(u32_at(bytes, at)), usize(u32_at(bytes, at + 4)))
+        names := u32_at(bytes, at + 12)
+        # A function in Wasm has no names.
+        named := if names == NONE: 0 else: 4 * REFER_ROW * usize(names)
+        if from + size > code_size || next + named > refers_size:
+            return .None
+        let mut all = bytes_out(8 + size + named)
+        all.u32(names)
+        all.len(size)
+        all.bytes(bytes, code + from, code + from + size)
+        all.bytes(bytes, refers + next, refers + next + named)
+        next += named
+        out.push(Coded { hash: hash_of(all.done()), place: u32_at(bytes, at + 8) })
+    if next == refers_size: .Some(out) else: .None
+
+## What the words of one function are made of.
+@derive(Eq)
+struct Function:
+    code: Key
+    seen: u32
+
+## What the words of a module's functions are made of.
+pub struct Facts:
+    all: Key = NO_KEY
+    imported: u32 = 0
+    # How many functions the outside knows, whose entries have the symbols after
+    # those of the functions (`pkg.qbe.il`).
+    known: u32 = 0
+    # By number, without the imports. None for a module whose functions are not
+    # kept apart.
+    functions: List[Function] = []
+
+pub fn no_facts() -> Facts:
+    Facts {}
+
+# The bytes of a function in what a store keeps.
+let FUNCTION: usize = KEY_SIZE + 4
+
+## Of the answer to `e`, for a module of these codes.
+pub fn facts_of(answer: &List[u8], codes: &List[Coded], imported: u32, known: u32) -> Facts:
+    if answer.len() <= 4 * codes.len():
+        return no_facts()
+    all := answer.len() - 4 * codes.len()
+    functions := [for k in 0..codes.len() => Function {
+        code: codes[k].hash,
+        seen: u32_at(answer, all + 4 * k),
+    }]
+    Facts { all: hash_of(byte_slice(answer, 0, all)), imported, known, functions }
+
+## The facts in `bytes` from `at` on, and where they end.
+pub fn read_facts(bytes: &List[u8], at: usize) -> (Facts, usize)?:
+    head := 12 + KEY_SIZE
+    if bytes.len() < at + head:
+        return .None
+    count := usize(u32_at(bytes, at + 8))
+    end := at + head + FUNCTION * count
+    if bytes.len() < end:
+        return .None
+    functions := [for k in 0..count => Function {
+        code: key_at(bytes, at + head + FUNCTION * k),
+        seen: u32_at(bytes, at + head + FUNCTION * k + KEY_SIZE),
+    }]
+    facts := Facts {
+        all: key_at(bytes, at + 12),
+        imported: u32_at(bytes, at),
+        known: u32_at(bytes, at + 4),
+        functions,
+    }
+    .Some((facts, end))
+
+## Code that a store has, and its place in the module that it was of.
+pub struct Before:
+    pub key: Key
+    pub place: Slice
+
+impl Facts:
+    pub fn write(&self, out: &mut BytesOut) -> void:
+        out.u32(self.imported)
+        out.u32(self.known)
+        out.len(self.functions.len())
+        self.all.write(out)
+        for function in &self.functions:
+            function.code.write(out)
+            out.u32(function.seen)
+
+    ## Whether the function `k` has no code of its own.
+    pub fn is_moved(&self, k: usize) -> bool:
+        k < self.functions.len() && self.functions[k].seen & SEEN == 0
+
+    # Whether all of the function `k` is in `now` as it is here.
+    fn is_same(&self, now: &Facts, k: usize) -> bool:
+        k < self.functions.len() && k < now.functions.len() && self.functions[k] == now.functions[k]
+
+    # Whether the same is so of each function whose body is in place of a call in the code of
+    # `place`.
+    fn has_same_bodies(&self, now: &Facts, place: &Slice) -> bool:
+        sites := 16 + 4 * usize(place.word(8))
+        for site in 0..usize(place.word(12)):
+            func := place.word(sites + SITE * site + 8)
+            if func < self.imported || !self.is_same(now, usize(func - self.imported)):
+                return false
+        true
+
+    # The number in `now` of the symbol `old` of code that is as it was, or none if the code's
+    # callers see another function there. A function keeps its symbol, and a request of the
+    # engine comes after all functions and entries, which only the code between has.
+    fn symbol(&self, now: &Facts, old: u32) -> u32?:
+        if old < self.imported:
+            return .Some(old)
+        k := usize(old - self.imported)
+        count := self.functions.len()
+        if k < count:
+            stays := k < now.functions.len() && self.functions[k].seen == now.functions[k].seen
+            return if stays: .Some(old) else: .None
+        if k - count < usize(self.known):
+            return .None
+        request := u32(k - count) - self.known
+        .Some(self.imported + u32(now.functions.len()) + now.known + request)
+
+    ## Which of `units`, the code of the module that these facts are of, is the code
+    ## of a function of the module `now` too, and its place there: by the function's
+    ## number without the imports. `codes` are of `now`.
+    pub fn still(&self, units: &List[Before], now: &Facts, codes: &List[Coded]) -> List[Before?]:
+        let mut still: List[Before?] = List::filled(codes.len(), .None)
+        if self.functions.is_empty() || self.all != now.all || self.imported != now.imported:
+            return still
+        imported := self.imported
+        # All places go to one list.
+        let mut places = bytes_out(0)
+        let mut found: List[(usize, Key, usize, usize)] = []
+        for unit in units:
+            place := &unit.place
+            if place.word(8) == 0 || place.word(16) < imported:
+                continue
+            k := usize(place.word(16) - imported)
+            if !self.is_same(now, k) || !self.has_same_bodies(now, place):
+                continue
+            at := places.written()
+            if moved(
+                place,
+                codes[k].place,
+                fn(old: u32): self.symbol(now, old),
+                fn(func: u32): codes[usize(func - imported)].place,
+                &mut places,
+            ):
+                found.push((k, unit.key, at, places.written() - at))
+        all := whole(places.done())
+        for (k, key, at, size) in found:
+            still[k] = .Some(Before { key, place: Slice { bytes: all.bytes.clone(), at, size } })
+        still

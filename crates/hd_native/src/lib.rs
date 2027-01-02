@@ -102,12 +102,12 @@ impl Made {
             Program::Durable
             | Program::Frames
             | Program::Driver
-            | Program::Page
             | Program::AbiModel
             | Program::TirView
             | Program::Cases
             | Program::Conformance
-            | Program::Hd => None,
+            | Program::Hd
+            | Program::HdNative => None,
         }
     }
 }

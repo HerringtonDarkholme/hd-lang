@@ -265,6 +265,7 @@ pub(crate) fn start_named(
                 } else {
                     Box::new(Cursor::new(std::mem::take(&mut named.input)))
                 }),
+                process: false,
             }
         }
         (Err(error), _) | (_, Err(error)) => {
@@ -334,7 +335,17 @@ pub(crate) fn spawn(
         )
     };
     Ok(Spawned {
-        running: launch(named, HostIo { out, err, input }, deadline, pipes)?,
+        running: launch(
+            named,
+            HostIo {
+                out,
+                err,
+                input,
+                process: false,
+            },
+            deadline,
+            pipes,
+        )?,
         stdin,
         stdout,
         stderr,

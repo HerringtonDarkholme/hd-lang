@@ -1,7 +1,8 @@
-## The jobs of the durable stage (`src/bin/durable_stage.hd`), which the process
-## that runs a durable run asks (`crates/hd_stages/src/durable.rs`). One instance
-## holds one run, from its publication or its opening to its end, or does jobs on
-## the runs of a directory.
+## What the guest of a durable run, or of a REPL's input, asks the program that
+## keeps its record: in `hd`, [`pkg.command.serving`]. One [`Jobs`] holds one
+## run, from its publication or its opening to its end, or the record of a
+## session. The jobs 1, 5 and 18 name a run themselves, for the tests of a host,
+## which run the durable stage (`src/bin/durable_stage.hd`) in place of `hd`.
 ##
 ## A job is its number, then its operands; the answer is what the table says.
 ## Both are as `hd_base::wire` has them: a text or bytes after a length, a list
@@ -12,8 +13,8 @@
 ##
 ## | Job | Operands | Answer |
 ## | --- | --- | --- |
-## | 1 start | now, root, process id: u32, program hash, configuration [, artifact: u8] | refusal, then the run's id: text |
-## | 5 resume | now, root, id: text, has_native: u8, 0 and providers or 1 and err [, artifact: u8] | refusal, then replaying |
+## | 1 start | now, root, process id: u32, program hash, configuration | refusal, then the run's id: text |
+## | 5 resume | now, root, id: text, has_native: u8, 0 and providers or 1 and err | refusal, then replaying |
 ## | 7 repairs | now | replaying, one past the largest handle, repairs, lost handles |
 ## | 8 site | in a step, module, name | the import's site: u32, and whether the host does all its calls |
 ## | 9 before | now, scope, polls: u64, site, part, request: rest | replaying, what the host does |
@@ -28,17 +29,17 @@
 ## | 18 rows | root, id: text | each row, as `put_row` has it, for the tests of a host |
 ##
 ## A refusal is 0 for none, 1 for a run that is not there, or 2 and why. A panic
-## is its category and its message. CLI directory inspection (`list`, `cancel`,
-## `pinned`) runs directly in `pkg.command.resume` over `pkg.durable.runs`.
+## is its category and its message. The jobs of a session are in
+## [`pkg.durable.session`].
 ##
 ## Cost: a copy of the job in and of the answer out, about a microsecond, beside
 ## the sync that each recorded call waits for.
 use pkg.durable.engine.{Before, Call, Engine, Now, Part, Repair}
 use pkg.durable.journal.Rows
-use pkg.durable.machine.Host
+use pkg.durable.machine.{Machine, Probe}
 use pkg.durable.replay.{Stop, Waited}
 use pkg.durable.rows.{End, Event, FORMAT, Names, Panic, Scope}
-use pkg.durable.runs.{Artifact, Config, Refused, journal_of, open_for, parse_id, publish}
+use pkg.durable.runs.{Artifact, Config, Refused, go_on, journal_of, parse_id, publish}
 use pkg.durable.session.{
     Event as SessionEvent,
     KIND_ABORT,
@@ -59,7 +60,7 @@ use pkg.durable.session.{
     read_rows,
     read_wire_end,
 }
-use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.hash.xxh3.Hash128
 use pkg.host_abi.table.RUNTIME_ABI_REVISION
 use pkg.types.wire.{Reader, Writer, reader, writer}
 
@@ -78,7 +79,7 @@ let OP_WAITED: u8 = 15
 let OP_ENDED_EARLY: u8 = 16
 let OP_STEP: u8 = 17
 let OP_ROWS: u8 = 18
-let OP_SESSION_START: u8 = 19
+pub let OP_SESSION_START: u8 = 19
 let OP_SESSION_FLUSH: u8 = 20
 let OP_SESSION_JOIN: u8 = 21
 let OP_SESSION_LOAD: u8 = 22
@@ -115,17 +116,24 @@ let WAITED_CANCEL: u8 = 1
 let WAITED_DIVERGED: u8 = 2
 let END_EXIT: u8 = 0
 let END_PANIC: u8 = 1
-let ARTIFACT_WASM: u8 = 0
-let ARTIFACT_NATIVE: u8 = 1
 
 ## The state between the jobs of one instance.
 pub struct Jobs:
-    host: *mut Host
+    probe: *mut dyn Probe
+    # What holds the run that a job names; none where the runs come with their
+    # engine.
+    machine: (*mut dyn Machine)?
     engine: Engine?
     session: Session
 
-pub fn jobs(host: *mut Host) -> Jobs:
-    Jobs { host, engine: .None, session: Session::new() }
+## Those of an instance that starts or opens its run by a job.
+pub fn jobs(machine: *mut dyn Machine, probe: *mut dyn Probe) -> Jobs:
+    Jobs { probe, machine: .Some(machine), engine: .None, session: Session::new() }
+
+## Those of a run that is started or opened, or, with no engine, of a REPL's
+## session.
+pub fn jobs_of(engine: Engine?, probe: *mut dyn Probe) -> Jobs:
+    Jobs { probe, machine: .None, engine, session: Session::new() }
 
 fn read_now(r: &mut Reader) -> Now:
     wall := r.u64()
@@ -162,15 +170,7 @@ fn read_maybe[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> T?:
 fn read_texts(r: &mut Reader) -> List[string]:
     [for _ in 0..r.count() => r.str()]
 
-fn read_artifact(tag: u8) -> Artifact?:
-    if tag == ARTIFACT_WASM: .Some(.Wasm) else if tag == ARTIFACT_NATIVE: .Some(.Native) else: .None
-
-fn artifact_tag(artifact: Artifact) -> u8:
-    match artifact:
-        .Wasm => ARTIFACT_WASM
-        .Native => ARTIFACT_NATIVE
-
-fn read_config(r: &mut Reader, origin_ns: u64) -> Result[Config, string]:
+fn read_config(r: &mut Reader, origin_ns: u64) -> Config:
     providers := read_texts(r)
     program := r.str()
     profile := r.str()
@@ -182,29 +182,22 @@ fn read_config(r: &mut Reader, origin_ns: u64) -> Result[Config, string]:
     cwd := r.str()
     package := read_maybe(r, fn(r): r.str())
     entry := read_maybe(r, fn(r): r.str())
-    artifact := if r.at_end():
-        Artifact.Wasm
-    else:
-        read_artifact(r.u8()).ok_or("a durable job is malformed")?
-    .Ok(
-        Config {
-            journal: FORMAT,
-            abi: RUNTIME_ABI_REVISION,
-            providers,
-            program,
-            artifact,
-            profile,
-            engine,
-            limits,
-            consent,
-            time_limit_ms,
-            args,
-            cwd,
-            package,
-            entry,
-            origin_ns,
-        },
-    )
+    Config {
+        journal: FORMAT,
+        abi: RUNTIME_ABI_REVISION,
+        providers,
+        program,
+        profile,
+        engine,
+        limits,
+        consent,
+        time_limit_ms,
+        args,
+        cwd,
+        package,
+        entry,
+        origin_ns,
+    }
 
 fn put_flag(w: &mut Writer, flag: bool) -> void:
     w.u8(if flag: 1 else: 0)
@@ -241,8 +234,6 @@ fn put_config(w: &mut Writer, config: &Config) -> void:
     w.str(config.cwd)
     put_maybe(w, config.package)
     put_maybe(w, config.entry)
-    if config.artifact != .Wasm:
-        w.u8(artifact_tag(config.artifact))
 
 fn put_panic(w: &mut Writer, why: &Panic) -> void:
     w.str(why.category)
@@ -258,16 +249,6 @@ fn put_refusal(w: &mut Writer, why: Refused) -> void:
         _ =>
             w.u8(REFUSAL_BECAUSE)
             w.str(why.why())
-
-# The start and the process tell runs apart; a clash fails to publish, and never
-# shares a directory.
-fn id_of(origin: u64, process: u32, cwd: string) -> Hash128:
-    let mut seed = writer()
-    seed.u64(origin)
-    seed.u64(0)
-    seed.u32(process)
-    seed.raw(&cwd.to_utf8())
-    xxh3_128(&seed.bytes)
 
 # A run by the root that holds it and its id.
 fn read_run(r: &mut Reader) -> Result[(string, Hash128), string]:
@@ -356,12 +337,12 @@ fn put_row(w: &mut Writer, row: Event, index: u64, end: u64, imports: &mut Map[u
     put_handles(w, &handles)
 
 # The rows of the run `id`'s journal, up to its torn tail.
-fn put_rows(w: &mut Writer, rows: Rows) -> Result[void, string]:
+fn put_rows!(w: &mut Writer, rows: Rows) -> Result[void, string]:
     let mut rows = rows
     # By op.
     let mut imports: Map[u64, Names] = {}
     while true:
-        let .Some(row) = rows.next().map_err(fn(why): why.why())? else:
+        let .Some(row) = rows.next!().map_err(fn(why): why.why())? else:
             return .Ok(())
         index := rows.state.next()
         rows.commit(&row)
@@ -373,45 +354,47 @@ fn put_rows(w: &mut Writer, rows: Rows) -> Result[void, string]:
 impl Jobs:
     ## The answer to `job`, or why there is none: a journal that could not be
     ## written, or a probe that failed.
-    pub fn answer(&mut self, job: List[u8]) -> Result[List[u8], string]:
+    pub fn answer!(&mut self, job: List[u8]) -> Result[List[u8], string]:
         let mut r = reader(job)
         let mut w = writer()
         kind := r.u8()
         match kind:
-            _ if kind == OP_START => self.start(&mut r, &mut w)?
-            _ if kind == OP_RESUME => self.resume(&mut r, &mut w)?
+            _ if kind == OP_START => self.start!(&mut r, &mut w)?
+            _ if kind == OP_RESUME => self.resume!(&mut r, &mut w)?
             _ if kind == OP_ROWS =>
                 let (root, id) = read_run(&mut r)?
-                rows := journal_of(self.host, root, id).map_err(fn(why): why.why())?
-                put_rows(&mut w, rows)?
+                rows := journal_of!(self.machine()?, root, id).map_err(fn(why): why.why())?
+                put_rows!(&mut w, rows)?
             _ if kind >= OP_SESSION_START && kind <= OP_SESSION_DECODE =>
                 session_job(&mut self.session, kind, &mut r, &mut w)?
             _ =>
                 let .Some(engine) = self.engine.as_mut() else:
                     return .Err("a durable job needs a run")
-                engine_job(engine, self.host, kind, &mut r, &mut w)?
+                engine_job!(engine, self.probe, kind, &mut r, &mut w)?
         if !r.ok():
             return .Err("a durable job is malformed")
         .Ok(w.bytes)
 
-    fn start(&mut self, r: &mut Reader, w: &mut Writer) -> Result[void, string]:
+    fn machine(&self) -> Result[*mut dyn Machine, string]:
+        self.machine.ok_or("a durable run has no machine for this job")
+
+    fn start!(&mut self, r: &mut Reader, w: &mut Writer) -> Result[void, string]:
         now := read_now(r)
         root := r.str()
         process := r.u32()
         program := r.hash()
-        config := read_config(r, now.wall)?
+        config := read_config(r, now.wall)
         if !r.ok():
             return .Err("a durable job is malformed")
-        id := id_of(now.wall, process, config.cwd)
-        match publish(self.host, root, id, program, &config, &now):
+        match publish!(self.machine()?, root, process, program, &config, &now):
             .Ok(engine) =>
                 w.u8(REFUSAL_OK)
-                w.str(id.hex())
+                w.str(engine.run().hex())
                 self.engine = .Some(engine)
             .Err(why) => put_refusal(w, why)
         .Ok(())
 
-    fn resume(&mut self, r: &mut Reader, w: &mut Writer) -> Result[void, string]:
+    fn resume!(&mut self, r: &mut Reader, w: &mut Writer) -> Result[void, string]:
         now := read_now(r)
         let (root, id) = read_run(r)?
         has_native := r.u8() == 1
@@ -419,26 +402,9 @@ impl Jobs:
             .Ok(read_texts(r))
         else:
             .Err(r.str()))
-        expected := if r.at_end():
-            Artifact.Wasm
-        else:
-            read_artifact(r.u8()).ok_or("a durable job is malformed")?
         if !r.ok():
             return .Err("a durable job is malformed")
-        run := match open_for(self.host, root, id, expected):
-            .Ok(run) => run
-            .Err(why) =>
-                put_refusal(w, why)
-                return .Ok(())
-        if !has_native || (run.config.engine != "native" && run.config.engine != "wasmtime"):
-            engine_name := run.config.engine
-            run.close()
-            put_refusal(
-                w,
-                .Mismatch("it runs on the engine `$engine_name`, which this hd does not have"),
-            )
-            return .Ok(())
-        match run.go_on(providers, &now):
+        match go_on!(self.machine()?, root, id, has_native, providers, .Wasm, &now):
             .Ok(engine) =>
                 w.u8(REFUSAL_OK)
                 put_flag(w, engine.replaying())
@@ -446,9 +412,9 @@ impl Jobs:
             .Err(why) => put_refusal(w, why)
         .Ok(())
 
-fn engine_job(
+fn engine_job!(
     engine: &mut Engine,
-    host: *mut Host,
+    probe: *mut dyn Probe,
     kind: u8,
     r: &mut Reader,
     w: &mut Writer,
@@ -456,7 +422,7 @@ fn engine_job(
     match kind:
         _ if kind == OP_REPAIRS =>
             now := read_now(r)
-            repairs := engine.repairs(&now, host)?
+            repairs := engine.repairs!(&now, probe)?
             put_flag(w, engine.replaying())
             w.u32(repairs.handle_end)
             w.len(repairs.repairs.len())
@@ -475,23 +441,23 @@ fn engine_job(
         _ if kind == OP_BEFORE =>
             now := read_now(r)
             call := read_call(r)
-            before := engine.before(&call, r.rest(), &now, host)?
+            before := engine.before!(&call, r.rest(), &now, probe)?
             put_flag(w, engine.replaying())
             put_before(w, before)
         _ if kind == OP_AFTER =>
             call := read_call(r)
             op := r.u64()
-            engine.after(&call, op, r.rest())?
+            engine.after!(&call, op, r.rest())?
         _ if kind == OP_PANICKED =>
             op := r.u64()
-            engine.panicked(op, read_panic(r))?
+            engine.panicked!(op, read_panic(r))?
         _ if kind == OP_WAKE =>
             scope := read_scope(r)
             polls := r.u64()
-            engine.wake(scope, polls, r.words(r.left() / 4))?
+            engine.wake!(scope, polls, r.words(r.left() / 4))?
         _ if kind == OP_CANCELLED =>
             scope := read_scope(r)
-            engine.cancel(scope, r.u64())?
+            engine.cancel!(scope, r.u64())?
         _ if kind == OP_END =>
             end_tag := r.u8()
             let end: End = if end_tag == END_EXIT:
@@ -500,9 +466,9 @@ fn engine_job(
                 .Panicked(read_panic(r))
             else:
                 return .Err("a durable job is malformed")
-            put_maybe(w, engine.end(end)?)
+            put_maybe(w, engine.end!(end)?)
         _ if kind == OP_WAITED =>
-            waited := engine.waited(r.u64())
+            waited := engine.waited!(r.u64())
             put_flag(w, engine.replaying())
             match waited:
                 .Ok(.Wake(handles)) =>
@@ -709,102 +675,30 @@ fn session_job(
     .Ok(())
 
 tests:
-    use pkg.durable.machine.Machine
     use pkg.durable.model.{Model, model}
-    use pkg.host.Compiler
+    use pkg.hash.xxh3.xxh3_128
 
-    # The process that runs the stage, whose files are a model's, and whose
-    # program's host answers a probe with its arguments.
-    struct Process:
-        files: Model
-        says: List[u8] = []
+    # A program's host that answers a probe with its arguments.
+    struct Echo: pass
 
-    impl Process:
-        # Puts what the machine gives for a request, or gives its error.
-        fn serve(&mut self, r: &mut Reader, w: &mut Writer) -> string?:
-            op := r.u8()
-            if op == 15 || (op >= 11 && op <= 13):
-                file := r.u32()
-                return (match op:
-                    11 =>
-                        at := r.u64()
-                        match self.files.read_at(file, at, usize(r.u64())):
-                            .Ok(bytes) =>
-                                w.raw(&bytes)
-                                .None
-                            .Err(why) => .Some(why)
-                    12 => self.files.append(file, &r.rest()).err()
-                    13 => self.files.cut(file, r.u64()).err()
-                    _ =>
-                        self.files.close(file)
-                        .None
-                )
-            path := r.str()
-            match op:
-                1 => put_flag(w, self.files.exists(path))
-                2 => return self.files.make_dir(path).err()
-                3 => return self.files.write(path, &r.rest()).err()
-                4 => return self.files.write_program(path).err()
-                5 =>
-                    match self.files.read(path):
-                        .Ok(bytes) => w.raw(&bytes)
-                        .Err(why) => return .Some(why)
-                6 =>
-                    match self.files.read_program(path):
-                        .Ok(hash) => w.hash(hash)
-                        .Err(why) => return .Some(why)
-                7 =>
-                    match self.files.list(path):
-                        .Ok(names) => put_texts(w, &names)
-                        .Err(why) => return .Some(why)
-                8 => return self.files.rename(path, r.str()).err()
-                9 => return self.files.sync_dir(path).err()
-                10 =>
-                    match self.files.open(path):
-                        .Ok((file, len)) =>
-                            w.u32(file)
-                            w.u64(len)
-                        .Err(why) => return .Some(why)
-                14 =>
-                    match self.files.lock(path):
-                        .Ok(lock) =>
-                            for lock in lock:
-                                w.u32(lock)
-                        .Err(why) => return .Some(why)
-                _ =>
-                    _ := r.str()
-                    w.raw(&r.rest())
-            .None
+    impl Probe for Echo:
+        fn probe!(
+            &mut self,
+            _module: string,
+            _name: string,
+            args: &List[u8],
+        ) -> Result[List[u8], string]:
+            .Ok(args.clone())
 
-    impl Compiler for Process:
-        fn ask(&mut self, request: &List[u8]) -> usize:
-            let mut r = reader(request.clone())
-            let mut w = writer()
-            w.u8(0)
-            why := self.serve(&mut r, &mut w)
-            self.says = w.bytes
-            if self.says.len() == 1:
-                self.says = []
-            for why in why:
-                self.says = [1]
-                self.says.extend(why.to_utf8())
-            self.says.len()
-
-        fn answer(&mut self, into: &mut List[u8]) -> void:
-            for (k, b) in self.says.iter().enumerate():
-                into[k] = *b
-
-        fn bytes(&mut self, _tag: u32, _column: &List[u8]) -> void:
-            pass
-
-    fn process() -> *mut Process:
+    # The files of a process whose program is `program`.
+    fn files_of(program: List[u8] = "wasm".to_utf8()) -> *mut Model:
         let mut files = model()
-        files.program = "wasm".to_utf8()
-        box(Process { files })
+        files.program = program
+        box(files)
 
-    # An instance of the stage in `process`.
-    fn stage(process: *mut Process) -> Jobs:
-        jobs(box(Host { compiler: process }))
+    # An instance of the stage on `files`.
+    fn stage(files: *mut Model) -> Jobs:
+        jobs(files, box(Echo {}))
 
     fn job(kind: u8) -> Writer:
         let mut w = writer()
@@ -833,16 +727,16 @@ tests:
             origin_ns: 1_765_000_000_000_000_000,
         }
 
-    # A run that starts in `process`: its engine's jobs, and its id.
-    fn started(process: *mut Process) -> (Jobs, string):
+    # A run that starts on `files`: its engine's jobs, and its id.
+    fn started!(files: *mut Model) -> (Jobs, string):
         let mut w = job(OP_START)
         put_now(&mut w)
         w.str("/srv")
         w.u32(7)
         w.hash(xxh3_128(&"wasm".to_utf8()))
         put_config(&mut w, &sample())
-        let mut run = stage(process)
-        let mut r = reader(run.answer(w.bytes).unwrap())
+        let mut run = stage(files)
+        let mut r = reader(run.answer!(w.bytes).unwrap())
         assert_equal(r.u8(), REFUSAL_OK)
         id := r.str()
         assert(r.ok() && r.at_end())
@@ -886,17 +780,6 @@ tests:
         put_texts(&mut w, &providers)
         w.bytes
 
-    fn resume_job_for(id: string, providers: List[string], artifact: Artifact) -> List[u8]:
-        let mut w = job(OP_RESUME)
-        put_now(&mut w)
-        w.str("/srv")
-        w.str(id)
-        w.u8(1)
-        w.u8(0)
-        put_texts(&mut w, &providers)
-        w.u8(artifact_tag(artifact))
-        w.bytes
-
     # What a job answers with these bytes, then this text.
     fn says(bytes: &List[u8], text: string) -> List[u8]:
         let mut w = writer()
@@ -905,84 +788,35 @@ tests:
         w.bytes
 
     it("starts a run, and serves what it recorded to a resume"):
-        process := process()
-        let (run, id) = started(process)
+        files := files_of()
+        let (run, id) = started!(files)
         let mut run = run
-        assert_equal(run.answer(site()), .Ok([0, 0, 0, 0, 0]))
+        assert_equal(run.answer!(site()), .Ok([0, 0, 0, 0, 0]))
         assert_equal(
-            run.answer(call(OP_BEFORE, "HOST")),
+            run.answer!(call(OP_BEFORE, "HOST")),
             .Ok([0, BEFORE_DISPATCH, 1, 0, 0, 0, 0, 0, 0, 0]),
         )
-        assert_equal(run.answer(call(OP_AFTER, "ok")), .Ok([]))
+        assert_equal(run.answer!(call(OP_AFTER, "ok")), .Ok([]))
         assert_equal(
-            stage(process).answer(resume_job(id, ["a.b"])),
+            stage(files).answer!(resume_job(id, ["a.b"])),
             .Ok(says(&[REFUSAL_BECAUSE], "the run is running in process 77")),
         )
-        process.files = process.files.crash(false)
-        let mut again = stage(process)
-        assert_equal(again.answer(resume_job(id, ["a.b"])), .Ok([REFUSAL_OK, 1]))
-        assert_equal(again.answer(site()), .Ok([0, 0, 0, 0, 0]))
-        assert_equal(again.answer(call(OP_BEFORE, "HOST")), .Ok([0, BEFORE_SERVE, 111, 107]))
-        assert_equal(again.answer([OP_END, END_EXIT, 3]), .Ok([0]))
-        let mut r = reader(again.answer(of_run(OP_ROWS, id)).unwrap())
+        later := box(files.crash(false))
+        let mut again = stage(later)
+        assert_equal(again.answer!(resume_job(id, ["a.b"])), .Ok([REFUSAL_OK, 1]))
+        assert_equal(again.answer!(site()), .Ok([0, 0, 0, 0, 0]))
+        assert_equal(again.answer!(call(OP_BEFORE, "HOST")), .Ok([0, BEFORE_SERVE, 111, 107]))
+        assert_equal(again.answer!([OP_END, END_EXIT, 3]), .Ok([0]))
+        let mut r = reader(again.answer!(of_run(OP_ROWS, id)).unwrap())
         assert_equal(r.u8(), 0)
 
     it("answers why a run is refused"):
-        process := process()
+        files := files_of()
         let absent: string = "00000000000000000000000000000001"
-        let mut jobs = stage(process)
-        assert_equal(jobs.answer(resume_job(absent, [])), .Ok([REFUSAL_MISSING]))
-        assert_equal(jobs.answer(resume_job("x", [])), .Err("a malformed run id"))
-        assert_equal(jobs.answer(site()), .Err("a durable job needs a run"))
-        let (run, _) = started(process)
+        let mut jobs = stage(files)
+        assert_equal(jobs.answer!(resume_job(absent, [])), .Ok([REFUSAL_MISSING]))
+        assert_equal(jobs.answer!(resume_job("x", [])), .Err("a malformed run id"))
+        assert_equal(jobs.answer!(site()), .Err("a durable job needs a run"))
+        let (run, _) = started!(files)
         let mut run = run
-        assert_equal(run.answer([OP_STEP, 0]), .Err("a durable job is malformed"))
-
-    it("starts, replays, and isolates a `program.native` run over the job wire"):
-        native_bytes := "HDNATIV2 native job payload".to_utf8()
-        let mut files = model()
-        files.program = native_bytes.clone()
-        proc := box(Process { files })
-        native_cfg := Config { ...sample(), artifact: .Native, engine: "native" }
-        let mut w = job(OP_START)
-        put_now(&mut w)
-        w.str("/srv")
-        w.u32(9)
-        w.hash(xxh3_128(&native_bytes))
-        put_config(&mut w, &native_cfg)
-        let mut run = stage(proc)
-        let mut r = reader(run.answer(w.bytes).unwrap())
-        assert_equal(r.u8(), REFUSAL_OK)
-        id := r.str()
-        assert(r.ok() && r.at_end())
-        assert_equal(run.answer(site()), .Ok([0, 0, 0, 0, 0]))
-        assert_equal(
-            run.answer(call(OP_BEFORE, "HOST")),
-            .Ok([0, BEFORE_DISPATCH, 1, 0, 0, 0, 0, 0, 0, 0]),
-        )
-        assert_equal(run.answer(call(OP_AFTER, "ok")), .Ok([]))
-        proc.files = proc.files.crash(false)
-
-        # A legacy / Wasm resume (omitted or explicit ARTIFACT_WASM) refuses the
-        # `program.native` run cleanly.
-        let mut wasm_r = reader(stage(proc).answer(resume_job(id, ["a.b"])).unwrap())
-        assert_equal(wasm_r.u8(), REFUSAL_BECAUSE)
-        assert(wasm_r.str().contains("program.native"))
-
-        # Resuming with ARTIFACT_NATIVE reloads `program.native` and replays.
-        proc.files.program = []
-        let mut again = stage(proc)
-        assert_equal(again.answer(resume_job_for(id, ["a.b"], .Native)), .Ok([REFUSAL_OK, 1]))
-        assert_equal(&proc.files.program, &native_bytes)
-        assert_equal(again.answer(site()), .Ok([0, 0, 0, 0, 0]))
-        assert_equal(again.answer(call(OP_BEFORE, "HOST")), .Ok([0, BEFORE_SERVE, 111, 107]))
-
-        # A `program.wasm` run refused under ARTIFACT_NATIVE.
-        wasm_proc := process()
-        let (_, wasm_id) = started(wasm_proc)
-        wasm_proc.files = wasm_proc.files.crash(false)
-        let mut nat_r = reader(
-            stage(wasm_proc).answer(resume_job_for(wasm_id, ["a.b"], .Native)).unwrap(),
-        )
-        assert_equal(nat_r.u8(), REFUSAL_BECAUSE)
-        assert(nat_r.str().contains("program.wasm"))
+        assert_equal(run.answer!([OP_STEP, 0]), .Err("a durable job is malformed"))

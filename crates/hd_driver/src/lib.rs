@@ -80,7 +80,7 @@ pub trait Clock: Sync {
     fn now_ns(&self) -> u64;
 }
 
-/// A clock that reads zero: the browser and deterministic tests.
+/// A clock that reads zero, for deterministic tests.
 pub struct NoClock;
 
 impl Clock for NoClock {
@@ -92,7 +92,7 @@ impl Clock for NoClock {
 /// What the caller supplies for a run.
 #[derive(Clone, Copy)]
 pub struct Host<'a> {
-    /// The installed std source tree or browser bundle.
+    /// The installed std source tree.
     pub std: &'a StandardLibrary,
     pub store: &'a dyn CacheStore,
     pub clock: &'a dyn Clock,

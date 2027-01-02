@@ -1,0 +1,147 @@
+# Compiles the program `hd` for the system's memory. stage0 makes no code that
+# this commit's engine runs, and not all of the program is what its checker
+# takes, so stage0 builds this, the compiler of this commit on one thread
+# (`pkg.unified.alone`), and this builds the program: Go's toolchain1 builds
+# toolchain2 so.
+#
+#     bootstrap OUT PACKAGE MODULE STD ENTRY THREADS
+#
+# `scripts/build-stages.sh` runs it. PACKAGE is the folder of this package, with
+# the sources of the program alone, MODULE its entry, STD the folder of std's
+# sources, and ENTRY the file of `std.rt.entry`. OUT is the same for any machine:
+# the engine makes its code of it.
+#
+# Cost: a cold build, on one thread about 180 seconds and 6.1 GB.
+use pkg.command.hosts.host_wire
+use pkg.command.report.Reporter
+use pkg.diag.record.read_reports
+use pkg.driver.request.{
+    CMD_BUILD_MODULE,
+    CmdReq,
+    F_APPEND_STD,
+    F_BOOTSTRAP,
+    F_EMBED_POSITIONS,
+    F_HAS_HOSTS,
+    F_OPTIMIZED,
+    F_RELEASE_PROFILE,
+    F_WANTS_POSITIONS,
+    PkgWire,
+    REQ_GOAL_PROGRAM,
+    encode_cmd_req,
+    target_byte,
+    target_flags,
+}
+use pkg.project.manifest.parse_manifest
+use pkg.types.wire.reader
+use pkg.unified.{Asked, run, std_of}
+use pkg.unified.artifact.kept_form
+use pkg.unified.cache.Cache
+use pkg.unified.sources.{load_dir_sources, load_std_sources, source_file, source_set}
+use pkg.unified.sync.Arc
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite, read_text, write_bytes}
+use std.path.Path
+use std.process.ExitCode
+use std.text.Parse
+
+let TARGET: string = "native"
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
+    values := args()
+    if values.len() != 6:
+        eprintln("usage: bootstrap OUT PACKAGE MODULE STD ENTRY THREADS")
+        return ExitCode(2)
+    out := values[0]
+    threads := usize::parse(values[5]).unwrap_or(1)
+    made := match built!(Path(values[1]), values[2], Path(values[3]), Path(values[4]), threads):
+        .Ok(made) => made
+        .Err(why) =>
+            eprintln("bootstrap: $why")
+            return ExitCode(1)
+    match write_bytes!(Path(out), made):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("bootstrap: $out: $error")
+            ExitCode(1)
+
+fn text!(path: Path) -> Result[string, string] $ FsRead:
+    read_text!(path).map_err(fn(error): "$path: $error")
+
+fn built!(
+    package: Path,
+    module: string,
+    std: Path,
+    entry: Path,
+    threads: usize,
+) -> Result[List[u8], string] $ Console + FsRead:
+    manifest := parse_manifest(text!(package.join("hd.toml"))?)
+        .map_err(fn(error): "hd.toml:${error.line}: ${error.message}")?
+    source := manifest.source_directory()
+    found := load_dir_sources!(package.join(source))?
+    set := Arc::new(
+        source_set(
+            [for f in &found.files => source_file(
+                "$source/${f.name()}",
+                string::from_utf8_lossy(f.text.get().clone()),
+            )],
+        ),
+    )
+    stds := load_std_sources!(std, text!(entry)?)?
+    let .Some(hash) = stds.identity else:
+        return .Err("std has no identity")
+    std := Arc::new(std_of(stds, hash))
+    req := CmdReq {
+        mode: CMD_BUILD_MODULE,
+        package: manifest.name,
+        goal_kind: REQ_GOAL_PROGRAM,
+        entry: module,
+        flags: (
+            target_flags(TARGET)
+            | F_APPEND_STD
+            # It names C functions and `std.rt` (`module.rt.own-compiler`).
+            | F_BOOTSTRAP
+            | F_HAS_HOSTS
+            | F_OPTIMIZED
+            | F_RELEASE_PROFILE
+            | F_WANTS_POSITIONS
+            | F_EMBED_POSITIONS
+        ),
+        # As many as there are threads.
+        max_workers: 0,
+        source_dir: source,
+        packages: [
+            PkgWire {
+                name: manifest.name,
+                identity: manifest.name,
+                entries: [module],
+                files: [for f in &set.get().files => (f.name(), f.stamp)],
+                host: .Some(host_wire(manifest.name, .None, "hd.toml", manifest.host.as_ref())),
+            },
+        ],
+    }
+    sets := [set.clone(), std.get().set.clone()]
+    asked := Asked {
+        std,
+        sets,
+        target: target_byte(target_flags(TARGET)),
+        threads,
+        job: encode_cmd_req(&req),
+    }
+    let (reply, shared) = run(&asked, "bootstrap", Arc::new(Cache::in_memory()))
+    for stopped in shared.get().stopped():
+        return .Err("${stopped.stage()}: ${stopped.what()}")
+    let mut r = reader(reply)
+    is_made := r.u8() == 1
+    let (made, positions) = if is_made: (r.u32(), r.u32()) else: (0u32, 0u32)
+    if is_made:
+        # Names for a text form of the module, and its C tables: not asked for.
+        r.skip(5)
+    _ := Reporter::new(false).reports(&read_reports(&mut r))
+    if !r.ok():
+        return .Err("the answer does not read")
+    if !is_made:
+        return .Err("$module does not compile")
+    blobs := &shared.get().root.get().blobs
+    # A native image shows a panic's lines by the positions, and no names.
+    .Ok(kept_form(&blobs.get(made)?, &blobs.get(positions)?, false)?.to_list())

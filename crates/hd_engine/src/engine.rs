@@ -212,7 +212,10 @@ impl Engine {
         self.compatibility()
     }
 
-    pub(crate) fn compatibility(&self) -> u64 {
+    /// Stands for the version of this engine and the options that code depends on:
+    /// an image names that of the engine which runs it.
+    #[must_use]
+    pub fn compatibility(&self) -> u64 {
         self.0.compatibility
     }
 }

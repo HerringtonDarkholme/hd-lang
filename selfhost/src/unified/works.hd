@@ -1,0 +1,145 @@
+## Works that wait for each other, on several threads: as many as are ready run
+## at once, and the others start as soon as what they wait for is there.
+##
+## Prior art: ninja runs a build's edges so. A work may also say, before it ends,
+## that what the others need of it is there (Cargo's pipelined metadata).
+##
+## Cost: a lock and a step for each work and for each of its waits.
+use std.meta.{Send, Sync}
+use pkg.unified.sync.{Arc, Condvar, Mutex, Scope, scope}
+
+## What a work waits for: another work's end, or that it is ready.
+@derive(Clone, Eq, Debug)
+pub struct After:
+    pub work: usize
+    pub ends: bool
+
+struct State:
+    # For each work, for how many others it waits still.
+    waits: List[usize]
+    # Those that wait for nothing, the last one first.
+    free: List[usize]
+    # Whether each is ready, and how many have not ended.
+    ready: List[bool]
+    left: usize
+
+struct Line:
+    state: Mutex[State]
+    moved: Condvar
+    # For each work, those that wait until it is ready, and until it ends.
+    on_ready: List[List[usize]]
+    on_end: List[List[usize]]
+
+fn line(after: &List[List[After]]) -> Line:
+    let mut on_ready: List[List[usize]] = [for _ in after => []]
+    let mut on_end: List[List[usize]] = [for _ in after => []]
+    for (at, waits) in after.iter().enumerate():
+        for wait in waits:
+            if wait.ends:
+                on_end[wait.work].push(at)
+            else:
+                on_ready[wait.work].push(at)
+    free := [for at in (0..after.len()).into_iter().rev() if after[at].is_empty() => at]
+    state := State {
+        waits: [for waits in after => waits.len()],
+        free,
+        ready: [for _ in after => false],
+        left: after.len(),
+    }
+    Line { state: Mutex::new(state), moved: Condvar::new(), on_ready, on_end }
+
+impl Line:
+    # The next work to do; none once all have ended.
+    fn next(&self) -> usize?:
+        self.moved.wait_while(
+            &self.state,
+            fn(state): state.free.is_empty() && state.left > 0,
+            fn(state): state.free.pop()
+        )
+
+    # Tells that the work `at` is ready, and with `ends` that it ended.
+    fn told(&self, at: usize, ends: bool) -> void:
+        let (on_ready, on_end) = (self.on_ready[at].clone(), self.on_end[at].clone())
+        self.state.lock(fn(state):
+            if !state.ready[at]:
+                state.ready[at] = true
+                free(state, &on_ready)
+            if ends:
+                state.left -= 1
+                free(state, &on_end)
+            ()
+        )
+        self.moved.notify_all()
+
+# One wait less for each of `waiting`.
+fn free(state: &mut State, waiting: &List[usize]) -> void:
+    for next in waiting:
+        state.waits[*next] -= 1
+        if state.waits[*next] == 0:
+            state.free.push(*next)
+
+## Works that [`run_all`] may do on any thread.
+pub trait Works:
+    ## Does the work `at`, and calls `ready` once what the works that wait for
+    ## that need is there, if that is before the end.
+    fn work(&self, at: usize, ready: fn() -> void) -> void
+
+## Does the work of each of `after`, which names what it waits for, with
+## `threads` threads.
+pub fn run_all[W < Works & Send & Sync](
+    works: &Arc[W],
+    after: &List[List[After]],
+    threads: usize,
+) -> void:
+    line := Arc::new(line(after))
+    if threads < 2:
+        return follow(works, &line)
+    scope(fn(s: &mut Scope):
+        for _ in 1..threads:
+            let (mine, held) = (works.clone(), line.clone())
+            _ := s.spawn(fn() -> void: follow(&mine, &held))
+        follow(works, &line)
+    )
+
+fn follow[W < Works](works: &Arc[W], line: &Arc[Line]) -> void:
+    while true:
+        let .Some(at) = line.get().next() else:
+            return
+        line := line.clone()
+        works.get().work(at, fn(): line.get().told(at, false))
+        line.get().told(at, true)
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    @derive(Eq)
+    enum Mark:
+        Starts
+        GoesOn
+        Ends
+
+    struct Noted:
+        order: Mutex[List[(usize, Mark)]]
+
+    impl Works for Noted:
+        fn work(&self, at: usize, ready: fn() -> void) -> void:
+            self.order.lock(fn(order): order.push((at, .Starts)))
+            if at == 1:
+                ready()
+                self.order.lock(fn(order): order.push((at, .GoesOn)))
+            self.order.lock(fn(order): order.push((at, .Ends)))
+
+    it("each work starts once what it waits for is there"):
+        end := fn(work: usize) -> After: After { work, ends: true }
+        after := [[], [end(0)], [After { work: 1, ends: false }], [end(1), end(2)], [end(0)]]
+        for threads in 1..4:
+            noted := Arc::new(Noted { order: Mutex::new([]) })
+            run_all(&noted, &after, threads)
+            order := noted.get().order.lock(fn(order): order.clone())
+            place := fn(at: usize, what: Mark) -> usize:
+                order.iter().position(fn(o): o == (at, what)).unwrap()
+            assert_equal(order.len(), 11)
+            for (at, waits) in after.iter().enumerate():
+                for wait in waits:
+                    said := if wait.ends: Mark.Ends else: Mark.Starts
+                    assert(place(wait.work, said) < place(at, .Starts))

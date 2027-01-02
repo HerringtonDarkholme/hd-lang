@@ -87,6 +87,7 @@ fn drive(
         out: Box::new(out.clone()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let interrupt = crate::HostInterrupt::new();
     let started = if scenario == Scenario::CancellationCleanup {

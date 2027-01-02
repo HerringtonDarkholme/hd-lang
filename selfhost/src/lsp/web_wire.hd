@@ -1,4 +1,4 @@
-## The playground's wire codec and JSON response encoder (`crates/hd_web/DESIGN.md` §3.1).
+## The playground's wire codec and JSON response encoder (`website/playground/DESIGN.md` §3.1).
 ##
 ## Requests are LEB128 length-prefixed UTF-8: file count, (path, text) pairs,
 ## entry path, one goal byte, and the goal's own fields. Responses are compact
@@ -9,7 +9,7 @@ use pkg.diag.render.push_quoted
 use pkg.lsp.text.{Encoding, Lines, with_name}
 use pkg.types.wire.{Reader, reader, writer}
 
-## Goal bytes of the playground wire protocol (`crates/hd_web/DESIGN.md` §3.1).
+## Goal bytes of the playground wire protocol (`website/playground/DESIGN.md` §3.1).
 pub let GOAL_RUN: u8 = 0
 pub let GOAL_CHECK: u8 = 1
 pub let GOAL_TEST: u8 = 2
@@ -63,7 +63,7 @@ impl WireReader:
             .Err(_) => .Err("string is not UTF-8")
 
 ## Decodes a raw playground wire request into a tagged little-endian frame for
-## `crates/hd_web`, or `[0, error_json]` when the request is malformed.
+## `pkg.lsp.web_session`, or `[0, error_json]` when the request is malformed.
 ## For hover (8) and completion (9), also resolves the UTF-16 position to a byte
 ## offset and prepares the analyzed file text (`with_name` for completion).
 ##

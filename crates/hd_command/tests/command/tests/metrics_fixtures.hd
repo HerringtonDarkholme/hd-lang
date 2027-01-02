@@ -2,12 +2,11 @@
 ## `hd`, and each mistake program reports its expected code, so a language
 ## change that breaks one fails here rather than in the next daily metrics run
 ## (the hd task `check-metrics-fixtures`, #831).
-use pkg.{checkout, native, place, released, tested, unix}
+use pkg.{checkout, place, released, tested, unix}
 
 it("checks the metrics fixtures"):
     unix("the task runs through a shell script")
     # The task asks for the engine that a shipped `hd` has.
-    native()
     at := place!("metrics", [])
     task := at.through!(
         "bash",

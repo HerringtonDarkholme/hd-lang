@@ -1,12 +1,11 @@
 [workspace]
-members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_host", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_native", "crates/hd_engine", "crates/hd_stages_native", "crates/hd_command", "crates/hd-lang"]
-# hd's own engine compiles QBE and needs the stage that makes QBE's input, so
-# plain `cargo build`, `cargo test` and `cargo clippy` leave `hd_engine`,
-# `hd_host` and `hd_stages_native` out. `--workspace` or
-# `--features native` brings them in (see crates/README.md, "Native Engine").
-# `hd-lang`, the crate `cargo install hd-lang` builds, turns the engine on, so
+members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_host", "crates/hd_cache", "crates/hd_driver", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_native", "crates/hd_engine", "crates/hd_stages_native", "crates/hd_command", "crates/hd-lang"]
+# Plain `cargo test` and `cargo clippy` leave out the engine's own packages,
+# `hd_engine`, `hd_host` and `hd_stages_native`, which `hd_command` builds.
+# `--workspace` brings them in (see crates/README.md, "Native Engine").
+# `hd-lang`, the crate `cargo install hd-lang` builds, turns `dist` on, so
 # it is left out too (crates/README.md, "Publishing").
-default-members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_cache", "crates/hd_driver", "crates/hd_web", "crates/hd_wat", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_command"]
+default-members = ["crates/hd_base", "crates/hd_project", "crates/hd_host_abi", "crates/hd_run", "crates/hd_cache", "crates/hd_driver", "crates/hd_features", "crates/hd_testkit", "crates/hd_stages", "crates/hd_stages_code", "crates/hd_command"]
 resolver = "2"
 
 [workspace.package]
@@ -106,18 +105,6 @@ opt-level = 0
 
 [profile.dist.package.hd_native]
 opt-level = 3
-
-# The playground compiler uses fat LTO and z for every crate (owner,
-# 2026-11-30, #1558). Before Binaryen, all-z reduced gzip 2,979,025 ->
-# 2,767,170 B; JSON cold 859 -> 1,089 ms. The owner accepts that tradeoff.
-# tools/tasks/build-web-compiler.hd additionally runs pinned Binaryen passes.
-[profile.web]
-inherits = "release"
-lto = true
-codegen-units = 1
-opt-level = "z"
-panic = "abort"
-strip = true
 
 # The prebuilt runtime stub (`hd-runtime`) packaged into standalone executables.
 # Fat LTO + strip keeps the binary compact (~3.6 MiB, well under the 5 MB
