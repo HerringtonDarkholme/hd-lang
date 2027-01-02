@@ -193,7 +193,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 595 ;; &"fixed"
+    i32.const 649 ;; &"fixed"
     i32.const 5
     local.get $v.0
     local.get $v.1

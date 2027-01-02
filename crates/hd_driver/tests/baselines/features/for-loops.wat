@@ -269,7 +269,7 @@
     i32.add
     global.set $stack
   )
-  (func $comprehension (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $x.0 i32) (local $bytes i64)
+  (func $comprehension (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $x.0 i32)
     ;; 30 |     [for x in xs => x.len()]
     global.get $stack
     global.get $stack_limit
@@ -306,22 +306,24 @@
     i32.load $heap offset=16
     i32.sub
     local.tee $xs.buffer.ptr
-    i64.extend_i32_u
-    i64.const 4
-    i64.mul
-    local.tee $bytes
-    i64.eqz
+    local.set $xs.buffer.capacity
+    local.get $xs.buffer.ptr
+    i32.eqz
     if (result i32)
       i32.const 4
     else
-      local.get $bytes
-      i64.const 4294836224
+      local.get $xs.buffer.capacity
+      i64.extend_i32_u
+      i64.const 1073709056
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $bytes
+      local.get $xs.buffer.capacity
+      i64.extend_i32_u
+      i64.const 4
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add

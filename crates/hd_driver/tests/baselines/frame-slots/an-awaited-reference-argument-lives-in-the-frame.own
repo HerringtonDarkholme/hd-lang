@@ -2,69 +2,23 @@
 app/main/caller
   local $0 n: usize [param read]
   local $1 text: string [read assigned captured]
-  local $3 count: usize [read]
-  local $4 repeated: string [read assigned mutated]
-  local $5 run: string [read assigned mutated]
-  local $6 remaining: usize [read assigned mutated]
-  %0 = Retain %55 Cold row #0 : ()
-  %1 = Retain %55 Materialize row #0 : ()
-  %2 = Release %55 FrameDrop row #2 : ()
-  %3 = Release %55 FrameDrop child #2 : ()
+  %0 = Retain %13 Cold row #0 : ()
+  %1 = Retain %13 Materialize row #0 : ()
+  %2 = Release %13 FrameDrop row #2 : ()
+  %3 = Release %13 FrameDrop child #2 : ()
   %4 = Read copy [$0] : usize
-  %5 = Block - : ()
-  %6 = Store [$3] %4 : ()
-  %7 = Store [$4] "" : ()
-  %8 = Block - : ()
-  %9 = Store [$5] "x" : ()
-  %10 = Read copy [$3] : usize
-  %11 = Store [$6] %10 : ()
-  %12 = Read copy [$6] : usize
-  %13 = Prim Gt [%12 0:usize] : bool
-  %14 = Read copy [$6] : usize
-  %15 = Prim Rem proven [%14 2:usize] : usize
-  %16 = Prim Eq [%15 1:usize] : bool
-  %17 = Read borrow [$4] : string
-  %18 = Read borrow [$5] : string
-  %19 = Intrinsic StrConcat [%17 %18] : string
-  %20 = Release %19 Operation place left #3 : ()
-  %21 = Store [$4] %19 : ()
-  %22 = Block - : ()
-  %23 = If %16 [%22 -] : ()
-  %24 = Read copy [$6] : usize
-  %25 = Prim Div proven [%24 2:usize] : usize
-  %26 = Store [$6] %25 : ()
-  %27 = Read copy [$6] : usize
-  %28 = Prim Gt [%27 0:usize] : bool
-  %29 = Read borrow [$5] : string
-  %30 = Read borrow [$5] : string
-  %31 = Intrinsic StrConcat [%29 %30] : string
-  %32 = Release %31 Operation place left #3 : ()
-  %33 = Store [$5] %31 : ()
-  %34 = Block - : ()
-  %35 = If %28 [%34 -] : ()
-  %36 = Block - : ()
-  %37 = Break L0 - : never
-  %38 = Block - : ()
-  %39 = If %13 [%36 %38] : ()
-  %40 = Block - : ()
-  %41 = Loop %40 - : ()
-  %42 = Drop [$5] : ()
-  %43 = Read move [$4] : string
-  %44 = Intrinsic Empty [] : ()
-  %45 = Break L1 %43 : never
-  %46 = Block - : string
-  %47 = Scope %46 [] : string
-  %48 = Box #1 #0 : ()
-  %49 = Store [$1] %47 : ()
-  %50 = Ref local [$1] : &string
-  %51 = Await app/main/size[] (%50) : usize
-  %52 = Release %51 Operation child #2 : ()
-  %53 = LoanEnd [%50] : ()
-  %54 = Drop [$1] : ()
-  %55 = Block %51 : usize
-  %57 = Drop [$1] : ()
-  %58 = Return - #2 : never
+  %5 = Call std/text/impl string.repeat[] ("x", %4) : string
+  %6 = Box #1 #0 : ()
+  %7 = Store [$1] %5 : ()
+  %8 = Ref local [$1] : &string
+  %9 = Await app/main/size[] (%8) : usize
+  %10 = Release %9 Operation child #2 : ()
+  %11 = LoanEnd [%8] : ()
+  %12 = Drop [$1] : ()
+  %13 = Block %9 : usize
+  %15 = Drop [$1] : ()
+  %16 = Return - #2 : never
   exit sub 0 drops [$1]
   storage sub 0: $1 slot
   summary none
-  cancel %51 releases [%50 %2147483649 %4294967295]
+  cancel %9 releases [%8 %2147483649 %4294967295]

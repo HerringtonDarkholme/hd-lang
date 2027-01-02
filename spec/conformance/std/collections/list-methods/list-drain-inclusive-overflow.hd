@@ -1,6 +1,7 @@
 # test: list-drain-inclusive-overflow rejects invalid bounds
-# fixture-target: wasm32
+
+use std.num.Integer
 
 pub fn main() -> void:
     let mut items = [+1, 2]
-    _ := items.drain(0..=4294967295) # panic: index-out-of-bounds
+    _ := items.drain(0..=usize::max_value()) # panic: index-out-of-bounds

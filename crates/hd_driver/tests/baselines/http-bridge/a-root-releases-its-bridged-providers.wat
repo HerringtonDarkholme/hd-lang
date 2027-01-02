@@ -8,7 +8,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (param $provider2 i32) (param $provider2.vtable i32)
     ;; 13 |     println("ok")
-    i32.const 1628 ;; &"ok"
+    i32.const 1668 ;; &"ok"
     i32.const 2
     local.get $provider0
     local.get $provider0.vtable
@@ -17,17 +17,17 @@
   (func $rt:entry_poll (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     ;; (no span)
     i32.const 0
-    i32.const 1588 ;; &vtable[]
+    i32.const 1628 ;; &vtable[]
     call $"host_provider[Console]"
     local.set $t0
     local.set $t1
     i32.const 0
-    i32.const 1588 ;; &vtable[]
+    i32.const 1628 ;; &vtable[]
     call $"host_provider[std.http.WireHttp]"
     local.set $t2
     local.set $t3
     i32.const 0
-    i32.const 1588 ;; &vtable[]
+    i32.const 1628 ;; &vtable[]
     call $"server_provider[std.http.WireServer]"
     local.set $t4
     local.set $t5
@@ -54,7 +54,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (param $provider1 i32) (param $provider1.vtable i32) (param $provider2 i32) (param $provider2.vtable i32)
     ;; 13 |     println("ok")
-    i32.const 1196 ;; &"ok"
+    i32.const 1248 ;; &"ok"
     i32.const 2
     local.get $provider0
     local.get $provider0.vtable
@@ -63,15 +63,15 @@
   (func $rt:entry_poll (param $t0 i32) (result i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; (no span)
     i32.const 0
-    i32.const 1156 ;; &vtable[]
+    i32.const 1208 ;; &vtable[]
     call $"host_provider[Console]"
     i32.const 0
-    i32.const 1156 ;; &vtable[]
+    i32.const 1208 ;; &vtable[]
     call $"host_provider[std.http.WireHttp]"
     local.set $t0
     local.tee $t1
     i32.const 0
-    i32.const 1156 ;; &vtable[]
+    i32.const 1208 ;; &vtable[]
     call $"server_provider[std.http.WireServer]"
     local.set $t2
     local.set $t3

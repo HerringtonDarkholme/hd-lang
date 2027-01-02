@@ -64,7 +64,7 @@
     local.get $t0
     i32.const 48
     i32.add
-    i32.const 652 ;; &"key"
+    i32.const 708 ;; &"key"
     i32.const 3
     i32.const 59
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.insert[string, u32]"
@@ -118,7 +118,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 644 ;; &bytes[8]
+    i32.const 700 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, u32]"
     call $read
     local.get $t0

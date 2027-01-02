@@ -172,14 +172,15 @@ impl[K < Eq & Hash, V] Map[K, V]:
         Map::[K, V].allocate_checked(room, seed)
 
     fn allocate_checked(capacity: usize, seed: u64) -> Map[K, V]:
-        # The probe index and slots must fit one buffer, including its header.
-        entries := u64(capacity)
+        # The slots and the probe index fit one buffer: each entry has ten bytes
+        # of the index, which ends at a whole slot. A bound of constants, since
+        # a product of `capacity` can wrap on a 64-bit target.
         slot_bytes := u64(size_of::[MapSlot[K, V]]())
-        if entries > room_bytes():
+        if u64(capacity) > (room_bytes() - slot_bytes) / (slot_bytes + 10):
             panic_with("heap-exhausted", "map capacity does not fit the heap")
-        total_slots := entries + (entries * 10 + slot_bytes - 1) / slot_bytes
-        if total_slots > room_bytes() / slot_bytes:
-            panic_with("heap-exhausted", "map capacity does not fit the heap")
+        # The index names an entry in 32 bits.
+        if u64(capacity) > 1 << 32:
+            panic_with("heap-exhausted", "a map holds at most 4294967296 entries")
         Map::[K, V].allocate_seeded(capacity, seed)
 
     fn allocate_uninit(capacity: usize, seed: u64) -> Map[K, V]:

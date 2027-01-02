@@ -102,6 +102,7 @@ pub use std.rt.memory.{
     store_u8,
     store_usize,
     string_bytes,
+    total_bytes,
     word,
 }
 pub use std.rt.thread.{
