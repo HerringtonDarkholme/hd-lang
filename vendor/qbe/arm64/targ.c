@@ -48,6 +48,7 @@ arm64_memargs(int op)
 	.obj = 1, \
 	.canfsel = 1, \
 	.arm64 = 1, \
+	.halfv = 1, \
 	.jtblclob = BIT(IP0), \
 	.njtblclob = 1, \
 

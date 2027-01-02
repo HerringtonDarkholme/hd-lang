@@ -484,6 +484,27 @@ limit2_v(BSet *v, int k1, int k2, int use_fav, int *ev_out, int ev_cap, int *nev
 	}
 }
 
+/* Evicts the vectors that live across a call from a callee that keeps
+ * only half of each (AAPCS64 keeps the low 64 bits of v8-v15), so that
+ * no register holds one there. cost: O(|v|), as sethint_v at each call */
+static void
+halve_v(BSet *v, int *ev, int *nev)
+{
+	int i, n, t;
+
+	n = 0;
+	for (i=0; i<v_n; i++)
+		if (tmp[v_list[i]].cls == Kv)
+			ev[n++] = v_list[i];
+	sort_ints_asc(ev, n);
+	for (i=0; i<n; i++) {
+		t = ev[i];
+		slot(t);
+		v_del(v, t);
+	}
+	*nev = n;
+}
+
 static inline void
 sethint_v(bits r)
 {
@@ -551,6 +572,8 @@ dopm(Blk *b, Ins *i, BSet *v)
 	}
 	if (i != b->ins && (i-1)->op == Ocall) {
 		v->t[0] &= ~T.retregs((i-1)->arg[1], 0);
+		if (T.halfv)
+			halve_v(v, ev, &nev);
 		limit2_v(v, T.nrsave[0], T.nrsave[1], 0, ev, ev_cap, &nev);
 		for (n=0, r=0; T.rsave[n]>=0; n++)
 			r |= BIT(T.rsave[n]);
