@@ -95,6 +95,55 @@ arm64_fpimm(Con *c, int k)
 	return 0;
 }
 
+/* x with its 16 bits from sh on set to v */
+static uint64_t
+sethalf(uint64_t x, int sh, uint64_t v)
+{
+	return (x & ~((uint64_t)0xffff << sh)) | v << sh;
+}
+
+/* The shortest code found that makes u in a register of class k: MOVZ, MOVN or
+ * ORR, and a MOVK for each 16 bits that differ from what that sets.
+ *
+ * For ORR it tries u, each half of u repeated, and u with one half in the place
+ * of another.  That finds a pattern with another start or end, as a division by
+ * 3 needs.  LLVM's expandMOVImm tries the same.  A write of 32 bits clears the
+ * others, so that serves where it is shorter. */
+ArmMov
+arm64_mov(uint64_t u, int k)
+{
+	ArmMov m;
+	uint64_t try[6], x;
+	int w, a, b, c, n, t;
+
+	if (k == Kw)
+		u = (uint32_t)u;
+	m.n = 5;
+	for (;; k=Kw) {
+		w = k == Kl ? 64 : 32;
+		for (a=0; a<w && m.n>1; a+=16) {
+			x = u >> a & 0xffff;
+			try[0] = x << a;
+			try[1] = sethalf(-(uint64_t)1, a, x);
+			try[2] = u;
+			try[3] = x * 0x0001000100010001;
+			for (n=4, b=(a+16)%w; b!=a && n<6; b=(b+16)%w)
+				try[n++] = sethalf(u, b, x);
+			for (t=0; t<n; t++) {
+				x = k == Kl ? try[t] : (uint32_t)try[t];
+				if (t > 1 && !arm64_logimm(x, k))
+					continue;
+				for (c=1, b=0; b<w; b+=16)
+					c += (x >> b & 0xffff) != (u >> b & 0xffff);
+				if (c < m.n)
+					m = (ArmMov){x, k, c, t > 1 ? 'o' : t ? 'n' : 'z', a};
+			}
+		}
+		if (k == Kw || u >> 32)
+			return m;
+	}
+}
+
 static void
 fixarg(Ref *pr, int k, int phi, Fn *fn)
 {
@@ -422,6 +471,18 @@ blkdef(Blk *b, Ins *cur, Ref r, Fn *fn)
 	return d;
 }
 
+/* whether r is the address of a symbol, which an instruction makes in a register */
+static int
+issymaddr(Ref r, Fn *fn)
+{
+	Con *c;
+
+	if (rtype(r) != RCon)
+		return 0;
+	c = &fn->con[r.val];
+	return c->type == CAddr && !(c->sym.type & SThr);
+}
+
 static int
 seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 {
@@ -517,8 +578,12 @@ seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 	}
 
 	/* Mode B: [base, idx, lsl #shift] or [base, idx] */
+	if (issymaddr(a1, fn)) {
+		a0 = def->arg[1];
+		a1 = def->arg[0];
+	}
 	if (def->op != Oadd
-	|| (!iskltmp(a0, fn) && !req(a0, TMP(R28)))
+	|| (!iskltmp(a0, fn) && !req(a0, TMP(R28)) && !issymaddr(a0, fn))
 	|| (!iskltmp(a1, fn) && !req(a1, TMP(R28))))
 		return 0;
 	if (req(a0, TMP(R28)) && req(a1, TMP(R28)))
@@ -713,15 +778,7 @@ alu_shift_other(Fn *fn, Ins *u, Ref sh_ref, int sh_cls, Ref *rn_out)
 static int
 arm64_single_imm(uint64_t u, int cls)
 {
-	if (cls == Kw) {
-		uint32_t w = (uint32_t)u;
-		int64_t nv = (int32_t)w;
-		return (w & ~0xffffu) == 0 || (nv | 0xffff) == -1
-			|| arm64_logimm(w, Kw);
-	}
-	int64_t nv = (int64_t)u;
-	return (u & ~0xffffULL) == 0 || (nv | 0xffff) == -1
-		|| arm64_logimm(u, Kl);
+	return arm64_mov(u, cls).n == 1;
 }
 
 /* Whether ui (an Oadd Kl) will be folded into a single load/store addressing
@@ -2284,19 +2341,7 @@ arm64_hoist_consts(Fn *fn)
 				int single_insn;
 				if (b->hascall)
 					continue;
-				if (i->cls == Kw) {
-					uint32_t u = (uint32_t)c->bits.i;
-					int64_t nv = (int32_t)u;
-					single_insn = ((u & ~0xffffu) == 0
-						|| (nv | 0xffff) == -1
-						|| arm64_logimm(u, Kw));
-				} else {
-					uint64_t u = (uint64_t)c->bits.i;
-					int64_t nv = c->bits.i;
-					single_insn = ((u & ~0xffffULL) == 0
-						|| (nv | 0xffff) == -1
-						|| arm64_logimm(u, Kl));
-				}
+				single_insn = arm64_mov(c->bits.i, i->cls).n == 1;
 				if (pass == 0) {
 					if (single_insn)
 						continue;

@@ -71,6 +71,36 @@ export function l $one(l %i) {
 	ret %x
 }
 
+# an access at the address adds the low bits itself on arm64, by its size
+export function l $sizes(l %i) {
+@start
+	%a =l add $words, 1
+	%u =w loadub %a
+	%h =w loadsh $words
+	%w =w loadw $words
+	%l =l loadl $words
+	%d =d loadd $words
+	storel %i, $more
+	storeb 0, $more
+	%m =l loadl $more
+	%s =w add %u, %h
+	%s =w add %s, %w
+	%t =l extuw %s
+	%t =l add %t, %l
+	%t =l add %t, %m
+	%e =l cast %d
+	%t =l add %t, %e
+	ret %t
+}
+
+# bytes at an index
+export function w $byte(l %i) {
+@start
+	%a =l add %i, $words
+	%x =w loadub %a
+	ret %x
+}
+
 # hd's test of an address for static data, and the same outside of its functions
 export
 context function w $fixed(l %f) {
@@ -96,6 +126,8 @@ export function w $asked() {
 # extern unsigned choose(unsigned long *, unsigned, void (*)(void));
 # extern void parts(unsigned char *);
 # extern unsigned long one(unsigned long);
+# extern unsigned long sizes(unsigned long);
+# extern unsigned byte(unsigned long);
 # extern unsigned fixed(void (*)(void)), asked(void);
 # static int calls;
 # static void rare(void) { calls++; }
@@ -114,6 +146,8 @@ export function w $asked() {
 # 	assert(((unsigned long *)s)[1] == 22 && ((unsigned long *)s)[3] == 44);
 # 	assert(s[32] == 55 && s[33] == 9);
 # 	assert(one(2) == 33);
+# 	assert(sizes(0x1ff) == 0 + 4 * 11 + 0x100);
+# 	assert(byte(8) == 22 && byte(32) == 55 && byte(9) == 0);
 # 	assert(fixed(rare) == 3 && asked() == ((unsigned long)p[0] >> 36 == 0));
 # 	return 0;
 # }
@@ -132,5 +166,9 @@ export function w $asked() {
 # fill 1 ^adrp
 # choose 2 ^adrp
 # parts 1 ^adrp
+# one 1 ^ldr .*, lsl
+# byte 1 ^ldrb .*, x[0-9]+\]
+# sizes 3 ^adrp
+# sizes 2 ^add x[0-9]+, x[0-9]+, [^x]
 # fixed 0 ^(tst|cmp|blr)
 # <<<

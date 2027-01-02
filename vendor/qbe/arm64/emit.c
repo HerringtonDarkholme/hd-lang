@@ -485,9 +485,10 @@ loadcon(Con *c, int r, int k, E *e)
 {
 	char *rn, buf[64];
 	int64_t n;
-	int w, sh;
+	uint half;
+	ArmMov m;
+	int sh;
 
-	w = KWIDE(k);
 	rn = rname(r, k);
 	n = c->bits.i;
 	if (c->type == CAddr) {
@@ -516,26 +517,23 @@ loadcon(Con *c, int r, int k, E *e)
 		fprintf(e->f, "\tfmov\t%s, #%s\n", rn, buf);
 		return;
 	}
-	if (!w)
-		n = (int32_t)n;
-	if (n >= 0 && n <= 0xffff) {
-		fprintf(e->f, "\tmov\t%s, #%"PRIi64"\n", rn, n);
-	} else if ((n | 0xffff) == -1) {
-		/* `mov w, #-65536` may assemble as movz. */
-		fprintf(e->f, "\tmovn\t%s, #%u\n", rn, (uint)(~n & 0xffff));
-	} else if (arm64_logimm(n, k)) {
-		/* A mov alias may assemble as a different move-wide instruction. */
+	m = arm64_mov(n, k);
+	rn = rname(r, m.k);
+	half = m.val >> m.sh & 0xffff;
+	/* A mov alias may assemble as another instruction. */
+	if (m.op == 'o')
 		fprintf(e->f, "\torr\t%s, %s, #0x%"PRIx64"\n", rn,
-			w ? "xzr" : "wzr", w ? (uint64_t)n : (uint32_t)n);
-	} else {
-		fprintf(e->f, "\tmov\t%s, #%d\n",
-			rn, (int)(n & 0xffff));
-		for (sh=16; n>>=16; sh+=16) {
-			if ((!w && sh == 32) || sh == 64)
-				break;
-			fprintf(e->f, "\tmovk\t%s, #0x%x, lsl #%d\n",
-				rn, (uint)(n & 0xffff), sh);
-		}
+			m.k == Kl ? "xzr" : "wzr", m.val);
+	else if (m.op == 'n')
+		fprintf(e->f, "\tmovn\t%s, #%u, lsl #%d\n", rn, half ^ 0xffff, m.sh);
+	else if (m.sh)
+		fprintf(e->f, "\tmovz\t%s, #%u, lsl #%d\n", rn, half, m.sh);
+	else
+		fprintf(e->f, "\tmov\t%s, #%u\n", rn, half);
+	for (sh=0; sh<(m.k == Kl ? 64 : 32); sh+=16) {
+		half = (uint64_t)n >> sh & 0xffff;
+		if (half != (m.val >> sh & 0xffff))
+			fprintf(e->f, "\tmovk\t%s, #0x%x, lsl #%d\n", rn, half, sh);
 	}
 }
 
@@ -1312,6 +1310,8 @@ arm64_pageoff_ls(Fn *fn, Ins *i, Ins *ls, Ins *end, uint64_t live_out, ArmPageof
 	if ((!store && !isload(ls->op)) || !req(ls->arg[store], i->to))
 		return 0;
 	k = ls->cls;
+	if (k == Kv)
+		return 0;
 	if (ls->op == Oload)
 		a = load[k];
 	else if (k == Kl && ls->op == Oloadsb)
@@ -1322,7 +1322,8 @@ arm64_pageoff_ls(Fn *fn, Ins *i, Ins *ls, Ins *end, uint64_t live_out, ArmPageof
 		a = (struct Access){"ldrsw", 0xb9800000u, 4, Kl};
 	else
 		a = access[ls->op];
-	if (a.sz > 1 && (getalign(c->sym.id) < (uint)a.sz
+	/* words name no symbol, and hd's static data has the alignment that il.hd says */
+	if (a.sz > 1 && ((fn->context ? 8 : getalign(c->sym.id)) < (uint)a.sz
 	|| ((uint64_t)c->bits.i & (a.sz-1))))
 		return 0;
 	val = store ? ls->arg[0] : ls->to;

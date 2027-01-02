@@ -173,7 +173,9 @@ impl Il:
             .Func(index) => index
             .Entry(index) => self.entries + index
             .Request(index) => self.requests + index
-            .Static(offset) => return self.pair(self.place_of(offset), 0)
+            .Static(offset) =>
+                # QBE takes a symbol for one aligned to 8 bytes, so what is not says so.
+                return self.pair(self.place_of(offset & ~7), offset & 7)
         number := self.symbol(symbol)
         self.pair(number, 0)
 

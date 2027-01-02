@@ -106,6 +106,13 @@ arm64_clobbers_cmp(const Ins *i, const Ins *cmp)
 	return 0;
 }
 
+typedef struct ArmMov ArmMov;
+struct ArmMov {
+	uint64_t val; /* what the first instruction sets, and MOVK then changes */
+	int k, n; /* class of the register, and how many instructions */
+	int op, sh; /* 'z' or 'n', which set 16 bits from sh on, or 'o' */
+};
+ArmMov arm64_mov(uint64_t, int);
 /* emit.c */
 typedef struct { uint lsb, width; } ArmUbfx;
 int arm64_ubfx(Fn *, Ins *, Ins *, Ins *, uint64_t, ArmUbfx *);

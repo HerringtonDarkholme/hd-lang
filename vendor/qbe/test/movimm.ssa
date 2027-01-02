@@ -1,0 +1,122 @@
+# constants in a register, by the shortest code that is found
+export function l $c0() {
+@start
+	ret 12297829382473034411
+}
+
+export function l $c1() {
+@start
+	ret 3074457345618258602
+}
+
+export function l $c2() {
+@start
+	ret 6148914691236517204
+}
+
+export function l $c3() {
+@start
+	ret 65536
+}
+
+export function l $c4() {
+@start
+	ret 18397679294719823053
+}
+
+export function l $c5() {
+@start
+	ret 1311673391471679096
+}
+
+export function l $c6() {
+@start
+	ret 18446482617575407615
+}
+
+export function l $c7() {
+@start
+	ret 4294962636
+}
+
+export function l $c8() {
+@start
+	ret 6148914691236500020
+}
+
+export function l $c9() {
+@start
+	ret 1311768464867721216
+}
+
+export function l $c10() {
+@start
+	ret 68719476736
+}
+
+export function w $c11() {
+@start
+	ret 2882343476
+}
+
+export function w $c12() {
+@start
+	ret 16908287
+}
+
+export function w $c13() {
+@start
+	ret 2863311531
+}
+
+# >>> driver
+# #include <assert.h>
+# extern unsigned long c0(void);
+# extern unsigned long c1(void);
+# extern unsigned long c2(void);
+# extern unsigned long c3(void);
+# extern unsigned long c4(void);
+# extern unsigned long c5(void);
+# extern unsigned long c6(void);
+# extern unsigned long c7(void);
+# extern unsigned long c8(void);
+# extern unsigned long c9(void);
+# extern unsigned long c10(void);
+# extern unsigned int c11(void);
+# extern unsigned int c12(void);
+# extern unsigned int c13(void);
+# int main(void) {
+# 	assert(c0() == 0xaaaaaaaaaaaaaaabul);
+# 	assert(c1() == 0x2aaaaaaaaaaaaaaaul);
+# 	assert(c2() == 0x5555555555555554ul);
+# 	assert(c3() == 0x10000ul);
+# 	assert(c4() == 0xff51afd7ed558ccdul);
+# 	assert(c5() == 0x1234000000005678ul);
+# 	assert(c6() == 0xffff1234fffffffful);
+# 	assert(c7() == 0xffffedccul);
+# 	assert(c8() == 0x5555555555551234ul);
+# 	assert(c9() == 0x1234567800000000ul);
+# 	assert(c10() == 0x1000000000ul);
+# 	assert(c11() == 0xabcd1234u);
+# 	assert(c12() == 0x101ffffu);
+# 	assert(c13() == 0xaaaaaaabu);
+# 	return 0;
+# }
+# <<<
+
+# >>> code arm64
+# c0 2 ^(mov|movz|movn|movk|orr)
+# c1 2 ^(mov|movz|movn|movk|orr)
+# c2 2 ^(mov|movz|movn|movk|orr)
+# c3 1 ^(mov|movz|movn|movk|orr)
+# c4 4 ^(mov|movz|movn|movk|orr)
+# c5 2 ^(mov|movz|movn|movk|orr)
+# c6 1 ^(mov|movz|movn|movk|orr)
+# c7 1 ^(mov|movz|movn|movk|orr)
+# c8 2 ^(mov|movz|movn|movk|orr)
+# c9 2 ^(mov|movz|movn|movk|orr)
+# c10 1 ^(mov|movz|movn|movk|orr)
+# c11 2 ^(mov|movz|movn|movk|orr)
+# c12 1 ^(mov|movz|movn|movk|orr)
+# c13 2 ^(mov|movz|movn|movk|orr)
+# <<<

@@ -31,7 +31,7 @@ enum {
 	QBE_GOTTPOFF, /* address of that offset, +A-P */
 	QBE_AARCH64_CALL26, /* B / BL imm26: (S+A-P)>>2 */
 	QBE_AARCH64_ADRP21, /* ADRP imm21: ((S+A)>>12)-(P>>12) */
-	QBE_AARCH64_ADD12,  /* ADD imm12: (S+A)&0xfff */
+	QBE_AARCH64_ADD12,  /* imm12 of ADD, or of an access by its size: (S+A)&0xfff */
 };
 
 typedef struct QbeSym QbeSym;

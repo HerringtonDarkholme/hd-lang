@@ -97,8 +97,20 @@ pub fn apply_relocation(image: &mut [u8], at: usize, to: i64, add: i64, kind: u1
         }
         AARCH64_ADD12 => {
             let target = (to + add).cast_unsigned();
-            let imm12 = (target & 0xFFF) as u32;
             let mut insn = u32::from_le_bytes(image[at..][..4].try_into().map_err(bad)?);
+            // A load or a store counts in units of its size.
+            let scale = if insn & 0x3B00_0000 != 0x3900_0000 {
+                0
+            } else if insn & 0x0480_0000 == 0x0480_0000 {
+                4
+            } else {
+                insn >> 30
+            };
+            let low = (target & 0xFFF) as u32;
+            if low & ((1 << scale) - 1) != 0 {
+                return Err(Error::msg("arm64 access to a place without its alignment"));
+            }
+            let imm12 = low >> scale;
             insn = (insn & 0xFFC0_03FF) | (imm12 << 10);
             image[at..][..4].copy_from_slice(&insn.to_le_bytes());
         }

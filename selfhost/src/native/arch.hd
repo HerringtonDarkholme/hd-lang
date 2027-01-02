@@ -20,7 +20,7 @@ let PC32: u32 = 4 # S-P
 let PLT32: u32 = 5 # the same, for a call or a jump
 let ARM_CALL26: u32 = 9 # `bl`: (S-P)>>2
 let ARM_ADRP21: u32 = 10 # `adrp`: (S>>12)-(P>>12)
-let ARM_ADD12: u32 = 11 # `add`: S&0xFFF
+let ARM_ADD12: u32 = 11 # `add`: S&0xFFF; `ldr` and `str`: that by their size
 
 fn put(image: &mut List[u8], at: usize, word: u32) -> void:
     for k in 0..4:
@@ -30,6 +30,16 @@ fn put(image: &mut List[u8], at: usize, word: u32) -> void:
 fn is_within(value: i64, bits: u32) -> bool:
     let end: i64 = 1 << (bits - 1)
     value >= -end && value < end
+
+# The binary logarithm of the unit in which arm64's `instruction` counts its offset: its size
+# if it is a load or a store, and a byte if it is an `add`.
+fn access_scale(instruction: u32) -> u32:
+    if instruction & 0x3B000000 != 0x39000000:
+        0
+    else if instruction & 0x04800000 == 0x04800000:
+        4
+    else:
+        instruction >> 30
 
 ## Writes `to` into the field at `at`, both from the code's start on, which is at `start` in
 ## `image`.
@@ -64,7 +74,11 @@ pub fn relocate(
         bits := u32(pages)
         put(image, field, (old & 0x9F00001F) | ((bits & 3) << 29) | (((bits >> 2) & 0x7FFFF) << 5))
     else if kind == ARM_ADD12:
-        put(image, field, (old & 0xFFC003FF) | ((u32(to) & 0xFFF) << 10))
+        low := u32(to) & 0xFFF
+        scale := access_scale(old)
+        if low & ((1 << scale) - 1) != 0:
+            return .Err("arm64 access to a place without its alignment")
+        put(image, field, (old & 0xFFC003FF) | ((low >> scale) << 10))
     else:
         return .Err("unsupported arm64 relocation $kind")
     .Ok(())
@@ -93,10 +107,16 @@ tests:
         assert_equal(field(true, 0x94000000, 8, 4, ARM_CALL26), .Ok(0x97FFFFFF))
         assert_equal(field(true, 0x90000003, 8, 0x5678, ARM_ADRP21), .Ok(0xB0000023))
         assert_equal(field(true, 0x91000063, 8, 0x5678, ARM_ADD12), .Ok(0x9119E063))
+        # ldrb w2, [x3], ldr x2, [x3], str s2, [x3] and ldr q2, [x3]
+        assert_equal(field(true, 0x39400062, 8, 0x5679, ARM_ADD12), .Ok(0x3959E462))
+        assert_equal(field(true, 0xF9400062, 8, 0x5678, ARM_ADD12), .Ok(0xF9433C62))
+        assert_equal(field(true, 0xBD000062, 8, 0x5674, ARM_ADD12), .Ok(0xBD067462))
+        assert_equal(field(true, 0x3DC00062, 8, 0x5670, ARM_ADD12), .Ok(0x3DC19C62))
 
     it("refuses a place out of reach, and a kind that the processor has not"):
         for (kind, to) in [(PC32, +0x80000008), (ARM_CALL26, 0x8000008), (ARM_CALL26, 10)]:
             assert(field(true, 0, 8, to, kind).is_err())
         assert(field(true, 0, 8, 0x100001000, ARM_ADRP21).is_err())
+        assert(field(true, 0xF9400062, 8, 0x5674, ARM_ADD12).is_err())
         for kind in [0u32, 9, 11]:
             assert(field(false, 0, 8, 8, kind).is_err())
