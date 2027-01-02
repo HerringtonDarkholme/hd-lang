@@ -147,6 +147,8 @@ fn key_value(ck: &mut Ck, key: usize) -> Result[u32, Declined]:
     t := ck.shallow(kt)
     if t < u32(STRING) && is_unsigned(u8(t)) && t != u32(USIZE):
         at := ck.syn(key)
+        if t == u32(U64):
+            ck.width_decides()
         if t != u32(U64) || ck.m.u.r.world.usize_bits == 64:
             return .Ok(ck.b.prim(P_CONV, &[k], u32(USIZE), at))
         last := ck.b.const_value(t, LAST)

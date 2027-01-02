@@ -33,6 +33,7 @@ pub use pkg.graph.project.{
     USABLE,
     Unit,
     VERIFY,
+    WASM64,
 }
 
 pub struct Package:
@@ -91,8 +92,9 @@ pub struct Kept:
 
 pub struct Given:
     pub flags: u32
-    ## What every key of a parse, an interface or a check holds: std, the target
-    ## and this stage.
+    ## What every key of a parse, an interface or a check holds: std and this
+    ## stage. The target is in none: all that they read of it is the width of
+    ## `usize`, which is in the strict keys ([`pkg.graph.keys`]).
     pub toolchain: Hash128
     ## What the key of a program holds: `toolchain`, and the stages that take
     ## what this one gives.

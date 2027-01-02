@@ -205,6 +205,10 @@ pub struct Answers:
     pub fuel: u64 = BODY_FUEL
     ## The width of `usize` in bits (`types.usize.behavior`).
     pub usize_bits: u32 = 32
+    ## The modules of which that width decides something: what they give or
+    ## report would be another with the other width. Each other module gives the
+    ## same for every target, so the targets share it (`pkg.graph.keys`).
+    pub by_width: Map[string, bool] = {}
 
 impl Answers:
     fn read(&mut self, module: string) -> void:
