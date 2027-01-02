@@ -283,10 +283,13 @@ later `hd` with other forms looks for other entries and never reads them. Go and
 Bazel key an action by its tool in the same way.
 
 **The run of the test cases** (`test_run.rs`, `test_run/in_process.rs`,
-`selfhost/src/command/{test_run,node,limits}.hd`). The program says for each
-case what it may do, where its temporary directory and its snapshots are, and
-which programs it may start. For `native` a job holds that, and the cases run
-on `cli.jobs` threads. For Node the program writes it as JSON in a directory of
+`selfhost/src/command/{test_run,test_bodies,node,limits}.hd`). The program says for each
+case what it may do and which programs it may start. For `native` a job holds
+that, and the cases run on `cli.jobs` threads. The state of each case is the
+program's: a thread asks it for the rows of a table, the next cases of a
+property, a snapshot's comparison and a directory, and the next `tested` job
+hands on the answers. That job looks for the next question for a moment before
+it sleeps, as one comes within microseconds of an answer. For Node the program writes it as JSON in a directory of
 the run, a job adds the modules there and starts one process, whose lines come
 back as they are. Either job returns at once. After it, each `tested` job waits for a result
 and gives every result that is there, so a slow case holds back no line of

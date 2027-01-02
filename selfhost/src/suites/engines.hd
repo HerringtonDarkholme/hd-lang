@@ -1,17 +1,22 @@
 ## The processes that run what a case builds: Node, with the host that `hd` has
 ## there, and hd's own engine. Each takes one program at a time and gives each a
-## fresh instance, so a run that ends its process fails alone.
+## fresh instance, so a run that ends its process fails alone. hd's own engine runs
+## the bodies of test cases as `hd test` has it do, and this program has the state of
+## the cases ([`pkg.command.test_bodies`]).
 ##
 ## Cost: a process starts when none of its kind is idle, so there are at most as
-## many of a kind as jobs; a run is its module's bytes over a pipe and an answer.
+## many of a kind as jobs; a run is its module's bytes over a pipe and an answer, and
+## a message for each test case or step of a property.
 use pkg.cases.build.Ran
+use pkg.command.test_bodies.{Bodies, Ended as CaseEnded, Subject, message}
 use pkg.conformance.suite.{Done, Run, Work}
 use pkg.hash.xxh3.xxh3_128
 use pkg.suites.asks.{json, read}
 use pkg.suites.frames.{Messages, framed}
-use pkg.types.wire.writer
-use std.encoding.json.{Json, decode, encode}
-use std.encoding.{Deserialize, Serialize}
+use pkg.types.wire.{reader, writer}
+use std.encoding.json.encode
+use std.encoding.{Deserialize, Serialize, skip_none}
+use std.fs.{FsRead, FsWrite, temp_dir}
 use std.io.IoError
 use std.path.Path
 use std.process.{Child, ChildStdin, Command, Process, Stdio}
@@ -56,8 +61,11 @@ struct Reply:
     id: usize = 0
     status: i32 = 0
     exit: i32 = 0
-    stdoutLen: usize
-    stderrLen: usize
+    # Of a program that runs: how long the message of a test case is that follows, of
+    # hd's own engine, which another reply follows.
+    saidLen: usize? = .None
+    stdoutLen: usize = 0
+    stderrLen: usize = 0
 
 # What a program wrote, and its status.
 struct Ended:
@@ -72,24 +80,110 @@ struct Worker:
     uses: usize = 0
 
 impl Worker:
-    fn run!(&mut self, asked: Header, wasm: List[u8]) -> Result[Ended, IoError]:
+    fn run!(&mut self, asked: Header, wasm: List[u8]) -> Result[Ended, IoError] $ FsRead + FsWrite:
+        cases := asked.`tests`.unwrap_or("")
         let mut out = framed(string::from_utf8_lossy(json(asked)))
         out.extend(wasm)
         self.stdin.write!(out)?
+        let mut reply = self.reply!()?
+        let mut lines: List[u8] = []
+        if reply.saidLen.is_some():
+            numbers := [for case in cases.split(",") => number_of(case)]
+            using! directory = temp_dir!("hd-case-").map_err(fn(why): IoError.Other("$why"))?
+            let mut bodies = Bodies::new([for _ in &numbers => Subject {}], directory.path)
+            while true:
+                let .Some(length) = reply.saidLen else:
+                    break
+                let mut r = reader(self.answers.take!(length)?)
+                kind := r.u8()
+                heard := bodies.heard!(message(&mut r, kind))
+                for ended in heard.ended:
+                    lines.extend("${line_of(numbers[ended.case], ended)}\n".to_utf8())
+                for (_, answer) in heard.answer:
+                    let mut w = writer()
+                    w.blob(&answer)
+                    self.stdin.write!(w.bytes)?
+                reply = self.reply!()?
+        self.uses += 1
+        stdout := self.answers.take!(reply.stdoutLen)?
+        .Ok(
+            Ended {
+                status: reply.status + reply.exit,
+                stdout: if lines.is_empty(): stdout else: lines,
+                stderr: self.answers.take!(reply.stderrLen)?,
+            }
+        )
+
+    fn reply!(&mut self) -> Result[Reply, IoError]:
         header := self.answers.header!()?.ok_or(IoError.UnexpectedEof)?
         reply := read::[Reply](header.to_utf8())
         # It answers in order, so another number means that the stream lost its
         # place.
         if reply.id != 0 && reply.id != self.uses:
             return .Err(.Other("an answer out of order"))
-        self.uses += 1
-        .Ok(
-            Ended {
-                status: reply.status + reply.exit,
-                stdout: self.answers.take!(reply.stdoutLen)?,
-                stderr: self.answers.take!(reply.stderrLen)?,
-            },
-        )
+        .Ok(reply)
+
+# The number of the case `text`, as [`Header.tests`] has it.
+fn number_of(text: string) -> u32:
+    text.split(":").next().and_then(fn(number): number.parse::[u32]().ok()).unwrap_or(0)
+
+# The record of a test case's result, or of a row's, as the host on Node writes its own
+# for a lone program (`host/stage-host.ts`): without its time and its trap's frames.
+@derive(Serialize)
+struct Line:
+    test: u32
+    @skip_none()
+    row: u32? = .None
+    @skip_none()
+    rows: u32? = .None
+    @skip_none()
+    input: string? = .None
+    @skip_none()
+    notice: string? = .None
+    @skip_none()
+    shrink: string? = .None
+    @skip_none()
+    overruns: string? = .None
+    @skip_none()
+    status: i64? = .None
+    @skip_none()
+    trapped: bool? = .None
+    @skip_none()
+    stdout: string? = .None
+    @skip_none()
+    stderr: string? = .None
+    @skip_none()
+    category: string? = .None
+    @skip_none()
+    message: string? = .None
+    @skip_none()
+    failure: string? = .None
+    @skip_none()
+    skipped: string? = .None
+
+fn line_of(test: u32, ended: CaseEnded) -> string:
+    line := Line { test, row: ended.row.map(fn(row): row._0), rows: ended.row.map(fn(row): row._1) }
+    # ruled out: a record always has its JSON.
+    if line.rows == .Some(0):
+        return encode(line).unwrap()
+    encode(
+        Line {
+            ...line,
+            input: ended.input,
+            notice: ended.notice,
+            shrink: ended.shrink,
+            overruns: ended.overruns,
+            status: .Some(ended.status),
+            trapped: .Some(ended.trapped),
+            stdout: .Some(ended.stdout),
+            stderr: .Some(ended.stderr),
+            category: ended.panic.map(fn(said): said._0),
+            message: ended.panic.map(fn(said): said._1),
+            failure: ended.failure,
+            skipped: ended.skipped,
+        }
+    )
+        .unwrap()
 
 ## The engines of a suite.
 pub struct Engines:
@@ -149,7 +243,7 @@ impl Engines:
         tries: usize,
         header: Header,
         wasm: &List[u8],
-    ) -> Result[Ended?, string] $ Process:
+    ) -> Result[Ended?, string] $ FsRead + FsWrite + Process:
         for _ in 0..tries:
             let mut worker = match self.idle.get_or_insert(kind, []).pop():
                 .Some(worker) => worker
@@ -163,7 +257,11 @@ impl Engines:
 
     ## Runs a program of the conformance suite. One that ends its engine twice fails
     ## as a program that crashes its own process.
-    pub fn done!(*mut self, run: Run, wasm: List[u8]) -> Result[Done, string] $ Process + Clock:
+    pub fn done!(
+        *mut self,
+        run: Run,
+        wasm: List[u8],
+    ) -> Result[Done, string] $ Clock + FsRead + FsWrite + Process:
         kind := match run.engine:
             "node" => Kind.Node
             "native" => Kind.Native
@@ -198,15 +296,14 @@ impl Engines:
             },
         )
 
-## Runs the program of a stage case, or its test cases `chosen`, whose records are
-## without what changes from run to run.
+## Runs the program of a stage case, or its test cases `chosen`.
 pub fn ran!(
     engines: *mut Engines,
     native: bool,
     chosen: string?,
     limit: Duration,
     wasm: List[u8],
-) -> Result[Ran, string] $ Process + Clock:
+) -> Result[Ran, string] $ Clock + FsRead + FsWrite + Process:
     kind := if native: Kind.Native else: .Lone
     header := Header { id: 0, wasmLen: 0, `tests`: chosen }
     ends := fn!() -> Result[Ended?, string]?: .Some(engines.run!(kind, 1, header.clone(), &wasm))
@@ -220,36 +317,5 @@ pub fn ran!(
         return .Ok(.Failed("its engine crashed"))
     if ended.status == REFUSED:
         return .Ok(.Failed(string::from_utf8_lossy(ended.stderr)))
-    stdout := if native && chosen.is_some(): stable(ended.stdout) else: ended.stdout
     # Its low 8 bits, as a process exit reports it.
-    .Ok(.Ended(u8(ended.status & 255), stdout, ended.stderr))
-
-# The fields of a test case's record in the order that the Node host writes them
-# (`host/cases.ts`).
-let FIELDS: List[string] = [
-    "test", "row", "rows", "input", "notice", "shrink", "overruns", "status", "trapped", "stdout",
-    "stderr",
-]
-
-# The records `lines` in the order of Node's fields, without their times and the
-# offsets of their traps, as `host/stage-host.ts` gives its own.
-fn stable(lines: List[u8]) -> List[u8]:
-    out := StringBuilder::new()
-    for line in string::from_utf8_lossy(lines).lines():
-        if line.is_empty():
-            continue
-        let .Ok(.Object(record)) = decode::[Json](line) else:
-            out.push("$line\n")
-            continue
-        let mut left = record
-        _ := left.remove("us")
-        _ := left.remove("frames")
-        let mut fields: List[string] = []
-        for name in &FIELDS:
-            text := *name
-            for value in left.remove(text):
-                fields.push("${encode(text).unwrap()}:${encode(value.clone()).unwrap()}")
-        for (text, value) in left:
-            fields.push("${encode(text).unwrap()}:${encode(value.clone()).unwrap()}")
-        out.push("{${fields.join(",")}}\n")
-    out.build().to_utf8()
+    .Ok(.Ended(u8(ended.status & 255), ended.stdout, ended.stderr))

@@ -6,7 +6,7 @@
 ## for all the test programs of a package.
 use pkg.command.compile.{Module, Providers, asked, job, read_text, write}
 use pkg.command.limits.Limits
-use pkg.command.test_run.Ended
+use pkg.command.test_bodies.Ended
 use pkg.host.Launcher
 use pkg.host_abi.javascript.javascript
 use std.collections.Set
@@ -183,7 +183,7 @@ pub struct HostCase:
     pub shrink_fresh: bool
 
 ## Where a case's snapshots are, and how messages name that directory.
-@derive(Serialize)
+@derive(Serialize, Clone)
 pub struct SnapshotFiles:
     pub dir: string
     pub shown: string

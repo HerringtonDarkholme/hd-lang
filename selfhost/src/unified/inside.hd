@@ -581,7 +581,6 @@ impl Inside:
                     w.u8(2)
                     self.image!(module, code == TIMED, .Own)?.write(&mut w)
             w.u8(if built.here: 1 else: 0)
-            w.str(built.classes)
         _ := self.outer.compile!(w.bytes)?
         .Ok(())
 

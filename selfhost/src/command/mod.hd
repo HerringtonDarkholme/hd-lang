@@ -40,6 +40,7 @@ pub use self.{
     serving,
     session,
     test,
+    test_bodies,
     test_jobs,
     test_records,
     test_report,

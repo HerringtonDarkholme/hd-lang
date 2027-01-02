@@ -31,6 +31,5 @@ pub(crate) mod sys;
 pub(crate) mod test_engine;
 #[cfg(unix)]
 pub(crate) mod test_fifo;
-pub(crate) mod testing;
 pub(crate) mod tests;
 pub(crate) mod workers;

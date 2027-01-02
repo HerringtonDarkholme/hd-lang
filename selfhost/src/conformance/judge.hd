@@ -113,7 +113,7 @@ pub struct Runnable:
     # none when that build made none.
     node: Module?
 
-# A result line of a test case (`hd_run::case::CaseRun`). Its other fields are
+# A result line of a test case (`host/cases.ts`). Its other fields are
 # the time it took, the frames of a trap, whose depth differs by engine on an
 # exhausted stack, and notices to the user.
 @derive(Eq, Debug, Deserialize)

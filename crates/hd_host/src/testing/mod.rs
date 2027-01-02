@@ -1,22 +1,10 @@
-//! The test providers and their state, separate from the engine's stores: the
-//! `TestRunner`, `TestExecution` and `TestEngine` imports (`provider.rs`),
-//! the property engine's instance (`engine.rs`), a case's
-//! shared state (`state.rs`), its snapshot and temporary files
-//! (`files.rs`), the case
-//! runner (`runner.rs`). The results and their JSON-line protocol are
-//! `hd_run::case`'s. A property retains one successful instance;
-//! failing/discarded bodies poison it. Node currently creates a fresh
-//! instance for every body.
+//! A test case's side of `hd test`, apart from the engine's stores: what one run
+//! of its body tells and asks the program `hd` (`body.rs`), and the `TestRunner`
+//! and `TestExecution` imports over it (`provider.rs`). The program has every
+//! other state of the cases, and `test_engine` the instances.
 
-pub(crate) mod case;
-pub(crate) mod engine;
-pub(crate) mod files;
+mod body;
 pub(crate) mod provider;
-pub(crate) mod runner;
-pub(crate) mod state;
 
-pub use case::BodyResult;
-pub use engine::PropertyEngine;
-pub use hd_run::case::{CaseRun, PanicInfo, Recorded, Snapshot, TestCase};
-pub use runner::{BodyRunner, execute_case};
-pub use state::State;
+pub(crate) use body::{Cases, Next, Outcome};
+pub use body::{State, Talk, TestCase};

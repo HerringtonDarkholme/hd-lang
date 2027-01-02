@@ -2,20 +2,25 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use super::engine::{Pre, PreparedTest, TestEnvironment};
+use crate::abi::CaseRequest;
 use crate::host::{Host, HostIo, Stop};
-use crate::testing::{BodyResult, BodyRunner, State, TestCase};
+use crate::testing::{Cases, Next, Outcome, State, Talk, TestCase};
 use crate::{NativeInstance, Shared};
 use hd_run::{HostSetup, Instance, RunEnd};
 
+/// Runs the bodies of one case, each in an instance of its own but for the
+/// cases of a property, which keep theirs while they pass.
 pub struct NativeBodyRunner {
     prepared: PreparedTest,
     case: TestCase,
+    state: State,
     environment: TestEnvironment,
     setup: HostSetup,
-    pub(crate) instance: Option<NativeInstance>,
+    instance: Option<NativeInstance>,
     out: Shared,
     err: Shared,
-    deadline: Option<(u32, Option<Instant>)>,
+    /// When the time of the row is over, or that of the whole property.
+    deadline: Option<Instant>,
     /// `hd test --durable` (`cli.test.durable`).
     isolated: bool,
 }
@@ -99,12 +104,14 @@ impl NativeBodyRunner {
     pub fn new(
         prepared: PreparedTest,
         case: TestCase,
+        talk: Box<dyn Talk>,
         environment: TestEnvironment,
         setup: HostSetup,
     ) -> Self {
         Self {
             prepared,
             case,
+            state: State::new(case, talk),
             environment,
             setup,
             instance: None,
@@ -124,7 +131,7 @@ impl NativeBodyRunner {
         self
     }
 
-    fn fresh(&self, state: State) -> Result<NativeInstance, String> {
+    fn fresh(&self) -> Result<NativeInstance, String> {
         let mut host = Host::new(
             HostIo {
                 out: Box::new(self.out.clone()),
@@ -138,9 +145,9 @@ impl NativeBodyRunner {
             None,
             crate::Network::ALL,
         );
-        host.testing = Some(state);
+        host.testing = Some(self.state.clone());
         host.environment = Some(self.environment.clone());
-        host.set_deadline(self.deadline.and_then(|(_, deadline)| deadline));
+        host.set_deadline(self.deadline);
         host.test_steps = self.isolated.then(|| TestSteps {
             prepared: self.prepared.clone(),
             init: self.case.init,
@@ -178,22 +185,68 @@ impl NativeBodyRunner {
         instance.close_on_end = false;
         Ok(instance)
     }
-}
 
-impl BodyRunner for NativeBodyRunner {
-    fn run_body(&mut self, state: State, reuse: bool) -> Result<BodyResult, String> {
-        let start = Instant::now();
-        let row = state.current_row();
-        if self.deadline.is_none_or(|(previous, _)| previous != row) {
-            self.deadline = Some((
-                row,
-                self.setup
-                    .limits
-                    .wall_ms
-                    .and_then(|millis| start.checked_add(Duration::from_millis(millis))),
-            ));
+    /// Runs the case: its one body, each row of its table, or the cases of a
+    /// property that the program `hd` names, and tells how each ended.
+    ///
+    /// cost: one message for each body but for the passing cases of a batch, and
+    /// one wait for each step of a property, and for a table of more than one row.
+    pub fn run(mut self) -> Result<(), String> {
+        self.start_time();
+        let first = self.body(0, None, false)?;
+        let mut next = self.state.said(&first, 0, self.state.goes_on())?;
+        loop {
+            // The wait for the program is not the case's time.
+            let waited = self.state.take_waited();
+            self.deadline = self.deadline.map(|at| at + waited);
+            next = match next {
+                Next::Over => return Ok(()),
+                Next::Rows(from, count) => {
+                    for row in from..from.saturating_add(count) {
+                        self.start_time();
+                        let ended = self.body(row, None, false)?;
+                        self.state.said(&ended, 0, false)?;
+                    }
+                    return Ok(());
+                }
+                Next::Cases(cases) => {
+                    let (ended, passed) = self.cases(cases)?;
+                    self.state.said(&ended, passed, true)?
+                }
+            };
         }
-        state.set_io_deadline(self.deadline.and_then(|(_, deadline)| deadline));
+    }
+
+    /// Runs `cases` until one does not pass: how the last of them ended, and how
+    /// many passed before it.
+    fn cases(&mut self, cases: Cases) -> Result<(Outcome, u32), String> {
+        let (mut case, mut passed) = (cases.first, 0);
+        loop {
+            let ended = self.body(0, Some(case.clone()), cases.reuse || passed > 0)?;
+            if passed + 1 >= cases.count || !self.state.passes(&ended) {
+                return Ok((ended, passed));
+            }
+            passed += 1;
+            case.seed = case.seed.wrapping_add(1);
+            case.size = case.size.saturating_add(1);
+        }
+    }
+
+    fn start_time(&mut self) {
+        let limit = self.setup.limits.wall_ms.map(Duration::from_millis);
+        self.deadline = limit.and_then(|limit| Instant::now().checked_add(limit));
+    }
+
+    /// Runs the body once, as `row` of its table or with the property's case
+    /// `plan`, in the instance before if it may `reuse` that.
+    fn body(
+        &mut self,
+        row: u32,
+        plan: Option<CaseRequest>,
+        reuse: bool,
+    ) -> Result<Outcome, String> {
+        let state = self.state.clone();
+        state.begin(row, plan);
         let reusable = reuse
             && self.instance.as_ref().is_some_and(|instance| {
                 instance.done == Some(RunEnd::Exit(0)) && !instance.last_trapped
@@ -202,10 +255,11 @@ impl BodyRunner for NativeBodyRunner {
             let instance = self.instance.as_mut().expect("reusable instance");
             instance.done = None;
             instance.store.data_mut().reported = false;
+            instance.store.data_mut().set_deadline(self.deadline);
             instance.store.data_mut().begin_test_body();
         } else {
             self.instance = None;
-            self.instance = Some(self.fresh(state.clone())?);
+            self.instance = Some(self.fresh()?);
         }
         let instance = self.instance.as_mut().expect("instance created");
         let outcome = if reusable || instance.init() == RunEnd::Exit(0) {
@@ -216,12 +270,13 @@ impl BodyRunner for NativeBodyRunner {
                 .clone()
                 .unwrap_or_else(|| RunEnd::Internal("test init did not finish".into()))
         };
+        self.deadline = instance.store.data().base_deadline();
         instance.store.data_mut().drain_output();
         // A case that trapped before `show` leaves its nodes in its draw
         // buffer, written before the trap (`std-testing.runner.buffer`).
         state.read_buffer(|address, length| {
             crate::host::guest_heap_bytes(&instance.store, address, length)
-        })?;
+        });
         let status = i64::from(outcome.report(|text| instance.store.data_mut().err(text))?);
         let (panic, frames) = match outcome {
             RunEnd::Panic {
@@ -229,21 +284,17 @@ impl BodyRunner for NativeBodyRunner {
                 message,
                 frames,
                 ..
-            } => (
-                Some(crate::testing::PanicInfo { category, message }),
-                frames,
-            ),
+            } => (Some((category, message)), frames),
             _ => (None, Vec::new()),
         };
         let trapped = instance.last_trapped || panic.is_some();
         let ended = state.ended();
-        let skipped = state.skipped();
         let mut stderr = String::from_utf8_lossy(&self.err.take()).into_owned();
         // A run that ends with a host handle still open fails, naming each
         // kind and its count; dropping the instance closes the handles
         // (`cli.test.leak`).
         let mut status = status;
-        if !trapped && status == 0 && skipped.is_none() {
+        if !trapped && status == 0 && !state.skipped() {
             let host = instance.store.data();
             #[cfg(windows)]
             let counts = host
@@ -264,14 +315,11 @@ impl BodyRunner for NativeBodyRunner {
                 stderr.push('\n');
             }
         }
-        let result = BodyResult {
+        let result = Outcome {
             status,
             trapped,
-            ended,
-            skipped,
             stdout: String::from_utf8_lossy(&self.out.take()).into_owned(),
             stderr,
-            us: u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX),
             panic,
             frames,
         };
@@ -279,9 +327,5 @@ impl BodyRunner for NativeBodyRunner {
             self.instance = None;
         }
         Ok(result)
-    }
-
-    fn finish(&mut self) {
-        self.instance = None;
     }
 }

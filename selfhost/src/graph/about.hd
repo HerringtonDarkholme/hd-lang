@@ -74,6 +74,7 @@ use pkg.modules.paths.{Role, root_of}
 use pkg.modules.settings.package_key
 use pkg.modules.table.{Module as Placed, Package as Placing}
 use pkg.resolve.iface.{finish, tagged}
+use pkg.resolve.prelude.ENGINE_MODULE
 use pkg.resolve.use_roots.DevDep
 use pkg.types.wire.{Reader, reader}
 
@@ -82,7 +83,7 @@ use pkg.types.wire.{Reader, reader}
 enum Goal:
     ## The program of the module at this path below the package.
     Program(entry: string)
-    ## The module of the property engine (`std-testing.runner.engine`).
+    ## The module of the property engine (`std-testing.runner.engine.apart`).
     Engine
     ## The code of these modules, each run by itself.
     Fixture(modules: List[string])
@@ -100,8 +101,6 @@ struct Record:
     fetched: bool
     partial: bool
     set: Hash128
-
-let ENGINE_MODULE: string = "std.testing.engine"
 
 fn read_goal(r: &mut Reader) -> Goal:
     what := r.u8()
