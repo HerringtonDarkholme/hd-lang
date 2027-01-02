@@ -404,6 +404,16 @@ const once = ({
     req.end(body.length ? Buffer.from(body) : undefined);
   });
 
+type Sent = Pick<HttpRequest, "method" | "headers" | "body">;
+
+// What a redirect of `status` sends on, to another host if it is `elsewhere`.
+function redirected(sent: Sent, status: number, elsewhere: boolean): Sent {
+  const headers = elsewhere ? without(sent.headers, CREDENTIALS) : sent.headers;
+  return redirectsToGet(status, sent.method)
+    ? { method: "GET", headers: without(headers, OF_BODY), body: new Uint8Array(0) }
+    : { ...sent, headers };
+}
+
 // A request and its redirects, as the program's grant allows them.
 async function send(request: HttpRequest, signal: AbortSignal): Promise<HttpResult> {
   // Every changed setting is checked before any URL, grant or connection
@@ -413,7 +423,8 @@ async function send(request: HttpRequest, signal: AbortSignal): Promise<HttpResu
     return refused;
   }
   const grant = createGrant(request.grants, resolveTarget, pathSeparator);
-  let { method, url, body, headers } = request;
+  let { url } = request;
+  let sent: Sent = { method: request.method, headers: request.headers, body: request.body };
   let written = url;
   const deadline = Date.now() + DEFAULT_TIMEOUT_MS;
   for (let redirects = 0; ; redirects++) {
@@ -432,9 +443,7 @@ async function send(request: HttpRequest, signal: AbortSignal): Promise<HttpResu
     const got = await once({
       url: parsedUrl,
       host,
-      method,
-      headers,
-      body,
+      ...sent,
       ms: deadline - Date.now(),
       signal,
       settings: request.settings,
@@ -451,9 +460,6 @@ async function send(request: HttpRequest, signal: AbortSignal): Promise<HttpResu
     }
     const next = new URL(redirectLocation, parsedUrl);
     url = next.href;
-    if (next.hostname !== parsedUrl.hostname) {
-      headers = without(headers, CREDENTIALS);
-    }
     // A relative Location keeps the host as written; an absolute one
     // brings its own.
     if (/^([a-z][a-z0-9+.-]*:)?\/\//i.test(redirectLocation)) {
@@ -464,11 +470,7 @@ async function send(request: HttpRequest, signal: AbortSignal): Promise<HttpResu
     if (redirects === request.redirects) {
       return err("TooManyRedirects", url);
     }
-    if (redirectsToGet(response.status, method)) {
-      method = "GET";
-      body = new Uint8Array(0);
-      headers = without(headers, OF_BODY);
-    }
+    sent = redirected(sent, response.status, next.hostname !== parsedUrl.hostname);
   }
 }
 
