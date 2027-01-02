@@ -376,7 +376,6 @@ tests:
                 target: Target { arm64: false },
                 compatibility: 1,
                 functions: 3,
-                imported: 1,
                 known: 2,
                 end: 0,
                 places: [0, 0, 0, 0],

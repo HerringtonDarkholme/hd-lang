@@ -46,10 +46,6 @@ pub(super) fn run(
     unsafe { host::run_native(native, host, io, &options) }
 }
 
-pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
-    host::precompile_key(epochs)
-}
-
 /// What the program `hd` needs to know of this engine to make images for it: whether
 /// the processor is an `AArch64`, and what an image names as its engine, without and
 /// with epoch checks (`pkg.native.compile.Asked`).
@@ -91,9 +87,11 @@ pub(crate) fn own_programs() -> Result<Vec<u8>, String> {
     let builds = hd_program::DEV_PROGRAMS
         .and_then(|stages| std::path::Path::new(stages).parent())
         .map(std::path::Path::to_string_lossy);
-    let mut images = vec![crate::selfhost::programs()?.hash(hd_program::FRAMES)?];
-    #[cfg(unix)]
-    images.push(super::served::key()?);
+    let images = [
+        crate::selfhost::programs()?.hash(hd_program::FRAMES)?,
+        #[cfg(unix)]
+        super::served::key()?,
+    ];
     let mut out = hd_base::wire::Writer::default();
     crate::asked::put_text(&mut out, builds.as_deref());
     out.len_of(&images);

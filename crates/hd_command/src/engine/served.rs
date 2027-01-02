@@ -26,7 +26,7 @@ pub(crate) fn key() -> Result<Hash128, String> {
     h.str(hd_program::COMPILER);
     h.hash(crate::selfhost::programs()?.hash(hd_program::HD)?);
     h.hash(hd_program::STD_HASH);
-    h.hash(super::in_process::native_key(false)?);
+    h.hash(hd_host::precompile_key(false)?);
     h.str(MANIFEST);
     h.str(PROGRAM);
     Ok(h.finish())
