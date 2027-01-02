@@ -41,6 +41,8 @@ pub let F_OS_MEMORY: u32 = 1 << 16
 ## The root package is hd's own compiler (`module.rt.own-compiler`), which
 ## [`COMP_BOOTSTRAP`] says.
 pub let F_BOOTSTRAP: u32 = 1 << 17
+## The program is made smaller where that takes little time, as hd's own is.
+pub let F_SMALL: u32 = 1 << 18
 pub let F_MAP_INSTRUCTIONS: u32 = 1 << 19
 pub let F_HAS_SESSION: u32 = 1 << 20
 pub let F_SESSION_LINKED: u32 = 1 << 21

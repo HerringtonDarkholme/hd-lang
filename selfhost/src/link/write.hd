@@ -248,7 +248,7 @@ pub fn write(
     let mut w = Writer {}
     imports := outside(l, &s, previous)
     keeps := s.spaced && base.is_some()
-    let mut native: Bodies? = if l.p.native: .Some(bodies(l.p.os_memory)) else: .None
+    let mut native: Bodies? = if l.p.native: .Some(bodies(l.p.os_memory, l.p.small)) else: .None
     let mut code = code_of(l, &s, keeps, native.as_mut())?
     if s.start.is_some():
         start := heap_start(&s.segments, s.memory.pages, l.p.memory64, l.p.native)

@@ -19,8 +19,9 @@ use pkg.low.func.{NO_VALUE, Ty}
 ## What a function that counts is written with.
 pub trait Counts:
     fn build(&mut self) -> &mut Build
-    ## Whether its counts are done in place.
-    fn in_place(&self) -> bool
+    ## Whether it counts in place an object that starts where its reference says
+    ## (`known`), or one whose reference may also name static data.
+    fn in_place(&self, known: bool) -> bool
     ## Whether it writes a value that a hook takes to bytes of its own frame. Else a
     ## function of the runtime does, as a frame takes a test of the stack's end where
     ## the machine has none.
@@ -70,7 +71,7 @@ pub fn one[C < Counts](c: &mut C, way: &Counted, lies: &Lies, retain: bool, star
 ## One count more or less of the object that reference `v` names: of its
 ## allocation, which starts there when it is `known`.
 pub fn address[C < Counts](c: &mut C, v: u32, known: bool, retain: bool) -> void:
-    if !c.in_place():
+    if !c.in_place(known):
         return called(c, v, known, retain)
     after := c.build().label()
     if known:
@@ -243,14 +244,15 @@ tests:
     # A function that counts in place, and what it calls to count.
     struct Probe:
         b: Build
+        small: bool
         called: List[Sym]
 
     impl Counts for Probe:
         fn build(&mut self) -> &mut Build:
             &mut self.b
 
-        fn in_place(&self) -> bool:
-            true
+        fn in_place(&self, known: bool) -> bool:
+            known || !self.small
 
         fn spills(&self) -> bool:
             false
@@ -265,8 +267,8 @@ tests:
             self.called.push(to)
 
     # What a count of one reference calls, and how many branches stand before it.
-    fn one_of(known: bool, retain: bool, starts: bool) -> (List[Sym], usize):
-        let mut c = Probe { b: new_build(false), called: [] }
+    fn one_of(known: bool, retain: bool, starts: bool, small: bool = false) -> (List[Sym], usize):
+        let mut c = Probe { b: new_build(false), small, called: [] }
         v := c.b.f.number(.I32, 4096)
         one(&mut c, &.Address(0, known), &.Values(&[v]), retain, starts)
         (c.called, c.b.f.op.iter().filter(fn(o): *o == Op.Branch).count())
@@ -280,3 +282,9 @@ tests:
         assert_equal(one_of(false, false, false), ([Sym.Helper(Helper.ReleaseRef)], 1))
         # One more of a text is in its header, in place.
         assert_equal(one_of(false, true, true)._0, [])
+
+    it("a program that is made small asks in a call whether a text is in the heap"):
+        called := Sym.Helper(Helper.ReleaseRef)
+        assert_equal(one_of(false, false, false, small=true), ([called], 0))
+        # The count of an object is in place all the same.
+        assert(one_of(true, false, false, small=true)._1 > 1)

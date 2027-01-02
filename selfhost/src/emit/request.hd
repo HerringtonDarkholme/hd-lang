@@ -65,6 +65,8 @@ pub let RETURNED_LOANS: u32 = 1024
 pub let ORIGINS: u32 = 2048
 ## Direct 64-bit OS pointers (`Target::Native`, no Wasm linear memory).
 pub let OS_MEMORY: u32 = 4096
+## The program is made smaller where that takes little time.
+pub let SMALL: u32 = 8192
 
 ## The bits of an instance's or a callee's flags word.
 pub let ADAPTER: u32 = 1

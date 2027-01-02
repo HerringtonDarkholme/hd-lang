@@ -10,7 +10,7 @@
 use pkg.emit.facts.{Facts, statements}
 use pkg.emit.layout.{Cx, Discr, Flat, HEADER, Leaf, Mem, Part, outermost}
 use pkg.emit.literals.Literals
-use pkg.emit.request.{CHECKED, MUL_DIVIDE, OPTIMIZED, ORIGINS, OS_MEMORY}
+use pkg.emit.request.{CHECKED, MUL_DIVIDE, OPTIMIZED, ORIGINS, OS_MEMORY, SMALL}
 use pkg.emit.runtime.Runtime
 use pkg.emit.slots.Slots
 use pkg.emit.sym.{Counted, Global, Sym, TypeIdParts, with_parts}
@@ -491,8 +491,13 @@ impl['a] Counts for Lower['a]:
     fn build(&mut self) -> &mut Build:
         &mut self.Build
 
-    fn in_place(&self) -> bool:
-        self.program.native() && self.program.on(OPTIMIZED) && !self.program.on(CHECKED)
+    fn in_place(&self, known: bool) -> bool:
+        (
+            self.program.native()
+            && self.program.on(OPTIMIZED)
+            && !self.program.on(CHECKED)
+            && (known || !self.program.on(SMALL))
+        )
 
     fn spills(&self) -> bool:
         self.program.native()

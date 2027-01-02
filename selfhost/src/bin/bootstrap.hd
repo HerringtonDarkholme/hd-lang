@@ -25,6 +25,7 @@ use pkg.driver.request.{
     F_HAS_HOSTS,
     F_OPTIMIZED,
     F_RELEASE_PROFILE,
+    F_SMALL,
     F_WANTS_POSITIONS,
     PkgWire,
     REQ_GOAL_PROGRAM,
@@ -126,6 +127,7 @@ impl Sources:
                 | F_HAS_HOSTS
                 | F_OPTIMIZED
                 | F_RELEASE_PROFILE
+                | F_SMALL
                 | F_WANTS_POSITIONS
                 | F_EMBED_POSITIONS
             ),

@@ -16,9 +16,11 @@
 ## Cost: a write is one pass over what is written.
 use pkg.types.bytes_out.{BytesOut, bytes_out}
 
-## `hdp1` (linear-memory Wasm) and `hdp2` (direct 64-bit native OS pointers).
+## `hdp1` (linear-memory Wasm), `hdp2` (direct 64-bit native OS pointers), and `hdp3`, which
+## is the same but made smaller where that takes little time.
 pub let MAGIC: u32 = 0x31706468
 pub let MAGIC_NATIVE: u32 = 0x32706468
+let MAGIC_SMALL: u32 = 0x33706468
 
 ## No function, or none of what a word names.
 pub let NONE: u32 = 0xFFFFFFFF
@@ -222,6 +224,8 @@ pub struct Making:
     pub start: u32
     ## Whether the program uses direct 64-bit OS pointers (`hdp2`).
     pub os_memory: bool = false
+    ## Whether such a program is made smaller where that takes little time (`hdp3`).
+    pub small: bool = false
 
 pub fn making(os_memory: bool = false) -> Making:
     Making { parts: [for _ in 0..PARTS => bytes_out(0)], start: NONE, os_memory }
@@ -249,7 +253,10 @@ impl Making:
 
     pub fn done(self) -> List[u8]:
         let at = 4 * HEAD
-        magic := if self.os_memory: MAGIC_NATIVE else: MAGIC
+        magic := match (self.os_memory, self.small):
+            (false, _) => MAGIC
+            (true, false) => MAGIC_NATIVE
+            (true, true) => MAGIC_SMALL
         let mut head: List[u32] = [magic, self.start, u32(self.size(FUNCTIONS) / 4)]
         for part in &self.parts:
             head.push(u32(part.written()))
@@ -267,6 +274,7 @@ impl Making:
 pub struct Program:
     pub start: u32
     pub os_memory: bool = false
+    pub small: bool = false
     parts: List[(usize, usize)]
 
 fn word(bytes: &List[u8], at: usize) -> u32:
@@ -279,7 +287,8 @@ fn word(bytes: &List[u8], at: usize) -> u32:
 
 pub fn program_at(bytes: &List[u8], at: usize) -> Program:
     magic := word(bytes, at)
-    if magic != MAGIC && magic != MAGIC_NATIVE:
+    small := magic == MAGIC_SMALL
+    if magic != MAGIC && magic != MAGIC_NATIVE && !small:
         panic("not a linked program")
     let mut parts: List[(usize, usize)] = []
     let next = at + 4 * HEAD
@@ -287,7 +296,7 @@ pub fn program_at(bytes: &List[u8], at: usize) -> Program:
         size := usize(word(bytes, at + 12 + 4 * k))
         parts.push((next, size))
         next += up(size)
-    Program { start: word(bytes, at + 4), os_memory: magic == MAGIC_NATIVE, parts }
+    Program { start: word(bytes, at + 4), os_memory: magic != MAGIC, small, parts }
 
 ## The program in `bytes` without the parts that only the translation reads, as
 ## an engine keeps it.
@@ -303,9 +312,13 @@ pub fn with_names(
     start: usize,
     end: usize,
 ) -> List[u8]:
-    let (kept, _) = program_at(bytes, at).part(NAMES)
+    of := program_at(bytes, at)
+    let (kept, _) = of.part(NAMES)
     let mut out = bytes_out(kept - at + up(end - start))
     out.bytes(bytes, at, kept)
+    # How it was translated is nothing to an engine.
+    if of.small:
+        out.set_u32(0, MAGIC_NATIVE)
     for part in NAMES..PARTS:
         out.set_u32(12 + 4 * part, if part == NAMES: u32(end - start) else: 0)
     out.bytes(from, start, end)
@@ -345,6 +358,19 @@ tests:
         let (at, size) = read.part(TEXT)
         assert_equal(bytes.slice(at, at + size), "namame".to_utf8())
         assert_equal((at - 3) & 3, 0)
+
+    it("says how it is translated, and an engine keeps only where its memory is"):
+        for (os_memory, small, kept) in [
+            (false, false, MAGIC),
+            (true, false, MAGIC_NATIVE),
+            (true, true, MAGIC_NATIVE),
+        ]:
+            let mut program = making(os_memory)
+            program.small = small
+            all := program.done()
+            read := program_at(&all, 0)
+            assert_equal((read.os_memory, read.small), (os_memory, small))
+            assert_equal(word(&without_code(&all), 0), kept)
 
     it("is a program without its code too"):
         let mut program = making()

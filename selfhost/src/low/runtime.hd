@@ -485,7 +485,7 @@ impl Counts for Rt:
     fn build(&mut self) -> &mut Build:
         &mut self.Build
 
-    fn in_place(&self) -> bool:
+    fn in_place(&self, known: bool) -> bool:
         self.program.in_place
 
     fn spills(&self) -> bool:

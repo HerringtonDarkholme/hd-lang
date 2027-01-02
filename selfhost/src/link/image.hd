@@ -78,8 +78,10 @@ pub struct Bodies:
     ## Where those of each do.
     pub starts: List[u32] = []
 
-pub fn bodies(os_memory: bool = false) -> Bodies:
-    Bodies { to: making(os_memory) }
+pub fn bodies(os_memory: bool = false, small: bool = false) -> Bodies:
+    let mut to = making(os_memory)
+    to.small = small
+    Bodies { to }
 
 fn low(bits: u64) -> u32:
     u32(bits & 0xFFFF_FFFF)

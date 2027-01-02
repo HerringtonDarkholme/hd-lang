@@ -113,6 +113,7 @@ impl Open:
 fn made_of(env: &Env) -> List[u8]:
     let Env { module, layout, uses, epochs, counts, records } = env
     let Module {
+        small,
         types,
         known: _,
         functions,
@@ -135,6 +136,7 @@ fn made_of(env: &Env) -> List[u8]:
         for place in part:
             out.u64(u64(*place))
     out.u64(u64(start))
+    out.u32(bit(small))
     out.u32(bit(epochs))
     out.u32(bit(counts))
     out.len(types.len())

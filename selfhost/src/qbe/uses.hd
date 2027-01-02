@@ -20,8 +20,11 @@ use pkg.qbe.instruction.{next, starts}
 use pkg.qbe.module.Module
 use pkg.qbe.wasm.Bytes
 
-## The most that a function may cost to be written in place of every call.
-pub let MOST: usize = 15
+# The most that a function may cost to be written in place of every call, and that in a
+# program which is made small ([`Module.small`]): one of a call and its arguments, whose
+# body takes no more code than the call. LLVM has the same two at -O2 and -Os, 225 and 50.
+let MOST: usize = 15
+let MOST_SMALL: usize = 6
 ## The bits of what a caller sees of a function ([`Uses.seen`]).
 pub let SEEN: u32 = 5
 
@@ -55,6 +58,8 @@ let MORE: u32 = 0xFFFFFFFE
 
 pub struct Uses:
     uses: List[Use]
+    ## The most that a function may cost to be written in place of every call.
+    pub most: usize
     # How many functions started.
     started: f64
     ## How many counts the module's code has.
@@ -144,6 +149,7 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
     )
     let mut edges: List[List[u32]] = [for _ in 0..module.bodies.len() => []]
     counted := !module.counts.is_empty()
+    most := if module.small: MOST_SMALL else: MOST
     steps := steps()
     let (site, started) = (0usize, 0.0)
     for k in 0..module.bodies.len():
@@ -243,7 +249,7 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         to := usize(of.caller)
         if (
             of.cost <= MOST_ONCE
-            && (!uses[to].open || uses[to].cost > u32(MOST))
+            && (!uses[to].open || uses[to].cost > u32(most))
             && uses[to].with + of.with <= MOST_WITH
         ):
             uses[k].moved = true
@@ -251,7 +257,7 @@ pub fn uses_of(module: &Module, r: &mut Bytes) -> Uses:
         waits[to] -= 1
         if waits[to] == 0:
             ready.push(to)
-    Uses { uses, started, sites: site }
+    Uses { uses, most, started, sites: site }
 
 # Notes what the function `k` calls by its names, whose rows are at `rows._0`,
 # `rows._1` many, and gives its cost. Its code is at `r`'s place.
@@ -307,7 +313,7 @@ impl Uses:
     ## counts, in [`SEEN`] bits: whether it is moved, or its cost up to where a call
     ## of it stays a call.
     pub fn seen(&self, function: usize) -> u32:
-        if self.is_moved(function): 0 else: min(self.uses[function].cost, u32(MOST) + 1)
+        if self.is_moved(function): 0 else: min(self.uses[function].cost, u32(self.most) + 1)
 
     ## Whether the body of `function` is written in place of the one call of
     ## it, and nowhere else.
@@ -406,6 +412,20 @@ tests:
         assert_equal(uses.cost(1), 15)
         assert(uses.cost(1) <= MOST)
         assert_equal(uses.cost(2), 4)
+
+    it("writes less in place of calls in a program that is made small"):
+        let mut leaf = Func {}
+        _ := leaf.block()
+        let v = leaf.add(.Param, .Some(.I32), &[])
+        for _ in 0..9:
+            v = leaf.add(.Add, .Some(.I32), &[v, v])
+        _ := leaf.add(.Return, .None, &[v])
+        let (module, bytes) = module_of(&[direct_body(&leaf, &[])])
+        for (small, most) in [(false, MOST), (true, MOST_SMALL)]:
+            uses := uses_of(&Module { ...module.clone(), small }, &mut bytes_of(bytes.clone()))
+            assert_equal(uses.most, most)
+            # What its callers are made of says that they have no body of it.
+            assert_equal(uses.seen(0), min(10, u32(most) + 1))
 
     it("folds a chain of tiny wrappers and keeps cycles at raw cost"):
         # fn 0: leaf (cost 1)

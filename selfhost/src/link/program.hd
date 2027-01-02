@@ -22,6 +22,7 @@ use pkg.emit.request.{
     OS_MEMORY,
     PROMOTE_ARGS,
     RELEASE,
+    SMALL,
     WASM64,
 }
 use pkg.emit.sym.Sym
@@ -102,6 +103,7 @@ impl Job:
         for (on, bit) in [
             (self.settings.wasm64, WASM64),
             (self.settings.os_memory, OS_MEMORY),
+            (self.settings.small, SMALL),
             (self.settings.release, RELEASE),
             (self.has(F_EMIT_OPTIMIZED), OPTIMIZED),
             (self.has(F_ARG_PROMOTE), PROMOTE_ARGS),
@@ -391,6 +393,7 @@ fn prepared(
     input := Input {
         memory64: job.settings.wasm64,
         os_memory: job.settings.os_memory,
+        small: job.settings.small,
         native: job.on(NATIVE),
         optimized: job.has(F_EMIT_OPTIMIZED),
         reenters: job.has(F_REENTER),

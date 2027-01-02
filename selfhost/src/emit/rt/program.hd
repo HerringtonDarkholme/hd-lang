@@ -41,6 +41,8 @@ pub struct Program:
     pub native: bool = false
     ## Direct 64-bit OS pointers (`Target::Native`).
     pub os_memory: bool = false
+    ## Whether the program is made smaller where that takes little time.
+    pub small: bool = false
     ## No object takes part in cycle collection.
     pub acyclic: bool = false
     ## Something reachable starts a thread.

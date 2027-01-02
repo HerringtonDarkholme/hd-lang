@@ -53,6 +53,7 @@ use pkg.driver.request.{
     F_REPORT,
     F_SESSION_LINKED,
     F_SINGLE_FILE,
+    F_SMALL,
     F_TRACE_ON,
     F_VERIFY_HITS,
     F_VERIFY_OWN,
@@ -303,6 +304,7 @@ fn hash_run_settings(
 ) -> void:
     k.hash(req.toolchains.bodies)
     k.hash(gates.steps)
+    k.u8(if req.has(F_SMALL): 1 else: 0)
     k.hash(decided_pkg)
     k.hash(decided_settings)
     if req.goal_kind == REQ_GOAL_SCENARIO:
@@ -330,6 +332,7 @@ fn encode_settings(
     let mut tc = stable("stored-toolchain-v1")
     tc.hash(req.toolchains.bodies)
     tc.hash(gates.steps)
+    tc.u8(if req.has(F_SMALL): 1 else: 0)
     shared_toolchain := tc.finish()
 
     let mut base = stable("collection-base-v1")
@@ -366,6 +369,7 @@ fn encode_settings(
     w.hash(shared_toolchain)
     w.hash(collection_base)
     w.u8(if req.has(F_OS_MEMORY): 1 else: 0)
+    w.u8(if req.has(F_SMALL): 1 else: 0)
     w.bytes
 
 fn write_u32s(w: &mut Writer, xs: &List[u32]) -> void:

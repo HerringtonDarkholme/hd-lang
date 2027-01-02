@@ -33,6 +33,8 @@ pub struct Input:
     pub memory64: bool = false
     ## Direct 64-bit native OS-pointer memory model (`WasmTarget::Native`).
     pub os_memory: bool = false
+    ## Whether the program is made smaller where that takes little time.
+    pub small: bool = false
     ## The runtime's functions are for the native engine, as the instances' are
     ## (`pkg.emit.direct`).
     pub native: bool = false
