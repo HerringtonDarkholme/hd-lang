@@ -344,19 +344,6 @@ pub fn watch(process: i32) -> i64:
         return error
     i64(queue)
 
-# Whether the system can say that a process ended, or nothing before the first asks.
-let watches: bool? = .None
-
-## Whether [`watch`] works here: Linux has it since 5.3, and a sandbox may refuse it.
-pub fn can_watch() -> bool:
-    for known in watches:
-        return known
-    got := watch(i32(process_id()))
-    if got >= 0:
-        close_file(i32(got))
-    watches = .Some(got >= 0)
-    got >= 0
-
 ## How a child ended: its status, which is 128 and the signal's number if a signal ended
 ## it, and that signal.
 pub type Ending = (i32, i32?)

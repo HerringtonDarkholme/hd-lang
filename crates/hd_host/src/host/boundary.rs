@@ -97,7 +97,7 @@ pub(crate) struct Site {
 #[derive(Default)]
 pub(crate) struct Delivery {
     pub(crate) payload: Option<Vec<u8>>,
-    pub(crate) directory: Option<Box<crate::fs::temp::Directory>>,
+    pub(crate) directory: Option<crate::Only<Box<crate::fs::temp::Directory>>>,
     #[cfg(windows)]
     pub(crate) server: Option<Box<crate::server::provider::Publication>>,
 }
@@ -215,7 +215,7 @@ pub(crate) fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> hd_e
         server.publish();
     }
     if let Some(directory) = delivery.directory {
-        directory.publish();
+        crate::taken(directory).publish();
     }
     Ok(())
 }

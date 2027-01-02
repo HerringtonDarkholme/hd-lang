@@ -130,6 +130,11 @@ impl NativeEngine {
             }
             return Ok(None);
         }
+        if !crate::WHOLE {
+            return Err(LoadError::Engine(
+                "this executable's runtime has no providers of a package's `@host` traits".into(),
+            ));
+        }
         self.package_with_imports(wasm, module.imports().map(|i| (i.module(), i.name())))
     }
 
@@ -336,18 +341,21 @@ impl NativeEngine {
             #[cfg(feature = "compiler")]
             test: None,
         });
-        let package = m.2.as_deref();
+        let package = m.2.as_deref().filter(|_| crate::WHOLE);
         // A step instance of a durable run has the run's engine in its host
         // (`StepHost`), which must see each call of the step too.
-        let plain_direct = durable.is_none()
-            && host.durable.is_none()
-            && package.is_none()
-            && entry != Entry::Worker
-            && host.replay.is_none()
-            && host.journal.is_none();
+        let plain_direct = !crate::WHOLE
+            || durable.is_none()
+                && host.durable.is_none()
+                && package.is_none()
+                && entry != Entry::Worker
+                && host.replay.is_none()
+                && host.journal.is_none();
         let mut linker = (!plain_direct).then(|| Linker::new(&self.engine));
         let mut defined = HashSet::default();
-        if entry == Entry::Worker {
+        if !crate::WHOLE {
+            // No registration to refuse either: nothing embeds an executable's host.
+        } else if entry == Entry::Worker {
             // A worker binds no provider: its imports link and trap
             // (`package::define_absent`).
             package::define_absent(
@@ -366,7 +374,7 @@ impl NativeEngine {
             }
         }
         let mut store = new_store(&self.engine, host, self.config.epochs)?;
-        let instantiated = if let Some(linker) = linker.as_mut() {
+        let instantiated = if let Some(linker) = linker.as_mut().filter(|_| crate::WHOLE) {
             if entry != Entry::Worker {
                 package::define(
                     linker,
@@ -425,7 +433,9 @@ impl NativeEngine {
         // Wrap durable runs after Wasm instantiation (so a module's `start`
         // section does not hit the durable boundary before `resume_durable`),
         // and keep the linker only for durable runs that may resend calls.
-        if let Some(engine) = durable {
+        if let Some(engine) = durable
+            && crate::WHOLE
+        {
             run.wrap(Arc::clone(engine));
             run.linker = linker_kept;
         }

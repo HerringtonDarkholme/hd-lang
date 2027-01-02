@@ -8,7 +8,7 @@
 ## Cost: a step for each section and for each function in Wasm, and a copy of the sections
 ## that are kept.
 use pkg.hash.xxh3.Hash128
-use pkg.link.write.STARTS
+use pkg.host_abi.sections.STARTS
 use pkg.native.compile.PROGRAM
 use pkg.native.module.{CODE_SECTION, CUSTOM, Section, sections}
 use pkg.types.bytes_out.{BytesOut, bytes_out}

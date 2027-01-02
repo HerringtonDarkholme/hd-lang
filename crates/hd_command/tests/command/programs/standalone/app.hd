@@ -1,0 +1,22 @@
+use std.cli.Args
+use std.fs.{FsRead, read_text}
+use std.host.Env
+use std.path.Path
+use std.process.ExitCode
+
+fn explode() -> void:
+    panic("standalone-boom")
+
+pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
+    args := $.use(Args).list()
+    name := args.get(1).unwrap_or("")
+    match args.get(0).unwrap_or("hello"):
+        "panic" => explode()
+        "exit" => return ExitCode(42)
+        "read" =>
+            match read_text!(Path(name)):
+                .Ok(text) => println("read $text")
+                .Err(why) => println("denied $why")
+        "env" => println("env ${$.use(Env).get(name).unwrap_or("none")}")
+        _ => println("${$.use(Args).program()}: ${args.join(",")}")
+    ExitCode(0)

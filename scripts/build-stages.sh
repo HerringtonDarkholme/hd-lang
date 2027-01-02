@@ -21,7 +21,8 @@
 # engine makes machine code of, and is the same for every machine. The same run makes
 # src/bin/image_stage.hd, the program that makes the image of a module, and
 # src/bin/image_files.hd writes image.files of it: what crates/hd_engine has QBE make the
-# first machine code of, as it can run no other program to make it.
+# first machine code of, as it can run no other program to make it. And it makes
+# src/bin/frames_stage.hd, frames.wasm, which executables hold for their panics.
 #
 # Up to four stages build at once, and no more than HD_JOBS or the cores. Each
 # gets half of those as its threads: the end of a build runs on one. Unasked,
@@ -84,6 +85,12 @@ record() {
     }' -- "$@"
 }
 
+# there FILE...: whether each is there.
+there() {
+  local file
+  for file in "$@"; do [[ -f "$file" ]] || return 1; done
+}
+
 # stand_aside PACKAGE: puts the files back that others stand in for, which they
 # do for stage0 alone.
 stand_aside() {
@@ -123,7 +130,8 @@ build() {
   if [[ "$name" == hd_native ]]; then
     module="$out/.$made"
     local sources=("$package" "$root/lib/std" "$root/lib/rt_entry.hd") image="$out/.image"
-    local programs=(bin.hd_native "$module" bin.image_stage "$image.wasm")
+    local frames="$out/.frames.wasm"
+    local programs=(bin.hd_native "$module" bin.image_stage "$image.wasm" bin.frames_stage "$frames")
     # Before the files are there that stage0 refuses.
     (cd "$package" && "$hd" build --release --engine node --format wasm src/bin/image_files.hd)
     if [[ -n "$given" ]] && with_given "$package"; then
@@ -144,7 +152,8 @@ build() {
     else
       mv "$image.files" "$out/image.files"
     fi
-    rm -f "$image.wasm"
+    rm -f "$image.wasm" "$out/hd-stages.manifest"
+    mv "$frames" "$out/frames.wasm"
   # V8's build: a module for `native` may use wide arithmetic, which V8 lacks.
   elif [[ ! -f "$package.texts" ]]; then
     (cd "$package" && "$hd" build --release --engine node --format wasm "$entry")
@@ -187,6 +196,12 @@ while read -r name inputs; do
   if [[ "$inputs" != *" src/bin/${name}_files.hd"* ]]; then
     manifest_files+="$name.wasm"$'\n'
   fi
+  # hd_native's run makes these beside it.
+  beside=()
+  if [[ "$name" == hd_native ]]; then
+    beside=("$out/image.files" "$out/frames.wasm")
+    manifest_files+=$'frames.wasm\n'
+  fi
   made="$name.wasm" texts=
   if [[ "$inputs" == *" src/bin/${name}_files.hd "* ]]; then made="$name.files"; fi
   if [[ "$inputs" == *" of "* ]]; then
@@ -209,12 +224,12 @@ while read -r name inputs; do
   [[ -z "$texts" ]] || record "$root/" $texts >> "$record"
   for swap in $swaps; do printf '== %s\n' "$swap"; done >> "$record"
   if [[ "$mode" == check ]]; then
-    if [[ ! -f "$out/$made" || ! -f "$out/$name.inputs" ]] || [[ "$name" == hd_native && ! -f "$out/image.files" ]] || ! cmp -s "$record" "$out/$name.inputs"; then
+    if ! there "$out/$made" "$out/$name.inputs" ${beside[@]+"${beside[@]}"} || ! cmp -s "$record" "$out/$name.inputs"; then
       old_stages+="$made"$'\n'
     fi
     continue
   fi
-  if [[ -f "$out/$made" && ("$name" != hd_native || -f "$out/image.files") ]] &&
+  if there "$out/$made" ${beside[@]+"${beside[@]}"} &&
     [[ "$name" != hd_native || -n "$given" || ! -f "$out/given/made" ]] &&
     cmp -s "$record" "$out/$name.inputs"; then
     # Kept as it was, so its time does not change and cargo rebuilds nothing.

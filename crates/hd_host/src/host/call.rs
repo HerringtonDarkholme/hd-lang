@@ -22,7 +22,10 @@ pub(crate) fn call(
     caller.data().check_deadline()?;
     let result = match kind {
         Kind::Host { method, finish } => host(method, finish, caller, params)?,
-        Kind::Fixture { method, finish } => profiles::call(method, finish, caller, params)?,
+        Kind::Fixture { method, finish } if crate::WHOLE => {
+            profiles::call(method, finish, caller, params)?
+        }
+        Kind::Fixture { .. } => unreachable!("only hd links a method of hd's own"),
         Kind::Rt(import) => rt::rt(import, caller, params)?,
         Kind::Prim(import) => rt::prim(import, caller, params)?,
     };
@@ -39,7 +42,7 @@ pub(crate) fn host(
     params: &[Val],
 ) -> hd_engine::Result<Ret> {
     #[cfg(unix)]
-    if crate::served::serves(caller.data(), method) {
+    if crate::WHOLE && crate::served::serves(caller.data(), method) {
         return crate::served::call(method, finish, caller, params);
     }
     match method.trait_ {
@@ -47,8 +50,8 @@ pub(crate) fn host(
         Trait::Clock | Trait::Signals | Trait::Sys | Trait::Random | Trait::Args | Trait::Env => {
             sys::call(method, finish, caller, params)
         }
-        Trait::FsRead | Trait::FsWrite => fs::call(method, finish, caller, params),
-        Trait::Process => process::call(method, finish, caller, params),
+        Trait::FsRead | Trait::FsWrite if crate::FILES => fs::call(method, finish, caller, params),
+        Trait::Process if crate::FILES => process::call(method, finish, caller, params),
         Trait::Workers | Trait::WorkerPort => workers::call(method, finish, caller, params),
         Trait::HttpServer if crate::request_clients::has(method.id) => {
             crate::request_clients::call(method, finish, caller, params)
@@ -65,5 +68,6 @@ pub(crate) fn host(
         Trait::TestRunner | Trait::TestExecution | Trait::TestEngine => {
             Err(super::misrouted(method))
         }
+        Trait::FsRead | Trait::FsWrite | Trait::Process => Err(super::misrouted(method)),
     }
 }

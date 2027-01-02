@@ -119,7 +119,7 @@ it("binds every row of the value table and destroys at the close", timeout=10min
             .run!()
             .unwrap()
         exits(&refused, 101)
-        assert(refused.stderr.contains("or a C library"), refused.stderr)
+        assert(refused.stderr.contains("has none of them"), refused.stderr)
     # A Wasm64 module's addresses, lengths and `usize`s are 64-bit
     # (`cli.target.engines`).
     wide := at.hd!(["run", "--target", "wasm64"])

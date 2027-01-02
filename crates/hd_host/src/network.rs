@@ -10,11 +10,14 @@
 //! names them, so the linker leaves them out of an executable that passes
 //! [`Network::NONE`], with no second build of this crate. Go's linker drops
 //! what no reachable code names in the same way; hd's runtime is built before
-//! the program is known, so `hd build` picks one of two (`standalone.rs`).
+//! the program is known, so `hd build` picks one of two
+//! (`selfhost/src/unified/executables.hd`).
 
 use hd_engine::{Caller, Val};
 
-use crate::abi::{HostMethod, Trait};
+use crate::abi::HostMethod;
+#[cfg(windows)]
+use crate::abi::Trait;
 use crate::host::{Host, Ret, Stop};
 
 /// What serves the calls of the three, and what gives programs the functions for TLS.
@@ -29,32 +32,9 @@ pub struct Network(Option<Providers>);
 impl Network {
     /// The providers of `Http`, `HttpServer` and `Net`.
     pub const ALL: Self = Self(Some((route, hd_engine::os::tls::offer)));
-    /// None of them: for a program that imports none ([`Network::is_used`]).
+    /// None of them: for a program that imports none
+    /// (`needs_of` of `selfhost/src/unified/executables.hd`).
     pub const NONE: Self = Self(None);
-
-    /// Whether a program with these imports, each a module and a name, needs
-    /// [`Network::ALL`].
-    #[must_use]
-    pub fn is_used(imports: &[(String, String)]) -> bool {
-        let traits = [Trait::Http, Trait::HttpServer, Trait::Net];
-        imports
-            .iter()
-            .any(|(module, _)| traits.iter().any(|t| t.module() == module))
-    }
-
-    /// Whether a program with these imports needs another one that makes its calls
-    /// (`served.rs`): on Linux and macOS, one that uses the network or starts
-    /// children and never asks what it may reach itself, as every program over a
-    /// Wasm memory.
-    #[cfg(feature = "compiler")]
-    #[must_use]
-    pub fn is_served(imports: &[(String, String)]) -> bool {
-        let asks = |(module, name): &(String, String)| module == "hd:prim" && name == "host_scope";
-        let starts = |(module, _): &(String, String)| module == Trait::Process.module();
-        cfg!(unix)
-            && (Self::is_used(imports) || imports.iter().any(starts))
-            && !imports.iter().any(asks)
-    }
 
     /// Gives the program of a run the functions for TLS.
     pub(crate) fn offer(self) {

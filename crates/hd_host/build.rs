@@ -1,7 +1,7 @@
 //! How the runtime stubs are linked.
 //!
 //! Reserves Mach-O load-command header padding in `hd-runtime` on macOS so
-//! `hd_host::standalone::package` always has room to insert the 72-byte `__HD`
+//! `selfhost/src/native/macho.hd` always has room to insert the 72-byte `__HD`
 //! `LC_SEGMENT_64` load command without shifting `__TEXT` sections.
 //!
 //! Puts the functions that a program's start runs next to each other in the
@@ -28,6 +28,10 @@ fn main() {
         // `scripts/runtime-order.ts` makes the list from a build without it.
         println!("cargo::rerun-if-env-changed=HD_RUNTIME_UNORDERED");
         if std::env::var_os("HD_RUNTIME_UNORDERED").is_some() {
+            println!("cargo::rerun-if-env-changed=HD_RUNTIME_MAP");
+            if let Ok(map) = std::env::var("HD_RUNTIME_MAP") {
+                println!("{bin}=-Wl,-Map,{map}");
+            }
             return;
         }
         let root = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it");

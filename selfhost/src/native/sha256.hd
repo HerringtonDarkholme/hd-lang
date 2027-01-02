@@ -6,10 +6,12 @@
 ## processor once.
 ##
 ## Cost: some 0.65 ns a byte with the instructions and 3 without, and no allocation with them.
+use std.contract.require
 use std.crypto.sha256.sha256
 use std.rt.bytes.ByteBuffer
 use std.rt.memory.{AsSpan, address_of, copy_bytes, keep_alive, store_u8, store_u64}
 use pkg.hash.le.u64_at
+use pkg.types.bytes_out.byte_slice
 
 @extern("c", "hd_sha256")
 fn blocks(state: usize, from: usize, count: usize) -> u32:
@@ -33,7 +35,12 @@ pub fn swapped(n: u64) -> u64:
 
 ## The hash of `bytes`, as the numbers that its bytes are with the first one highest.
 pub fn hash(bytes: &List[u8]) -> (u64, u64, u64, u64):
-    size := bytes.len()
+    hash_at(bytes, 0, bytes.len())
+
+## The same of the `size` bytes at `at`.
+pub fn hash_at(bytes: &List[u8], at: usize, size: usize) -> (u64, u64, u64, u64):
+    require("the bytes are in the list"):
+        at <= bytes.len() && size <= bytes.len() - at
     let mut state: State = (
         0x6a09e667,
         0xbb67ae85,
@@ -45,9 +52,9 @@ pub fn hash(bytes: &List[u8]) -> (u64, u64, u64, u64):
         0x5be0cd19,
     )
     words := address_of(&mut state)
-    from := bytes.span_base().address
+    from := bytes.span_base().address + at
     if blocks(words, from, size / BLOCK) == 0:
-        given := sha256(bytes).bytes
+        given := sha256(&byte_slice(bytes, at, at + size)).bytes
         return (
             swapped(u64_at(&given, 0)),
             swapped(u64_at(&given, 8)),
@@ -77,3 +84,8 @@ tests:
             by_std := sha256(&bytes).bytes
             let (a, b, c, d) = hash(&bytes)
             assert_equal([a, b, c, d], [for k in 0usize..4 => swapped(u64_at(&by_std, 8 * k))])
+
+    it("hashes a part of a list as that part alone"):
+        bytes := [for k in 0usize..400 => u8((k * 11 + 5) % 256)]
+        for (at, size) in [(0usize, 400usize), (1, 64), (3, 200), (17, 0), (400, 0)]:
+            assert_equal(hash_at(&bytes, at, size), hash(&bytes.slice(at, at + size)))

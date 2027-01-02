@@ -87,12 +87,7 @@ pub(crate) struct Image {
     key: Hash128,
     path: PathBuf,
     program: &'static str,
-    /// Makes the image of the verified Wasm module.
-    make: Make,
 }
-
-/// Makes the image of a module, of a key.
-type Make = fn(&[u8], Hash128) -> Result<Vec<u8>, String>;
 
 impl Image {
     /// The image's file, made now if the cache does not hold it.
@@ -106,7 +101,7 @@ impl Image {
         if let Some(shipped) = shipped(dir.root(), self.key, &self.path) {
             return Ok(shipped);
         }
-        published(dir, self.program, self.make, self.key, &self.path)
+        published(dir, self.program, self.key, &self.path)
     }
 }
 
@@ -131,18 +126,17 @@ pub(crate) fn ship(dir: &Path) -> Result<(), String> {
 ///
 /// cost: one manifest lookup; the native compile once per module and cache.
 pub(crate) fn frames_image() -> Result<PathBuf, String> {
-    image_by(FRAMES, crate::engine::stage_image)?.file()
+    image_of(FRAMES)?.file()
 }
 
-/// The image that `make` makes of `program`.
-fn image_by(program: &'static str, make: Make) -> Result<Image, String> {
+/// The image of `program`.
+fn image_of(program: &'static str) -> Result<Image, String> {
     let module = programs()?.hash(program)?;
     let (key, file) = hd_program::image_key(program, crate::engine::image_key()?, module);
     Ok(Image {
         key,
         path: images_dir().join(file),
         program,
-        make,
     })
 }
 
@@ -166,7 +160,7 @@ fn apart() -> bool {
 /// none in a release. Under [`keep_apart`], a copy of the cache's image, since
 /// Windows removes no file that runs, or the compile when there is none.
 pub(crate) fn program_image() -> Result<PathBuf, String> {
-    let own = image_by(HD, crate::engine::program_image)?;
+    let own = image_of(HD)?;
     let path = own.file()?;
     let Some(dir) = (apart() && path.starts_with(images_dir()))
         .then(uncached_images)
@@ -180,13 +174,12 @@ pub(crate) fn program_image() -> Result<PathBuf, String> {
 }
 
 /// The file of the image of `program`, of key `key`: `path`, or a file of this
-/// process alone when that cannot be written. `make` makes it now when there
+/// process alone when that cannot be written. This makes it now when there
 /// is none (reading and verifying `program`'s `.wasm` from `stages`), and then
 /// the old ones of its folder go ([`remove_unused`]).
 fn published(
     stages: &Programs,
     program: &'static str,
-    make: Make,
     key: Hash128,
     path: &Path,
 ) -> Result<PathBuf, String> {
@@ -205,7 +198,7 @@ fn published(
     if first.is_some() && crate::engine::has_stage_image(path, key) {
         return Ok(path.to_owned());
     }
-    let image = make(&stages.read(program)?, key)?;
+    let image = crate::engine::program_image(&stages.read(program)?, key)?;
     let name = path.file_name().unwrap_or_default();
     let dir = keep(|dir| crate::publish(&dir.join(name), &image))?;
     remove_unused(&dir);

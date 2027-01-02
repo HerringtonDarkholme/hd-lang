@@ -180,15 +180,8 @@ pub(crate) fn image_key() -> Result<hd_base::Hash128, String> {
     hd_host::stage_key(hd_base::work::on())
 }
 
-/// The image of the program that a standalone executable holds, of key `key`.
-/// cost: one native compile.
-pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    hd_host::precompile_stage(wasm, crate::default_jobs(), hd_base::work::on())
-        .and_then(|native| hd_run::artifact::encode(native, wasm, key))
-}
-
-/// The image of the program `hd`, of key `key`, which the ordinary runner
-/// maps ([`stage_image`] is a stage's): under `HD_WORK`, one that counts.
+/// The image of a program of hd itself, of key `key`, which the ordinary runner
+/// maps: under `HD_WORK`, one that counts. cost: one native compile.
 pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
     hd_host::precompile_program(wasm, crate::default_jobs(), hd_base::work::on())
         .and_then(|native| hd_run::artifact::encode(native, wasm, key))

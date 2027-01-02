@@ -119,8 +119,8 @@ pub struct RunOptions<'a> {
     /// Makes the native providers of the module's other root traits, on the
     /// run's own thread (`cli.host.package.native-registration`).
     pub bindings: Option<&'a (dyn Fn() -> crate::native::Bindings + Sync)>,
-    /// Whether the image is a program of hd itself, as a stage's is
-    /// ([`crate::precompile_stage`]): `HD_PROFILE` asks about the user's
+    /// Whether the image is a program of hd itself
+    /// ([`crate::precompile_program`]): `HD_PROFILE` asks about the user's
     /// program, so this one runs without that profiler.
     pub of_hd: bool,
     /// The status that the process ends with as soon as a thread of the program

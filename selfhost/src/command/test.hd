@@ -738,6 +738,7 @@ tests:
                     ids := [for _ in 0..r.count() => r.u64()]
                     units.push("${ids.first().unwrap_or(0)} $root")
                     w.u8(1)
+                "pack" => units.push("${r.u64()} is a pack")
                 "test run" =>
                     # What the run has of programs and other modules.
                     _ := [for _ in 0..r.count() => r.u32()]
@@ -748,11 +749,10 @@ tests:
                     for _ in 0..r.count():
                         _ := (r.str(), r.u8())
                     for _ in 0..r.count():
-                        units.push("${r.str()} is module ${r.u64()}")
-                        # No limit, consent or library.
-                        _ := (r.count(), r.count(), r.count())
-                    # None of them runs on Node.
-                    _ := r.count()
+                        # None of them runs on Node.
+                        let (name, node) = (r.str(), r.u8())
+                        words := [for _ in 0..r.count() => r.str()]
+                        units.push("$name: $node ${words[0]}")
                     chosen.push(r.count())
                 "tested" =>
                     if only:
@@ -914,7 +914,7 @@ test result: FAILED. 2 passed; 1 failed; 1 ignored
             create_dir_all!(Path("/w/tasks")).unwrap()
             write_text!(Path("/w/tasks/seed.hd"), "\n").unwrap()
         # Its options: checked, not optimized, on `native`.
-        built := ["0 /w", "0 \$tasks.seed 1 0 1", "seed is module 7"]
+        built := ["0 /w", "0 \$tasks.seed 1 0 1", "7 is a pack", "seed: 0 --run-pack"]
         assert_equal(ran!("", disk).units, built)
         # No case that runs can start one.
         assert_equal(ran!("--filter rows", disk).units, ["0 /w"])

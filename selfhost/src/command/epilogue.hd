@@ -13,8 +13,10 @@ use pkg.command.report.Reporter
 use pkg.diag.function_names.name_profile
 use pkg.diag.line_table.{RawFrame, defined_names, line_table}
 use pkg.host.Launcher
-use pkg.host_abi.sections.{Section, read_section}
+use pkg.host_abi.sections.{IMPORTS, sections_of}
 use pkg.types.wire.Reader
+use pkg.unified.artifact.line_sections
+use pkg.unified.blobs.BlobSlice
 use std.console.eprint
 use std.fs.{FsRead, FsWrite, read_text as text_of, write_atomic}
 use std.path.Path
@@ -28,15 +30,13 @@ struct Ended:
     status: u8
     # Why `hd` could not run it.
     failure: string?
-    # The trap of a panic, innermost first, and the tables of its module.
+    # The trap of a panic, innermost first.
     trap: List[RawFrame]
-    lines: List[Section]
-    # The profile that the engine wrote, and the sections that name functions.
+    # The program's module, which an image has without its code: nothing if neither the trap nor
+    # the profile needs its names.
+    module: List[u8]
+    # The profile that the engine wrote.
     profile: string?
-    names: List[Section]
-
-fn sections(r: &mut Reader) -> List[Section]:
-    [for _ in 0..r.count() => read_section(r)]
 
 fn read_ended(r: &mut Reader) -> Ended:
     Ended {
@@ -46,9 +46,8 @@ fn read_ended(r: &mut Reader) -> Ended:
         status: r.u8(),
         failure: read_text(r),
         trap: [for _ in 0..r.count() => (r.u32(), r.u32())],
-        lines: sections(r),
+        module: r.blob(),
         profile: read_text(r),
-        names: sections(r),
     }
 
 ## Says it, and gives the status of the command.
@@ -61,33 +60,36 @@ pub fn run!() -> u8 $ Console + FsRead + FsWrite + Launcher:
     reporter.warnings = ended.warnings
     for why in ended.failure.as_ref():
         return reporter.fail(why.clone())
-    eprint(frames(&ended.lines, &ended.trap))
+    eprint(frames(&ended.module, &ended.trap))
     for path in ended.profile:
-        for why in named!(Path(path), &ended.names).err():
+        for why in named!(Path(path), &ended.module).err():
             return reporter.fail("profile $path: $why")
     reporter.finish(ended.status)
 
 # The lines of a panic's frames; none of a module that another compiler made, whose
 # tables do not read.
-fn frames(tables: &List[Section], trap: &List[RawFrame]) -> string:
+fn frames(module: &List[u8], trap: &List[RawFrame]) -> string:
     if trap.is_empty():
         return ""
-    match line_table(tables):
+    tables := line_sections(&BlobSlice::from_list(module.clone()), &BlobSlice::empty())
+    match tables.and_then(fn(tables): line_table(&tables)):
         .Ok(table) =>
             let mut table = table
             lines := table.trace(trap).lines(fn(frame): .Some((frame.file, frame.line)))
             lines.map(fn(line): "    $line\n").join("")
         .Err(_) => ""
 
-# Names the functions in the profile at `path`, by those of `names` that read.
-fn named!(path: Path, names: &List[Section]) -> Result[void, string] $ FsRead + FsWrite:
+# Names the functions in the profile at `path`, by the names of `module` that read.
+fn named!(path: Path, module: &List[u8]) -> Result[void, string] $ FsRead + FsWrite:
     told := text_of!(path).map_err(fn(error): "$error")?
-    made := name_profile(told, &defined_names(names).unwrap_or({}))
+    sections := sections_of(module, &[IMPORTS], &["name", "hd.names", "hd.positions"])
+    names := sections.and_then(fn(sections): defined_names(&sections))
+    made := name_profile(told, &names.unwrap_or({}))
     write_atomic!(path, made.to_utf8()).map_err(fn(error): "$error")
 
 tests:
     use pkg.command.machine.FakeLauncher
-    use pkg.host_abi.sections.CUSTOM
+    use pkg.host_abi.sections.{CUSTOM, Section}
     use pkg.types.wire.{Writer, writer}
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, write_text}
@@ -99,11 +101,15 @@ tests:
         w.append(rest)
         (CUSTOM, w.bytes)
 
-    fn put(w: &mut Writer, tables: &List[Section]) -> void:
-        w.len(tables.len())
+    # A module of these sections.
+    fn module(tables: &List[Section]) -> List[u8]:
+        let mut w = writer()
+        w.raw(&[0, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
         for (id, body) in tables:
             w.u8(id)
-            w.blob(body)
+            w.small(u64(body.len()))
+            w.raw(body)
+        w.bytes
 
     fn optional(w: &mut Writer, text: string?) -> void:
         w.u8(if text.is_some(): 1 else: 0)
@@ -127,9 +133,8 @@ tests:
         for (function, offset) in trap:
             w.u32(function)
             w.u32(offset)
-        put(&mut w, &lines)
+        w.blob(&module(&[lines..., custom("hd.names", [1, 4, 1, 103])]))
         optional(&mut w, profile)
-        put(&mut w, &[custom("hd.names", [1, 4, 1, 103])])
         answer := w.bytes
         console := MemoryConsole::new()
         files := MemoryFs::new()
@@ -152,6 +157,17 @@ tests:
         ]
         let (status, text, _) = said!(false, .None, [(0, 9), (0, 9)], tables)
         assert_equal((status, text), (3, "    a.hd:3 a.f\n    ... frame repeated 1 more time\n"))
+
+    it("finds where the code of a module for Node starts"):
+        # Two functions, each of no locals and `end`, the second from offset 15 on.
+        code := (10u8, [2u8, 2, 0, 0x0B, 2, 0, 0x0B])
+        lines := custom("hd.lines", [1, 1, 1, 0, 0])
+        positions := custom(
+            "hd.positions",
+            [2, 4, 97, 46, 104, 100, 3, 97, 46, 102, 1, 1, 0, 1, 1, 6],
+        )
+        let (_, text, _) = said!(false, .None, [(1, 15)], [code, lines, positions])
+        assert_equal(text, "    a.hd:3 a.f\n")
 
     it("shows no frames of a module whose tables do not read"):
         let (status, text, _) = said!(false, .None, [(0, 9)], [custom("hd.lines", [5])])

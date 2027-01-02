@@ -237,6 +237,10 @@ impl NativeInstance {
             let host = store.data_mut();
             host.attach_native(instance);
             host.workers.rodata = rodata;
+        } else if !crate::WHOLE {
+            return Err(StartError::Engine(
+                "this executable's runtime has no Wasm memory".into(),
+            ));
         } else {
             store.data_mut().guest_memory = GuestMemory::Linear;
             store.data_mut().memory = instance.get_memory(&mut *store, "hd.x");
@@ -345,7 +349,7 @@ impl NativeInstance {
     /// the guest starts: from now on it sees every import call, wake and
     /// cancel (`host/boundary.rs`).
     pub fn wrap(&mut self, engine: crate::host::Wrapped) {
-        self.store.data_mut().durable = Some(engine);
+        self.store.data_mut().durable = crate::only(engine);
     }
 
     /// Before the guest starts, a durable resume's repairs
@@ -784,11 +788,10 @@ impl NativeInstance {
                 // A replayed input waits when its record wakes it next. A
                 // bounded cleanup waits for its deadline at least.
                 let host = self.store.data();
-                let waiting = host
-                    .replay
-                    .as_ref()
-                    .map_or_else(|| host.waiting(), hd_run::journal::Replay::wake_next)
-                    || self.cleanup_deadline().is_some()
+                let waiting = match &host.replay {
+                    Some(replay) => replay.wake_next(),
+                    None => host.waiting(),
+                } || self.cleanup_deadline().is_some()
                     // A durable resume's replay waits where its journal
                     // has the wake, or diverges there.
                     || host.durable.as_ref().is_some_and(|engine| {

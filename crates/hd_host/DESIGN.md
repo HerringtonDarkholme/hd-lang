@@ -231,8 +231,11 @@ calls (`OsReader`, `OsWriter` and `OsFile` of `lib/std/fs.hd`, over
 `lib/std/rt/file.hd`). Under a limited grant `lib/std/fs_sandbox_internal.hd`
 walks the path one open directory at a time, and the call acts on the last name
 below the directory that the walk opened, following no link there. So nothing
-that changes between the check and the call leads out of the grant. The host
-still has special files, whose calls may wait, and all files of Windows. A file that the
+that changes between the check and the call leads out of the grant. The
+calls of a special file, such as a FIFO, may wait for another process: on Linux they are
+the program's too, which waits for them in its reactor as for a pipe
+(`lib/std/pipe_internal.hd`). The host has special files on macOS, whose FIFOs look ended
+before anyone has opened them to write, and all files of Windows. A file that the
 program holds itself goes to a child process of the host's as the system's number of it in
 `StdioSource.id`, which the host opens once more before the program closes its own
 (`OsProcess` of `lib/std/process.hd`). The sockets of Linux and macOS are such calls too (`OsNet`,
@@ -243,12 +246,12 @@ so no loan of it is checked at run time: `OWN_HANDLES` beside `OWN_PROVIDERS` li
 these types. The child processes of Linux and macOS are such calls as well (`OsProcess`,
 `OsChild`, `OsChildStdin` and `OsChildOutput` of `lib/std/process.hd`, over
 `lib/std/rt/process.hd`): `posix_spawn`, pipes that do not wait, and `waitpid` once the
-child's pidfd, or on macOS a `kqueue` with its process, says that it ended. The program
+child's pidfd, or on macOS a `kqueue` with its process, says that it ended; on a Linux
+that refuses `pidfd_open` the program looks every 5 ms. The program
 tells the host of each child's start and end (`hd:rt/child`), since only the host
 outlives the program's code: it kills the groups that are left when the program ends
 or an interrupt does (`crates/hd_host/src/process/own.rs`). The host still starts a
-child that has a file of the host's own, and every child of a system that refuses
-`pidfd_open`. The HTTP client of Linux and macOS is hd over those sockets (`OwnHttp` of `lib/std/http_client_internal.hd`, whose messages
+child that has a file of the host's own, which only macOS has (a special file). The HTTP client of Linux and macOS is hd over those sockets (`OwnHttp` of `lib/std/http_client_internal.hd`, whose messages
 `lib/std/http1_internal.hd` reads and writes), with TLS by the system's own library
 (`crates/hd_engine/src/os/tls.rs`). It checks each hop's host against the grant before it
 looks the name up. An `Http` that a method of the host returns, such as the HTTP
@@ -295,7 +298,7 @@ with it the child that nobody waits for.
 A test case starts the programs of its package, by name (`cli.test.process`), and each is
 a process: `hd` itself, whose first word is `--run-pack` and whose second is a file with
 the program's image, its grants and the places of its C libraries
-(`standalone::pack`, `crates/hd_command/src/engine/in_process.rs`), which `hd test` writes
+(`appended` of `selfhost/src/native/executable.hd`), which `hd test` writes
 once for each program and removes at its end. For a program of Node's engine it is Node.
 The host looks the name up, checks the command in the case's directory, and sends one with
 absolute paths (`crates/hd_host/src/process/command.rs`).
@@ -471,12 +474,21 @@ the variant index and the path.
   server). Only `Network::ALL` (`network.rs`) names them, and a run is given
   it by its executable's `main`. `hd-runtime-offline` passes `Network::NONE`,
   so the linker drops them; `hd build --release` takes that runtime for a
-  program that imports none of the three. Code that every runtime reaches
+  program that imports none of the three and needs nothing else of the other
+  (`selfhost/src/unified/executables.hd`). Code that every runtime reaches
   must take the run's `Network` and never name `ALL`; a test looks for
   TLS in the stub. Only Windows has these providers. On Linux and macOS a
   program calls the system itself, and the executable of one over a Wasm
   memory that imports any of the three, or `Process`, carries the serving program
   (§17.2).
+- **The small runtime holds no second way to do a thing.** The host also
+  runs programs over a Wasm memory, those of a package with `@host` traits,
+  and those that are recorded, replayed or tested, whose files, children and
+  sockets are then its own. On Linux and macOS nearly every executable needs
+  none of that, so `hd-runtime-offline` is built with the feature `slim`:
+  `crate::WHOLE` is false there, and a value of `Only<T>` cannot exist, so the
+  linker drops what they guard (`src/whole.rs`). The code is compiled all the
+  same. A program that needs more gets `hd-runtime`.
 - **The runtime without the network is static on Linux.** A release links
   `hd-runtime-min-offline` with musl (`scripts/static-runtime.sh`): a dynamic
   linker, glibc and `libgcc_s` are most of what a small program's start
@@ -484,7 +496,12 @@ the variant index and the path.
   has its own (`src/bin/static_runtime/`). Linux maps code in windows of
   64 KiB, so the linker puts the functions that a start runs next to each
   other, by a list that `scripts/runtime-order.ts` makes from a profile;
-  Chrome's and Android's order files do the same. A static executable opens
+  Chrome's and Android's order files do the same. The script builds Rust's
+  standard library with it, for size and with a panic that is one illegal
+  instruction: the texts of panics, their formatting and the reader of debug
+  information were a third of the stub. Only a bug in hd reaches such a panic,
+  and `static_runtime/stop.rs` then says where it was, with exit status 101.
+  A static executable opens
   no library, so on Linux a program with a C provider has `hd-runtime`, as
   one with the network has. `cargo install` builds all of them with the host's C
   library.

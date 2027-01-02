@@ -6,7 +6,9 @@
 //! its stream on the program thread, which is nonblocking. What a short
 //! write or `WouldBlock` leaves goes to the thread, and so does every
 //! write while the thread has chunks queued, which keeps both streams in
-//! order. Windows, where a process stream blocks, always uses the thread.
+//! order. Windows, where a process stream blocks, always uses the thread. A
+//! runtime that is not [`crate::WHOLE`] has no thread: nothing there ends a
+//! wait for a stream's reader.
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
@@ -42,8 +44,8 @@ pub struct Output {
     streams: Arc<Mutex<Streams>>,
     /// Chunks sent to the writer thread that it has not finished.
     queued: Arc<AtomicUsize>,
-    sender: Option<Sender<Message>>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    sender: Option<crate::Only<Sender<Message>>>,
+    thread: Option<crate::Only<std::thread::JoinHandle<()>>>,
 }
 
 impl Output {
@@ -91,6 +93,13 @@ impl Output {
         Ok(Some(if at == 0 { bytes } else { bytes[at..].to_vec() }))
     }
 
+    /// Writes `bytes` to `to` and waits for its reader where it must: an executable has
+    /// no time limit that ends such a wait.
+    fn write_all(&self, to: Stream, bytes: &[u8]) -> Result<(), OutputError> {
+        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        write_to(&mut streams, to, bytes)
+    }
+
     /// Another writer on the same streams, which a step instance's host
     /// writes through. It shares the count of queued chunks, so a direct
     /// write never passes one this writer's thread or the other's holds.
@@ -108,28 +117,13 @@ impl Output {
             let streams = Arc::clone(&self.streams);
             let queued = Arc::clone(&self.queued);
             let (send, recv) = channel();
-            self.thread = Some(std::thread::spawn(move || {
+            self.thread = crate::only(std::thread::spawn(move || {
                 while let Ok(message) = recv.recv() {
                     match message {
                         Message::Write(to, bytes, done) => {
                             let mut streams =
                                 streams.lock().unwrap_or_else(PoisonError::into_inner);
-                            let stream = match to {
-                                Stream::Out => &mut streams.0,
-                                Stream::Err => &mut streams.1,
-                            };
-                            let mut result = Ok(());
-                            for chunk in bytes.chunks(CHUNK) {
-                                if let Err(error) = stream.write_all(chunk) {
-                                    result = Err(OutputError::from(&error));
-                                    break;
-                                }
-                            }
-                            if result.is_ok()
-                                && let Err(error) = stream.flush()
-                            {
-                                result = Err(OutputError::from(&error));
-                            }
+                            let result = write_to(&mut streams, to, &bytes);
                             drop(streams);
                             queued.fetch_sub(1, Ordering::SeqCst);
                             if let Some(done) = done {
@@ -142,7 +136,7 @@ impl Output {
                     }
                 }
             }));
-            self.sender = Some(send);
+            self.sender = crate::only(send);
         }
     }
 
@@ -167,7 +161,11 @@ impl Output {
         let Ok(Some(bytes)) = self.write_now(to, bytes) else {
             return;
         };
-        self.queue(to, bytes, None);
+        if crate::WHOLE {
+            self.queue(to, bytes, None);
+        } else {
+            let _ = self.write_all(to, &bytes);
+        }
     }
 
     /// Writes `bytes` to `to` after everything already accepted, and returns
@@ -176,6 +174,9 @@ impl Output {
         let Some(bytes) = self.write_now(to, bytes)? else {
             return Ok(());
         };
+        if !crate::WHOLE {
+            return self.write_all(to, &bytes);
+        }
         let (done, result) = channel();
         self.queue(to, bytes, Some(done));
         result.recv().unwrap_or(Err(OutputError::Closed))
@@ -191,12 +192,22 @@ impl Output {
     }
 }
 
+/// Writes all of `bytes` to the stream `to`, which may wait for its reader.
+fn write_to(streams: &mut Streams, to: Stream, bytes: &[u8]) -> Result<(), OutputError> {
+    let stream = match to {
+        Stream::Out => &mut streams.0,
+        Stream::Err => &mut streams.1,
+    };
+    let written = (bytes.chunks(CHUNK)).try_for_each(|chunk| stream.write_all(chunk));
+    (written.and_then(|()| stream.flush())).map_err(|error| OutputError::from(&error))
+}
+
 impl Drop for Output {
     fn drop(&mut self) {
         // Closing the queue drains accepted writes before joining.
         self.sender.take();
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            let _ = crate::taken(thread).join();
         }
     }
 }

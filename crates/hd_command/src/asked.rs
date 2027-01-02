@@ -244,10 +244,13 @@ fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             Ok(out.bytes)
         }),
         "open image" => build::open_image(r),
-        "image keys" => build::image_keys(r),
+        // What goes in an executable beside its program.
+        "own programs" => whole(r).and_then(|()| crate::engine::in_process::own_programs()),
+        "own images" => {
+            let served = flag(r);
+            whole(r).and_then(|()| crate::engine::in_process::own_images(served))
+        }
         "test package" => test_cmd::handed(r),
-        "native" => build::native(r),
-        "executable" => build::executable(r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     }
 }

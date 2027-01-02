@@ -150,7 +150,7 @@ pub(crate) fn resolve_plain(
     let Some(kind) = Kind::with_profile(m, n, profile) else {
         return Err(hd_engine::Error::msg(unsupported_message(m, n)));
     };
-    if matches!(kind, Kind::Rt(super::kind::Rt::Heap)) {
+    if crate::WHOLE && matches!(kind, Kind::Rt(super::kind::Rt::Heap)) {
         let Some(ty) = import.ty().memory().cloned() else {
             return Err(hd_engine::Error::msg(format!(
                 "the import `{m}` `{n}` is not a memory"

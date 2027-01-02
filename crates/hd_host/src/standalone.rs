@@ -1,12 +1,5 @@
-//! Standalone executable packaging and loading (`lane/standalone-exe`).
-//!
-//! Prior art:
-//! - `deno compile` (`denort` + `libsui`): prebuilt runtime binary with the
-//!   application payload injected into a native Mach-O segment (`__HD`) before
-//!   `__LINKEDIT` (and appended on ELF/PE).
-//! - Go `cmd/internal/codesign`: pure in-process Mach-O ad-hoc
-//!   `LC_CODE_SIGNATURE` (`CS_ADHOC | CS_LINKER_SIGNED`, SHA-256 per 4 KiB
-//!   page) requiring no C compiler, linker, or external `codesign` tool.
+//! What a standalone executable does with the program that it holds, which
+//! `selfhost/src/native/executable.hd` put there.
 //!
 //! Layout inside the container (ELF EOF overlay, PE EOF overlay, or Mach-O
 //! `__HD` segment):
@@ -45,7 +38,7 @@ use std::process::ExitCode;
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_run::{Consent, Grants, Instance as _, Limit, RunEnd, artifact::Native};
+use hd_run::{Consent, Grants, Limit, RunEnd, artifact::Native};
 
 use crate::native::c::Library as CLibrary;
 
@@ -56,11 +49,6 @@ const MAGIC: &[u8; 8] = b"HDEXEC03";
 /// `payload_offset(8) + native_len(8) + config_len(8) + frames_offset(8) + frames_len(8) +
 /// serving_offset(8) + serving_len(8) + magic(8)`.
 const TRAILER_LEN: usize = 64;
-
-/// Alignment for ELF and PE payloads: 64 KiB covers both 4 KiB and 64 KiB
-/// Linux arm64 kernels as well as Windows `MapViewOfFile` allocation granularity.
-#[cfg(feature = "compiler")]
-const ELF_PE_ALIGN: u64 = 65_536;
 
 /// Alignment for Mach-O 64-bit segments (arm64 macOS 16 KiB pages).
 const MACHO_ALIGN: u64 = 16_384;
@@ -91,62 +79,6 @@ pub struct StandaloneConfig {
 }
 
 impl StandaloneConfig {
-    /// Encodes this configuration into `hd_base::wire` bytes.
-    ///
-    /// cost: linear in grant and C-library entries.
-    #[must_use]
-    pub fn encode(&self) -> Vec<u8> {
-        let mut w = Writer::default();
-        w.u8(CONFIG_VERSION);
-        w.str(&self.program);
-        let limits: Vec<(&str, &Limit)> = self.grants.limits().collect();
-        w.len_of(&limits);
-        for (key, limit) in limits {
-            w.str(key);
-            match limit {
-                Limit::Deny => w.u8(0),
-                Limit::Entries(entries) => {
-                    w.u8(1);
-                    w.len_of(entries);
-                    for entry in entries {
-                        w.str(entry);
-                    }
-                }
-            }
-        }
-        let consent: Vec<(&str, bool)> = self.grants.consent.entries().collect();
-        w.len_of(&consent);
-        for (key, ok) in consent {
-            w.str(key);
-            w.u8(u8::from(ok));
-        }
-        match self.wall_ms {
-            Some(ms) => {
-                w.u8(1);
-                w.u64(ms);
-            }
-            None => w.u8(0),
-        }
-        w.hash(self.config_key);
-        w.hash(self.stub_key);
-        match &self.denied_message {
-            Some(msg) => {
-                w.u8(1);
-                w.str(msg);
-            }
-            None => w.u8(0),
-        }
-        w.len_of(&self.c_libraries);
-        for lib in &self.c_libraries {
-            w.str(&lib.module);
-            w.str(&lib.path.to_string_lossy());
-            w.str(&lib.name);
-            w.str(&lib.package);
-            w.str(&lib.triple);
-        }
-        w.bytes
-    }
-
     /// Decodes a configuration from `hd_base::wire` bytes.
     ///
     /// cost: linear in encoded bytes.
@@ -257,25 +189,20 @@ impl Embedded {
         Native::open_range(self.native.file()?, offset, len).map(Some)
     }
 
-    /// Lazily reads the embedded `frames.native` panic line-table stage bytes.
-    /// Never called during normal (non-panicking) execution.
+    /// The embedded image of the program that names a panic's frames, if it has one.
+    /// Only a panic asks for it.
     ///
-    /// cost: one seek and one read of `frames_len` bytes, only on panic.
-    pub fn read_frames(&self) -> Result<Option<Vec<u8>>, String> {
+    /// cost: one read of the image, which lies at no page's start.
+    pub fn frames(&self) -> Result<Option<Native>, String> {
         let Some((offset, len)) = self.frames_range else {
             return Ok(None);
         };
-        let len_usize = usize::try_from(len).map_err(|_| "standalone frames image too large")?;
-        let mut file = self.native.file()?;
+        let len = usize::try_from(len).map_err(|_| "standalone frames image too large")?;
+        let (mut file, mut image) = (self.native.file()?, vec![0; len]);
         file.seek(SeekFrom::Start(offset))
-            .map_err(|e| format!("cannot seek to panic frames stage: {e}"))?;
-        let mut buf = Vec::new();
-        buf.try_reserve_exact(len_usize)
-            .map_err(|e| format!("cannot allocate panic frames buffer: {e}"))?;
-        buf.resize(len_usize, 0);
-        file.read_exact(&mut buf)
-            .map_err(|e| format!("cannot read panic frames stage: {e}"))?;
-        Ok(Some(buf))
+            .and_then(|_| file.read_exact(&mut image))
+            .map_err(|e| format!("cannot read the image that names a panic's frames: {e}"))?;
+        Native::from_bytes(image).map(Some)
     }
 }
 
@@ -310,25 +237,6 @@ struct Trailer {
 }
 
 impl Trailer {
-    #[cfg(feature = "compiler")]
-    fn encode(&self) -> [u8; TRAILER_LEN] {
-        let words = [
-            self.payload_offset,
-            self.native_len,
-            self.config_len,
-            self.frames_offset,
-            self.frames_len,
-            self.serving_offset,
-            self.serving_len,
-            u64::from_le_bytes(*MAGIC),
-        ];
-        let mut out = [0u8; TRAILER_LEN];
-        for (place, word) in out.as_chunks_mut::<8>().0.iter_mut().zip(words) {
-            *place = word.to_le_bytes();
-        }
-        out
-    }
-
     fn decode(bytes: &[u8; TRAILER_LEN]) -> Result<Self, String> {
         let words = bytes.as_chunks::<8>().0;
         if &words[7] != MAGIC {
@@ -345,71 +253,6 @@ impl Trailer {
             serving_len: word(6),
         })
     }
-}
-
-/// The images of an executable: the program's, and two that may be empty.
-#[cfg(feature = "compiler")]
-#[derive(Clone, Copy, Debug)]
-pub struct Images<'a> {
-    pub native: &'a [u8],
-    /// What prints the line table of a panic.
-    pub frames: &'a [u8],
-    /// What serves the network and the children of a program that may not call the system itself
-    /// ([`crate::Network::is_served`]).
-    pub serving: &'a [u8],
-}
-
-#[cfg(feature = "compiler")]
-impl Images<'_> {
-    /// Where each part goes if the program's image goes at `payload_offset`, and
-    /// where the last one ends.
-    fn place(
-        &self,
-        payload_offset: u64,
-        config: &[u8],
-        align: u64,
-    ) -> Result<(Trailer, u64), String> {
-        let frames = place_after(payload_offset, self.native.len())
-            .and_then(|end| place_after(end, config.len()));
-        let placed = frames.and_then(|frames| {
-            let end = place_after(frames, self.frames.len())?;
-            let serving = if self.serving.is_empty() {
-                end
-            } else {
-                end.checked_next_multiple_of(align)?
-            };
-            Some((frames, serving, place_after(serving, self.serving.len())?))
-        });
-        let (frames, serving, end) = placed.ok_or("executable size overflows")?;
-        let trailer = Trailer {
-            payload_offset,
-            native_len: self.native.len() as u64,
-            config_len: config.len() as u64,
-            frames_offset: if self.frames.is_empty() { 0 } else { frames },
-            frames_len: self.frames.len() as u64,
-            serving_offset: if self.serving.is_empty() { 0 } else { serving },
-            serving_len: self.serving.len() as u64,
-        };
-        Ok((trailer, end))
-    }
-
-    /// Writes them after the bytes of `out`, whose length is the offset that
-    /// `place` was given for `trailer`.
-    fn write(&self, config: &[u8], trailer: &Trailer, out: &mut Vec<u8>) {
-        debug_assert_eq!(out.len() as u64, trailer.payload_offset);
-        out.extend_from_slice(self.native);
-        out.extend_from_slice(config);
-        out.extend_from_slice(self.frames);
-        if !self.serving.is_empty() {
-            out.resize(trailer.serving_offset as usize, 0);
-            out.extend_from_slice(self.serving);
-        }
-    }
-}
-
-#[cfg(feature = "compiler")]
-fn place_after(start: u64, len: usize) -> Option<u64> {
-    start.checked_add(len as u64)
 }
 
 /// Opens the currently running executable for reading embedded payloads.
@@ -482,22 +325,6 @@ fn run(
         args,
         program: embedded.config.program.clone(),
     };
-    // Each field by name: `RunOptions::default()` names the network's providers,
-    // and the linker would keep them in the stub without them.
-    let options = crate::RunOptions {
-        profile: crate::RuntimeProfile::Default,
-        cancel: None,
-        #[cfg(feature = "compiler")]
-        sample: None,
-        network,
-        c: &embedded.config.c_libraries,
-        engine: None,
-        bindings: None,
-        of_hd: false,
-        ends_with_thread: None,
-        #[cfg(unix)]
-        serving: None,
-    };
     // SAFETY: `embedded.native` is embedded in this signed/validated executable
     // and held open across the run.
     let ended = unsafe {
@@ -505,7 +332,7 @@ fn run(
             &embedded.native,
             &setup,
             crate::HostIo::process(),
-            &options,
+            &options(network, &embedded.config.c_libraries),
         )
     };
     let ended = match ended {
@@ -519,20 +346,9 @@ fn run(
         Ok(code) => {
             if let RunEnd::Panic { frames, .. } = &ended
                 && !frames.is_empty()
+                && let Err(why) = print_panic_frames(&embedded, frames)
             {
-                match embedded.read_frames() {
-                    Ok(Some(stage_bytes)) => {
-                        match embedded.native.full_metadata().and_then(|meta| {
-                            // SAFETY: `stage_bytes` was embedded alongside this executable.
-                            unsafe { format_panic_frames(&stage_bytes, &meta, frames) }
-                        }) {
-                            Ok(lines) => eprint!("{lines}"),
-                            Err(why) => eprintln!("warning: cannot read panic line table: {why}"),
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(why) => eprintln!("warning: cannot read panic line table: {why}"),
-                }
+                eprintln!("warning: cannot read panic line table: {why}");
             }
             ExitCode::from(code)
         }
@@ -540,6 +356,26 @@ fn run(
             eprintln!("error: {why}");
             ExitCode::from(101)
         }
+    }
+}
+
+/// How an executable runs a program.
+fn options(network: crate::Network, c: &[CLibrary]) -> crate::RunOptions<'_> {
+    // Each field by name: `RunOptions::default()` names the network's providers,
+    // and the linker would keep them in the stub without them.
+    crate::RunOptions {
+        profile: crate::RuntimeProfile::Default,
+        cancel: None,
+        #[cfg(feature = "compiler")]
+        sample: None,
+        network,
+        c,
+        engine: None,
+        bindings: None,
+        of_hd: false,
+        ends_with_thread: None,
+        #[cfg(unix)]
+        serving: None,
     }
 }
 
@@ -699,319 +535,49 @@ pub fn open_embedded(exe_path: &Path) -> Result<Embedded, OpenError> {
     })
 }
 
-/// Packages a prebuilt `hd-runtime` stub with the [`Images`] of a program and its
-/// [`StandaloneConfig`] into a single standalone executable.
+/// Has the program that `embedded` holds for it print `frames`, each with its file and
+/// line (`selfhost/src/bin/frames_stage.hd`), after the report of the panic.
 ///
-/// - On ELF (`\x7fELF`) and PE (`MZ`): pads the stub to 64 KiB and appends
-///   `[native][config][frames][serving][64B trailer]`.
-/// - On 64-bit Mach-O (`0xFEEDFACF`): strips any existing `LC_CODE_SIGNATURE`,
-///   injects a 16 KiB-aligned `__HD` segment before `__LINKEDIT`, shifts
-///   `__LINKEDIT` and all linkedit load-command offsets, and writes a fresh
-///   ad-hoc `LC_CODE_SIGNATURE` (SHA-256 per 4 KiB page via `sha2`, caching
-///   unchanged stub page hashes) so Apple Silicon starts the binary and
-///   `codesign --verify --strict` passes.
-///
-/// cost: O(stub + images + config) bytes, single linear pass.
-#[cfg(feature = "compiler")]
-pub fn package(
-    runtime_stub: &[u8],
-    images: &Images<'_>,
-    config: &StandaloneConfig,
-) -> Result<Vec<u8>, String> {
-    package_cached(runtime_stub, images, config, None)
-}
-
-/// A program with its grants, like [`package`] but with no runtime of its own:
-/// [`run_packed`] of another process runs it.
-///
-/// cost: O(images + config) bytes, single linear pass.
-#[cfg(feature = "compiler")]
-pub fn pack(images: &Images<'_>, config: &StandaloneConfig) -> Result<Vec<u8>, String> {
-    appended(&[], images, &config.encode())
-}
-
-/// Like [`package`], optionally caching the SHA-256 hashes of the unchanged
-/// Mach-O runtime stub pages under `cache_dir` so repeated `hd build`
-/// invocations do not re-hash the ~3.6 MiB stub on every edit.
-#[cfg(feature = "compiler")]
-pub fn package_cached(
-    runtime_stub: &[u8],
-    images: &Images<'_>,
-    config: &StandaloneConfig,
-    cache_dir: Option<&Path>,
-) -> Result<Vec<u8>, String> {
-    if runtime_stub.len() < 4 {
-        return Err("runtime stub is too small to be an executable".into());
-    }
-    if images.native.len() < 40 {
-        return Err("native image is too small".into());
-    }
-    let config_bytes = config.encode();
-
-    let magic4 = u32::from_le_bytes(runtime_stub[0..4].try_into().expect("4 bytes"));
-    if magic4 == macho::MH_MAGIC_64 {
-        macho::inject_and_sign(
-            runtime_stub,
-            images,
-            &config_bytes,
-            &config.program,
-            cache_dir,
-        )
-    } else if runtime_stub.starts_with(b"\x7fELF") || runtime_stub.starts_with(b"MZ") {
-        appended(runtime_stub, images, &config_bytes)
-    } else {
-        Err("unsupported runtime stub binary format (expected ELF, PE, or 64-bit Mach-O)".into())
-    }
-}
-
-/// `stub`, and the parts of a program after it.
-#[cfg(feature = "compiler")]
-fn appended(stub: &[u8], images: &Images<'_>, config: &[u8]) -> Result<Vec<u8>, String> {
-    let payload_offset = (stub.len() as u64)
-        .checked_next_multiple_of(ELF_PE_ALIGN)
-        .ok_or("executable size overflows")?;
-    let (trailer, end) = images.place(payload_offset, config, ELF_PE_ALIGN)?;
-    let total = usize::try_from(end)
-        .ok()
-        .and_then(|end| end.checked_add(TRAILER_LEN))
-        .ok_or("executable size overflows")?;
-    let mut out = Vec::with_capacity(total);
-    out.extend_from_slice(stub);
-    out.resize(payload_offset as usize, 0);
-    images.write(config, &trailer, &mut out);
-    out.extend_from_slice(&trailer.encode());
-    Ok(out)
-}
-
-/// The name, without `.exe`, of the runtime stub for a program with these
-/// imports, which opens a C library or not: the one without the network's
-/// providers, less than half the size, if the program imports none of them. On
-/// Linux that one is a static executable in a release, which opens no library.
-#[cfg(feature = "compiler")]
-#[must_use]
-pub fn runtime_name(imports: &[(String, String)], opens_library: bool) -> &'static str {
-    let opens = opens_library && cfg!(target_os = "linux");
-    if opens || crate::Network::is_used(imports) {
-        RUNTIME
-    } else {
-        RUNTIME_OFFLINE
-    }
-}
-
-/// The runtime stub that runs any program.
-#[cfg(feature = "compiler")]
-pub const RUNTIME: &str = "hd-runtime";
-/// The runtime stub without the network's providers, for no C library.
-#[cfg(feature = "compiler")]
-pub const RUNTIME_OFFLINE: &str = "hd-runtime-offline";
-
-/// Locates the prebuilt runtime stub `name` beside `exe_dir`, or the stub that
-/// `HD_RUNTIME` names for every program.
-///
-/// If `HD_RUNTIME` is set (and non-empty) to a path that does not exist or is
-/// not a regular file, returns an error immediately instead of falling through.
-#[cfg(feature = "compiler")]
-pub fn find_runtime_stub(exe_dir: Option<&Path>, name: &str) -> Result<Option<PathBuf>, String> {
-    if let Some(env_path) = std::env::var_os("HD_RUNTIME").filter(|v| !v.is_empty()) {
-        let path = PathBuf::from(env_path);
-        if path.is_file() {
-            return Ok(Some(path));
-        }
-        return Err(format!(
-            "HD_RUNTIME points to {}, which does not exist or is not a file",
-            path.display()
-        ));
-    }
-    let name = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    if let Some(dir) = exe_dir {
-        for candidate in [dir.join("lib").join(&name), dir.join(&name)] {
-            if candidate.is_file() {
-                return Ok(Some(candidate));
-            }
-        }
-    }
-    Ok(None)
-}
-
-/// Symbolizes `frames` from `full_metadata` by lazily loading and running the
-/// embedded `frames_stage.native` image (the single `selfhost/src/diag/{line_table,trace}.hd`
-/// implementation — no duplicate Rust line-table decoder).
-///
-/// Called only after a guest panic; normal runs pay zero cost.
-///
-/// # Safety
-/// `frames_image` must be a valid `.native` image produced by a compatible
-/// `hd_engine` build (embedded at package time by `hd`).
+/// cost: the tables of the whole program, which only a panic reads.
 #[allow(unsafe_code)]
-pub unsafe fn format_panic_frames(
-    frames_image: &[u8],
-    full_metadata: &[u8],
-    frames: &[hd_run::RawFrame],
-) -> Result<String, String> {
-    #[derive(Clone, Copy)]
-    enum Op {
-        Ask,
-        Answer,
-        Bytes,
-    }
-    struct FramesProvider {
-        ops: Vec<Op>,
-        job: Vec<u8>,
-        out: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
-    }
-    fn dispatch(
-        provider: &mut dyn std::any::Any,
-        method: usize,
-        args: &[u8],
-        borrowed: &mut crate::native::Borrowed<'_>,
-        _: &mut crate::native::Handles,
-    ) -> crate::native::Dispatched {
-        let p = crate::native::wire::provider::<FramesProvider>(provider)?;
-        let Some(&op) = p.ops.get(method) else {
-            return Err(crate::native::wire::unknown_method(method).into());
-        };
-        let d = &mut crate::native::wire::Decoder::new(args);
-        let mut reply = Vec::new();
-        match op {
-            Op::Ask => {
-                let _req = borrowed
-                    .slice::<u8>(0)
-                    .map_err(crate::native::Failure::Threw)?;
-                let mut handles = crate::native::Handles::default();
-                let mut e = crate::native::wire::Encoder::new(&mut handles);
-                e.unsigned(p.job.len() as u64);
-                reply = e.into_bytes();
-            }
-            Op::Answer => {
-                let into = borrowed
-                    .slice_mut::<u8>(0)
-                    .map_err(crate::native::Failure::Threw)?;
-                if into.len() != p.job.len() {
-                    return Err(crate::native::Failure::Threw(crate::native::HostError(
-                        "frames stage answer buffer length mismatch".into(),
-                    )));
-                }
-                into.copy_from_slice(&p.job);
-            }
-            Op::Bytes => {
-                let _tag: u32 = d.unsigned().map_err(crate::native::Failure::Threw)?;
-                let col = borrowed
-                    .slice::<u8>(0)
-                    .map_err(crate::native::Failure::Threw)?;
-                p.out
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .extend_from_slice(col);
-            }
-        }
-        d.finish().map_err(crate::native::Failure::Threw)?;
-        Ok(crate::native::Answer::Ready(reply))
-    }
-
-    if frames.is_empty() {
-        return Ok(String::new());
-    }
-    let sections = hd_run::line_sections(full_metadata, &["hd.lines", "hd.positions"])?;
+fn print_panic_frames(embedded: &Embedded, frames: &[hd_run::RawFrame]) -> Result<(), String> {
+    let Some(program) = embedded.frames()? else {
+        return Ok(());
+    };
     let mut job = Writer::default();
-    job.len_of(&sections);
-    for (id, body) in &sections {
-        job.u8(*id);
-        job.blob(body);
-    }
+    job.blob(&embedded.native.full_metadata()?);
     job.len_of(frames);
     for (func, off) in frames {
         job.u32(*func);
         job.u32(*off);
     }
-
-    // Parse the HDNATIV2 tail via `hd_run::artifact::parse_bytes` (single reader).
-    let parts = hd_run::artifact::parse_bytes(frames_image)
-        .map_err(|why| format!("embedded frames stage is invalid: {why}"))?;
-
-    let contract = hd_host_abi::schema::from_wasm(parts.startup)?
-        .ok_or("frames stage declares no host contract")?;
-    let root = contract
-        .interfaces
-        .iter()
-        .find(|i| !i.handle)
-        .ok_or("frames stage has no root host trait")?;
-
-    let mut ops = Vec::with_capacity(root.methods.len());
-    for m in &root.methods {
-        ops.push(match m.member.as_str() {
-            "ask" => Op::Ask,
-            "answer" => Op::Answer,
-            "bytes" => Op::Bytes,
-            other => return Err(format!("frames stage has unexpected method `{other}`")),
-        });
-    }
-
-    let config = crate::EngineConfig {
-        epochs: false,
-        profiler: None,
-        ..crate::EngineConfig::default()
-    };
-    let engine = crate::NativeEngine::new(config)?;
-    // SAFETY: caller guarantees `frames_image` is a compatible precompiled stage image.
-    let raw_module = unsafe { hd_engine::Module::deserialize(&engine.engine, parts.code) }
-        .map_err(|e| format!("cannot load frames stage: {e:#}"))?;
-    let summary = hd_run::validate_startup_metadata(parts.startup)?;
-    let package = engine
-        .package_for_summary(parts.startup, summary, &raw_module)
-        .map_err(|e| format!("cannot bind frames stage: {e:?}"))?;
-    let module = crate::Module(std::sync::Arc::new(raw_module), None, package);
-
-    let consent = root.selectors.iter().map(|s| (s.clone(), true)).collect();
     let setup = hd_run::HostSetup {
-        grants: Grants::with_consent(consent),
+        grants: Grants::default(),
         limits: hd_run::Limits::default(),
-        args: Vec::new(),
+        // It reads the job where it is, in this process.
+        args: [job.bytes.as_ptr().addr(), job.bytes.len()]
+            .map(|number| number.to_string())
+            .into(),
         program: "frames".into(),
     };
-    let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    // Only reached on panic (process is about to exit), so leaking the small
-    // contract metadata slices once per process is bounded and avoids lifetime
-    // plumbing into `Bindings::new`.
-    let encoded: &'static [u8] = Box::leak(contract.encode().into_boxed_slice());
-    let identity: &'static str = Box::leak(root.identity.to_string().into_boxed_str());
-    let module_name: &'static str = Box::leak(root.module.clone().into_boxed_str());
-    let mut bindings = crate::native::Bindings::new(encoded);
-    bindings.register_dispatch(
-        identity,
-        module_name,
-        Box::new(FramesProvider {
-            ops,
-            job: job.bytes,
-            out: std::sync::Arc::clone(&out),
-        }),
-        dispatch,
-    );
-    let io = crate::HostIo {
-        out: Box::new(std::io::sink()),
-        err: Box::new(std::io::sink()),
-        input: None,
-        process: false,
-    };
-    let mut inst = engine
-        .instantiate_bound(&module, &setup, io, bindings, crate::Network::NONE)
-        .map_err(|e| format!("cannot start frames stage: {e:?}"))?;
-    let ended = match inst.init() {
-        hd_run::RunEnd::Exit(0) => hd_run::drive(&mut inst, usize::MAX),
-        other => other,
-    };
-    if !matches!(ended, hd_run::RunEnd::Exit(0)) {
-        return Err(format!("frames stage failed: {ended:?}"));
+    // SAFETY: `hd` put the image beside the program's in this executable, and the job
+    // stays until the run has ended.
+    let ended = unsafe {
+        crate::run::run_native_for_exit(
+            &program,
+            &setup,
+            crate::HostIo::process(),
+            &options(crate::Network::NONE, &[]),
+        )
+    }?;
+    match ended {
+        RunEnd::Exit(0) => Ok(()),
+        ended => Err(format!("its program ended: {ended:?}")),
     }
-    let bytes = std::mem::take(
-        &mut *out
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
-    String::from_utf8(bytes).map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------
-// 64-bit Mach-O segment locator (runtime) + segment injector & signer (compiler)
+// 64-bit Mach-O segment locator
 // ---------------------------------------------------------------------------
 
 mod macho {
@@ -1123,475 +689,5 @@ mod macho {
                 "not a standalone hd Mach-O executable (missing __HD segment)".into(),
             )
         })
-    }
-
-    #[cfg(feature = "compiler")]
-    pub(super) use pack::inject_and_sign;
-
-    #[cfg(feature = "compiler")]
-    mod pack {
-        use std::sync::Mutex;
-
-        use hd_base::Hash128;
-        use sha2::{Digest as _, Sha256};
-
-        use super::super::{Images, MACHO_ALIGN, TRAILER_LEN};
-        use super::{
-            HEADER_SIZE, LC_CODE_SIGNATURE, LC_SEGMENT_64, LINKEDIT_DATA_CMD_SIZE, SEG64_SIZE,
-            seg_name, u32_le, u64_le,
-        };
-
-        const SECT64_SIZE: usize = 80;
-
-        const LC_SYMTAB: u32 = 0x02;
-        const LC_DYSYMTAB: u32 = 0x0B;
-        const LC_SEGMENT_SPLIT_INFO: u32 = 0x1E;
-        const LC_DYLD_INFO: u32 = 0x22;
-        const LC_DYLD_INFO_ONLY: u32 = 0x8000_0022;
-        const LC_FUNCTION_STARTS: u32 = 0x26;
-        const LC_DATA_IN_CODE: u32 = 0x29;
-        const LC_DYLIB_CODE_SIGN_DRS: u32 = 0x2B;
-        const LC_LINKER_OPTIMIZATION_HINT: u32 = 0x2E;
-        const LC_DYLD_EXPORTS_TRIE: u32 = 0x8000_0033;
-        const LC_DYLD_CHAINED_FIXUPS: u32 = 0x8000_0034;
-
-        const VM_PROT_READ: u32 = 1;
-        const VM_PROT_EXECUTE: u32 = 4;
-
-        const HD_SEGNAME: [u8; 16] = *b"__HD\0\0\0\0\0\0\0\0\0\0\0\0";
-        const LINKEDIT_SEGNAME: &[u8] = b"__LINKEDIT";
-        const TEXT_SEGNAME: &[u8] = b"__TEXT";
-
-        const CS_PAGE_SIZE: usize = 4096;
-        const CS_PAGE_SHIFT: u8 = 12;
-        const CSMAGIC_EMBEDDED_SIGNATURE: u32 = 0xFADE_0CC0;
-        const CSMAGIC_CODEDIRECTORY: u32 = 0xFADE_0C02;
-        const CSSLOT_CODEDIRECTORY: u32 = 0;
-        const CS_VERSION: u32 = 0x0002_0400;
-        const CS_ADHOC: u32 = 0x0000_0002;
-        const CS_LINKER_SIGNED: u32 = 0x0002_0000;
-        const CS_HASHTYPE_SHA256: u8 = 2;
-        const CS_EXECSEG_MAIN_BINARY: u64 = 1;
-        const SUPERBLOB_SIZE: usize = 20;
-        const CD_HEADER_SIZE: usize = 88;
-
-        /// Cached SHA-256 hashes of the unchanged stub pages (`[header_pages..linkedit_page)`)
-        /// so repeated packaging in the same `hd` process hashes only page 0 (rewritten
-        /// Mach-O header/load commands), `__HD`, and `__LINKEDIT`.
-        struct CachedStubPages {
-            fingerprint: Hash128,
-            start_page: usize,
-            end_page: usize,
-            hashes: Vec<[u8; 32]>,
-        }
-
-        static STUB_PAGE_CACHE: Mutex<Option<CachedStubPages>> = Mutex::new(None);
-
-        fn put_u32_le(b: &mut [u8], off: usize, v: u32) {
-            b[off..off + 4].copy_from_slice(&v.to_le_bytes());
-        }
-
-        fn put_u64_le(b: &mut [u8], off: usize, v: u64) {
-            b[off..off + 8].copy_from_slice(&v.to_le_bytes());
-        }
-
-        /// Injects `[native][config][frames][serving][pad][64B trailer]`
-        /// into a new 16 KiB-aligned `__HD` segment immediately before `__LINKEDIT`
-        /// and writes a fresh ad-hoc `LC_CODE_SIGNATURE` covering every 4 KiB page.
-        pub(in super::super) fn inject_and_sign(
-            stub: &[u8],
-            images: &Images<'_>,
-            config_bytes: &[u8],
-            ident: &str,
-            cache_dir: Option<&std::path::Path>,
-        ) -> Result<Vec<u8>, String> {
-            if stub.len() < HEADER_SIZE {
-                return Err("Mach-O stub is truncated".into());
-            }
-            let ncmds = u32_le(stub, 16)? as usize;
-            let sizeofcmds = u32_le(stub, 20)? as usize;
-            let cmds_end = HEADER_SIZE
-                .checked_add(sizeofcmds)
-                .filter(|&e| e <= stub.len())
-                .ok_or("Mach-O load commands extend past stub EOF")?;
-
-            // Parse existing load commands; locate __TEXT, __LINKEDIT, existing LC_CODE_SIGNATURE,
-            // and the earliest non-zero section file offset (to verify header padding room).
-            let mut commands: Vec<Vec<u8>> = Vec::with_capacity(ncmds + 2);
-            let mut pos = HEADER_SIZE;
-            let mut linkedit_idx: Option<usize> = None;
-            let mut text_fileoff = 0u64;
-            let mut text_filesize = 0u64;
-            let mut old_sig_off: Option<u64> = None;
-            let mut min_section_off = u64::MAX;
-
-            for _ in 0..ncmds {
-                let cmd = u32_le(stub, pos)?;
-                let cmdsize = u32_le(stub, pos + 4)? as usize;
-                if cmdsize < 8 || pos + cmdsize > cmds_end {
-                    return Err("malformed Mach-O load command in stub".into());
-                }
-                let slice = &stub[pos..pos + cmdsize];
-                pos += cmdsize;
-                if cmd == LC_CODE_SIGNATURE {
-                    old_sig_off = Some(u64::from(u32_le(slice, 8)?));
-                    continue; // Strip existing signature; we append a fresh one at the end.
-                }
-                if cmd == LC_SEGMENT_64 && cmdsize >= SEG64_SIZE {
-                    let name = seg_name(slice);
-                    if name == b"__HD" {
-                        return Err("runtime stub already contains a __HD segment".into());
-                    }
-                    if name == TEXT_SEGNAME {
-                        text_fileoff = u64_le(slice, 40)?;
-                        text_filesize = u64_le(slice, 48)?;
-                    }
-                    if name == LINKEDIT_SEGNAME {
-                        linkedit_idx = Some(commands.len());
-                    }
-                    let nsects = u32_le(slice, 64)? as usize;
-                    for s in 0..nsects {
-                        let s_off = SEG64_SIZE + s * SECT64_SIZE;
-                        if s_off + SECT64_SIZE <= slice.len() {
-                            let file_off = u64::from(u32_le(slice, s_off + 48)?);
-                            if file_off > 0 && file_off < min_section_off {
-                                min_section_off = file_off;
-                            }
-                        }
-                    }
-                }
-                commands.push(slice.to_vec());
-            }
-
-            let linkedit_idx =
-                linkedit_idx.ok_or("Mach-O runtime stub has no __LINKEDIT segment")?;
-            let linkedit_vmaddr = u64_le(&commands[linkedit_idx], 24)?;
-            let linkedit_fileoff = u64_le(&commands[linkedit_idx], 40)?;
-            let linkedit_filesize = u64_le(&commands[linkedit_idx], 48)?;
-            if !linkedit_fileoff.is_multiple_of(MACHO_ALIGN)
-                || !linkedit_vmaddr.is_multiple_of(MACHO_ALIGN)
-            {
-                return Err("Mach-O __LINKEDIT is not 16 KiB aligned".into());
-            }
-            // End of real __LINKEDIT data (before any stripped LC_CODE_SIGNATURE).
-            let linkedit_end = old_sig_off
-                .filter(|&off| off >= linkedit_fileoff && off <= stub.len() as u64)
-                .unwrap_or(
-                    linkedit_fileoff
-                        .checked_add(linkedit_filesize)
-                        .ok_or("__LINKEDIT end overflows")?,
-                );
-            if linkedit_end > stub.len() as u64 {
-                return Err("Mach-O __LINKEDIT extends past stub EOF".into());
-            }
-            let linkedit_bytes = &stub[linkedit_fileoff as usize..linkedit_end as usize];
-
-            // Compute __HD segment layout: starts at `linkedit_fileoff` (already 16 KiB aligned).
-            // Put the 64B trailer at the very end of the 16 KiB-aligned __HD segment so
-            // `open_embedded` finds it at `seg_off + seg_size - 64`.
-            let (trailer, end) = images.place(linkedit_fileoff, config_bytes, MACHO_ALIGN)?;
-            let raw_payload_len = (end - linkedit_fileoff)
-                .checked_add(TRAILER_LEN as u64)
-                .ok_or("standalone payload size overflows")?;
-            let hd_seg_size = raw_payload_len
-                .checked_next_multiple_of(MACHO_ALIGN)
-                .ok_or("Mach-O __HD segment size overflows")?;
-            let shift_u32 = u32::try_from(hd_seg_size)
-                .map_err(|_| "standalone payload exceeds 4 GiB Mach-O limit")?;
-
-            // Build __HD LC_SEGMENT_64 command.
-            let mut hd_cmd = vec![0u8; SEG64_SIZE];
-            put_u32_le(&mut hd_cmd, 0, LC_SEGMENT_64);
-            put_u32_le(&mut hd_cmd, 4, SEG64_SIZE as u32);
-            hd_cmd[8..24].copy_from_slice(&HD_SEGNAME);
-            put_u64_le(&mut hd_cmd, 24, linkedit_vmaddr);
-            put_u64_le(&mut hd_cmd, 32, hd_seg_size);
-            put_u64_le(&mut hd_cmd, 40, linkedit_fileoff);
-            put_u64_le(&mut hd_cmd, 48, hd_seg_size);
-            put_u32_le(&mut hd_cmd, 56, VM_PROT_READ | VM_PROT_EXECUTE);
-            put_u32_le(&mut hd_cmd, 60, VM_PROT_READ);
-            put_u32_le(&mut hd_cmd, 64, 0); // nsects
-            put_u32_le(&mut hd_cmd, 68, 0); // flags
-
-            // Shift __LINKEDIT and all linkedit-referencing load commands forward by `hd_seg_size`.
-            let new_linkedit_vmaddr = linkedit_vmaddr
-                .checked_add(hd_seg_size)
-                .ok_or("Mach-O vmaddr overflows")?;
-            let new_linkedit_fileoff = linkedit_fileoff
-                .checked_add(hd_seg_size)
-                .ok_or("Mach-O fileoff overflows")?;
-
-            let shift_field = |cmd: &mut [u8], off: usize| -> Result<(), String> {
-                let val = u32_le(cmd, off)?;
-                if u64::from(val) >= linkedit_fileoff {
-                    let updated = val
-                        .checked_add(shift_u32)
-                        .ok_or("Mach-O linkedit offset overflows u32")?;
-                    put_u32_le(cmd, off, updated);
-                }
-                Ok(())
-            };
-
-            for cmd in &mut commands {
-                let kind = u32_le(cmd, 0)?;
-                match kind {
-                    LC_SYMTAB => {
-                        shift_field(cmd, 8)?; // symoff
-                        shift_field(cmd, 16)?; // stroff
-                    }
-                    LC_DYSYMTAB => {
-                        for field in [32, 40, 48, 56, 64, 72] {
-                            shift_field(cmd, field)?;
-                        }
-                    }
-                    LC_DYLD_INFO | LC_DYLD_INFO_ONLY => {
-                        for field in [8, 16, 24, 32, 40] {
-                            shift_field(cmd, field)?;
-                        }
-                    }
-                    LC_SEGMENT_SPLIT_INFO
-                    | LC_FUNCTION_STARTS
-                    | LC_DATA_IN_CODE
-                    | LC_DYLIB_CODE_SIGN_DRS
-                    | LC_LINKER_OPTIMIZATION_HINT
-                    | LC_DYLD_EXPORTS_TRIE
-                    | LC_DYLD_CHAINED_FIXUPS => {
-                        shift_field(cmd, 8)?; // dataoff
-                    }
-                    _ => {}
-                }
-            }
-
-            // Compute where LC_CODE_SIGNATURE will start (16-byte aligned after __LINKEDIT data).
-            let sig_fileoff = (new_linkedit_fileoff + linkedit_bytes.len() as u64)
-                .checked_next_multiple_of(16)
-                .ok_or("Mach-O signature offset overflows")?;
-            let sig_fileoff_u32 =
-                u32::try_from(sig_fileoff).map_err(|_| "Mach-O signature offset exceeds u32")?;
-            let sig_ident = if ident.is_empty() { "hd-app" } else { ident };
-            let sig_size = codesign_size(sig_fileoff, sig_ident);
-            let new_linkedit_filesize = (sig_fileoff - new_linkedit_fileoff) + sig_size as u64;
-            let new_linkedit_vmsize = new_linkedit_filesize
-                .checked_next_multiple_of(MACHO_ALIGN)
-                .ok_or("Mach-O __LINKEDIT vmsize overflows")?;
-
-            // Update __LINKEDIT command.
-            put_u64_le(&mut commands[linkedit_idx], 24, new_linkedit_vmaddr);
-            put_u64_le(&mut commands[linkedit_idx], 32, new_linkedit_vmsize);
-            put_u64_le(&mut commands[linkedit_idx], 40, new_linkedit_fileoff);
-            put_u64_le(&mut commands[linkedit_idx], 48, new_linkedit_filesize);
-
-            // Insert __HD immediately before __LINKEDIT.
-            commands.insert(linkedit_idx, hd_cmd);
-
-            // Append fresh LC_CODE_SIGNATURE command.
-            let mut sig_cmd = vec![0u8; LINKEDIT_DATA_CMD_SIZE];
-            put_u32_le(&mut sig_cmd, 0, LC_CODE_SIGNATURE);
-            put_u32_le(&mut sig_cmd, 4, LINKEDIT_DATA_CMD_SIZE as u32);
-            put_u32_le(&mut sig_cmd, 8, sig_fileoff_u32);
-            put_u32_le(&mut sig_cmd, 12, sig_size as u32);
-            commands.push(sig_cmd);
-
-            let new_sizeofcmds: usize = commands.iter().map(Vec::len).sum();
-            if HEADER_SIZE as u64 + new_sizeofcmds as u64 > min_section_off {
-                return Err(format!(
-                    "Mach-O stub header has insufficient padding ({} bytes needed, {} available); rebuild hd-runtime with -Wl,-headerpad,0x100",
-                    HEADER_SIZE + new_sizeofcmds,
-                    min_section_off
-                ));
-            }
-
-            // Assemble output binary up to `sig_fileoff`.
-            let total_size = usize::try_from(sig_fileoff)
-                .map_err(|_| "Mach-O size overflows")?
-                .checked_add(sig_size)
-                .ok_or("Mach-O size overflows")?;
-            let mut out = Vec::with_capacity(total_size);
-            out.extend_from_slice(&stub[..linkedit_fileoff as usize]);
-
-            // Rewrite mach_header_64 + load commands (zeroing any old command tail first).
-            put_u32_le(&mut out, 16, commands.len() as u32);
-            put_u32_le(&mut out, 20, new_sizeofcmds as u32);
-            let clear_end = (HEADER_SIZE + sizeofcmds).max(HEADER_SIZE + new_sizeofcmds);
-            out[HEADER_SIZE..clear_end].fill(0);
-            let mut cursor = HEADER_SIZE;
-            for cmd in &commands {
-                out[cursor..cursor + cmd.len()].copy_from_slice(cmd);
-                cursor += cmd.len();
-            }
-
-            // Write __HD segment: [native][config][frames][serving][zero pad][64B trailer].
-            images.write(config_bytes, &trailer, &mut out);
-            let trailer_abs = linkedit_fileoff + hd_seg_size - TRAILER_LEN as u64;
-            out.resize(trailer_abs as usize, 0);
-            out.extend_from_slice(&trailer.encode());
-            debug_assert_eq!(out.len() as u64, new_linkedit_fileoff);
-
-            // Write __LINKEDIT data + 16-byte padding to `sig_fileoff`.
-            out.extend_from_slice(linkedit_bytes);
-            out.resize(sig_fileoff as usize, 0);
-
-            // Compute and append ad-hoc LC_CODE_SIGNATURE SuperBlob over `out[..sig_fileoff]`.
-            let unchanged_start_page = clear_end.div_ceil(CS_PAGE_SIZE);
-            let unchanged_end_page = (linkedit_fileoff as usize) / CS_PAGE_SIZE;
-            let sig_blob = build_codesign(
-                &out,
-                sig_ident,
-                text_fileoff,
-                text_filesize,
-                unchanged_start_page,
-                unchanged_end_page,
-                cache_dir,
-            );
-            debug_assert_eq!(sig_blob.len(), sig_size);
-            out.extend_from_slice(&sig_blob);
-            Ok(out)
-        }
-
-        fn codesign_size(code_limit: u64, ident: &str) -> usize {
-            let slots = code_limit.div_ceil(CS_PAGE_SIZE as u64) as usize;
-            SUPERBLOB_SIZE + CD_HEADER_SIZE + ident.len() + 1 + slots * 32
-        }
-
-        fn sha256_page(chunk: &[u8]) -> [u8; 32] {
-            let mut hasher = Sha256::new();
-            hasher.update(chunk);
-            hasher.finalize().into()
-        }
-
-        /// Builds an Apple ad-hoc `LC_CODE_SIGNATURE` `SuperBlob` (`CS_ADHOC | CS_LINKER_SIGNED`)
-        /// matching Go's `cmd/internal/codesign`, reusing cached SHA-256 page hashes for the
-        /// unchanged runtime stub pages `[unchanged_start..unchanged_end)`.
-        fn build_codesign(
-            data: &[u8],
-            ident: &str,
-            text_off: u64,
-            text_size: u64,
-            unchanged_start: usize,
-            unchanged_end: usize,
-            cache_dir: Option<&std::path::Path>,
-        ) -> Vec<u8> {
-            let code_limit = data.len() as u64;
-            let slots = code_limit.div_ceil(CS_PAGE_SIZE as u64) as u32;
-            let ident_bytes = ident.as_bytes();
-            let hash_offset = (CD_HEADER_SIZE + ident_bytes.len() + 1) as u32;
-            let cd_len = hash_offset + slots * 32;
-            let total_len = SUPERBLOB_SIZE as u32 + cd_len;
-
-            let mut out = Vec::with_capacity(total_len as usize);
-            let push_be32 = |buf: &mut Vec<u8>, v: u32| buf.extend_from_slice(&v.to_be_bytes());
-            let push_be64 = |buf: &mut Vec<u8>, v: u64| buf.extend_from_slice(&v.to_be_bytes());
-
-            // SuperBlob (12 bytes) + 1 BlobIndex (8 bytes)
-            push_be32(&mut out, CSMAGIC_EMBEDDED_SIGNATURE);
-            push_be32(&mut out, total_len);
-            push_be32(&mut out, 1);
-            push_be32(&mut out, CSSLOT_CODEDIRECTORY);
-            push_be32(&mut out, SUPERBLOB_SIZE as u32);
-
-            // CodeDirectory header (88 bytes)
-            push_be32(&mut out, CSMAGIC_CODEDIRECTORY);
-            push_be32(&mut out, cd_len);
-            push_be32(&mut out, CS_VERSION);
-            push_be32(&mut out, CS_ADHOC | CS_LINKER_SIGNED);
-            push_be32(&mut out, hash_offset);
-            push_be32(&mut out, CD_HEADER_SIZE as u32); // identOffset
-            push_be32(&mut out, 0); // nSpecialSlots
-            push_be32(&mut out, slots); // nCodeSlots
-            push_be32(&mut out, code_limit as u32); // codeLimit
-            out.push(32); // hashSize
-            out.push(CS_HASHTYPE_SHA256); // hashType
-            out.push(0); // platform
-            out.push(CS_PAGE_SHIFT); // pageSize (log2(4096))
-            push_be32(&mut out, 0); // spare2
-            push_be32(&mut out, 0); // scatterOffset
-            push_be32(&mut out, 0); // teamOffset
-            push_be32(&mut out, 0); // spare3
-            push_be64(&mut out, 0); // codeLimit64
-            push_be64(&mut out, text_off); // execSegBase
-            push_be64(&mut out, text_size); // execSegLimit
-            push_be64(&mut out, CS_EXECSEG_MAIN_BINARY); // execSegFlags
-
-            // Identifier (NUL-terminated)
-            out.extend_from_slice(ident_bytes);
-            out.push(0);
-
-            // Reuse cached SHA-256 digests for the unchanged middle pages of the runtime stub.
-            let unchanged_slice =
-                if unchanged_start < unchanged_end && unchanged_end * CS_PAGE_SIZE <= data.len() {
-                    Some(&data[unchanged_start * CS_PAGE_SIZE..unchanged_end * CS_PAGE_SIZE])
-                } else {
-                    None
-                };
-            let cached_mid: Option<Vec<[u8; 32]>> = unchanged_slice.map(|region| {
-                let fp = hd_base::hash128(region);
-                let expected_pages = unchanged_end - unchanged_start;
-                let expected_bytes = expected_pages * 32;
-                {
-                    let guard = STUB_PAGE_CACHE
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if let Some(entry) = guard.as_ref()
-                        && entry.fingerprint == fp
-                        && entry.start_page == unchanged_start
-                        && entry.end_page == unchanged_end
-                    {
-                        return entry.hashes.clone();
-                    }
-                }
-                let disk_path = cache_dir.map(|dir| {
-                    dir.join(format!(
-                        "stub-pages-{:032x}-{unchanged_start}-{unchanged_end}.bin",
-                        fp.0
-                    ))
-                });
-                let hashes: Vec<[u8; 32]> = if let Some(path) = disk_path.as_ref()
-                    && let Ok(raw) = std::fs::read(path)
-                    && raw.len() == expected_bytes
-                {
-                    raw.as_chunks::<32>().0.to_vec()
-                } else {
-                    let computed: Vec<[u8; 32]> =
-                        region.chunks(CS_PAGE_SIZE).map(sha256_page).collect();
-                    if let Some(path) = disk_path.as_ref() {
-                        if let Some(parent) = path.parent() {
-                            let _ = std::fs::create_dir_all(parent);
-                        }
-                        let mut raw = Vec::with_capacity(expected_bytes);
-                        for h in &computed {
-                            raw.extend_from_slice(h);
-                        }
-                        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-                        if std::fs::write(&tmp, &raw).is_ok() {
-                            let _ = std::fs::rename(&tmp, path);
-                        }
-                    }
-                    computed
-                };
-                let mut guard = STUB_PAGE_CACHE
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                *guard = Some(CachedStubPages {
-                    fingerprint: fp,
-                    start_page: unchanged_start,
-                    end_page: unchanged_end,
-                    hashes: hashes.clone(),
-                });
-                hashes
-            });
-
-            // SHA-256 hash of each 4 KiB page.
-            for (page_idx, chunk) in data.chunks(CS_PAGE_SIZE).enumerate() {
-                if let Some(mid) = cached_mid.as_ref()
-                    && page_idx >= unchanged_start
-                    && page_idx < unchanged_end
-                {
-                    out.extend_from_slice(&mid[page_idx - unchanged_start]);
-                } else {
-                    out.extend_from_slice(&sha256_page(chunk));
-                }
-            }
-            out
-        }
     }
 }

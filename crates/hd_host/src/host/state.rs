@@ -212,14 +212,14 @@ pub struct Host {
     timeout_millis: Option<i64>,
     /// A REPL session's journal (`docs/compiler/live-execution.md` §4), which every host
     /// call and driver event is recorded in; `None` for every other run.
-    pub journal: Option<hd_run::journal::Recorder>,
+    pub(crate) journal: Option<crate::Only<hd_run::journal::Recorder>>,
     /// While a session's rebuild replays an input: the record its host
     /// calls and wakes are served from, instead of being made again
     /// (`cli.repl.host.once`).
-    pub(crate) replay: Option<hd_run::journal::Replay>,
+    pub(crate) replay: Option<crate::Only<hd_run::journal::Replay>>,
     /// The durable engine that wraps this host, which sees every import
     /// call (`boundary.rs`); `None` for an ordinary run.
-    pub(crate) durable: Option<super::Wrapped>,
+    pub(crate) durable: Option<crate::Only<super::Wrapped>>,
     /// Whether standard output and error are dropped: a replayed input's
     /// output was shown when it first ran.
     pub(crate) muted: bool,
@@ -298,7 +298,7 @@ impl StepHost {
         host.process_cwd = self.process_cwd;
         host.environment = self.environment;
         host.in_step = true;
-        host.durable = self.step;
+        host.durable = self.step.and_then(crate::only);
         host
     }
 }
@@ -465,7 +465,7 @@ impl Host {
     /// Whether this host accesses guest memory via direct 64-bit OS pointers.
     #[must_use]
     pub fn is_native_memory(&self) -> bool {
-        matches!(self.guest_memory, GuestMemory::Native(_))
+        !crate::WHOLE || matches!(self.guest_memory, GuestMemory::Native(_))
     }
 
     /// Whether this instance (or a sibling thread sharing its address space)
@@ -499,7 +499,7 @@ impl Host {
         self.reported = false;
         self.panic = None;
         self.drop_pending();
-        self.journal = Some(journal);
+        self.journal = crate::only(journal);
         self.replay = None;
         self.muted = false;
     }

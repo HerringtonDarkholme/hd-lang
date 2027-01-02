@@ -100,7 +100,7 @@ fn serving() -> Result<hd_run::artifact::Native, String> {
         }
         let wasm = std::fs::read(&at).map_err(why)?;
         let _ = std::fs::remove_file(&at);
-        hd_host::testing::serving::image(wasm, kept)
+        hd_host::testing::serving::image(&wasm, kept)
     });
     hd_run::artifact::Native::open(made.as_ref().map_err(Clone::clone)?)
 }

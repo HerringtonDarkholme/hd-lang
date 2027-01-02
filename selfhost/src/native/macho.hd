@@ -1,0 +1,264 @@
+## A program in a Mach-O file, the format of macOS: the runtime's file with the program's
+## parts in a segment of their own, and signed.
+##
+## A Mac with an Apple processor runs no code without a signature. The one here is ad hoc: it
+## names no one, and is a hash of each 4096 bytes of the file, which the system checks as it
+## reads them. It can only sign what the file's load commands name, so the parts come before
+## the segment `__LINKEDIT`, which has to be the last one and moves up. They are after every
+## segment that code has an address in, so nothing else moves.
+##
+## Prior art: Go's `cmd/internal/codesign` and the signature that Apple's linker writes
+## (`cs_blobs.h` of xnu has its format), which need no other tool, and `libsui` of `deno
+## compile`, which puts a program in such a segment.
+##
+## Cost: one copy of the file, and a hash of all of it, 0.65 ns a byte on a processor with
+## instructions for SHA-256, as each of Apple's is.
+use pkg.hash.le.{u32_at, u64_at}
+use pkg.native.executable.{Parts, TRAILER, multiple, zeros_to}
+use pkg.native.sha256.{hash_at, swapped}
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+use std.cmp.{max, min}
+
+## What a 64-bit Mach-O file starts with.
+pub let MACHO: u32 = 0xFEEDFACF
+
+# The sizes of a file's header, of a segment's command, of what it says of a section, and of
+# a command that names a part of `__LINKEDIT`.
+let HEADER: usize = 32
+let SEGMENT_SIZE: usize = 72
+let SECTION_SIZE: usize = 80
+let LINKED_SIZE: usize = 16
+
+let SEGMENT: u32 = 0x19
+let SIGNATURE: u32 = 0x1D
+
+# Segments start at a multiple of this: a page of arm64's macOS.
+let PAGE: usize = 16384
+# What one hash of a signature is of, and its logarithm.
+let SIGNED: usize = 4096
+let SIGNED_BITS: u8 = 12
+let HASH: usize = 32
+
+# The bytes of a signature before the program's name: one blob that says where the other is,
+# which is the directory of the hashes.
+let BLOB: usize = 20
+let DIRECTORY: usize = 88
+
+let CUT: string = "the runtime's Mach-O file is cut"
+
+# A load command of the runtime: its kind, and where it is.
+struct Command:
+    kind: u32
+    at: usize
+    size: usize
+
+# What a runtime's load commands say.
+struct Runtime:
+    # Without the one of a signature.
+    commands: List[Command]
+    # The command of `__LINKEDIT` among them.
+    last: usize
+    # Where the first section has its bytes: no command may reach it.
+    first: usize
+    # Where `__TEXT` is in the file, and its size there.
+    text: (u64, u64)
+    # Where `__LINKEDIT` is in the file, its address, and where its bytes end in the file,
+    # without a signature.
+    at: usize
+    address: u64
+    end: usize
+
+# The kinds of the commands that name one part of `__LINKEDIT`: how a segment is split, where
+# functions start, the data in code, the libraries' signatures, hints, exports, and fixups.
+let ONE_PART: List[u32] = [0x1E, 0x26, 0x29, 0x2B, 0x2E, 0x80000033, 0x80000034]
+
+# The offsets in a command, of kind `kind`, of the numbers that say where a part of
+# `__LINKEDIT` is in the file.
+fn linked(kind: u32) -> List[usize]:
+    match kind:
+        # The symbols and their names.
+        0x2 => [8, 16]
+        # The dynamic linker's tables of them.
+        0xB => [32, 40, 48, 56, 64, 72]
+        # What that one does as it loads, in the older form.
+        0x22 => [8, 16, 24, 32, 40]
+        0x80000022 => [8, 16, 24, 32, 40]
+        _ =>
+            if ONE_PART.contains(&kind): [8] else: []
+
+# Whether the name of the segment at `at` is `name`.
+fn is_segment(file: &List[u8], at: usize, name: string) -> bool:
+    want := name.to_utf8()
+    (0usize..16).into_iter().all(fn(k): file[at + 8 + *k] == want.get(*k).unwrap_or(0))
+
+# Reads the load commands of `file`.
+fn runtime(file: &List[u8]) -> Result[Runtime, string]:
+    if file.len() < HEADER:
+        return .Err(CUT)
+    end := HEADER + usize(u32_at(file, 20))
+    if end > file.len():
+        return .Err(CUT)
+    let mut commands: List[Command] = []
+    let mut linkedit: usize? = .None
+    let mut signature: usize? = .None
+    let (text, first) = ((0u64, 0u64), file.len())
+    let at = HEADER
+    for _ in 0..u32_at(file, 16):
+        if at + 8 > end:
+            return .Err(CUT)
+        let (kind, size) = (u32_at(file, at), usize(u32_at(file, at + 4)))
+        if size < 8 || at + size > end || (linked(kind).iter().any(fn(k): *k + 4 > size)):
+            return .Err("a load command of the runtime's Mach-O file is malformed")
+        if kind == SIGNATURE:
+            if size < LINKED_SIZE:
+                return .Err(CUT)
+            signature = .Some(usize(u32_at(file, at + 8)))
+            at += size
+            continue
+        if kind == SEGMENT && size >= SEGMENT_SIZE:
+            if is_segment(file, at, "__HD"):
+                return .Err("the runtime's Mach-O file has a program already")
+            if is_segment(file, at, "__TEXT"):
+                text = (u64_at(file, at + 40), u64_at(file, at + 48))
+            if is_segment(file, at, "__LINKEDIT"):
+                linkedit = .Some(commands.len())
+            count := min(usize(u32_at(file, at + 64)), (size - SEGMENT_SIZE) / SECTION_SIZE)
+            for k in 0..count:
+                from := usize(u32_at(file, at + SEGMENT_SIZE + SECTION_SIZE * k + 48))
+                if from > 0:
+                    first = min(first, from)
+        commands.push(Command { kind, at, size })
+        at += size
+    last := linkedit.ok_or("the runtime's Mach-O file has no segment __LINKEDIT")?
+    segment := commands[last].at
+    let (address, from) = (u64_at(file, segment + 24), u64_at(file, segment + 40))
+    size := u64_at(file, segment + 48)
+    whole := u64(file.len())
+    if from > whole || size > whole - from:
+        return .Err(CUT)
+    if from % u64(PAGE) != 0 || address % u64(PAGE) != 0:
+        return .Err("the segment __LINKEDIT of the runtime is not at a page")
+    at = usize(from)
+    if end > at:
+        return .Err("the load commands of the runtime's Mach-O file reach its last segment")
+    let to = usize(from + size)
+    for signature in signature:
+        if signature >= at && signature <= file.len():
+            to = signature
+    .Ok(Runtime { commands, last, first: min(first, at), text, at, address, end: to })
+
+# Writes the number `v` of eight bytes over those at `at`.
+fn set_u64(out: &mut BytesOut, at: usize, v: u64) -> void:
+    out.set_u32(at, u32(v & 0xFFFFFFFF))
+    out.set_u32(at + 4, u32(v >> 32))
+
+## The executable of `parts` and `file`, a runtime's Mach-O file, under the name `name`.
+pub fn signed(file: &List[u8], parts: &Parts, name: string) -> Result[List[u8], string]:
+    of := runtime(file)?
+    # A command for the segment and one for the signature.
+    size := of.commands.iter().map(fn(c): c.size).sum() + SEGMENT_SIZE + LINKED_SIZE
+    if HEADER + size > of.first:
+        return .Err(
+            "the runtime's Mach-O file has room for ${of.first} bytes of load commands, and ${HEADER + size} are needed: link it with `-Wl,-headerpad,0x100`",
+        )
+    places := parts.places(of.at, PAGE)
+    added := multiple(places.end + TRAILER - of.at, PAGE)
+    # What was in `__LINKEDIT` moves up by the new segment, and the signature is after it.
+    moved := of.at + added
+    limit := multiple(of.end + added, 16)
+    ident := (if name == "": "hd-app" else: name).to_utf8()
+    hashes := (limit + SIGNED - 1) / SIGNED
+    directory := DIRECTORY + ident.len() + 1 + HASH * hashes
+    whole := limit + BLOB + directory
+    # The offsets of `__LINKEDIT` and of a signature have four bytes.
+    if u64(whole) > 0xFFFFFFFF:
+        return .Err("the executable is larger than the 4 GiB of a Mach-O file")
+
+    let mut out = bytes_out(whole)
+    out.bytes(file, 0, HEADER)
+    out.set_u32(16, u32(of.commands.len() + 2))
+    out.set_u32(20, u32(size))
+    for (k, command) in of.commands.iter().enumerate():
+        if k == of.last:
+            out.u32(SEGMENT)
+            out.u32(u32(SEGMENT_SIZE))
+            # Its name, in 16 bytes.
+            out.str_raw("__HD")
+            out.u32(0)
+            out.u64(0)
+            out.pair(of.address, u64(added))
+            out.pair(u64(of.at), u64(added))
+            # What it may be at most, read and run, and what it is at first, read. It has no
+            # sections and no flags.
+            out.u32(5)
+            out.u32(1)
+            out.u64(0)
+        at := out.written()
+        out.bytes(file, command.at, command.at + command.size)
+        for field in linked(command.kind):
+            offset := usize(u32_at(file, command.at + field))
+            if offset >= of.at:
+                out.set_u32(at + field, u32(offset + added))
+        if k == of.last:
+            data := whole - moved
+            set_u64(&mut out, at + 24, of.address + u64(added))
+            set_u64(&mut out, at + 32, u64(multiple(data, PAGE)))
+            set_u64(&mut out, at + 40, u64(moved))
+            set_u64(&mut out, at + 48, u64(data))
+    for word in [SIGNATURE, u32(LINKED_SIZE), u32(limit), u32(whole - limit)]:
+        out.u32(word)
+    # Zeros where the runtime's commands went on, and then the segments as they were.
+    clear := max(HEADER + size, HEADER + usize(u32_at(file, 20)))
+    zeros_to(&mut out, clear)
+    out.bytes(file, clear, of.at)
+    parts.write(&places, &mut out)
+    zeros_to(&mut out, moved - TRAILER)
+    parts.trailer(&places, &mut out)
+    out.bytes(file, of.at, of.end)
+    zeros_to(&mut out, limit)
+    sign(&mut out, &ident, of.text, hashes)
+    .Ok(out.done())
+
+# Writes the signature of all bytes of `out` after them. Its numbers have the high byte first.
+fn sign(out: &mut BytesOut, ident: &List[u8], text: (u64, u64), hashes: usize) -> void:
+    limit := out.written()
+    names := DIRECTORY + ident.len() + 1
+    directory := names + HASH * hashes
+    for word in [
+        # A blob with one other, which is the directory.
+        0xFADE0CC0,
+        u32(BLOB + directory),
+        1,
+        0,
+        u32(BLOB),
+        # The directory: its version, ad hoc by a linker, where its hashes and the name are,
+        # no hashes of anything else, how many there are, and of how many bytes.
+        0xFADE0C02,
+        u32(directory),
+        0x20400,
+        0x20002,
+        u32(names),
+        u32(DIRECTORY),
+        0,
+        u32(hashes),
+        u32(limit),
+    ]:
+        out.u32(high_first(word))
+    # The size of a hash, SHA-256, no platform, and the size of a page.
+    for byte in [u8(HASH), 2, 0, SIGNED_BITS]:
+        out.u8(byte)
+    # No more fields up to where the main program's `__TEXT` is.
+    for _ in 0..4:
+        out.u32(0)
+    for word in [0, text._0, text._1, 1]:
+        out.u64(swapped(word))
+    out.bytes(ident, 0, ident.len())
+    out.u8(0)
+    for k in 0..hashes:
+        from := SIGNED * k
+        let (a, b, c, d) = hash_at(out.raw_bytes(), from, min(SIGNED, limit - from))
+        out.pair(swapped(a), swapped(b))
+        out.pair(swapped(c), swapped(d))
+
+fn high_first(n: u32) -> u32:
+    u32(swapped(u64(n)) >> 32)

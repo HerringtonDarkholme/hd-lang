@@ -153,9 +153,10 @@ browser does not provide is refused before it starts.
 - **Waiting (`runtime/reactor.rs`, `runtime/io.rs`).** No host call blocks. A
   `.start` that cannot finish at once returns a handle. Timers and console
   writes complete in the reactor; a reader thread delivers standard input;
-  `Process`, `Net`, `Http` and special-file operations run as tasks on one
-  process-wide current-thread tokio runtime (the `hd-io` thread, started
-  lazily) and deliver into their instance's reactor inbox. The driver loop
+  an operation that may wait on the system runs on a thread of a pool
+  (`runtime/pool.rs`) and delivers into its instance's reactor inbox. On
+  Linux and macOS a program does `Process`, `Net`, `Http` and, on Linux,
+  special files itself (`crates/hd_host/DESIGN.md`). The driver loop
   and `hd:rt` `block` wait on a condition variable for the next timer or
   delivery.
 - **Native behavior, not Node's.** Providers use Rust's native errors and

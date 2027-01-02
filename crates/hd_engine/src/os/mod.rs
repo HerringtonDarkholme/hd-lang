@@ -30,7 +30,13 @@ mod windows;
 use windows as platform;
 
 mod segments;
+#[cfg(not(all(target_env = "musl", target_feature = "crt-static")))]
 pub mod tls;
+/// A static executable of musl has none of it.
+#[cfg(all(target_env = "musl", target_feature = "crt-static"))]
+pub mod tls {
+    pub fn offer() {}
+}
 
 pub use platform::page_size;
 pub(crate) use platform::{
@@ -102,6 +108,7 @@ pub(crate) fn c_function(name: &str) -> usize {
             return address;
         }
     }
+    #[cfg(not(all(target_env = "musl", target_feature = "crt-static")))]
     if let Some(address) = tls::function(name) {
         return address;
     }
@@ -109,10 +116,15 @@ pub(crate) fn c_function(name: &str) -> usize {
     if let Some(address) = static_symbols::address(name) {
         return address;
     }
-    std::ffi::CString::new(name)
+    // A static executable can open no other library.
+    #[cfg(not(all(target_env = "musl", target_feature = "crt-static")))]
+    if let Some(address) = std::ffi::CString::new(name)
         .ok()
         .and_then(|name| platform::symbol(&name))
-        .unwrap_or(no_such_function as *const () as usize)
+    {
+        return address;
+    }
+    no_such_function as *const () as usize
 }
 
 /// Memory protection modes for [`Map::protect`].

@@ -872,7 +872,11 @@ impl Inner {
         let bytes = &self.rest()[self.rodata.clone()];
         let functions = |func| self.function_addr(func);
         let meta = &self.meta;
-        (meta.rodata).instantiate(bytes, &meta.rodata_fixups, functions)
+        let own = meta.rodata_fixups.iter().copied();
+        // A module that its parts made has no linked program.
+        let linked = Program::of(self.rest()).ok();
+        let linked = linked.map(crate::compile::meta::fixups).transpose()?;
+        (meta.rodata).instantiate(bytes, own.chain(linked.into_iter().flatten()), functions)
     }
 
     /// The bytes of a data segment.

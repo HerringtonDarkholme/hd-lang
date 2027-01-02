@@ -117,7 +117,7 @@ impl Stage {
     }
 
     /// Compiles `wasm` on the release engine, for a test that has no
-    /// image on disk. The image `hd` keeps is [`crate::precompile_stage`]'s of
+    /// image on disk. The image a test keeps is [`crate::kept_stage`]'s of
     /// the same bytes, so the code is the same.
     pub fn compile(name: &str, wasm: &[u8]) -> Result<Stage, String> {
         let engine = crate::precompiled::stage_engine(1, false)?;

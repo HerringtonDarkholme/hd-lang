@@ -1,0 +1,298 @@
+## A program that runs by itself: the file of a runtime of hd, with the images of the
+## program and what it may do, which that runtime reads of its own file
+## (`crates/hd_host/src/standalone.rs`).
+##
+## | part | |
+## | --- | --- |
+## | the runtime | an ELF or a PE file, or nothing in a pack, which `hd` runs itself |
+## | the program's image | from a multiple of [`PAGES`] on |
+## | [`Config`] | |
+## | the image that names a panic's frames | or nothing |
+## | the image that serves the program's calls of the system | from a multiple of [`PAGES`] on, or nothing |
+## | the trailer | where each of these is, in 64 bytes |
+##
+## A Mach-O file holds all but the first in a segment of its own ([`pkg.native.macho`]), as
+## only what its load commands name can be signed.
+##
+## Prior art: `deno compile`, which puts a program after a runtime that is built before, and
+## in a segment for macOS.
+##
+## Cost: one copy of each part.
+use pkg.hash.le.u32_at
+use pkg.hash.xxh3.Hash128
+use pkg.native.macho.{MACHO, signed}
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+use pkg.types.wire.{Writer, writer}
+
+let MAGIC: string = "HDEXEC03"
+## How many bytes say where the parts are.
+pub let TRAILER: usize = 64
+## Where an image may start in an ELF or a PE file: on a page of any Linux, and where Windows
+## maps a file from.
+pub let PAGES: usize = 65536
+# What an image ends with (`pkg.native.artifact`).
+let IMAGE_END: usize = 40
+let CONFIG_VERSION: u8 = 2
+
+## A C library that the program loads, for the host trait `module`.
+pub struct CLibrary:
+    pub module: string
+    pub path: string
+    pub name: string
+    pub package: string
+    pub triple: string
+
+## What the program is started with.
+pub struct Config:
+    ## Its name.
+    pub program: string
+    ## The scopes of each host trait that has a limit, or none for one that is denied.
+    pub limits: List[(string, List[string]?)] = []
+    ## Whether each package host trait may load its provider.
+    pub consent: List[(string, bool)] = []
+    ## The hash of what this is made of, by which a build finds that a file is still right.
+    pub key: Hash128
+    ## The hash of the runtimes and of what each executable holds of hd's own.
+    pub runtime: Hash128
+    ## Why the program does not start.
+    pub refusal: string? = .None
+    pub libraries: List[CLibrary] = []
+
+impl Config:
+    ## The bytes that the runtime reads, the traits in the order of their names.
+    pub fn encode(&self) -> List[u8]:
+        let mut w = writer()
+        w.u8(CONFIG_VERSION)
+        w.str(self.program)
+        w.len(self.limits.len())
+        for (name, scopes) in by_name(&self.limits):
+            w.str(name)
+            w.u8(if scopes.is_some(): 1 else: 0)
+            for scopes in scopes:
+                w.len(scopes.len())
+                for scope in scopes:
+                    w.str(scope)
+        w.len(self.consent.len())
+        for (name, consents) in by_name(&self.consent):
+            w.str(name)
+            w.u8(if consents: 1 else: 0)
+        # No limit of time.
+        w.u8(0)
+        w.hash(self.key)
+        w.hash(self.runtime)
+        w.u8(if self.refusal.is_some(): 1 else: 0)
+        for refusal in self.refusal:
+            w.str(refusal)
+        w.len(self.libraries.len())
+        for l in &self.libraries:
+            for text in [l.module, l.path, l.name, l.package, l.triple]:
+                w.str(text)
+        w.bytes
+
+fn by_name[T < Clone](of: &List[(string, T)]) -> List[(string, T)]:
+    let mut all = of.clone()
+    all.sort_by_key(fn(one): one._0)
+    all
+
+## What a file holds besides the runtime.
+pub struct Parts:
+    ## The program's image.
+    pub image: List[u8]
+    pub config: List[u8]
+    ## The image that names a panic's frames, or nothing.
+    pub frames: List[u8] = []
+    ## The image that serves the program's calls of the system, or nothing.
+    pub serving: List[u8] = []
+
+## Where [`Parts`] are in a file, and where the last one ends.
+pub struct Places:
+    image: usize
+    frames: usize
+    serving: usize
+    pub end: usize
+
+## The next multiple of `of`, which is a power of two.
+pub fn multiple(n: usize, of: usize) -> usize:
+    (n + of - 1) & ~(of - 1)
+
+## Writes zeros up to the offset `to`.
+pub fn zeros_to(out: &mut BytesOut, to: usize) -> void:
+    zeros := List::filled(to - out.written(), 0u8)
+    out.bytes(&zeros, 0, zeros.len())
+
+impl Parts:
+    ## Where they are from `start` on, a second image from a multiple of `pages`.
+    pub fn places(&self, start: usize, pages: usize) -> Places:
+        frames := start + self.image.len() + self.config.len()
+        last := frames + self.frames.len()
+        serving := if self.serving.is_empty(): last else: multiple(last, pages)
+        Places { image: start, frames, serving, end: serving + self.serving.len() }
+
+    ## Writes them after the bytes of `out`, which end where `places` starts.
+    pub fn write(&self, places: &Places, out: &mut BytesOut) -> void:
+        for part in [&self.image, &self.config, &self.frames]:
+            out.bytes(part, 0, part.len())
+        zeros_to(out, places.serving)
+        out.bytes(&self.serving, 0, self.serving.len())
+
+    ## Writes the trailer: a part that is not there is at 0.
+    pub fn trailer(&self, places: &Places, out: &mut BytesOut) -> void:
+        out.u64(u64(places.image))
+        out.u64(u64(self.image.len()))
+        out.u64(u64(self.config.len()))
+        for (at, part) in [(places.frames, &self.frames), (places.serving, &self.serving)]:
+            out.u64(if part.is_empty(): 0 else: u64(at))
+            out.u64(u64(part.len()))
+        out.str_raw(MAGIC)
+
+## `parts` after the bytes of `runtime`: an executable in the format of ELF or PE, or with no
+## runtime a pack.
+pub fn appended(runtime: &List[u8], parts: &Parts) -> List[u8]:
+    start := multiple(runtime.len(), PAGES)
+    places := parts.places(start, PAGES)
+    let mut out = bytes_out(places.end + TRAILER)
+    out.bytes(runtime, 0, runtime.len())
+    zeros_to(&mut out, start)
+    parts.write(&places, &mut out)
+    parts.trailer(&places, &mut out)
+    out.done()
+
+## The executable of `parts` and the file `runtime`, or why there is none. `name` is the
+## program's, which a signature has.
+pub fn executable(runtime: &List[u8], parts: &Parts, name: string) -> Result[List[u8], string]:
+    if parts.image.len() < IMAGE_END:
+        return .Err("the program's image is cut")
+    if runtime.len() < 4:
+        return .Err("the runtime is too small to be an executable")
+    magic := u32_at(runtime, 0)
+    if magic == MACHO:
+        return signed(runtime, parts, name)
+    # "\x7fELF", or "MZ" and any two bytes.
+    if magic == 0x464C457F || magic & 0xFFFF == 0x5A4D:
+        return .Ok(appended(runtime, parts))
+    .Err("the runtime is of an unknown format: it is no ELF, PE or 64-bit Mach-O file")
+
+tests:
+    use pkg.native.sha256.hash
+    use std.testing.assert_equal
+
+    # What a program that has all of it holds.
+    fn full() -> (Parts, string):
+        config := Config {
+            program: "démo",
+            limits: [("FsRead", .Some(["/allowed", "/β"])), ("Env", .None), ("Args", .Some([]))],
+            consent: [("pkg.a.Foo", true), ("a.Foo", false)],
+            key: Hash128 { hi: 2, lo: 1 },
+            runtime: Hash128 { hi: 4, lo: 3 },
+            refusal: .Some("error: no"),
+            libraries: [
+                CLibrary {
+                    module: "hd:m",
+                    path: "/l/libx.so",
+                    name: "x",
+                    package: "p",
+                    triple: "t",
+                },
+            ],
+        }
+        parts := Parts {
+            image: bytes(0, 5000, 7, 3),
+            config: config.encode(),
+            frames: bytes(0, 100, 5, 0),
+            serving: bytes(0, 300, 3, 0),
+        }
+        (parts, config.program)
+
+    fn alone() -> Parts:
+        config := Config {
+            program: "",
+            key: Hash128 { hi: 2, lo: 1 },
+            runtime: Hash128 { hi: 4, lo: 3 },
+        }
+        Parts { image: bytes(0, 5000, 7, 3), config: config.encode() }
+
+    fn bytes(from: usize, to: usize, by: usize, add: usize) -> List[u8]:
+        [for k in from..to => u8((k * by + add) % 256)]
+
+    # A Mach-O file of one page of code and a `__LINKEDIT` with each kind of thing that names a
+    # part of it, a signature last. Its first section is at `first`.
+    fn mac(first: u32 = 2048, linkedit: string = "__LINKEDIT") -> List[u8]:
+        let mut out = bytes_out(20000)
+        commands := 152 + 72 + 24 + 16 + 48 + 16
+        for word in [MACHO, 0x100000C, 0, 2, 6, commands, 0, 0]:
+            out.u32(word)
+        segment(&mut out, "__TEXT", 0x100000000, 0, 16384, 1)
+        for _ in 0..4:
+            out.u64(0)
+        out.pair(0x100000000 + u64(first), 8)
+        for word in [first, 0, 0, 0, 0, 0, 0, 0]:
+            out.u32(word)
+        segment(&mut out, linkedit, 0x100004000, 16384, 1000, 0)
+        for word in [2, 24, 16484, 3, 16584, 50]:
+            out.u32(word)
+        for word in [0x26, 16, 16392, 40]:
+            out.u32(word)
+        for word in [0x80000022, 48, 0, 0, 16684, 10, 0, 0, 0, 0, 16694, 9]:
+            out.u32(word)
+        for word in [0x1D, 16, 16984, 400]:
+            out.u32(word)
+        zeros_to(&mut out, 2048)
+        rest := bytes(2048, 17384, 13, 1)
+        out.bytes(&rest, 0, rest.len())
+        out.done()
+
+    fn segment(
+        out: &mut BytesOut,
+        name: string,
+        address: u64,
+        at: u64,
+        size: u64,
+        sections: u32,
+    ) -> void:
+        out.u32(0x19)
+        out.u32(72 + 80 * sections)
+        start := out.written()
+        out.str_raw(name)
+        zeros_to(out, start + 16)
+        out.pair(address, 16384)
+        out.pair(at, size)
+        for word in [5, 5, sections, 0]:
+            out.u32(word)
+
+    fn made(runtime: &List[u8], parts: Parts, name: string) -> (usize, u64):
+        file := executable(runtime, &parts, name).unwrap()
+        (file.len(), hash(&file)._0)
+
+    # Each size and hash is of the file that the writer before this one, in Rust, made of the same
+    # parts.
+    it("writes an ELF file, and a PE file the same way"):
+        elf := "\u{7f}ELF a runtime".to_utf8()
+        let (parts, name) = full()
+        assert_equal(made(&elf, parts, name), (131436, 0x74FAE8FE642C8E97))
+        assert_equal(made(&elf, alone(), ""), (70651, 0xCA89F40984D2F0CF))
+        file := executable(&"MZ and more".to_utf8(), &alone(), "").unwrap()
+        assert_equal(file.slice(65536, 70536), alone().image)
+
+    it("writes and signs a Mach-O file"):
+        let (parts, name) = full()
+        assert_equal(made(&mac(), parts, name), (50290, 0xA8C22EC8D6F96D33))
+        assert_equal(made(&mac(), alone(), ""), (33779, 0x4B81A2D76DCBA9BB))
+
+    it("says why a runtime can hold no program"):
+        refused := fn(runtime: List[u8]) -> string:
+            executable(&runtime, &alone(), "a").err().unwrap_or("none")
+        has := fn(runtime: List[u8], why: string) -> void:
+            said := refused(runtime)
+            assert(said.contains(why), said)
+        has([], "too small")
+        has("#!/bin/sh\n".to_utf8(), "unknown format")
+        has(mac().slice(0, 20), "cut")
+        has(mac().slice(0, 200), "cut")
+        has(mac().slice(0, 17000), "cut")
+        has(mac(first=400), "headerpad")
+        has(mac(linkedit="__DATA"), "no segment __LINKEDIT")
+        # A file that has one has no room for another.
+        has(executable(&mac(), &alone(), "a").unwrap(), "has a program already")
+        # An image without its end.
+        cut := Parts { image: [1, 2], config: [] }
+        assert(executable(&mac(), &cut, "a").is_err())
