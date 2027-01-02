@@ -159,8 +159,7 @@ pub struct SetInfo:
 
 # What a run's keys hold of the compiler, for each stage that stores what it
 # makes: the stage and those whose results it reads, and no later one, so an
-# edit of a stage keeps what the stages before it made
-# (`crates/hd_driver/src/toolchains.rs`).
+# edit of a stage keeps what the stages before it made.
 pub struct Toolchains:
     # Of parses, interfaces and checks.
     pub front: Hash128 = ZERO

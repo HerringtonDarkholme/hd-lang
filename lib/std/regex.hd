@@ -3169,6 +3169,26 @@ fn run(vm: &mut Vm, from: usize, earliest: bool, end: i64) -> bool:
 fn max_visited() -> usize:
     262144
 
+# The two words of the trail entry that holds the exits of a greedy loop's run
+# from byte `first` up to `last`, for the instruction `pc`. The second word has
+# the low 32 bits of both, and the first one the instruction below the other 15
+# of each: an address, and so an offset, has at most 47 bits.
+@inline(.Always)
+fn run_entry(pc: usize, first: usize, last: usize) -> i64:
+    i64(u64(pc) | (u64(first) >> 32 << 32) | (u64(last) >> 32 << 47))
+
+@inline(.Always)
+fn run_value(first: usize, last: usize) -> i64:
+    i64((u64(first) << 32) | (u64(last) & 0xFFFF_FFFF))
+
+# The `first` and `last` of an entry.
+@inline(.Always)
+fn run_of(entry: i64, value: i64) -> (usize, usize):
+    high := u64(entry)
+    low := u64(value)
+    first := (low >> 32) | ((high >> 32 & 0x7FFF) << 32)
+    (usize(first), usize((low & 0xFFFF_FFFF) | (high >> 47 << 32)))
+
 # The groups of the next match from byte `from`, into `vm.found`, found by
 # a bounded backtracker (Go's regexp/backtrack.go, regex-automata's
 # BoundedBacktracker). With `exact` the match is known to start at `from`
@@ -3269,7 +3289,7 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
             if entry < 0:
                 vm.scratch[usize(-1 - entry)] = value
                 continue
-            let pc = usize(entry)
+            let pc = usize(entry & 0xFFFF_FFFF)
             let at = usize(value)
             if pc >= runs:
                 # The exits of a greedy loop's run, from byte `first` up to
@@ -3277,8 +3297,8 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                 # there, the last on top, held in one. The latest whose
                 # lookahead has the next byte comes off; the rest stay.
                 pc = pc - runs
-                first := usize(value >> 32)
-                at = usize(value & 4294967295)
+                let (first, last) = run_of(entry, value)
+                at = last
                 let open = false
                 while true:
                     while at < size && continuation(bytes_at(text, at)):
@@ -3292,7 +3312,8 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                 if at > first:
                     # The byte before `at`, which the loop above backs up
                     # to the start of its scalar when this entry comes off.
-                    vm.trail[top + 1] = (i64(first) << 32) | i64(at - 1)
+                    vm.trail[top] = run_entry(pc + runs, first, at - 1)
+                    vm.trail[top + 1] = run_value(first, at - 1)
                     top = top + 2
             while true:
                 mark := marks[pc]
@@ -3381,8 +3402,12 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                         continue
                     if top >= vm.trail.len():
                         grow(&mut vm.trail)
-                    vm.trail[top] = i64(out) + (if first < 0: 0 else: i64(runs))
-                    vm.trail[top + 1] = if first < 0: i64(at) else: (first << 32) | i64(at)
+                    if first < 0:
+                        vm.trail[top] = i64(out)
+                        vm.trail[top + 1] = i64(at)
+                    else:
+                        vm.trail[top] = run_entry(out + runs, usize(first), at)
+                        vm.trail[top + 1] = run_value(usize(first), at)
                     top = top + 2
                     if first >= 0:
                         break
@@ -4780,8 +4805,20 @@ impl Debug for Regex:
         out.debug_struct("Regex").field("pattern", self.text).finish()
 
 tests:
+    use std.num.Integer
     use std.rt.{char_from_scalar}
     use std.testing.{assert, assert_equal}
+
+    it("a run's trail entry keeps its instruction and both offsets, past 2 GiB and past 4"):
+        # Every offset that `usize` has room for, up to an address's 47 bits.
+        edges := [0u64, 1, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFF, 0x1_0000_0000, 0x7FFF_FFFF_FFFF]
+        kept := [for edge in edges if edge <= u64(usize::max_value()) => usize(edge)]
+        for first in &kept:
+            for last in &kept:
+                entry := run_entry(7, *first, *last)
+                assert(entry >= 0, "a negative entry restores a slot")
+                assert_equal(usize(entry & 0xFFFF_FFFF), 7)
+                assert_equal(run_of(entry, run_value(*first, *last)), (*first, *last))
 
     it("byte classes split at each range's ends and nowhere else"):
         regex := match Regex::new("[a-c]x"):

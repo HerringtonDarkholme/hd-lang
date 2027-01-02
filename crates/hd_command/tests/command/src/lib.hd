@@ -213,9 +213,6 @@ pub fn unix(why: string) -> void $ Sys + TestRunner:
     if $.use(Sys).os() == .Ok("windows"):
         skip("on Windows: $why")
 
-## Why [`unix`] skips a test that nothing known keeps from Windows.
-pub let UNTRIED: string = "nobody has run it there yet (#3384)"
-
 ## `path` as `hd` prints it, with `/` on every system.
 pub fn printed(path: Path) -> string:
     path.to_string().replace("\\", "/")

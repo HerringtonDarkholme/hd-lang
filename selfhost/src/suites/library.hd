@@ -179,7 +179,9 @@ impl Driver for Runs:
         # An entry's key holds the compiler up to the stage that made it.
         key := fn(stage: u8) -> Hash128:
             compiler := if on.edited != 0 && on.edited <= stage: "edited" else: "suites"
-            toolchain_key(compiler, on.wasm_target, options(std.get().hash))
+            # The checks are the same for every target (`pkg.unified`).
+            target := if stage == 1: "" else: on.wasm_target
+            toolchain_key(compiler, target, options(std.get().hash))
         toolchains := Toolchains { front: key(1), bodies: key(2), program: key(3) }
         threads := usize(if on.threads == 0: self.threads else: on.threads)
         shared := new_shared(toolchains, self.store(&on.store), Sources::new(sets), threads)

@@ -82,8 +82,8 @@ it("std lets a room have as many bytes as the range proofs say"):
     let (_, room) = memory.split_once("pub fn room(").unwrap()
     # No other number bounds it.
     inside := room.lines().skip(1).take_while(fn(line): line.is_empty() || line.starts_with(" "))
-    tested := [for line in inside if line.trim().starts_with("if bytes > ") => line.trim()]
-    assert_equal(tested, ["if bytes > room_bytes():"])
+    tested := [for line in inside if line.trim().starts_with("if u64(capacity) > ") => line.trim()]
+    assert_equal(tested, ["if u64(capacity) > room_bytes() / u64(size):"])
 
 # The allocator's owner table has an entry for each page that a heap which threads
 # share may have, so `owner_entry` needs no check.

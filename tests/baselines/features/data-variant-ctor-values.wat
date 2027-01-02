@@ -14,7 +14,7 @@
   (import "fixture" "heap_floor" (global $heap_floor i32))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 4 funcref))
-  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t1 i32) (local $item.1 i32) (local $t2 i32) (local $t0 i32) (local $bytes i64)
+  (func $wrap_all (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (result i32 i32 i32) (local $t1 i32) (local $item.1 i32) (local $t2 i32) (local $t0 i32)
     ;; 15 |     [for e in errors => SyncError.Fs(e)]
     global.get $stack
     global.get $stack_limit
@@ -51,22 +51,24 @@
     i32.load $heap offset=16
     i32.sub
     local.tee $errors.buffer.ptr
-    i64.extend_i32_u
-    i64.const 12
-    i64.mul
-    local.tee $bytes
-    i64.eqz
+    local.set $errors.buffer.capacity
+    local.get $errors.buffer.ptr
+    i32.eqz
     if (result i32)
       i32.const 4
     else
-      local.get $bytes
-      i64.const 4294836224
+      local.get $errors.buffer.capacity
+      i64.extend_i32_u
+      i64.const 357903018
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $bytes
+      local.get $errors.buffer.capacity
+      i64.extend_i32_u
+      i64.const 12
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add
@@ -163,7 +165,7 @@
     i32.add
     global.set $stack
   )
-  (func $wrap_with (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (param $wrap i32) (result i32 i32 i32) (local $t1 i32) (local $item.0 i32) (local $item.1 i32) (local $item.2 i32) (local $t0 i32) (local $e.0 i32) (local $bytes i64)
+  (func $wrap_with (param $errors.buffer.ptr i32) (param $errors.buffer.capacity i32) (param $errors.len i32) (param $wrap i32) (result i32 i32 i32) (local $t1 i32) (local $item.0 i32) (local $item.1 i32) (local $item.2 i32) (local $t0 i32) (local $e.0 i32)
     ;; 18 |     [for e in errors => wrap(e)]
     global.get $stack
     global.get $stack_limit
@@ -200,22 +202,24 @@
     i32.load $heap offset=16
     i32.sub
     local.tee $errors.buffer.ptr
-    i64.extend_i32_u
-    i64.const 12
-    i64.mul
-    local.tee $bytes
-    i64.eqz
+    local.set $errors.buffer.capacity
+    local.get $errors.buffer.ptr
+    i32.eqz
     if (result i32)
       i32.const 4
     else
-      local.get $bytes
-      i64.const 4294836224
+      local.get $errors.buffer.capacity
+      i64.extend_i32_u
+      i64.const 357903018
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $bytes
+      local.get $errors.buffer.capacity
+      i64.extend_i32_u
+      i64.const 12
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add

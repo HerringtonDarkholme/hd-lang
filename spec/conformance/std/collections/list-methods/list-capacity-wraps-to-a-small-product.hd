@@ -1,0 +1,10 @@
+# test: a capacity whose byte count wraps to a small number panics, and no list with a short room comes of it
+# Spec std-collections.list.with-capacity and flow.panic.heap-exhausted.
+use std.num.Integer
+
+pub fn main() -> void $ Console:
+    # The bytes wrap to 8 in the width of `usize`.
+    let mut items = List::[u64].with_capacity(usize::max_value() / 8 + 2) # panic: heap-exhausted
+    for n in 0..1000u64:
+        items.push(n)
+    println(items.len())

@@ -15,13 +15,21 @@
 ## does. So what reported something also has a strict key, over every name that
 ## could be read ([`Keys.strict`]).
 ##
+## A check reads one thing of the target: how wide `usize` is. Few modules have
+## something that this decides, as a literal past 32 bits is. Only the strict
+## keys hold it, and such a module is known by its strict key as one with a
+## report is (`pkg.resolve.world.Answers.by_width`). So a check for one target is
+## that of every other, but for those modules.
+##
 ## The toolchain's own std is known by the toolchain, whose hash holds each of its
 ## files, and uses no other package. So the key of a unit or a module of it is
-## the toolchain and its path, and for a check what the run asks of it.
+## the toolchain and its path, and for a check what the run asks of it; a strict
+## one adds the width of `usize`.
 ##
 ## Precedent: rustc's red-green marking, where a query stays green when each
 ## query it read gave the same fingerprint; GHC's fingerprint per declaration,
-## over those that it names; the name hashing of Scala's Zinc, for methods.
+## over those that it names; the name hashing of Scala's Zinc, for methods;
+## Bazel's trimming of a configuration to what an action reads of it.
 ##
 ## Cost: each hash is made once, over the units that its unit uses, the modules
 ## it holds, the parts of its digest and what they name, and the names that its
@@ -41,6 +49,7 @@ use pkg.graph.given.{
     TESTS,
     USABLE,
     VERIFY,
+    WASM64,
 }
 use pkg.graph.found.Found
 use pkg.graph.reach.{units_read, units_read_role}
@@ -202,11 +211,11 @@ impl Keys:
     ## any other.
     pub fn read(&mut self, u: usize, own: Hash128, read: &List[u8], reports: bool) -> Hash128?:
         if self.given.of_std(self.given.units[u].package):
-            return .Some(own)
+            return .Some(if reports: self.wide(own) else: own)
         let mut r = reader(read.clone())
         let mut opened_units: Set[usize] = Set::new()
         let mut k = tagged("interface")
-        k.hash(own)
+        k.hash(if reports: self.wide(own) else: own)
         for _ in 0..r.count():
             path := r.str()
             opened := r.u8() != 0
@@ -245,6 +254,13 @@ impl Keys:
             k.hash(self.found(&uses))
         if r.ok() && r.at_end(): .Some(finish(&k)) else: .None
 
+    # The hash `key` with the width of `usize`.
+    fn wide(&self, key: Hash128) -> Hash128:
+        let mut k = tagged("usize")
+        k.hash(key)
+        k.u8(if self.given.has(WASM64): 64 else: 32)
+        finish(&k)
+
     # Whether a use of unit `u` leads to `v`.
     fn reaches_through(&mut self, u: usize, v: usize) -> bool:
         self.given.units[u].uses.any(fn(w): *w == v || *w != u && self.reaches.leads(*w, v))
@@ -259,7 +275,7 @@ impl Keys:
         let mut units: List[usize] = seen.into_iter().collect()
         units.sort()
         let mut k = tagged("session")
-        k.hash(own)
+        k.hash(self.wide(own))
         for v in units:
             self.steps += 1
             match self.closed[v]:
@@ -522,8 +538,9 @@ impl Keys:
     ## of the units they lead to.
     pub fn strict_header(&mut self, u: usize) -> Hash128?:
         c := self.closed[u]?
+        own := self.own(u)
         let mut k = tagged("strict-header")
-        k.hash(self.own(u))
+        k.hash(self.wide(own))
         if self.given.of_std(self.given.units[u].package):
             return .Some(finish(&k))
         k.hash(c.deep)
@@ -642,8 +659,9 @@ impl Keys:
         .Some(finish(&k))
 
     ## The key over `key`, that of the check of module `m`, for a check that
-    ## reported something: every name that it could read. `.None` when a unit
-    ## that it reads is not there.
+    ## reported something, or that the width of `usize` decides something of:
+    ## that width, and every name that it could read. `.None` when a unit that it
+    ## reads is not there.
     pub fn strict(&mut self, m: usize, key: Hash128) -> Hash128?:
         self.strict_role(m, key, self.given.has(TESTS))
 
@@ -654,9 +672,9 @@ impl Keys:
     fn strict_role(&mut self, m: usize, key: Hash128, include_tests: bool) -> Hash128?:
         g := self.given
         if g.of_std(g.modules[m].package):
-            return .Some(key)
+            return .Some(self.wide(key))
         let mut k = tagged("strict-check")
-        k.hash(key)
+        k.hash(self.wide(key))
         for u in units_read_role(g, m, include_tests):
             k.str(g.units[u].path)
             k.hash(self.reads(u)?)

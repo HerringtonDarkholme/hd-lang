@@ -67,7 +67,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 912 ;; &"apple"
+    i32.const 948 ;; &"apple"
     i32.const 5
     i32.const 3
     call $"impl[K < Eq & Hash, V] FromMapLiteral[K, V] for Map[K, V].literal_insert[string, i32]"
@@ -201,7 +201,7 @@
     i32.store $heap
     local.get $stock'2
     local.get $stock'1
-    i32.const 904 ;; &bytes[8]
+    i32.const 940 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] IndexMut[&K] for Map[K, V].index_mut[string, i32]"
     call $insert
     local.get $t2
@@ -242,7 +242,7 @@
       unreachable
     end
     local.get $stock
-    i32.const 917 ;; &"pear"
+    i32.const 953 ;; &"pear"
     i32.const 4
     i32.const 1
     call $"impl[K < Eq & Hash, V] Map[K, V] #2.get_or_insert[string, i32]"

@@ -29,6 +29,12 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- A `usize` hashes as eight bytes on `wasm64` and `native`, and not as its low
+  four (`trait.hash.typed-bytes`, `std-hash.bytes.integer`, #3384). Before, two
+  values that differ only past 32 bits had one `Fnv1a` digest, and a `Hasher` that
+  writes only `write` got half of each. A stored digest of a `usize` changes on
+  those targets; on `wasm32` none does. Hash a `u32` or a `u64` where a digest is
+  kept or must be the same on every target.
 - Native builds on the `native` engine now default to the `native` target
   (direct 64-bit OS virtual memory and 64-bit `usize`) instead of `wasm32`
   (`types.usize.width`, `types.usize.targets`, `cli.target.select`, #3384).

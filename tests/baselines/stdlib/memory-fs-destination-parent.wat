@@ -36,9 +36,9 @@
     call $"impl MemoryFs.new"
     local.tee $files
     ;; 10 |     println(files.write_text!(Path("missing/f"), "value").is_err())
-    i32.const 4168 ;; &"missing/f"
+    i32.const 4204 ;; &"missing/f"
     i32.const 9
-    i32.const 4177 ;; &"value"
+    i32.const 4213 ;; &"value"
     i32.const 5
     call $"impl FsWrite for MemoryFs.write_text"
     local.set $t1

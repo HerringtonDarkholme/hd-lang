@@ -68,22 +68,22 @@
       end
     end
     local.get $t1
-    i64.extend_i32_u
-    i64.const 8
-    i64.mul
-    local.tee $jumps
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 8
     else
-      local.get $jumps
-      i64.const 4294836224
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 536854528
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $jumps
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 8
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add
@@ -234,21 +234,19 @@
       end
     end
     local.get $t1
-    i64.extend_i32_u
-    local.tee $jumps
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 1
     else
-      local.get $jumps
+      local.get $t1
+      i64.extend_i32_u
       i64.const 4294836224
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $jumps
-      i32.wrap_i64
+      local.get $t1
       i32.const 8
       i32.add
       call $alloc
@@ -681,22 +679,22 @@
       end
     end
     local.get $t1
-    i64.extend_i32_u
-    i64.const 8
-    i64.mul
-    local.tee $jumps
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 4
     else
-      local.get $jumps
-      i64.const 4294836224
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 536854528
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $jumps
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 8
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add
@@ -778,7 +776,7 @@
     i32.add
     global.set $stack
   )
-  (func $halves (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t3 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $bytes i64)
+  (func $halves (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t3 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32)
     ;; 36 |     [for x in xs => 0.5]
     global.get $stack
     global.get $stack_limit
@@ -797,22 +795,22 @@
     local.get $xs.len
     local.set $t1
     local.get $xs.len
-    i64.extend_i32_u
-    i64.const 8
-    i64.mul
-    local.tee $bytes
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 8
     else
-      local.get $bytes
-      i64.const 4294836224
+      local.get $xs.len
+      i64.extend_i32_u
+      i64.const 536854528
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $bytes
+      local.get $xs.len
+      i64.extend_i32_u
+      i64.const 8
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add
@@ -936,22 +934,22 @@
       end
     end
     local.get $t1
-    i64.extend_i32_u
-    i64.const 8
-    i64.mul
-    local.tee $jumps
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 4
     else
-      local.get $jumps
-      i64.const 4294836224
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 536854528
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $jumps
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 8
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add
@@ -1078,22 +1076,22 @@
       end
     end
     local.get $t1
-    i64.extend_i32_u
-    i64.const 8
-    i64.mul
-    local.tee $jumps
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 8
     else
-      local.get $jumps
-      i64.const 4294836224
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 536854528
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $jumps
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 8
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add
@@ -1209,22 +1207,22 @@
       end
     end
     local.get $t1
-    i64.extend_i32_u
-    i64.const 8
-    i64.mul
-    local.tee $jumps
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 4
     else
-      local.get $jumps
-      i64.const 4294836224
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 536854528
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $jumps
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 8
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add
@@ -1346,21 +1344,19 @@
       end
     end
     local.get $t1
-    i64.extend_i32_u
-    local.tee $jumps
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 1
     else
-      local.get $jumps
+      local.get $t1
+      i64.extend_i32_u
       i64.const 4294836224
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $jumps
-      i32.wrap_i64
+      local.get $t1
       i32.const 8
       i32.add
       call $alloc
@@ -1461,7 +1457,7 @@
     i32.add
     global.set $stack
   )
-  (func $points (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32) (local $bytes i64)
+  (func $points (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (param $s.0 i32) (param $s.1 i32) (result i32 i32 i32) (local $t3 i32) (local $t1 i32) (local $t5 i32) (local $t4 i32) (local $t0 i32) (local $t2 i32)
     ;; 42 |     [for _ in xs => Point { x: 7, label: s }]
     global.get $stack
     global.get $stack_limit
@@ -1480,22 +1476,22 @@
     local.get $xs.len
     local.set $t1
     local.get $xs.len
-    i64.extend_i32_u
-    i64.const 16
-    i64.mul
-    local.tee $bytes
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 8
     else
-      local.get $bytes
-      i64.const 4294836224
+      local.get $xs.len
+      i64.extend_i32_u
+      i64.const 268427264
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $bytes
+      local.get $xs.len
+      i64.extend_i32_u
+      i64.const 16
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add
@@ -1595,7 +1591,7 @@
     i32.add
     global.set $stack
   )
-  (func $sevens (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32) (local $bytes i64)
+  (func $sevens (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32 i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 27 |     [for _ in xs => 7]
     global.get $stack
     global.get $stack_limit
@@ -1632,22 +1628,24 @@
     i32.load $heap offset=16
     i32.sub
     local.tee $xs.buffer.ptr
-    i64.extend_i32_u
-    i64.const 4
-    i64.mul
-    local.tee $bytes
-    i64.eqz
+    local.set $xs.buffer.capacity
+    local.get $xs.buffer.ptr
+    i32.eqz
     if (result i32)
       i32.const 4
     else
-      local.get $bytes
-      i64.const 4294836224
+      local.get $xs.buffer.capacity
+      i64.extend_i32_u
+      i64.const 1073709056
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $bytes
+      local.get $xs.buffer.capacity
+      i64.extend_i32_u
+      i64.const 4
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add
@@ -1778,22 +1776,22 @@
       end
     end
     local.get $t1
-    i64.extend_i32_u
-    i64.const 4
-    i64.mul
-    local.tee $jumps
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 4
     else
-      local.get $jumps
-      i64.const 4294836224
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 1073709056
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $jumps
+      local.get $t1
+      i64.extend_i32_u
+      i64.const 4
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add

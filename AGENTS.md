@@ -129,6 +129,10 @@ Know what the change touches, and test that first.
    - `# @dependency: NAME` (or `NAME fetched`, or `KEY=NAME`) begins a
      dependency package the root requires as `dep.NAME` (`dep.KEY`); the
      `@file`s after it are its files.
+7. After an edit in `selfhost/`, run `hd test --affected` there: it runs
+   only the tests that the edit reaches. It doesn't see an edit outside
+   `selfhost/`, so after one that its tests read (`lib/std`,
+   `spec/conformance`, `crates`), run plain `hd test`.
 
 ## Spec Scope For The Standard Library
 

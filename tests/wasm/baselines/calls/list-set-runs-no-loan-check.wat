@@ -9,7 +9,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $fill (param $n i32) (result i32 i32 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t2 i32) (local $t1 i32) (local $t4 i32) (local $t0 i32) (local $size i32) (local $bytes i64) (local $t3 v128)
+  (func $fill (param $n i32) (result i32 i32 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $xs.len i32) (local $t3 i32) (local $t1 i32) (local $t5 i32) (local $t0 i32) (local $size i32) (local $t2 i64) (local $t4 v128)
     ;; 9 |     let mut xs = List::[f64].with_capacity(n)
     global.get $stack
     global.get $stack_limit
@@ -28,22 +28,22 @@
     local.get $n
     local.set $xs.buffer.capacity
     local.get $n
-    i64.extend_i32_u
-    i64.const 8
-    i64.mul
-    local.tee $bytes
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 8
     else
-      local.get $bytes
-      i64.const 4294836224
+      local.get $n
+      i64.extend_i32_u
+      i64.const 536854528
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $bytes
+      local.get $n
+      i64.extend_i32_u
+      i64.const 8
+      i64.mul
       i32.wrap_i64
       i32.const 8
       i32.add
@@ -67,11 +67,11 @@
     if
       local.get $size
       i64.extend_i32_u
-      local.set $bytes
+      local.set $t2
       i32.const 0
       local.get $xs.buffer.capacity
       i32.lt_u
-      local.get $bytes
+      local.get $t2
       local.get $xs.buffer.capacity
       i64.extend_i32_u
       i64.const 0
@@ -79,7 +79,7 @@
       i64.le_u
       i32.and
       if
-        local.get $bytes
+        local.get $t2
         i32.wrap_i64
         local.set $xs.len
         local.get $xs.buffer.ptr
@@ -89,18 +89,18 @@
         i32.mul
         call $rt:memory_fill/0/0
         local.get $size
-        local.set $t2
+        local.set $t3
       end
     end
     loop
-      local.get $t2
+      local.get $t3
       local.get $t1
       i32.lt_u
       if
-        local.get $t2
+        local.get $t3
         i32.const 1
         i32.add
-        local.set $t2
+        local.set $t3
     ;; 11 |         xs.push(0.0)
         local.get $xs.len
         local.set $size
@@ -145,13 +145,13 @@
       end
     end
     local.get $n
-    local.set $t2
+    local.set $t3
     local.get $n
     local.get $xs.len
     i32.ge_u
     if
       local.get $xs.len
-      local.set $t2
+      local.set $t3
     end
     local.get $n
     i32.const 0
@@ -165,9 +165,9 @@
     i32.const 16
     i32.ge_u
     if
-      local.get $t2
+      local.get $t3
       i32.const 0
-      local.get $t2
+      local.get $t3
       i32.const 0
       i32.gt_u
       select
@@ -205,19 +205,19 @@
           local.set $size
           f64.const 0x1p+0
           f64x2.splat
-          local.set $t3
+          local.set $t4
           loop
             local.get $xs.buffer.ptr
-            local.get $t4
+            local.get $t5
             i32.const 8
             i32.mul
             i32.add
-            local.get $t3
-            v128.store $heap
             local.get $t4
+            v128.store $heap
+            local.get $t5
             i32.const 2
             i32.add
-            local.set $t4
+            local.set $t5
             local.get $size
             i32.const 2
             i32.sub
@@ -230,15 +230,15 @@
       end
     end
     loop
-      local.get $t4
-      local.get $t2
+      local.get $t5
+      local.get $t3
       i32.lt_u
       if
-        local.get $t4
+        local.get $t5
         local.tee $size
         i32.const 1
         i32.add
-        local.set $t4
+        local.set $t5
     ;; 13 |         xs[i] = 1.0
         local.get $xs.buffer.ptr
         local.get $size
@@ -251,7 +251,7 @@
         br 1
       end
     end
-    local.get $t4
+    local.get $t5
     local.get $n
     i32.lt_u
     if

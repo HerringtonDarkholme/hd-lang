@@ -3,10 +3,11 @@
 ## the text before its edit, or could: what changes is not in the item that uses
 ## it. Edits to the bodies of instances are `instance_cache_edit.hd`, and what a
 ## check looks at again is `early_cutoff.hd`.
-use pkg.checked.{Package, package}
+use pkg.checked.{Checked, Package, package}
 use pkg.wasm.{code, function_names}
 use pkg.{checkout, program}
 use std.collections.Map
+use std.encoding.json.parse
 use std.fs.{FsRead, FsWrite, read_text}
 use std.host.Env
 use std.testing.TestRunner
@@ -246,3 +247,40 @@ it("links none of a package's programs again when nothing changed"):
     given.at.write!([say(&names[1], "two")])
     assert_equal(given.links!(["build"]), ("", 1))
     assert_equal(given.links!(["build"]), ("", 0))
+
+# A check reads one thing of its target, the width of `usize`, so targets share
+# what it found but for a module that this decides something of
+# (`selfhost/src/graph/keys.hd`).
+it("takes what a check for another target found, but where the width of `usize` decides it"):
+    given := package!(
+        [
+            ("src/plain.hd", program!("rebuilds/width_plain.hd")),
+            ("src/grid.hd", program!("rebuilds/width_grid.hd")),
+            ("src/literal.hd", "pub fn much(n: usize) -> bool:\n    n > 5000000000\n"),
+            ("src/constant.hd", "pub let WIDE: usize = 1 << 33\n"),
+            ("src/arms.hd", program!("rebuilds/width_arms.hd")),
+            ("src/index.hd", "pub fn byte(text: string, at: u64) -> u8:\n    text[at]\n"),
+        ],
+    )
+    wide := ["arms", "constant", "grid", "index", "literal"]
+    all := [wide.clone()..., "plain"].sorted()
+    said := fn(did: &Checked) -> List[string]:
+        [for line in did.reports.lines() => parse(line)
+            .unwrap()
+            .pointer("/code")
+            .and_then(fn(code): code.as_text())
+            .unwrap_or(line)].sorted()
+    on64 := given.check!(["--target", "wasm64"])
+    assert_equal((&on64.modules, said(&on64)), (&all, []))
+    on32 := given.check_again!(["--target", "wasm32"])
+    codes := said(&on32)
+    assert_equal(&on32.modules, &wide, debug(&on32))
+    assert(codes.contains(&"integer-literal-range"), debug(&codes))
+    assert(codes.contains(&"const-evaluation-failed"), debug(&codes))
+    # `native` has the width of `wasm64`, and each width keeps what it found.
+    for target in ["native", "wasm64", "wasm32"]:
+        did := given.check_again!(["--target", target])
+        assert_equal(
+            (did.count, said(&did)),
+            (0, if target == "wasm32": codes.clone() else: said(&on64))
+        )

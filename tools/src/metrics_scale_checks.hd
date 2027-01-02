@@ -1922,7 +1922,9 @@ pub fn checks() -> List[Program]:
         shape("reference-calls", 100, 400, .Nothing, reference_calls),
         shape("loans-of-one-local", 250, 1000, .NoError, loans_of_one_local),
         shape("exclusive-loan-beside-patterns", 14, 56, .NoError, fn(n): exclusive_loan(0, n)),
-        shape("exclusive-loan-in-loops", 10, 40, .NoError, fn(n): exclusive_loan(20, n)),
+        # A failure is measured again at 4 times the larger size, which must stay
+        # under the limit on nesting (`grammar.limit.nesting`).
+        shape("exclusive-loan-in-loops", 5, 20, .NoError, fn(n): exclusive_loan(20, n)),
         shape("views-of-many-enums", 200, 800, .Nothing, enum_views),
         shape(
             "crossing-closures",

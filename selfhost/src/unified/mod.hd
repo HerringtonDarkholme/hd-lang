@@ -91,8 +91,13 @@ pub fn run(
     desk: Arc[Desk]? = .None,
 ) -> (List[u8], Arc[Shared]):
     std := asked.std.get()
-    key := toolchain_key(compiler, TARGETS[usize(asked.target)], "a1=bounded;std=${std.hash.hex()}")
-    toolchains := Toolchains { front: key, bodies: key, program: key }
+    options := "a1=bounded;std=${std.hash.hex()}"
+    # The checks read one thing of a target, how wide `usize` is, and the few entries
+    # that this decides hold it in their own keys (`pkg.graph.keys`). So a build for one
+    # target takes the checks that `hd check` made for another.
+    front := toolchain_key(compiler, "", options)
+    key := toolchain_key(compiler, TARGETS[usize(asked.target)], options)
+    toolchains := Toolchains { front, bodies: key, program: key }
     sources := Sources::new(asked.sets.clone(), desk=desk, trace=asked.trace.clone())
     shared := new_shared(toolchains, cache, sources, asked.threads, asked.trace.clone())
     let mut w = writer()
@@ -104,8 +109,8 @@ pub fn run(
     w.words(&shared.get().root.get().blobs.push_all(asked.deltas.clone()))
     w.u8(if asked.positions: 1 else: 0)
     w.len(asked.threads)
-    for _ in 0..3:
-        w.hash(key)
+    for of in [front, key, key]:
+        w.hash(of)
     w.hash(std.hash)
     w.raw(&asked.job)
     (run_job(&shared, w.bytes), shared)

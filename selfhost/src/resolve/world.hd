@@ -209,6 +209,10 @@ pub struct Answers:
     ## Whether the unit is of hd's own compiler, which may name C functions
     ## (`module.rt.own-compiler`).
     pub own_compiler: bool = false
+    ## The modules of which that width decides something: what they give or
+    ## report would be another with the other width. Each other module gives the
+    ## same for every target, so the targets share it (`pkg.graph.keys`).
+    pub by_width: Map[string, bool] = {}
 
 impl Answers:
     fn read(&mut self, module: string) -> void:

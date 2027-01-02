@@ -1,0 +1,17 @@
+# Its `usize`s are the same on every target: none has a bit past 32.
+pub struct Grid[N < const usize]:
+    pub cells: i32
+
+let COUNT: usize = 1 << 20
+
+pub fn cells(grid: &Grid[65536]) -> usize:
+    COUNT + usize(grid.cells)
+
+pub fn size(n: usize) -> usize:
+    match n:
+        0 => 4294967295
+        1..=9 => COUNT
+        _ => n
+
+pub fn byte(text: string, at: u32) -> u8:
+    text[at]

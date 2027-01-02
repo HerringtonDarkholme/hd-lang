@@ -244,7 +244,7 @@ fn together!(
         command := shared.command!(["check", file])
             .env("HD_JOBS", "1")
             .env("HD_WORK", report.to_string())
-        runs.push(command.stdout(Stdio.Null).stderr(Stdio.Null).spawn!().expect("hd"))
+        runs.push(command.input(.Null).stdout(Stdio.Null).stderr(Stdio.Null).spawn!().expect("hd"))
         reports.push(report)
     end_all!(runs)
     let mut all = []
@@ -361,7 +361,9 @@ it("leaves the files of one check after eight at once", timeout=10minutes):
         let mut runs = []
         for _ in 0..8:
             command := shared.command!(["check", "--tests"])
-            runs.push(command.stdout(Stdio.Null).stderr(Stdio.Null).spawn!().expect("hd"))
+            runs.push(
+                command.input(.Null).stdout(Stdio.Null).stderr(Stdio.Null).spawn!().expect("hd"),
+            )
         end_all!(runs)
     let mut files = shape!(shared.cache)
     if stalls!(shared.cache).is_some():
@@ -451,7 +453,13 @@ fn releases!(
             for _ in 0..4:
                 command := at.command!(["check", "--format", "json"])
                     .env("HD_JOBS", if round < 4: "1" else: "2")
-                runs.push(command.stdout(Stdio.Piped).stderr(Stdio.Piped).spawn!().expect("hd"))
+                runs.push(
+                    command.input(.Null)
+                        .stdout(Stdio.Piped)
+                        .stderr(Stdio.Piped)
+                        .spawn!()
+                        .expect("hd"),
+                )
             for run in runs:
                 ran := run.wait!().unwrap()
                 exits(&ran, status)

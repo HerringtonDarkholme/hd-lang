@@ -25,7 +25,7 @@ fn linked!(
     world
 
 it("formats through a file or directory link outside the package"):
-    unix("a symbolic link needs a right that a user lacks")
+    unix("a link to a path with `/` leads nowhere")
     input := sample!("input.hd")
     formatted := sample!("value.hd")
     world := linked!("lib.hd", "lib.hd", [("shared/lib.hd", input), ("shared/sub/other.hd", input)])
@@ -54,7 +54,7 @@ it("formats through a file or directory link outside the package"):
     assert_equal(world.read!("shared/lib.hd"), formatted)
 
 it("reports a dangling source link for a package and for a file"):
-    unix("a symbolic link needs a right that a user lacks")
+    unix("a link to a path with `/` leads nowhere")
     world := linked!("gone.hd", "gone.hd", [])
     # cost: three commands.
     for args in [["fmt"], ["fmt", "--check"], ["fmt", "src/gone.hd"]]:
@@ -65,7 +65,7 @@ it("reports a dangling source link for a package and for a file"):
         assert(!world.has!("shared/gone.hd"))
 
 it("keeps the link and both files when its staging name is taken"):
-    unix("a symbolic link needs a right that a user lacks")
+    unix("a link to a path with `/` leads nowhere")
     input := sample!("input.hd")
     world := linked!(
         "lib.hd",
