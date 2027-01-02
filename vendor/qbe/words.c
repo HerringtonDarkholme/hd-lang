@@ -118,6 +118,14 @@ symname(uint32_t id)
 	return str(id);
 }
 
+/* the alignment of symbol id that is known here: words that keep the numbers of their
+ * symbols say nothing of it */
+uint
+symalign(uint32_t id)
+{
+	return raw ? 1 : getalign(id);
+}
+
 static uint32_t
 symid(uint32_t n)
 {

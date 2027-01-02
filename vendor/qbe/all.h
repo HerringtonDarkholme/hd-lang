@@ -1275,6 +1275,7 @@ int iswords(const char *, size_t);
 int immlanes(int);
 uint loadimms(int);
 char *symname(uint32_t);
+uint symalign(uint32_t);
 void readwords(const uint32_t *, size_t, void (Dat *), void (Fn *));
 int wordspos(void);
 void wordsreset(void);
