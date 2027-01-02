@@ -1,0 +1,56 @@
+# The order of two ways of a test, of which one is short.
+
+# the blanks that a text starts with: a byte below 0x80 is a character, and the way
+# of another one is long, so the loop for the others goes on without it
+export function l $blanks(l %p, l %n) {
+@start
+@loop
+	%i =l phi @start 0, @one %i1, @two %i2
+	%c =w cultl %i, %n
+	jnz %c, @read, @end
+@read
+	%q =l add %p, %i
+	%b =w loadub %q
+	%h =w cugew %b, 128
+	jnz %h, @long, @short
+@short
+	%e =w ceqw %b, 32
+	jnz %e, @one, @end
+@one
+	%i1 =l add %i, 1
+	jmp @loop
+@long
+	%q1 =l add %q, 1
+	%b1 =w loadub %q1
+	%x0 =w and %b, 31
+	%x1 =w shl %x0, 6
+	%x2 =w and %b1, 63
+	%x =w or %x1, %x2
+	%y0 =w mul %x, %x
+	%y1 =w xor %y0, 25600
+	%y2 =w mul %y1, 3
+	%f =w ceqw %y2, 0
+	jnz %f, @two, @end
+@two
+	%i2 =l add %i, 2
+	jmp @loop
+@end
+	ret %i
+}
+
+# >>> driver
+# #include <assert.h>
+# extern long blanks(char *, long);
+# int main(void) {
+# 	assert(blanks("  \xc2\xa0 x", 6) == 5 && blanks("  ", 2) == 2);
+# 	assert(blanks(" \xc3\xa0", 3) == 1);
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# blanks 1 cmp \$0x80,[^;]*; jae [^;]*; cmp \$0x20,
+# <<<
+# >>> code arm64
+# blanks 1 cmp w[0-9]+, #0x80; b.cs [^;]*; cmp w[0-9]+, #0x20;
+# <<<

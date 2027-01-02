@@ -2535,7 +2535,8 @@ cmplast(Fn *fn)
  * estimate of frequency. Linear in the size of the function times the depth
  * of its loops.
  */
-enum { Placed = 1, Test = 2, Back = 4, Cold = 8, Head = 16 };
+enum { Placed = 1, Test = 2, Back = 4, Cold = 8, Head = 16,
+	Joins = 32 };
 
 /* does the loop from h to block n end only at h? */
 static int
@@ -3582,17 +3583,60 @@ ends(Blk *b)
 	return b->jmp.type == Jret0;
 }
 
+/* Instructions that run from b on in the blocks that only its way comes to, if
+ * each test goes either way as often */
+static float
+waylen(Blk *b, float *len)
+{
+	float l;
+
+	l = b->nins + 1;
+	if (b->s1 && b->s1->idom == b && b->s1->npred == 1)
+		l += len[b->s1->id] / (b->s2 ? 2 : 1);
+	if (b->s2 && b->s2->idom == b && b->s2->npred == 1)
+		l += len[b->s2->id] / 2;
+	return l;
+}
+
+/* Whether b goes on with its first way, where nothing says which is the likelier
+ * one.  A taken branch costs the more of a way the shorter that is, and a loop
+ * that has its short way at hand is a short loop, as where a byte below 0x80 is
+ * a character and another one starts a sequence.  Less than half as long is
+ * short.  Else the ways stay in their order, and also where they join below b: the
+ * first one then has a jump over the other. */
+static int
+shorter(Blk *b, float *len, int joins)
+{
+	Blk *x, *y;
+
+	x = b->s1;
+	y = b->s2;
+	if (!joins && x->idom == b && y->idom == b
+	&& x->npred == 1 && y->npred == 1) {
+		if (2 * len[x->id] < len[y->id])
+			return 1;
+		if (2 * len[y->id] < len[x->id])
+			return 0;
+	}
+	return x->id < y->id;
+}
+
 void
 hdlayout(Fn *fn)
 {
 	Blk **o, *b, *h;
 	char *st;
 	uint n, k, m, next, hot;
+	float *len;
 	int f1, f2;
 
 	lateframe(fn);
+	filldom(fn);
 	fillloop(fn);
 	o = emalloc(fn->nblk * sizeof o[0]);
+	len = emalloc(fn->nblk * sizeof len[0]);
+	for (n=fn->nblk; n-->0;)
+		len[n] = waylen(fn->rpo[n], len);
 	st = emalloc(fn->nblk);
 	/* rpo[n]->id == n here */
 	for (n=fn->nblk; n-->0;) {
@@ -3609,6 +3653,11 @@ hdlayout(Fn *fn)
 		}
 	}
 	st[0] &= ~Cold;
+	for (n=1; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		if (b->npred > 1)
+			st[b->idom->id] |= Joins;
+	}
 	k = 0;
 	if (fn->start->weight > 0)
 		k = chains(fn, o, st);
@@ -3652,7 +3701,7 @@ hdlayout(Fn *fn)
 						|| (b->s1->loop == b->s2->loop
 						 && (ends(b->s1) != ends(b->s2)
 						  ? ends(b->s2)
-						  : b->s1->id < b->s2->id));
+						  : shorter(b, len, st[b->id] & Joins)));
 				b = f1 ? b->s1 : f2 ? b->s2 : 0;
 			}
 		}
@@ -3666,4 +3715,5 @@ hdlayout(Fn *fn)
 	}
 	free(o);
 	free(st);
+	free(len);
 }
