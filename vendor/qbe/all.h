@@ -45,6 +45,9 @@ typedef unsigned long ulong;
 typedef unsigned long long bits;
 
 typedef struct BSet BSet;
+typedef struct PSet PSet;
+typedef struct PEdit PEdit;
+typedef struct PWord PWord;
 typedef struct Ref Ref;
 typedef struct Op Op;
 typedef struct Ins Ins;
@@ -120,6 +123,31 @@ enum {
 struct BSet {
 	uint nt;
 	bits *t;
+};
+
+/* a node of a set that others share, see pset.c; 0 is the empty set */
+struct PSet {
+	uint key:30; /* of a leaf its word, else what the words on both sides
+	              * begin with, and then a 1 where they differ */
+	uint leaf:1;
+	uint done:1; /* spill.c: each member has a slot */
+	uint own;    /* the change that made it */
+	uint n[2];   /* members, by class */
+	union {
+		bits b;
+		PSet *kid[2];
+	} u;
+};
+
+/* A change of one set to another, which has one root at the end. */
+struct PEdit {
+	bits *cls; /* the members that n[1] counts, or 0 */
+	uint own;  /* another number for each change, not 0 */
+};
+
+struct PWord {
+	uint w;
+	bits b;
 };
 
 struct Ref {
@@ -353,14 +381,14 @@ struct Blk {
 
 	Blk **pred;
 	uint npred;
-	BSet in[1], out[1], gen[1];
-	uint in_lo, in_hi;   /* words of in that can be nonzero */
-	uint out_lo, out_hi; /* ditto, out */
+	PSet *in, *out;      /* temporaries live at the start, and at the end */
+	PSet *gen;           /* those that a block of a loop names, and in
+	                      * spill() a header those of its loop */
 	int *livein_t;       /* temporaries in registers at the start */
 	int *liveout_t;      /* ditto, at the end */
 	int nlivein_t;
 	int nliveout_t;
-	bits livein_r;       /* registers live at the start */
+	bits livein_r;       /* registers live at the start, since filllive() */
 	bits liveout_r;      /* ditto, at the end */
 	int chunk;           /* color.c: first chunk, ranges, */
 	uint seg0, seg1;     /* and the ranges of phis and livein_t */
@@ -678,6 +706,7 @@ static inline Ref mkslot(int s)
 void *emalloc(size_t);
 void *alloc(size_t);
 void freeall(void);
+uint64_t qbe_alloc_work(void);
 void utilreset(void);
 void *vnew(ulong, size_t, Pool);
 void vfree(void *);
@@ -898,7 +927,6 @@ typedef struct {
 MagicS magic_s32(int32_t);
 MagicS magic_s64(int64_t);
 void salloc(Ref, Ref, Fn *);
-void dumpts(BSet *, Tmp *, FILE *);
 void runmatch(uchar *, Num *, Ref, Ref *);
 void bsinit(BSet *, uint);
 MAKESURE(NBit_is_64, NBit == 64);
@@ -922,7 +950,7 @@ static inline int
 bs_firstbit(bits b)
 {
 #if defined(__GNUC__) || defined(__clang__)
-	/* bsiter only calls bs_firstbit on a nonzero word. */
+	/* of a word that is not 0 */
 	return __builtin_ctzll(b);
 #elif defined(_MSC_VER) && defined(_M_X64)
 	unsigned long idx;
@@ -964,15 +992,6 @@ bszero(BSet *bs)
 		memset(bs->t, 0, bs->nt * sizeof bs->t[0]);
 }
 
-static inline uint
-bscount(BSet *bs)
-{
-	uint i, n = 0;
-	for (i = 0; i < bs->nt; i++)
-		n += bs_popcnt(bs->t[i]);
-	return n;
-}
-
 static inline void
 bsset(BSet *bs, uint elt)
 {
@@ -987,75 +1006,11 @@ bsclr(BSet *bs, uint elt)
 	bs->t[elt/NBit] &= ~BIT(elt%NBit);
 }
 
-static inline void
-bscopy(BSet *a, BSet *b)
-{
-	assert(a->nt == b->nt);
-	if (a->nt && a->t != b->t)
-		memmove(a->t, b->t, a->nt * sizeof a->t[0]);
-}
-
-static inline void
-bsunion(BSet *a, BSet *b)
-{
-	uint i;
-	assert(a->nt == b->nt);
-	for (i = 0; i < a->nt; i++)
-		a->t[i] |= b->t[i];
-}
-
-static inline void
-bsinter(BSet *a, BSet *b)
-{
-	uint i;
-	assert(a->nt == b->nt);
-	for (i = 0; i < a->nt; i++)
-		a->t[i] &= b->t[i];
-}
-
-static inline void
-bsdiff(BSet *a, BSet *b)
-{
-	uint i;
-	assert(a->nt == b->nt);
-	for (i = 0; i < a->nt; i++)
-		a->t[i] &= ~b->t[i];
-}
-
 static inline int
 bsequal(BSet *a, BSet *b)
 {
 	assert(a->nt == b->nt);
 	return !a->nt || !memcmp(a->t, b->t, a->nt * sizeof a->t[0]);
-}
-
-/* iterates on a bitset:
- *   for (i=0; bsiter(set, &i); i++)
- *       use(i);
- */
-static inline int
-bsiter(BSet *bs, int *elt)
-{
-	bits b;
-	uint t, i;
-
-	i = *elt;
-	t = i / NBit;
-	if (t >= bs->nt)
-		return 0;
-	b = bs->t[t];
-	b &= ~(BIT(i % NBit) - 1);
-	while (!b) {
-		++t;
-		while (t < bs->nt && bs->nt - t >= 4 &&
-		       !(bs->t[t] | bs->t[t+1] | bs->t[t+2] | bs->t[t+3]))
-			t += 4;
-		if (t >= bs->nt)
-			return 0;
-		b = bs->t[t];
-	}
-	*elt = NBit * t + bs_firstbit(b);
-	return 1;
 }
 
 static inline int
@@ -1176,8 +1131,27 @@ int remtests(Fn *);
 /* simpl.c */
 void simpl(Fn *);
 
+/* pset.c */
+enum { PAnd, PNot, PTodo };
+PSet *psput(PEdit *, PSet *, uint, bits);
+PSet *psunion(PEdit *, PSet *, PSet *);
+uint pswords(PSet *, PSet *, int, PWord *);
+
+static inline bits
+psword(PSet *s, uint w)
+{
+	while (s && !s->leaf)
+		s = s->u.kid[w >= s->key];
+	return s && s->key == w ? s->u.b : 0;
+}
+
+static inline int
+pshas(PSet *s, uint elt)
+{
+	return (psword(s, elt/NBit) & BIT(elt%NBit)) != 0;
+}
+
 /* live.c */
-void liveon(BSet *, Blk *, Blk *);
 void filllive(Fn *);
 
 /* spill.c */

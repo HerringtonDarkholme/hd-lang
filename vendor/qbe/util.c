@@ -49,7 +49,25 @@ typedef struct {
 
 static THREAD Arena arena;
 
-static THREAD Bucket itbl[IMask+1]; /* string interning table */
+#ifdef QBE_COUNT_WORK
+static THREAD uint64_t qbe_bytes;
+#endif
+
+/* what alloc() gave since the last call, for a test that the memory of a
+ * function grows as its code does */
+uint64_t
+qbe_alloc_work(void)
+{
+	uint64_t n = 0;
+
+#ifdef QBE_COUNT_WORK
+	n = qbe_bytes;
+	qbe_bytes = 0;
+#endif
+	return n;
+}
+
+static THREAD Bucket *itbl; /* string interning table, of IMask+1, once there is one */
 
 uint32_t
 hash(char *s)
@@ -82,6 +100,9 @@ alloc(size_t n)
 	if (n == 0)
 		return 0;
 	n = (n + sizeof(Align)-1) / sizeof(Align);
+#ifdef QBE_COUNT_WORK
+	qbe_bytes += n * sizeof(Align);
+#endif
 	a = &arena;
 	if (n > a->left) {
 		if (n > NChunk) {
@@ -157,17 +178,16 @@ utilreset()
 		free(c);
 	}
 	a->nspare = 0;
-	for (b=itbl; b<&itbl[IMask+1]; b++) {
+	for (b=itbl; b && b<&itbl[IMask+1]; b++) {
 		if (!b->nstr)
 			continue;
 		for (i=0; i<b->nstr; i++)
 			free(b->str[i]);
 		vfree(b->str);
 		vfree(b->align);
-		b->str = 0;
-		b->align = 0;
-		b->nstr = 0;
 	}
+	free(itbl);
+	itbl = 0;
 	free(insb);
 	insb = 0;
 	free(contbl);
@@ -286,6 +306,8 @@ intern(char *s)
 	uint32_t h;
 	uint i, n;
 
+	if (!itbl)
+		itbl = emalloc((IMask+1) * sizeof itbl[0]);
 	h = hash(s) & IMask;
 	b = &itbl[h];
 	n = b->nstr;
@@ -801,17 +823,6 @@ bsinit(BSet *bs, uint n)
 	n = (n + NBit-1) / NBit;
 	bs->nt = n;
 	bs->t = alloc(n * sizeof bs->t[0]);
-}
-
-void
-dumpts(BSet *bs, Tmp *tmp, FILE *f)
-{
-	int t;
-
-	fprintf(f, "[");
-	for (t=Tmp0; bsiter(bs, &t); t++)
-		fprintf(f, " %s", tmp[t].name);
-	fprintf(f, " ]\n");
 }
 
 void

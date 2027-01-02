@@ -3019,48 +3019,29 @@ unsignedfp(Fn *fn)
 	filluse(fn);
 }
 
-/* the nearest block that dominates two; an id is above those of the
- * dominators */
-static Blk *
-above(Blk *a, Blk *b)
-{
-	if (!a)
-		return b;
-	while (a != b)
-		if (a->id > b->id)
-			a = a->idom;
-		else
-			b = b->idom;
-	return a;
-}
-
 /* Marks what s reaches in st, which has a char for each block: Below if s
- * dominates it, or else Aside. Returns 0 if s reaches itself. */
+ * dominates it, or else Aside. */
 enum { Below = 8, Aside = 16 };
 
-static int
-reach(Fn *fn, Blk *s, char *st, Blk **stk)
+static void
+reach(Blk *s, char *st, Blk **stk)
 {
 	Blk *b, *t;
-	uint n, k, nstk;
+	uint k, nstk;
 
-	for (n=0; n<fn->nblk; n++)
-		st[n] &= ~(Below | Aside);
 	nstk = 0;
 	stk[nstk++] = s;
 	while (nstk) {
 		b = stk[--nstk];
 		for (k=0; k<2+b->njtbl; k++) {
 			t = k == 0 ? b->s1 : k == 1 ? b->s2 : b->jtbl[k-2];
-			if (t == s)
-				return 0;
+			assert(t != s);
 			if (!t || st[t->id] & (Below | Aside))
 				continue;
 			st[t->id] |= dom(s, t) ? Below : Aside;
 			stk[nstk++] = t;
 		}
 	}
-	return 1;
 }
 
 static void
@@ -3080,7 +3061,8 @@ sunkref(Ref *r, int *sunk, char *is, Fn *fn)
  * or on the stack, from its definition on. On a path that ends before any
  * call that is wasted. So the block that all the calls come after copies the
  * values that it and the blocks below use, for the calls to find them in the
- * copies; those that die before it stay where they came. */
+ * copies; those that die before it stay where they came.
+ * requires loops.  cost: O(I + P) */
 void
 sinkvalues(Fn *fn)
 {
@@ -3105,7 +3087,10 @@ sinkvalues(Fn *fn)
 			continue;
 		for (i=b->ins; i<&b->ins[b->nins]; i++)
 			if (i->op == Ocall) {
-				s = above(s, b);
+				if (!s)
+					s = b;
+				while (!dom(s, b))
+					s = s->idom;
 				break;
 			}
 	}
@@ -3113,10 +3098,11 @@ sinkvalues(Fn *fn)
 		return;
 	st = alloc(fn->nblk);
 	stk = alloc(fn->nblk * sizeof stk[0]);
-	while (s != fn->start && !reach(fn, s, st, stk))
+	while (s != fn->start && s->loop > 1)
 		s = s->idom;
 	if (s == fn->start)
 		return;
+	reach(s, st, stk);
 
 	st[s->id] |= Below;
 	ntmp = fn->ntmp;
