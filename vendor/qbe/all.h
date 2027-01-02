@@ -1288,7 +1288,7 @@ void elfwrite(QbeObj *, FILE *);
 void arm64_hoist_consts(Fn *);
 
 /* amd64/isel.c */
-void amd64_hoist_consts(Fn *);
+void amd64_hoist_consts(Fn *, int);
 
 /* Shared-table threaded Jjtbl dispatch predicate used by all amd64/arm64 emitters. */
 static inline int

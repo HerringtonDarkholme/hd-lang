@@ -198,13 +198,13 @@ compile(Fn *fn, FILE *outf)
 	fillcfg(fn);
 	if (T.gpr0 == 1 || T.arm64)
 		sinkvalues(fn);
-	if (fillloop(fn)) {
+	n = fillloop(fn);
+	if (n)
 		filldom(fn);
-		if (T.gpr0 == 1 && !T.arm64)
-			amd64_hoist_consts(fn);
-		else if (T.arm64)
-			arm64_hoist_consts(fn);
-	}
+	if (T.gpr0 == 1 && !T.arm64)
+		amd64_hoist_consts(fn, n);
+	else if (T.arm64 && n)
+		arm64_hoist_consts(fn);
 	filllive(fn);
 	if (loopsplit(fn)) {
 		fillcfg(fn);

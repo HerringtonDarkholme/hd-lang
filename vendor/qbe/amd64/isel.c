@@ -253,22 +253,9 @@ cmpswap(Ref arg[2], int op)
 	return rtype(arg[0]) == RCon;
 }
 
-/* Is r what a load gives to one instruction alone, which may read it itself? */
-static int
-isread(Ref r, Fn *fn)
-{
-	Tmp *t;
-
-	if (rtype(r) != RTmp || r.val < Tmp0)
-		return 0;
-	t = &fn->tmp[r.val];
-	return t->nuse == 1 && t->def && isload(t->def->op);
-}
-
 static void
 selcmp(Ref arg[2], int k, int swap, Fn *fn)
 {
-	Addr a;
 	Ref r;
 	Ins *icmp;
 
@@ -284,17 +271,6 @@ selcmp(Ref arg[2], int k, int swap, Fn *fn)
 		icmp->arg[1] = newtmp("isel", k, fn);
 		emit(Ocopy, k, icmp->arg[1], arg[0], R);
 		fixarg(&curi->arg[0], k, curi, fn);
-	} else if (k == Kl && noimm(arg[1], fn) && !isread(arg[0], fn)) {
-		/* read the constant from memory, which takes no register */
-		memset(&a, 0, sizeof a);
-		a.offset.type = CAddr;
-		a.offset.sym = (Sym){.type = SPool,
-			.id = stashbits(fn->con[arg[1].val].bits.i, 8)};
-		icmp->arg[0] = MEM(fn->nmem);
-		vgrow(&fn->mem, ++fn->nmem);
-		fn->mem[fn->nmem-1] = a;
-		fixarg(&icmp->arg[1], k, icmp, fn);
-		return;
 	}
 	fixarg(&icmp->arg[0], k, icmp, fn);
 	fixarg(&icmp->arg[1], k, icmp, fn);
@@ -2231,17 +2207,112 @@ innerfirst(const void *a, const void *b)
 	return x->id < y->id ? -1 : x->id > y->id;
 }
 
+static void
+countuse(Ref r, uint *uses, Fn *fn)
+{
+	if (rtype(r) == RTmp)
+		uses[r.val]++;
+	else if (rtype(r) == RMem) {
+		countuse(fn->mem[r.val].base, uses, fn);
+		countuse(fn->mem[r.val].index, uses, fn);
+	}
+}
+
+/* cmp[t] is the constant, of 64 bits, that t is a copy of, if a comparison is all
+ * that takes t and can read it from memory instead.  O(I + P) */
+static void
+cmpconsts(Fn *fn, Ref *cmp)
+{
+	Blk *b;
+	Ins *i;
+	Phi *p;
+	uint *uses, a;
+	Ref r;
+
+	uses = alloc(fn->ntmp * sizeof uses[0]);
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++)
+				countuse(p->arg[a], uses, fn);
+		countuse(b->jmp.arg, uses, fn);
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			countuse(i->arg[0], uses, fn);
+			countuse(i->arg[1], uses, fn);
+		}
+	}
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			r = i->arg[0];
+			if (i->op == Ocopy && i->cls == Kl && rtype(i->to) == RTmp
+			&& !isreg(i->to) && fn->tmp[i->to.val].ndef == 1
+			&& rtype(r) == RCon && fn->con[r.val].type == CBits
+			&& noimm(r, fn) && uses[i->to.val] == 1)
+				cmp[i->to.val] = r;
+			else if (i->op == Oxcmp && rtype(r) == RTmp
+			&& uses[r.val] == 1 && rtype(i->arg[1]) == RTmp)
+				uses[r.val] = -1;
+		}
+	for (a=0; a<(uint)fn->ntmp; a++)
+		if (uses[a] != (uint)-1)
+			cmp[a] = R;
+}
+
+/* A constant that only a comparison takes, and that no loop has in a register, is
+ * read from memory, which takes none.  O(I) */
+static void
+poolcmps(Fn *fn, Ref *cmp)
+{
+	Blk *b;
+	Ins *i;
+	Addr a;
+	Ref r;
+
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (i->op == Ocopy && rtype(i->to) == RTmp
+			&& !req(cmp[i->to.val], R))
+				*i = (Ins){.op = Onop};
+			if (i->op != Oxcmp || rtype(i->arg[0]) != RTmp)
+				continue;
+			r = cmp[i->arg[0].val];
+			if (req(r, R))
+				continue;
+			memset(&a, 0, sizeof a);
+			a.offset.type = CAddr;
+			a.offset.sym = (Sym){.type = SPool,
+				.id = stashbits(fn->con[r.val].bits.i, 8)};
+			i->arg[0] = MEM(fn->nmem);
+			vgrow(&fn->mem, ++fn->nmem);
+			fn->mem[fn->nmem-1] = a;
+		}
+}
+
+/* Takes constants of 64 bits out of loops, if there are any, and has a comparison
+ * read one from memory elsewhere.  In a loop that compares often a register is
+ * better: a comparison with it and its jump are one operation of the processor.
+ * Comparisons of one loop share it. */
 void
-amd64_hoist_consts(Fn *fn)
+amd64_hoist_consts(Fn *fn, int loops)
 {
 	Blk *b, *d, **order, **outer;
 	Ins *i, ins;
 	Con *c;
 	uint *nhoist;
 	uint k, n, j, pos;
+	Ref *cmp, *same;
+	struct { Ref con, to; } (*held)[3];
 
 	if (fn->nblk == 0)
 		return;
+	cmp = alloc(fn->ntmp * sizeof cmp[0]);
+	cmpconsts(fn, cmp);
+	if (!loops) {
+		poolcmps(fn, cmp);
+		return;
+	}
+	same = alloc(fn->ntmp * sizeof same[0]);
+	held = alloc(fn->nblk * sizeof held[0]);
+	fillfreq(fn);
 	nhoist = alloc(fn->nblk * sizeof *nhoist);
 	order = alloc(fn->nblk * sizeof *order);
 	/* the nearest block that dominates b, or is b, in the fewest loops */
@@ -2286,8 +2357,26 @@ amd64_hoist_consts(Fn *fn)
 				continue;
 
 			d = outer[b->id];
-			if (d == b || nhoist[d->id] >= 3)
+			if (d == b)
 				continue;
+			if (!req(cmp[i->to.val], R)) {
+				if (b->freq < 4 * d->freq)
+					continue;
+				for (pos=0; pos<nhoist[d->id]; pos++)
+					if (req(held[d->id][pos].con, i->arg[0]))
+						break;
+				if (pos < nhoist[d->id]) {
+					same[i->to.val] = held[d->id][pos].to;
+					cmp[i->to.val] = R;
+					*i = (Ins){.op = Onop};
+					continue;
+				}
+			}
+			if (nhoist[d->id] >= 3)
+				continue;
+			held[d->id][nhoist[d->id]].con = i->arg[0];
+			held[d->id][nhoist[d->id]].to = i->to;
+			cmp[i->to.val] = R;
 
 			ins = *i;
 			pos = d->nins;
@@ -2312,6 +2401,12 @@ amd64_hoist_consts(Fn *fn)
 			b->ins[k] = (Ins){.op = Onop};
 		}
 	}
+	for (b = fn->start; b; b = b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Oxcmp && rtype(i->arg[0]) == RTmp
+			&& !req(same[i->arg[0].val], R))
+				i->arg[0] = same[i->arg[0].val];
+	poolcmps(fn, cmp);
 	for (b = fn->start; b; b = b->link) {
 		if (!nhoist[b->id])
 			continue;

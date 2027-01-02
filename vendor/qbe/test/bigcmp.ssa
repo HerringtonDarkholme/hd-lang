@@ -1,7 +1,6 @@
 # A comparison with a constant that no instruction holds.
 
-# a register is for the loop's other values: amd64 reads the constant at each test,
-# and arm64 tests the bits above
+# amd64 has the constant in a register for the loop, and arm64 tests the bits above
 export function w $below(l %p, l %n) {
 @start
 @loop
@@ -24,6 +23,43 @@ export function w $below(l %p, l %n) {
 	jnz %d, @loop, @end
 @end
 	ret %k1
+}
+
+# two comparisons of a loop share it
+export function w $twice(l %p, l %n) {
+@start
+@loop
+	%i =l phi @start 0, @loop %i1
+	%k =w phi @start 0, @loop %k2
+	%o =l mul %i, 8
+	%a =l add %p, %o
+	%x =l loadl %a
+	%c =w cultl %x, 68719476737
+	%y =l add %x, %i
+	%d =w cultl %y, 68719476737
+	%k1 =w add %k, %c
+	%k2 =w add %k1, %d
+	%i1 =l add %i, 1
+	%e =w cultl %i1, %n
+	jnz %e, @loop, @end
+@end
+	ret %k2
+}
+
+# no loop has one in a register for what is rare
+export function w $rare(l %p, l %q) {
+@start
+	%x =l loadl %p
+	%c =w cultl %x, 68719476737
+	jnz %c, @end, @more
+@more
+	%y =l loadl %q
+	storel %x, %q
+	%d =w cultl %y, 68719476737
+	storew %d, %p
+	ret 5
+@end
+	ret 6
 }
 
 # the same with the constant first, and for a value
@@ -62,10 +98,14 @@ export function w $same(l %p) {
 # >>> driver
 # #include <assert.h>
 # extern unsigned below(unsigned long *, unsigned long), from(unsigned long);
+# extern unsigned twice(unsigned long *, unsigned long), rare(unsigned long *, unsigned long *);
 # extern unsigned word(unsigned), other(unsigned long), same(unsigned long *);
 # int main(void) {
 # 	unsigned long e = 1UL << 36, p[] = {0, e - 1, e, e + 1, -1UL, 5, 1UL << 63};
 # 	assert(below(p, 7) == 3 && p[1] == e && p[5] == 10);
+# 	assert(twice(p, 3) == 3);
+# 	unsigned long q[] = {7, e + 9};
+# 	assert(rare(q, q + 1) == 6 && rare(q + 1, q) == 5 && q[0] == e + 9 && (unsigned)q[1] == 1);
 # 	assert(!from(e - 1) && from(e) && from(-1UL) && !from(0));
 # 	assert(word(0x7fffffff) == 9 && word(0x80000000) == 7 && word(-1) == 7);
 # 	assert(other(e - 2) && !other(e - 1) && !other(-1UL));
@@ -76,8 +116,12 @@ export function w $same(l %p) {
 # <<<
 
 # >>> code amd64
-# below 1 ^cmp .*\(%rip\)
-# below 0 ^movabs
+# below 1 ^movabs
+# below 0 ^cmp .*\(%rip\)
+# twice 1 ^movabs
+# rare 2 ^cmp .*\(%rip\)
+# rare 0 ^movabs
+# from 1 ^cmp .*\(%rip\)
 # same 1 ^cmp .*\(%rdi\)
 # <<<
 
