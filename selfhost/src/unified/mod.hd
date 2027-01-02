@@ -16,11 +16,13 @@ pub use self.{
     repl_desk,
     sources,
     stages,
+    sync,
     test_modules,
+    trace,
     works,
 }
 
-use std.sync.Arc
+use pkg.unified.sync.Arc
 use pkg.cache.keys.toolchain_key
 use pkg.driver.run.Toolchains
 use pkg.hash.xxh3.Hash128
@@ -30,6 +32,7 @@ use pkg.unified.cache.Cache
 use pkg.unified.desk.Desk
 use pkg.unified.host.{Shared, new_shared, run_job}
 use pkg.unified.sources.{SourceSet, Sources}
+use pkg.unified.trace.Trace
 
 ## How each target is called in the keys of what is made for it, by its
 ## [`target_byte`](pkg.driver.request.target_byte).
@@ -71,6 +74,8 @@ pub struct Asked:
     pub deltas: List[BlobSlice] = []
     ## Whether the lines of its modules are wanted too, whatever `job` says.
     pub positions: bool = false
+    ## Notes what the run does, if there is one.
+    pub trace: Arc[Trace]? = .None
     ## A `CmdReq` of [`pkg.driver.request`].
     pub job: List[u8]
 
@@ -86,8 +91,8 @@ pub fn run(
     std := asked.std.get()
     key := toolchain_key(compiler, TARGETS[usize(asked.target)], "a1=bounded;std=${std.hash.hex()}")
     toolchains := Toolchains { front: key, bodies: key, program: key }
-    sources := Sources::new(asked.sets.clone(), desk=desk)
-    shared := new_shared(toolchains, cache, sources, asked.threads)
+    sources := Sources::new(asked.sets.clone(), desk=desk, trace=asked.trace.clone())
+    shared := new_shared(toolchains, cache, sources, asked.threads, asked.trace.clone())
     let mut w = writer()
     w.u32(shared.get().root.get().blobs.push_owned(std.wire.clone()))
     w.u8(if std.set.get().identity.is_some(): 1 else: 0)

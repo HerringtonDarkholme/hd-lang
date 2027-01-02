@@ -12,10 +12,10 @@ use pkg.syntax.lexer.lex
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.later.{Later, Whose}
 use pkg.unified.sources.{RT_ENTRY_PATH, SourceFile, SourceSet, later_file, listed_set, source_file}
+use pkg.unified.sync.Arc
 use std.fs.FsRead
 use std.host.{Env, env}
 use std.path.Path
-use std.sync.Arc
 
 ## Where this build of `hd` may have std.
 pub struct Build:

@@ -9,7 +9,7 @@
 ## Cost: a request that wants an answer wakes the clerk and is woken by it, about
 ## 20 µs; one that wants none takes the lock once. So a batch of keys is one
 ## request.
-use std.sync.{Condvar, Mutex}
+use pkg.unified.sync.{Condvar, Mutex}
 use pkg.cache.key.Key
 use pkg.cache.run.Owner
 use pkg.hash.xxh3.Hash128

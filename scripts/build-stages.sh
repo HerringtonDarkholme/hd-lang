@@ -15,6 +15,12 @@
 # what that program writes of the files after `of`, or of the module if the
 # line has none.
 #
+# The program `hd_native`, the compiler in one process for the system's memory,
+# is none that stage0 can build: it builds src/bin/bootstrap.hd from the line's
+# files, and that compiles the line's src/bin/hd_native.hd, as Go's toolchain1
+# builds its toolchain2. hd_native.wasm holds it in the low IR that this commit's
+# engine makes machine code of, and is the same for every machine.
+#
 # Up to four stages build at once, and no more than HD_JOBS or the cores. Each
 # gets half of those as its threads: the end of a build runs on one. Unasked,
 # `hd` takes only the cores that the last minute's load left free
@@ -22,7 +28,9 @@
 #
 # cost: one read of each input; a stage whose inputs are those of its module
 # builds nothing, and stage0 is not asked for. An edit of std lexes all of it
-# again, 0.2 s.
+# again, 0.2 s. An edit of a file of hd_native compiles all of it again, on one
+# thread: 180 s and 6.1 GB, until stage0 is a release whose checker and std take
+# the compiler's threads (src/unified/alone.hd).
 set -euo pipefail
 # Never let a caller's HD_STAGES or HD_STD make stage0 run this branch's stages
 # or std instead of its own.
@@ -63,8 +71,18 @@ build() {
   local files="src/bin/$1_files.hd" built="$package/build/release/files" module
   if [[ -f "$package/$files" ]]; then made="$name.files"; fi
   echo "build-stages.sh: building $made" >&2
+  if [[ "$name" == hd_native ]]; then
+    # It needs more memory than 32 bits address.
+    (cd "$package" && "$hd" build --release --engine native --target wasm64 --format wasm src/bin/bootstrap.hd)
+    # What stands in for a file is for stage0 alone.
+    for file in $(cd "$package" && find src -name '*.hd.own'); do
+      mv "$package/$file" "$package/${file%.own}"
+    done
+    module="$out/.$made"
+    "$hd" --engine native "$built/bootstrap.wasm" -- \
+      "$module" "$package" bin.hd_native "$root/lib/std" "$root/crates/hd_driver/src/rt_entry.hd" 1
   # V8's build: a module for `native` may use wide arithmetic, which V8 lacks.
-  if [[ ! -f "$package.texts" ]]; then
+  elif [[ ! -f "$package.texts" ]]; then
     (cd "$package" && "$hd" build --release --engine node --format wasm "$entry")
     module="$built/$(basename "$entry" .hd).wasm"
   fi
@@ -113,7 +131,9 @@ while read -r name inputs; do
     inputs="${inputs%% of *}"
   fi
   # shellcheck disable=SC2086 # the inputs are words
-  files="$(find $inputs -type f | LC_ALL=C sort)"
+  found="$(printf '%s\n' $inputs | grep -v =)" swaps="$(printf '%s\n' $inputs | grep = || true)"
+  # shellcheck disable=SC2086
+  files="$(find $found -type f | LC_ALL=C sort)"
   if [[ "$mode" == check ]]; then
     record="$tmp_check"
   else
@@ -123,6 +143,7 @@ while read -r name inputs; do
   record "" STAGE0 $files > "$record"
   # shellcheck disable=SC2086
   [[ -z "$texts" ]] || record "$root/" $texts >> "$record"
+  for swap in $swaps; do printf '== %s\n' "$swap"; done >> "$record"
   if [[ "$mode" == check ]]; then
     if [[ ! -f "$out/$made" || ! -f "$out/$name.inputs" ]] || ! cmp -s "$record" "$out/$name.inputs"; then
       old_stages+="$made"$'\n'
@@ -144,6 +165,10 @@ while read -r name inputs; do
   mkdir -p "$package"
   # shellcheck disable=SC2086 # the files are words
   tar -cf - $files | tar -xf - -C "$package"
+  for swap in $swaps; do
+    if [[ -f "$package/${swap%%=*}" ]]; then mv "$package/${swap%%=*}" "$package/${swap%%=*}.own"; fi
+    cp "${swap#*=}" "$package/${swap%%=*}"
+  done
   # Its manifest names no executable, since most of their modules are absent.
   awk '/^\[/ { skip = /^\[\[executable\]\]/ } !skip' hd.toml > "$package/hd.toml"
   [[ -z "$texts" ]] || printf '%s\n' "$texts" > "$package.texts"

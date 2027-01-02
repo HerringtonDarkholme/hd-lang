@@ -207,12 +207,19 @@ images in its build script and keeps them (and `hd-stages.manifest`, with no
 rustc and Go ship a compiler that is ready to run too; hd keeps the images
 beside the program, not in it, since a mapped file costs a run only the pages
 that it touches. The five stages that `hd_native` holds as code of `hd` itself
-have no image. The images of the others are 13 MB.
+have no image. The image of the program `hd`, which has the compiler in itself,
+is 47 MB, and those of the others are 2.3 MB.
 
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
-hd are one program, `selfhost/src/bin/hd.hd`, a module per command in
-`selfhost/src/command`. `hd` starts it as `hd run` starts a program, on
-`native` in this process, or on Node where a build has no native engine. Its files,
+hd are one program, a module per command in `selfhost/src/command`, and `hd`
+starts it as `hd run` starts a program. On `native`, in this process, that is
+`selfhost/src/bin/hd_native.hd`, which has the compiler in itself and keeps its
+heap in the system's memory (`StageDir::command`). Its module holds it in the
+low-level IR, and the engine's code of it is an image like a stage's. A build
+with no native engine runs `selfhost/src/bin/hd.hd` on Node, which asks the
+stages to compile, and so does `HD_WORK`, which counts the stages' work, and a
+published hd-lang, whose packages have no room for the larger one while they
+hold the stages too (`tools/src/publish_crates.hd`, `STAGED`). Its files,
 processes, clock and terminal are std's traits. What std has no name for is the
 one host trait `host.Launcher`: this toolchain's version, lock files that an
 `hd` of another version sees too, and, until the compiler is one program with

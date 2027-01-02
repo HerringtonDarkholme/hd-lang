@@ -7,7 +7,7 @@
 ##
 ## Cost: a request's own. The entries that stay are those of the last requests, up
 ## to twice [`FRESH_BYTES`].
-use std.sync.Arc
+use pkg.unified.sync.Arc
 use pkg.driver.run.Toolchains
 use pkg.hash.xxh3.Hash128
 use pkg.lsp.web_session.{

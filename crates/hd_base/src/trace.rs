@@ -77,6 +77,26 @@ impl Drop for Span {
     }
 }
 
+/// Takes the events of a program that this process runs, whose clock says `now`
+/// and whose threads have numbers of their own.
+///
+/// cost: one step an event, under the events' lock.
+pub fn adopt(now: u64, events: impl IntoIterator<Item = Event>) {
+    let origin = *START.get_or_init(Instant::now);
+    let here = u64::try_from(origin.elapsed().as_micros()).unwrap_or(u64::MAX);
+    let mut events: Vec<Event> = events.into_iter().collect();
+    let threads = events.iter().map(|e| e.thread + 1).max().unwrap_or(0);
+    let first = THREADS.fetch_add(threads, Ordering::Relaxed);
+    for event in &mut events {
+        event.thread += first;
+        event.start_us = here.saturating_sub(now.saturating_sub(event.start_us));
+    }
+    EVENTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .append(&mut events);
+}
+
 /// A shared lock whose waits the trace totals (#2632).
 #[derive(Clone, Copy)]
 pub enum Wait {

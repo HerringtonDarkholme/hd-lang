@@ -6,7 +6,7 @@
 ##
 ## Cost: a text that is there is an atomic load.
 use pkg.hash.xxh3.Hash128
-use std.sync.{Arc, OnceLock}
+use pkg.unified.sync.{Arc, OnceLock}
 
 ## Why a text is not what its set says it is, so that nothing made of it counts:
 ## the code of the diagnostic, empty for one that has none, and what it says.

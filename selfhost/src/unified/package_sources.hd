@@ -18,10 +18,10 @@ use pkg.modules.paths.{Role, role_of}
 use pkg.syntax.std_manifest.bytes_stamp
 use pkg.unified.later.{Later, Wanted, Whose, Wrong, as_text}
 use pkg.unified.sources.{SourceFile, SourceSet, held_file, later_file, listed_set, source_set}
+use pkg.unified.sync.Arc
 use std.collections.Set
 use std.fs.{FsRead, canonicalize, read_bytes}
 use std.path.Path
-use std.sync.Arc
 use std.task.map_join
 
 # How many files are read at once.
@@ -229,8 +229,10 @@ fn opened(files: &List[(string, List[u8])]) -> List[SourceFile]:
 
 tests:
     use pkg.deps.testing.Counted
+    use pkg.types.wire.reader
     use pkg.unified.sources.Sources
     use pkg.unified.testing.text
+    use pkg.unified.trace.{READ, Trace}
     use std.fs.{FsWrite, MemoryFs, create_dir_all, remove_file, write_bytes, write_text}
     use std.testing.{assert, assert_equal, it_each}
 
@@ -304,6 +306,30 @@ tests:
             assert_equal(read_of!(&set, "src/lib.hd"), ("src/lib.hd", .None))
             assert_equal(read_of!(&set, "src/gone.hd"), ("", .None))
             assert_equal(files.asked.len(), asked)
+
+    it("notes each source that a stage asks for, read or not, and nothing of std"):
+        let mut all = Packages::new()
+        at := all.add(Package { ...package(), texts: [(2, box("src/lib.hd".to_utf8()))] })
+        std := Arc::new(Later::new("/std", .Std, [("lib.hd", .Some(hash_of("std")))]))
+        std.get().give(0, "std".to_utf8())
+        of_std := Arc::new(listed_set([later_file("lib.hd", hash_of("std"), &std, 0)]))
+        trace := Arc::new(Trace::new())
+        give := fn(wanted: List[Wanted]) -> void:
+            for w in &wanted:
+                for at in &w.places:
+                    w.of.get().give(*at, w.of.get().path(*at).to_utf8())
+        sources := Sources::new([all.set(at).unwrap()], trace=.Some(trace.clone()))
+        for path in ["src/lib.hd", "tests/a.hd"]:
+            assert_equal(text(&sources, path, give), .Ok(path))
+        library := Sources::new([of_std], trace=.Some(trace.clone()))
+        assert_equal(text(&library, "lib.hd", give), .Ok("std"))
+        let mut r = reader(trace.get().take(0))
+        assert_equal((r.str(), r.u64(), r.count()), ("trace", 0, 2))
+        named := [for _ in 0..2 => (r.u8(), r.u32(), r.u64(), r.u64(), r.str())]
+        assert_equal(
+            named,
+            [(READ, 0, 0, 0, "source src/lib.hd"), (READ, 0, 0, 0, "source tests/a.hd")],
+        )
 
     it("reads all that one request wants"):
         files := disk!()

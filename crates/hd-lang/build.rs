@@ -119,7 +119,7 @@ fn install_stages(home: &Path) -> Result<(), String> {
         })?;
         #[cfg(feature = "images")]
         {
-            use hd_stages_native::{Program, StageDir};
+            use hd_stages_native::StageDir;
             let jobs = std::env::var("NUM_JOBS")
                 .ok()
                 .and_then(|n| n.parse().ok())
@@ -131,7 +131,7 @@ fn install_stages(home: &Path) -> Result<(), String> {
                 Some(env!("CARGO_PKG_VERSION")),
                 "reinstall hd-lang",
             )?;
-            let programs = Program::RUN.into_iter().filter(|&p| {
+            let programs = stages.run().into_iter().filter(|&p| {
                 !stages.hash(p).is_ok_and(|h| {
                     held.iter()
                         .any(|(name, digest)| name == p.name() && *digest == h.0)

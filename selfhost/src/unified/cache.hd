@@ -13,7 +13,7 @@
 ## from, or of the file that it was read from, uncopied.
 use std.collections.Set
 use std.mem.take
-use std.sync.{Arc, Mutex}
+use pkg.unified.sync.{Arc, Mutex}
 use pkg.cache.entry.{HEADER_LEN, entry_out, is_whole, layout_at, places_of, toolchain_at, unpacked}
 use pkg.cache.key.{Key, Kind, kind_of}
 use pkg.cache.keys.LAYOUT_VERSION

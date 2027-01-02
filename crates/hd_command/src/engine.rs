@@ -252,7 +252,7 @@ pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>,
 /// maps ([`stage_image`] is a stage's).
 #[cfg(feature = "native")]
 pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    stages::precompile_stage(wasm, false)
+    hd_host::precompile_program(wasm, crate::default_jobs())
         .and_then(|native| hd_run::artifact::encode(native, wasm, key))
 }
 

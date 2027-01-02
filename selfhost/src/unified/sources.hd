@@ -10,7 +10,6 @@
 ## once, uncopied.
 use std.fs.{EntryKind, FsRead, list_dir, read_text}
 use std.path.Path
-use std.sync.{Arc, Mutex, OnceLock}
 use pkg.driver.protocol.{
     RUN_SET_MEM,
     RUN_SET_PARENT,
@@ -25,7 +24,9 @@ use pkg.syntax.std_manifest.bytes_stamp
 use pkg.types.wire.{Reader, writer}
 use pkg.unified.blobs.{BlobArena, BlobSlice}
 use pkg.unified.desk.Desk
-use pkg.unified.later.{Later, Wanted, Wrong, as_text}
+use pkg.unified.later.{Later, Wanted, Whose, Wrong, as_text}
+use pkg.unified.sync.{Arc, Mutex, OnceLock}
+use pkg.unified.trace.{READ, Trace, begin}
 
 ## The path of `std.rt.entry`, which the compiler supplies.
 pub let RT_ENTRY_PATH: string = "rt/entry/mod.hd"
@@ -229,10 +230,17 @@ pub struct Sources:
     desk: Arc[Desk]?
     # That of the outermost run.
     wrong: Arc[OnceLock[Wrong]]
+    # Notes each text of a package on disk that a stage asks for.
+    trace: Arc[Trace]?
 
 impl Sources:
-    pub fn new(sets: List[Arc[SourceSet]], desk: Arc[Desk]? = .None) -> Sources:
-        Sources { sets, bound: Mutex::new(Bound {}), desk, wrong: Arc::new(OnceLock::new()) }
+    pub fn new(
+        sets: List[Arc[SourceSet]],
+        desk: Arc[Desk]? = .None,
+        trace: Arc[Trace]? = .None,
+    ) -> Sources:
+        wrong := Arc::new(OnceLock::new())
+        Sources { sets, bound: Mutex::new(Bound {}), desk, wrong, trace }
 
     ## What was wrong with the first text that was, among those that the stages
     ## of the run and of those inside it asked for: then nothing that it makes
@@ -280,6 +288,9 @@ impl Sources:
                 for wrong in of.get().wrong():
                     _ := self.wrong.get().set(wrong.clone())
                     return .Err("a request for a source that is wrong: ${wrong.why()}")
+                if of.get().whose == Whose.Package:
+                    for trace in self.trace.as_ref():
+                        begin(trace, "source ${file.name()}").end(trace, READ, 0)
             .Here(_) => pass
         .Ok(text)
 
@@ -302,7 +313,7 @@ impl Sources:
                 sets.push(Arc::new(overlay(base.get(), files)))
             else:
                 return .Err("an unknown OP_RUN_BEGIN set kind $kind")
-        let mut inner = Sources::new(sets, desk=self.desk.clone())
+        let mut inner = Sources::new(sets, desk=self.desk.clone(), trace=self.trace.clone())
         inner.wrong = self.wrong.clone()
         .Ok(inner)
 
