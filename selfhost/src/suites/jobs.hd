@@ -87,11 +87,46 @@ fn warmed(files: SourceSet, threads: u32) -> Library:
 
 # The property engine's module.
 fn property(library: Arc[Library]) -> List[u8]:
+    module(library, Wanted { build: "release", goal: .Engine })
+
+# The module of `of`, which has nothing to report.
+fn module(library: Arc[Library], of: Wanted) -> List[u8]:
     runs := Runs::new(library, 1)
-    let (run, reports, wasm, _) = built(&runs, Wanted { build: "release", goal: .Engine }).unwrap()
+    let (run, reports, wasm, _) = built(&runs, of).unwrap()
     for report in reports:
         panic(report)
     runs.blob(run, wasm).unwrap()
+
+# The program that makes the host calls of one that may not make them itself, as `hd` has it.
+let SERVING: string = "crates/hd_command/src/engine/served.hd"
+
+## Writes the module of [`SERVING`] to `at`, for hd's own engine: it asks for it when a case
+## first needs it (`crates/hd_host/src/bin/suite_engine.rs`).
+##
+## Cost: one release build, two seconds, in a process of the engine whose cases start a
+## process or reach the network from memory of their own.
+pub fn write_serving!(root: Path, at: Path) -> void $ FsRead + FsWrite:
+    text := string::from_utf8(read_bytes!(root.join(SERVING)).unwrap()).unwrap()
+    of := Wanted {
+        files: [("main.hd", text)],
+        build: "release native",
+        wasm_target: "native",
+        positions: true,
+    }
+    write_bytes!(
+        at,
+        module(
+            Arc::new(
+                library(
+                    std_files!(root).unwrap(),
+                    Cache::in_memory(),
+                    Arc::new(Cache::in_memory()),
+                ),
+            ),
+            of,
+        ),
+    )
+        .unwrap()
 
 ## What the first thread of a run uses.
 pub type Capabilities = $ Clock + Console + FsRead + FsWrite + Process
