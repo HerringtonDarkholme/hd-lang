@@ -66,6 +66,7 @@ fn build(dir: &Path) -> Result<Vec<u8>, String> {
     std::fs::create_dir(dir.join("src")).map_err(why)?;
     std::fs::write(dir.join("hd.toml"), MANIFEST).map_err(why)?;
     std::fs::write(dir.join("src/main.hd"), PROGRAM).map_err(why)?;
+    // cost: one process, and only for the first run that needs the image.
     let mut command = std::process::Command::new(std::env::current_exe().map_err(why)?);
     command
         .args([

@@ -35,7 +35,9 @@ fn find_runtime_stub(offline: bool) -> PathBuf {
 }
 
 /// TLS is most of a stub with the network. Only `Network::ALL` names it, so no other stub
-/// may hold it.
+/// may hold it. The linker of arm64 Linux keeps it in the stub of a test build, which has
+/// no LTO as the shipped one has (#3384).
+#[cfg(not(all(target_os = "linux", target_arch = "aarch64")))]
 #[test]
 fn a_runtime_without_the_network_has_no_tls() {
     let has_tls = |offline| {

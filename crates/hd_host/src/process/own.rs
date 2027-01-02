@@ -48,6 +48,7 @@ impl Drop for Children {
         }
         // Where no thread starts, the system reaps them when this process ends.
         let reaper = std::thread::Builder::new().name("hd-reap".into());
+        // cost: one thread for a program that leaves children.
         let _ = reaper.spawn(move || {
             for (process, lease) in left {
                 let _ =

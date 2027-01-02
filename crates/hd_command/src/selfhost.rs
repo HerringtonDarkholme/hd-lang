@@ -212,6 +212,7 @@ fn only_maker(path: &Path) -> Option<hd_host::LockFile> {
 
 /// The file of the image `name`, whose name says what made it, which `make` makes now
 /// when there is none ([`found`]). `None` where it cannot be kept.
+#[cfg(unix)]
 pub(crate) fn found_or_made(
     name: &str,
     make: impl FnOnce() -> Result<Vec<u8>, String>,
@@ -406,6 +407,7 @@ mod tests {
         let (path, made) = (dir.join("one.native"), std::sync::atomic::AtomicU32::new(0));
         std::thread::scope(|scope| {
             for _ in 0..8 {
+                // cost: eight threads, whatever the input.
                 scope.spawn(|| {
                     let first = only_maker(&path);
                     assert!(first.is_some());

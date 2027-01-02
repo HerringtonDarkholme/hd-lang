@@ -3,6 +3,7 @@
 ## and from what a store keeps of the program's last build.
 use std.fs.{FsRead, read_text}
 use std.path.Path
+use std.rt.sys.{MACOS, platform}
 use std.sync.Arc
 use std.testing.{assert, assert_equal}
 use pkg.driver.request.{
@@ -96,7 +97,8 @@ fn image(module: &Arc[List[u8]], linked: bool, threads: usize, pack: Pack?) -> M
     asked := Native {
         module: module.clone(),
         linked,
-        target: Target { arm64: false },
+        # QBE writes an object for this system, and hd has no Mac but those of arm64.
+        target: Target { arm64: platform() == MACOS },
         compatibility: 12,
         threads,
     }
