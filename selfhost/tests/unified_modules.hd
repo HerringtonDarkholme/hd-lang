@@ -181,12 +181,13 @@ it("a built module goes to the table, the cache and the answer"):
             module := kept.get(said.number).unwrap()
             assert(module.linked && module.native.is_none())
             assert(has(&module.wasm, "hd.positions"))
-            assert(!has(&module.wasm, "hd.names") && !has(&module.wasm, "hd.inlined"))
+            for name in ["hd.lines", "hd.names", "hd.inlined"]:
+                assert(!has(&module.wasm, name), name)
             # All else of the linked module is there, in its order.
             parts := [1u8, 2, 3, 4, 5, 6, 7, 9, 10, 11]
             assert(
-                sections_of(&module.wasm.to_list(), &parts, &["hd.lines"])
-                == sections_of(&linked.to_list(), &parts, &["hd.lines"]),
+                sections_of(&module.wasm.to_list(), &parts, &[])
+                == sections_of(&linked.to_list(), &parts, &[]),
             )
         assert_equal(written.map(fn(w): w._0), [place(7, true)])
 

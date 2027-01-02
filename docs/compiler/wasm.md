@@ -555,8 +555,8 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
 - **Panics** call a stub that writes the report through `hd:rt` and
   traps (§15.5); a message literal is copied straight from static data to
   the exchange buffer.
-- **Sections.** `hd.lines`, `hd.positions` and `name`
-  (§15.5, §15.9) map panic frames to source locations.
+- **Sections.** `hd.lines`, or `hd.positions` in a module that `hd build`
+  writes, and `name` (§15.5, §15.9) map panic frames to source locations.
 
 ### 23.10 Runtime Component Boundaries
 

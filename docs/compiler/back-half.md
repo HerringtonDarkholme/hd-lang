@@ -956,9 +956,11 @@ printed:
   each instruction stands on, or how many newlines below it, and the file's
   skim says which line that is. That is one pass over the program's line
   table, once for a program and only when a location is printed.
-- `hd build` keeps the written `hd.lines` rows anchored and adds an
-  `hd.positions` section with each row's line and each function's file
-  and printed name, without columns, which the same job writes.
+- `hd build` writes an `hd.positions` section in place of `hd.lines`, with
+  each row's offset and line and each function's file and printed name,
+  without columns, which the same job makes. Names are front-coded, and a
+  row's offset and line are differences in one byte, as the opcodes of
+  DWARF's line table are (`selfhost/src/diag/frames.hd`).
   A tail lists the rows whose value a debug build would have named
   (`flow.panic.report.fallback`), each with its local, so a module that runs
   far from its sources gives the same advice.

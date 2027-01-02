@@ -15,7 +15,9 @@
 ## edit above the item changes nothing that is cached
 ## (`-Zincremental-relative-spans`).
 use pkg.types.wire.{Reader, Writer, reader, writer}
-use std.mem.take
+use std.cmp.min
+use std.collections.Set
+use std.mem.{swap, take}
 use std.ops.Default
 
 # The bit of an anchor that names an inlined frame (`pkg.tir.body.INLINED`).
@@ -64,8 +66,9 @@ pub fn placed_wasm(
 struct Tables:
     # By function; "" for one with no name.
     names: List[string]
-    # Of each function with rows, in order, the anchor of each row.
-    rows: List[(u32, List[u32])]
+    # Of each function with rows, in order, how far the code of each row is from that
+    # of the one before, and its anchor.
+    rows: List[(u32, List[(u32, u32)])]
     paths: List[string]
     # Of a function, its inlined frames: a path, an instruction, and the
     # anchor of the call.
@@ -100,11 +103,7 @@ fn tables(r: &mut Reader) -> Tables:
                 "hd.lines" =>
                     for _ in 0..r.small():
                         f := number(r)
-                        let mut rows: List[u32] = []
-                        for _ in 0..r.small():
-                            _ := r.small()
-                            rows.push(number(r))
-                        out.rows.push((f, rows))
+                        out.rows.push((f, [for _ in 0..r.small() => (number(r), number(r))]))
                 "hd.inlined" =>
                     out.paths = [for _ in 0..r.small() => text(r)]
                     for _ in 0..r.small():
@@ -151,8 +150,8 @@ struct Body:
     # what no source writes.
     starts: List[u32] = []
     lines: List[u32] = []
-    # Where [`Strings`] has its file and its name, once a frame names them.
-    texts: (u64, u64)? = .None
+    # Its place in [`Shown`], once a frame names it.
+    place: u64? = .None
 
 impl Body:
     fn line(&self, inst: u32) -> u32:
@@ -293,32 +292,69 @@ struct Rows:
     count: u64 = 0
     w: Writer = writer()
 
-# The file paths and names of the frames, each once.
-@derive(Default)
-struct Strings:
-    places: Map[string, u64]
-    w: List[u8]
+## Every so many texts one is written whole, where a reader starts.
+pub let WHOLE: usize = 16
+## A row of a function is one number while its line is at most so far from the last one's,
+## the zigzag of which is its low bits.
+pub let NEAR_BITS: u32 = 4
+pub let FAR: u64 = (1 << NEAR_BITS) - 1
+## The frames of a row are so many of the outermost of the row before it, and then new ones,
+## which are the low bits.
+pub let NEW_BITS: u32 = 2
+pub let MORE: u64 = (1 << NEW_BITS) - 1
 
-impl Strings:
-    fn at(&mut self, s: string) -> u64:
-        next := u64(self.places.len())
-        at := *self.places.get_or_insert(s, next)
-        if at == next:
-            let mut w = Writer { bytes: take(&mut self.w) }
-            put_text(&mut w, s)
-            self.w = w.bytes
-        at
+# The bodies that the frames name, and the frames that stand for a call, each once. Few
+# bodies are in place of calls, and each of those is in place of many.
+struct Shown:
+    bodies: List[(string, string)] = []
+    frames: Map[(u64, u32), u64] = {}
+    w: Writer = writer()
 
-    # Where the file and the name of `body` are.
-    fn of(&mut self, body: *mut Body) -> (u64, u64):
-        match body.texts:
+impl Shown:
+    fn body(&mut self, body: *mut Body) -> u64:
+        match body.place:
             .Some(known) => known
             .None =>
-                file := self.at(body.file)
-                made := (file, self.at(body.name))
+                made := u64(self.bodies.len())
+                self.bodies.push((body.file, body.name))
                 let mut body = body
-                body.texts = .Some(made)
+                body.place = .Some(made)
                 made
+
+    fn frame(&mut self, body: *mut Body, line: u32) -> u64:
+        of := self.body(body)
+        next := u64(self.frames.len())
+        at := *self.frames.get_or_insert((of, line), next)
+        if at == next:
+            self.w.small(of)
+            self.w.small(u64(line))
+        at
+
+# The texts in order, each as how much of the one before it starts it and the rest, and
+# where each is among them.
+#
+# Cost: a sort, and a step for each byte.
+fn sorted_texts(w: &mut Writer, texts: Set[string]) -> Map[string, u64]:
+    let mut all: List[string] = texts.into_iter().collect()
+    all.sort()
+    let mut places: Map[string, u64] = {}
+    let mut last: List[u8] = []
+    w.small(u64(all.len()))
+    for (k, text) in all.iter().enumerate():
+        bytes := text.to_utf8()
+        let same: usize = 0
+        if k % WHOLE != 0:
+            while same < last.len() && same < bytes.len() && last[same] == bytes[same]:
+                same += 1
+        w.small(u64(same))
+        w.small(u64(bytes.len() - same))
+        w.raw_span(&bytes, same, bytes.len())
+        places[*text] = u64(k)
+        last = bytes
+    places
+
+fn zigzag(delta: i64) -> u64:
+    u64(if delta >= 0: 2 * delta else: -2 * delta - 1)
 
 fn put_text(w: &mut Writer, s: string) -> void:
     bytes := s.to_utf8()
@@ -336,33 +372,43 @@ fn custom(name: string, data: List[u8]) -> List[u8]:
     out.append(body.bytes)
     out.bytes
 
-# The section `hd.positions`: the texts that it names, then for each function
-# with a line its file, its name and the line of each of its rows, as zigzag
-# deltas, where 0 is one that nothing resolves. Then for each row that stands
-# for inlined frames those before its own, the innermost first, and last each
-# row of an operation at a literal's default type, with the local's place plus
-# one (`flow.panic.report.fallback`). A list at the end that is empty is left
-# out. A `@track_caller` function's own frames and those with no line are left
-# out as well.
+# The section `hd.positions`, which [`pkg.diag.line_table`] reads: the texts that it names
+# ([`sorted_texts`]), each body that a frame is of as its file and its name, and each frame
+# that stands for a call as its body and its line. Then for each function with rows, in
+# order: how far its index is from the last one's, its body plus one, or 0 for one that a
+# report leaves out, and each row: how far its code is from the last row's, and its line as
+# a zigzag delta, where the line 0 is one that nothing resolves. Then by function each row
+# with inlined frames before its own, as what differs from those of the last such row, the
+# outermost first. Last each row of an operation at a literal's default type, with the
+# local's place plus one (`flow.panic.report.fallback`). A list at the end that is empty is
+# left out. A `@track_caller` function's own frames and those with no line are left out as
+# well.
+#
+# Precedent: DWARF's line table has an opcode of one byte for a small step of code and line,
+# and its strings are shared; a front-coded list is that of a dictionary of terms.
 fn positions(module: &Tables, places: &mut Places) -> List[u8]:
-    let mut strings = Strings::default()
-    let (mut functions, mut inlined, mut fallback) = (Rows {}, Rows {}, Rows {})
+    let mut shown = Shown {}
+    let (mut functions, mut inlined) = (Rows {}, Rows {})
+    let mut fallback: List[(u32, usize, string)] = []
     callees := [for path in &module.paths => places.body(*path)]
-    for (f, anchors) in &module.rows:
+    let (last, last_inlined) = (0u32, 0u32)
+    for (f, rows) in &module.rows:
         item := module.item(f)
-        if item == "":
-            continue
         own := places.body(item)
         frames := module.inlined.get(&f)
         let mut lines = writer()
-        let last: i64 = 0
+        let line_before: i64 = 0
         let any = false
         let mut run: usize = 0
-        let mut before: List[(u64, u64, u32)] = []
-        for (k, anchor) in anchors.iter().copied().enumerate():
+        # The frames that stand for a row, the innermost first, those of the last row that
+        # had some, and how many rows have.
+        let (mut now, mut before): (List[u64], List[u64]) = ([], [])
+        let mut with_frames = Rows {}
+        let last_row: usize = 0
+        for (k, (step, anchor)) in rows.iter().enumerate():
             let at = anchor
-            before.clear()
-            let local: string? = if own.hidden: .None else: own.default_at(anchor)
+            now.clear()
+            let local: string? = if own.hidden: .None else: own.default_at(at)
             while at & INLINED != 0:
                 let .Some((path, inst, call)) = frames.and_then(
                     fn(all): all.get(usize(at & ~INLINED))
@@ -374,50 +420,79 @@ fn positions(module: &Tables, places: &mut Places) -> List[u8]:
                     local = callee.default_at(inst)
                 line := callee.line(inst)
                 if !callee.hidden && line != 0:
-                    let (file, name) = strings.of(callee)
-                    before.push((file, name, line))
+                    now.push(shown.frame(callee, line))
                 at = call
-            match local:
-                .Some(name) =>
-                    fallback.count += 1
-                    fallback.w.small(u64(f))
-                    fallback.w.small(u64(k))
-                    fallback.w.small(if name == "": 0 else: strings.at(name) + 1)
-                .None => pass
-            if !before.is_empty():
-                inlined.count += 1
-                inlined.w.small(u64(f))
-                inlined.w.small(u64(k))
-                inlined.w.small(u64(before.len()))
-                for (file, name, line) in &before:
-                    inlined.w.small(file)
-                    inlined.w.small(name)
-                    inlined.w.small(u64(line))
-            line := i64(own.line_near(at, &mut run))
+            for name in local:
+                fallback.push((f, k, name))
+            if !now.is_empty():
+                with_frames.count += 1
+                with_frames.w.small(u64(k - last_row))
+                put_frames(&mut with_frames.w, &before, &now)
+                last_row = k
+                swap(&mut before, &mut now)
+            line := if own.hidden: 0 else: i64(own.line_near(at, &mut run))
             any = any || line != 0
-            delta := line - last
-            lines.small(u64(if delta >= 0: 2 * delta else: -2 * delta - 1))
-            last = line
-        if any && !own.hidden:
-            functions.count += 1
-            functions.w.small(u64(f))
-            let (file, name) = strings.of(own)
-            functions.w.small(file)
-            functions.w.small(name)
-            functions.w.small(u64(anchors.len()))
-            functions.w.append(lines.bytes)
+            delta := zigzag(line - line_before)
+            lines.small(u64(step) << NEAR_BITS | min(delta, FAR))
+            if delta >= FAR:
+                lines.small(delta - FAR)
+            line_before = line
+        functions.count += 1
+        functions.w.small(u64(f - last))
+        functions.w.small(if any: shown.body(own) + 1 else: 0)
+        functions.w.small(u64(rows.len()))
+        functions.w.append(lines.bytes)
+        last = f
+        if with_frames.count > 0:
+            inlined.count += 1
+            inlined.w.small(u64(f - last_inlined))
+            inlined.w.small(with_frames.count)
+            inlined.w.append(with_frames.w.bytes)
+            last_inlined = f
+    let mut texts: Set[string] = Set::new()
+    for (file, name) in &shown.bodies:
+        _ := texts.insert(file)
+        _ := texts.insert(name)
+    for (_, _, name) in &fallback:
+        if name != "":
+            _ := texts.insert(name)
     let mut out = writer()
-    out.small(u64(strings.places.len()))
-    out.append(strings.w)
+    places_of := sorted_texts(&mut out, texts)
+    out.small(u64(shown.bodies.len()))
+    for (file, name) in &shown.bodies:
+        out.small(places_of[&file])
+        out.small(places_of[&name])
+    out.small(u64(shown.frames.len()))
+    out.append(shown.w.bytes)
     out.small(functions.count)
     out.append(functions.w.bytes)
-    if inlined.count + fallback.count > 0:
+    if inlined.count > 0 || !fallback.is_empty():
         out.small(inlined.count)
         out.append(inlined.w.bytes)
-    if fallback.count > 0:
-        out.small(fallback.count)
-        out.append(fallback.w.bytes)
+    if !fallback.is_empty():
+        out.small(u64(fallback.len()))
+        for (f, k, name) in &fallback:
+            out.small(u64(f))
+            out.small(u64(k))
+            out.small(if name == "": 0 else: places_of[&name] + 1)
     custom("hd.positions", out.bytes)
+
+# How the frames `now` of a row differ from those `before` of the last one: how many of the
+# outermost stay, and the new ones.
+fn put_frames(w: &mut Writer, before: &List[u64], now: &List[u64]) -> void:
+    let same: usize = 0
+    while (
+        same < before.len()
+        && same < now.len()
+        && before[before.len() - 1 - same] == now[now.len() - 1 - same]
+    ):
+        same += 1
+    new := now.len() - same
+    w.small(u64(same) << NEW_BITS | min(u64(new), MORE))
+    if u64(new) >= MORE:
+        w.small(u64(new) - MORE)
+    for back in 1..=new:
+        w.small(now[new - back])
 
 # By function: `h` for one whose frames a report leaves out, which has no rows,
 # as a runtime helper, or a hidden body; `p` for std's body of a property case;
@@ -556,23 +631,49 @@ tests:
         assert_equal(r.u8(), 0)
         assert_equal(usize(r.small()), r.left())
         assert_equal(text(&mut r), "hd.positions")
-        texts := [for _ in 0..r.small() => text(&mut r)]
-        let mut out: List[string] = []
+        let mut texts: List[string] = []
         for _ in 0..r.small():
-            let (f, file, name) = (r.small(), usize(r.small()), usize(r.small()))
+            let mut bytes = texts.last().map(fn(text): text.to_utf8()).unwrap_or([])
+            bytes.truncate(usize(r.small()))
+            n := usize(r.small())
+            bytes.extend(r.raw(n))
+            texts.push(string::from_utf8_lossy(bytes))
+        assert(texts.windows(2).all(fn(two): two[0] < two[1]))
+        bodies := [for _ in 0..r.small() => (usize(r.small()), usize(r.small()))]
+        frames := [for _ in 0..r.small() => (usize(r.small()), r.small())]
+        let mut out: List[string] = []
+        let f: u64 = 0
+        for _ in 0..r.small():
+            f += r.small()
+            body := usize(r.small())
             let line: i64 = 0
             let mut lines: List[i64] = []
             for _ in 0..r.small():
-                delta := i64(r.small())
+                step := r.small()
+                # Each row of [`linked`] is seven bytes after the one before it.
+                assert_equal(step >> NEAR_BITS, 7)
+                delta := i64(if step & FAR == FAR: r.small() + FAR else: step & FAR)
                 line += if delta % 2 == 0: delta / 2 else: -(delta + 1) / 2
                 lines.push(line)
-            out.push("$f ${texts[file]} ${texts[name]} ${debug(lines)}")
+            if body != 0:
+                let (file, name) = bodies[body - 1]
+                out.push("$f ${texts[file]} ${texts[name]} ${debug(lines)}")
         if !r.at_end():
+            let f: u64 = 0
             for _ in 0..r.small():
-                let (f, row) = (r.small(), r.small())
-                frames := [for _ in 0..r.small(
-                ) => "${texts[usize(r.small())]} ${texts[usize(r.small())]} ${r.small()}"]
-                out.push("inlined $f $row ${frames.join(", ")}")
+                f += r.small()
+                let row: u64 = 0
+                let mut shown: List[string] = []
+                for _ in 0..r.small():
+                    row += r.small()
+                    head := r.small()
+                    shown.truncate(usize(head >> NEW_BITS))
+                    for _ in 0..(if head & MORE == MORE: r.small() + MORE else: head & MORE):
+                        let (body, line) = frames[usize(r.small())]
+                        let (file, name) = bodies[body]
+                        shown.push("${texts[file]} ${texts[name]} $line")
+                    inner := [for frame in shown.iter().rev() => *frame]
+                    out.push("inlined $f $row ${inner.join(", ")}")
         if !r.at_end():
             for _ in 0..r.small():
                 let (f, row, local) = (r.small(), r.small(), usize(r.small()))

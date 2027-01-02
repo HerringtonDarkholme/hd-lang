@@ -333,7 +333,7 @@ pub fn put_said(w: &mut Writer, module: &BlobSlice) -> void:
 
 # What names a panic's frames, beside the module's imports and the places of
 # its functions' code. C's functions are before these, as imports are.
-let LINES: List[string] = ["hd.lines", "hd.positions", STARTS, C_FUNCTIONS]
+let LINES: List[string] = ["hd.positions", STARTS, C_FUNCTIONS]
 
 ## The sections of `module`, and of those `beside` it, that
 ## [`pkg.diag.line_table.line_table`] reads. Each function's code is where its own
@@ -381,6 +381,9 @@ fn code_starts(held: &List[u8], code: &Span, start: usize) -> Result[List[u32], 
 # The sections that name functions, or move their numbers.
 let NAMING: List[string] = ["name", "hd.names", "hd.positions", C_FUNCTIONS]
 
+# What the lines of a module's panics are made from, which those replace.
+let ANCHORS: List[string] = ["hd.lines", "hd.inlined", "hd.names"]
+
 ## The module `linked` as a command keeps it: with the section `lines` of its
 ## panics, and without what only the build reads. A native profiler names
 ## functions by the section `name`, which then has hd's own names.
@@ -391,7 +394,9 @@ pub fn kept_form(
     lines: &BlobSlice,
     profiles: bool,
 ) -> Result[BlobSlice, string]:
-    cut := if profiles: ["hd.inlined", "hd.names", "name"] else: ["hd.inlined", "hd.names"]
+    let mut cut = ANCHORS.clone()
+    if profiles:
+        cut.push("name")
     held := linked.bytes.get()
     all := spans(held, linked.start, linked.start + linked.len)?
     let naming: List[u8] = []
@@ -578,9 +583,9 @@ tests:
         positions := module([custom("hd.positions", [0, 0, 0, 0])])
         lines := positions.sub(8, positions.len - 8).unwrap()
         kept := kept_form(&linked, &lines, false).unwrap()
-        assert_equal(names_of(&kept), ["3", "hd.lines", "hd.positions"])
+        assert_equal(names_of(&kept), ["3", "hd.positions"])
         named := kept_form(&linked, &lines, true).unwrap()
-        assert_equal(names_of(&named), ["3", "hd.lines", "hd.positions", "name"])
+        assert_equal(names_of(&named), ["3", "hd.positions", "name"])
         assert(string::from_utf8_lossy(named.to_list()).contains("main"))
         broken := BlobSlice::from_list([1, 2, 3])
         assert_equal(kept_form(&broken, &lines, false).map(fn(_kept): 0), .Err("not a Wasm module"))

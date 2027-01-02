@@ -172,20 +172,19 @@ it("folds the frames of a recursion"):
 fn customs!(shop: &Place, path: string) -> List[string] $ FsRead:
     [for section in sections(&shop.bytes!(path)) if section.id == 0 => section.name]
 
-# A debug build keeps the standard `name` section beside `hd.lines`; a release
-# build drops both name sections after copying the names its traces need into
-# `hd.positions`.
+# A debug build keeps the standard `name` section; a release build drops both name
+# sections after copying the names its traces need into `hd.positions`.
 it("keeps a release's names only in its positions"):
     root := shop!("main", "release_builds_keep_names_only_in_positions")
     build!(&root, [])
     assert_equal(
         customs!(&root, "build/debug/shop.wasm"),
-        ["hd.build", "hd.lines", "name", "hd.positions"],
+        ["hd.build", "name", "hd.positions"],
     )
     build!(&root, RELEASE.clone())
     assert_equal(
         customs!(&root, "build/release/shop.wasm"),
-        ["hd.build", "hd.lines", "hd.positions"],
+        ["hd.build", "hd.positions"],
     )
 
 # A release build copies `inner` into `outer`, then `outer` into `main`
@@ -196,10 +195,9 @@ it("reports each frame of a copy inside a copy"):
     root := shop!("main", "a_copy_inside_a_copy_reports_each_frame")
     build!(&root, RELEASE.clone())
     wasm := string::from_utf8_lossy(root.bytes!("build/release/shop.wasm"))
-    # cost: six searches of the module.
+    # cost: three searches of the module.
     for name in ["main", "outer", "inner"]:
         assert(!wasm.contains("/$name#"), name)
-        assert(wasm.contains("shop.main.$name"), name)
     assert_equal(
         root.hd!(["build/release/shop.wasm"]).stderr,
         [

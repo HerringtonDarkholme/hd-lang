@@ -52,7 +52,7 @@ fn read_ended(r: &mut Reader) -> Ended:
         failure: read_text(r),
         trap: [for _ in 0..r.count() => (r.u32(), r.u32())],
         module: r.blob(),
-        profile: read_text(r).map(fn(path): (path, read_profiled(r))),
+        profile: read_text(r).map(fn(path): (path, read_profiled(r)))
     }
 
 fn read_profiled(r: &mut Reader) -> Profiled:
@@ -162,28 +162,24 @@ tests:
             assert_equal(console.output(), [])
             (status, console.error_output().join(""), text_of!(Path("/out/p.json")).unwrap_or(""))
 
+    # The positions of a module whose function `f` is `a.f` of `a.hd`, on its line 3.
+    fn positions(f: u8) -> Section:
+        texts := [2u8, 0, 4, 97, 46, 104, 100, 2, 1, 102]
+        custom("hd.positions", [texts..., 1, 0, 1, 0, 1, f, 1, 1, 6])
+
     it("words where a program panicked, and ends as it did"):
-        tables := [
-            custom("hd.code.starts", [1, 9]),
-            custom("hd.lines", [1, 0, 1, 0, 0]),
-            custom("hd.positions", [2, 4, 97, 46, 104, 100, 3, 97, 46, 102, 1, 0, 0, 1, 1, 6]),
-        ]
+        tables := [custom("hd.code.starts", [1, 9]), positions(0)]
         let (status, text, _) = said!(false, .None, [(0, 9), (0, 9)], tables)
         assert_equal((status, text), (3, "    a.hd:3 a.f\n    ... frame repeated 1 more time\n"))
 
     it("finds where the code of a module for Node starts"):
         # Two functions, each of no locals and `end`, the second from offset 15 on.
         code := (10u8, [2u8, 2, 0, 0x0B, 2, 0, 0x0B])
-        lines := custom("hd.lines", [1, 1, 1, 0, 0])
-        positions := custom(
-            "hd.positions",
-            [2, 4, 97, 46, 104, 100, 3, 97, 46, 102, 1, 1, 0, 1, 1, 6],
-        )
-        let (_, text, _) = said!(false, .None, [(1, 15)], [code, lines, positions])
+        let (_, text, _) = said!(false, .None, [(1, 15)], [code, positions(1)])
         assert_equal(text, "    a.hd:3 a.f\n")
 
     it("shows no frames of a module whose tables do not read"):
-        let (status, text, _) = said!(false, .None, [(0, 9)], [custom("hd.lines", [5])])
+        let (status, text, _) = said!(false, .None, [(0, 9)], [custom("hd.positions", [5])])
         assert_equal((status, text), (3, ""))
 
     it("writes a profile with the names of its functions"):

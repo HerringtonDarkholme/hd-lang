@@ -32,7 +32,7 @@ pub fn main() -> void $ Args + Console:
     let trap: List[RawFrame] = [for _ in 0..r.count() => (r.u32(), r.u32())]
     if !r.ok() || !r.at_end():
         return
-    lines := ["hd.lines", "hd.positions", STARTS, C_FUNCTIONS]
+    lines := ["hd.positions", STARTS, C_FUNCTIONS]
     tables := sections_of(&module, &[IMPORTS], &lines)
     match tables.and_then(fn(tables): line_table(&tables)):
         .Ok(table) =>

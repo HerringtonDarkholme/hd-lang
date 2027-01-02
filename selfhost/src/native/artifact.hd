@@ -18,7 +18,7 @@ let MAGIC: string = "HDNATIV2"
 let IMPORTS: u8 = 2
 let EXPORTS: u8 = 7
 # What no start reads (`pkg.diag.line_table`).
-let COLD: List[string] = ["hd.c.functions", STARTS, "hd.lines", "hd.positions", "hd.names", "name"]
+let COLD: List[string] = ["hd.c.functions", STARTS, "hd.positions", "hd.names", "name"]
 
 ## The file of `image`, which is that of `module`. `key` is of what the module was made of.
 pub fn artifact(image: List[u8], module: &List[u8], key: Hash128) -> Result[List[u8], string]:
