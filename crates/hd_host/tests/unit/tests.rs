@@ -62,10 +62,8 @@ fn malformed_reply_shapes_fail_before_output_or_filesystem_effects() {
     use hd_run::{HostSetup, Instance, Outcome};
     use wasm_encoder::ValType;
 
-    let owner =
-        hd_host::internals::testing::State::new(hd_host::internals::testing::TestCase::default());
-    let root = std::path::PathBuf::from(owner.temp_dir().unwrap());
-    let path = root.join("must-not-be-created");
+    let root = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = root.path().join("must-not-be-created");
     let mut request = hd_host::internals::codec::Enc::default();
     request
         .str(path.to_str().unwrap())

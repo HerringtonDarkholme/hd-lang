@@ -58,12 +58,10 @@ pub(crate) fn host(
             network.call(method, finish, caller, params)
         }
         #[cfg(feature = "compiler")]
-        Trait::TestRunner | Trait::TestExecution | Trait::TestEngine => {
-            testing::provider::call(method, caller, params)
-        }
+        Trait::TestRunner | Trait::TestExecution => testing::provider::call(method, caller, params),
         #[cfg(not(feature = "compiler"))]
-        Trait::TestRunner | Trait::TestExecution | Trait::TestEngine => {
-            Err(super::misrouted(method))
-        }
+        Trait::TestRunner | Trait::TestExecution => Err(super::misrouted(method)),
+        // Only Node runs the property engine in an instance.
+        Trait::TestEngine => Err(super::misrouted(method)),
     }
 }

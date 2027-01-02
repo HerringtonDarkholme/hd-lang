@@ -442,9 +442,6 @@ pub mod test_engine {
 }
 pub mod testing {
     pub use crate::testing::*;
-    pub mod files {
-        pub use crate::testing::files::*;
-    }
 }
 pub mod workers {
     pub use crate::workers::*;

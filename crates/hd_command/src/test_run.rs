@@ -1,30 +1,37 @@
 //! The engines' half of the run of a package's test cases
 //! (`docs/compiler/engines-and-test-runner.md` §19). The program `hd` chooses
-//! the cases, says what each may do and judges its result; here they run, on a
-//! thread beside the program, and [`tested`] gives what happens as it happens,
-//! in the order the workers finish in (`selfhost/src/command/test_run.hd` says
-//! what each job holds).
+//! the cases, says what each may do, has the state of each and judges its result;
+//! here their bodies run, on threads beside the program, and [`tested`] gives what
+//! happens as it happens, in the order the workers finish in, and hands on what
+//! the program answers (`selfhost/src/command/test_run.hd` says what each job
+//! holds).
 
 use std::path::PathBuf;
 use std::sync::{Mutex, mpsc};
 
 use hd_base::wire::{Reader, Writer};
 
-use crate::asked::{flag, module, whole};
+use crate::asked::talk::look;
+use crate::asked::{Dispatch, flag, module, whole};
 use crate::lock;
 use crate::test_cmd::package;
 
 mod in_process;
 
-/// The kinds of the events of a run.
+/// The kinds of the events of a run, beside those of `hd_host::testing`.
 const END: u8 = 0;
-const CASE: u8 = 1;
 const FAILED: u8 = 2;
 const LINE: u8 = 3;
 const CLOSED: u8 = 4;
 
 /// What happens in the run of this process.
-static EVENTS: Mutex<Option<mpsc::Receiver<Vec<u8>>>> = Mutex::new(None);
+static EVENTS: Mutex<Option<Events>> = Mutex::new(None);
+
+struct Events {
+    heard: mpsc::Receiver<Vec<u8>>,
+    /// The workers, which wait for answers.
+    workers: Vec<mpsc::Sender<Vec<u8>>>,
+}
 
 /// Where a run says what happens. The program has ended when nothing hears.
 #[derive(Clone)]
@@ -40,18 +47,21 @@ impl Tell {
 }
 
 /// Starts `run` on a thread of its own, beside which what the build made reaches
-/// the disk: its reports are printed (`crate::publish_last`).
+/// the disk: its reports are printed (`crate::publish_last`). Each of `workers`
+/// workers gets the answers to what it asks.
 fn start(
-    run: impl FnOnce(&Tell) -> Result<(), String> + Send + 'static,
+    workers: usize,
+    run: impl FnOnce(&Tell, Vec<mpsc::Receiver<Vec<u8>>>) -> Result<(), String> + Send + 'static,
 ) -> Result<Vec<u8>, String> {
-    let (tell, events) = mpsc::channel();
-    *lock(&EVENTS) = Some(events);
+    let (tell, heard) = mpsc::channel();
+    let (workers, answers) = (0..workers).map(|_| mpsc::channel()).unzip();
+    *lock(&EVENTS) = Some(Events { heard, workers });
     // cost: one thread for each run of test cases.
     std::thread::Builder::new()
         .stack_size(crate::WORKER_STACK)
         .spawn(move || {
             let tell = Tell(tell);
-            if let Err(why) = run(&tell) {
+            if let Err(why) = run(&tell, answers) {
                 tell.event(FAILED, |w| w.str(&why));
             }
             tell.event(END, |_| ());
@@ -66,7 +76,7 @@ pub(crate) fn here(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     skip_used(r);
     let run = in_process::Run::read(package, r)?;
     whole(r)?;
-    start(move |tell| run.go(tell))
+    start(run.workers(), move |tell, answers| run.go(tell, answers))
 }
 
 /// `test node`: runs the cases that the program `hd` wrote in a directory,
@@ -78,7 +88,7 @@ pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let directory = PathBuf::from(r.str());
     let programs: Vec<_> = (0..r.count()).map(|_| r.u32() as usize).collect();
     whole(r)?;
-    start(move |tell| {
+    start(0, move |tell, _| {
         let write = |name: &str, wasm: &[u8]| {
             let path = directory.join(name);
             std::fs::write(&path, wasm).map_err(|e| format!("{}: {e}", path.display()))
@@ -109,28 +119,55 @@ pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     })
 }
 
-/// `tested`: what happened in the run since the last one, waiting until
-/// something has.
-pub(crate) fn tested(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    whole(r)?;
-    let mut held = lock(&EVENTS);
-    let events = held.take().ok_or("internal: no cases run")?;
-    let mut out = Vec::new();
-    let mut last = events.recv();
-    // A run that ends without its last event panicked, and said so.
-    let mut ended = last.is_err();
-    while let Ok(event) = last {
-        ended = event.first() == Some(&END);
-        out.extend(event);
-        last = events.try_recv().map_err(|_| mpsc::RecvError);
+/// `tested`: hands the program's answers to the workers that wait for them, and
+/// gives what happened in the run since the last one, waiting until something has.
+///
+/// cost: what a worker asks next after an answer comes at once, and is looked for
+/// here; else one thread that waits.
+pub(crate) fn tested(r: &mut Reader<'_>) -> Dispatch {
+    let Some(events) = lock(&EVENTS).take() else {
+        return Dispatch::Now(Err("internal: no cases run".to_owned()));
+    };
+    let answers: Vec<_> = (0..r.count())
+        .map(|_| (r.u32() as usize, r.blob().to_vec()))
+        .collect();
+    if let Err(why) = whole(r) {
+        return Dispatch::Now(Err(why));
     }
-    if out.is_empty() {
-        return Err("internal: the run of the tests ended".to_owned());
+    let answered = !answers.is_empty();
+    for (worker, answer) in answers {
+        if let Some(worker) = events.workers.get(worker) {
+            // ruled out: a worker that waits has the other end.
+            let _ = worker.send(answer);
+        }
     }
-    if !ended {
-        *held = Some(events);
+    match answered.then(|| look(&events.heard)).flatten() {
+        Some(first) => Dispatch::Now(events.since(Some(first))),
+        None => Dispatch::Later(Box::new(move || {
+            let first = events.heard.recv().ok();
+            events.since(first)
+        })),
     }
-    Ok(out)
+}
+
+impl Events {
+    /// `first`, and what else has happened; none when the run is over.
+    fn since(self, first: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+        // A run that ends without its last event panicked, and said so.
+        let mut ended = first.is_none();
+        let mut out = Vec::new();
+        for event in first.into_iter().chain(self.heard.try_iter()) {
+            ended |= event.first() == Some(&END);
+            out.extend(event);
+        }
+        if out.is_empty() {
+            return Err("internal: the run of the tests ended".to_owned());
+        }
+        if !ended {
+            *lock(&EVENTS) = Some(self);
+        }
+        Ok(out)
+    }
 }
 
 /// The programs and the other modules that a run has, which it starts with: the program

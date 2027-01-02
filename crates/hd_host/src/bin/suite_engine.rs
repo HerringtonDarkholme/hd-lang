@@ -4,19 +4,17 @@
 //!
 //! A program comes as `host/conformance-worker.ts` takes one: the length of a
 //! header in four bytes, the highest first, the header, which is JSON, and the
-//! module; and its answer goes back the same way. `HD_TEST_ENGINE` names the
-//! module of the property engine (`std.testing.engine`).
+//! module; and its answer goes back the same way. The state of a test case is that
+//! program's, as it is `hd`'s (`selfhost/src/command/test_bodies.hd`), so what the
+//! case's worker says goes before the answer, in answers of its own.
 
-use std::cell::RefCell;
 use std::io::{self, Read, Write};
-use std::rc::Rc;
 use std::sync::OnceLock;
 
 use hd_host::scenario::{Scenario, drive_scenario};
-use hd_host::testing::{CaseRun, PropertyEngine, TestCase, execute_case};
+use hd_host::testing::{Talk, TestCase};
 use hd_host::{
-    EngineConfig, NativeBodyRunner, PreparedTest, RuntimeProfile, TestEngine, TestEnvironment,
-    TestHostKind,
+    EngineConfig, NativeBodyRunner, RuntimeProfile, TestEngine, TestEnvironment, TestHostKind,
 };
 use hd_run::{Grants, HostSetup, Limits};
 use serde::{Deserialize, Serialize};
@@ -38,10 +36,14 @@ struct Header {
     file: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Reply {
     id: u64,
+    /// The length of the message of a test case that follows. Another reply comes
+    /// after it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    said_len: Option<usize>,
     status: i32,
     stdout_len: usize,
     stderr_len: usize,
@@ -71,7 +73,7 @@ fn main() -> io::Result<()> {
 }
 
 fn serve() -> io::Result<()> {
-    let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
+    let mut input = io::stdin();
     loop {
         let mut length = [0; 4];
         match input.read_exact(&mut length) {
@@ -89,17 +91,57 @@ fn serve() -> io::Result<()> {
             stdout: Vec::new(),
             stderr: why.into_bytes(),
         });
-        let reply = serde_json::to_vec(&Reply {
+        let reply = Reply {
             id: header.id,
+            said_len: None,
             status: ran.status,
             stdout_len: ran.stdout.len(),
             stderr_len: ran.stderr.len(),
-        })?;
-        let length = u32::try_from(reply.len()).expect("a header is short");
-        for part in [&length.to_be_bytes()[..], &reply, &ran.stdout, &ran.stderr] {
-            output.write_all(part)?;
-        }
-        output.flush()?;
+        };
+        answer(&reply, &[&ran.stdout, &ran.stderr])?;
+    }
+}
+
+/// Writes `reply`, and `parts` after it.
+fn answer(reply: &Reply, parts: &[&[u8]]) -> io::Result<()> {
+    let reply = serde_json::to_vec(reply)?;
+    let length = u32::try_from(reply.len()).expect("a header is short");
+    let mut output = io::stdout().lock();
+    output.write_all(&length.to_be_bytes())?;
+    output.write_all(&reply)?;
+    for part in parts {
+        output.write_all(part)?;
+    }
+    output.flush()
+}
+
+/// The program that started this one has the state of the test cases of the run `.0`.
+struct Suite(u64);
+
+impl Talk for Suite {
+    fn tell(&mut self, message: Vec<u8>) {
+        let reply = Reply {
+            id: self.0,
+            said_len: Some(message.len()),
+            ..Reply::default()
+        };
+        // ruled out: that program waits for the answer.
+        answer(&reply, &[&message]).expect("the suites' program hears");
+    }
+
+    fn ask(&mut self, message: Vec<u8>) -> Result<Vec<u8>, String> {
+        self.tell(message);
+        let mut input = io::stdin();
+        let mut length = [0; 4];
+        let mut answer = Vec::new();
+        input
+            .read_exact(&mut length)
+            .and_then(|()| {
+                answer.resize(u32::from_le_bytes(length) as usize, 0);
+                input.read_exact(&mut answer)
+            })
+            .map_err(|why| format!("no answer: {why}"))?;
+        Ok(answer)
     }
 }
 
@@ -124,13 +166,17 @@ fn run(wasm: &[u8], header: &Header) -> Result<Ran, String> {
     if let Some(tests) = &header.tests {
         let profile = named.map(RuntimeProfile::from_name).transpose()?;
         let kind = host_kind(profile, header.file.as_deref().unwrap_or_default());
-        let results = test_results(wasm, linked(EngineConfig::default()), kind, &cases(tests)?)
-            .map_err(|why| format!("native tests: {why}"))?;
-        // The lines that the Node host prints.
-        let lines: Vec<String> = results.iter().map(json_line).collect();
+        run_cases(
+            wasm,
+            linked(EngineConfig::default()),
+            kind,
+            header.id,
+            &cases(tests)?,
+        )
+        .map_err(|why| format!("native tests: {why}"))?;
         return Ok(Ran {
             status: 0,
-            stdout: lines.join("\n").into_bytes(),
+            stdout: Vec::new(),
             stderr: Vec::new(),
         });
     }
@@ -163,89 +209,22 @@ fn run(wasm: &[u8], header: &Header) -> Result<Ran, String> {
 
 /// The cases that `tests` names.
 fn cases(tests: &str) -> Result<Vec<TestCase>, String> {
-    let case = |text: &str| {
+    let case = |(place, text): (u32, &str)| {
         let mut parts = text.splitn(3, ':');
         let mut number = || parts.next()?.parse().ok();
         let (test, init) = (number()?, number()?);
         Some(TestCase {
+            place,
             test,
             init,
-            kind: parts.next()?.to_owned(),
-            ..Default::default()
+            table: parts.next()? == "it_each",
+            ..TestCase::default()
         })
     };
-    let all = tests.split(',').filter(|text| !text.is_empty()).map(case);
+    let named = tests.split(',').filter(|text| !text.is_empty());
+    let all = (0..).zip(named).map(case);
     all.collect::<Option<_>>()
         .ok_or_else(|| format!("no test cases: {tests}"))
-}
-
-/// The result as the test host on Node writes it (`host/cases.ts`).
-fn json_line(ran: &CaseRun) -> String {
-    use std::fmt::Write as _;
-    if ran.row == Some((0, 0)) {
-        return format!("{{\"test\":{},\"row\":0,\"rows\":0}}", ran.test);
-    }
-    let stdout = serde_json::to_string(&ran.stdout).expect("serialize string");
-    let stderr = serde_json::to_string(&ran.stderr).expect("serialize string");
-    let mut line = format!(
-        "{{\"test\":{},\"status\":{},\"trapped\":{},\"stdout\":{stdout},\"stderr\":{stderr},\"us\":{}",
-        ran.test, ran.status, ran.trapped, ran.us
-    );
-    if let Some((row, rows)) = ran.row {
-        write!(line, ",\"row\":{row},\"rows\":{rows}").expect("write string");
-    }
-    if let Some(panic) = &ran.panic {
-        write!(
-            line,
-            ",\"category\":{},\"message\":{}",
-            serde_json::to_string(&panic.category).expect("serialize string"),
-            serde_json::to_string(&panic.message).expect("serialize string")
-        )
-        .expect("write string");
-    }
-    if let Some(failure) = &ran.failure {
-        write!(
-            line,
-            ",\"failure\":{}",
-            serde_json::to_string(failure).expect("serialize string")
-        )
-        .expect("write result");
-    }
-    for (key, text) in [
-        ("input", &ran.input),
-        ("notice", &ran.notice),
-        ("overruns", &ran.overruns),
-        ("shrink", &ran.shrink),
-        ("skipped", &ran.skipped),
-    ] {
-        if let Some(text) = text {
-            let text = serde_json::to_string(text).expect("serialize string");
-            write!(line, ",\"{key}\":{text}").expect("write string");
-        }
-    }
-    if !ran.frames.is_empty() {
-        let frames: Vec<String> = ran
-            .frames
-            .iter()
-            .map(|(f, off)| format!("[{f},{off}]"))
-            .collect();
-        write!(line, ",\"frames\":[{}]", frames.join(",")).expect("write string");
-    }
-    if !ran.snapshots.is_empty() {
-        let records: Vec<String> = ran
-            .snapshots
-            .iter()
-            .map(|r| serde_json::to_string(&r.text).expect("serialize string"))
-            .collect();
-        write!(
-            line,
-            ",\"updates\":{}",
-            serde_json::to_string(&records.join("\n")).expect("serialize string")
-        )
-        .expect("write string");
-    }
-    line.push('}');
-    line
 }
 
 /// The host that a case's kind has. A fixture's profile binds its integration
@@ -263,47 +242,26 @@ fn host_kind(profile: Option<RuntimeProfile>, file: &str) -> TestHostKind {
     }
 }
 
-fn test_results(
+fn run_cases(
     wasm: &[u8],
     config: EngineConfig,
     kind: TestHostKind,
+    run: u64,
     cases: &[TestCase],
-) -> Result<Vec<CaseRun>, String> {
+) -> Result<(), String> {
     static ENGINE: OnceLock<Result<TestEngine, String>> = OnceLock::new();
-    static PROPERTY: OnceLock<Result<PreparedTest, String>> = OnceLock::new();
     let engine = (ENGINE.get_or_init(|| TestEngine::new(config)))
         .as_ref()
         .map_err(Clone::clone)?;
-    let module = engine.compile(wasm)?;
-    let prepared = engine.prepare(&module, kind)?;
+    let prepared = engine.prepare(&engine.compile(wasm)?, kind)?;
     let environment = TestEnvironment {
         cwd: std::env::current_dir().map_err(|e| e.to_string())?,
         program: String::new(),
         children: Vec::new(),
     };
-    // One property engine for the program's property cases.
-    let property = || {
-        (PROPERTY.get_or_init(|| {
-            let at = std::env::var_os("HD_TEST_ENGINE").ok_or("no HD_TEST_ENGINE")?;
-            let wasm = std::fs::read(&at).map_err(|e| format!("{}: {e}", at.display()))?;
-            engine.prepare(&engine.compile(&wasm)?, TestHostKind::Unit)
-        }))
-        .as_ref()
-        .map_err(Clone::clone)
-    };
-    let mut values = None;
-    let mut results = Vec::new();
-    for case in cases {
-        let mut runner =
-            NativeBodyRunner::new(prepared.clone(), case.clone(), environment.clone(), setup());
-        let prop = matches!(case.kind.as_str(), "it_prop" | "it_prop_with");
-        if prop && values.is_none() {
-            values = Some(Rc::new(RefCell::new(PropertyEngine::new(property()?)?)));
-        }
-        let values = values.clone().filter(|_| prop);
-        execute_case(case, &mut runner, values, &mut |result| {
-            results.push(result);
-        })?;
+    for &case in cases {
+        let talk = Box::new(Suite(run));
+        NativeBodyRunner::new(prepared.clone(), case, talk, environment.clone(), setup()).run()?;
     }
-    Ok(results)
+    Ok(())
 }

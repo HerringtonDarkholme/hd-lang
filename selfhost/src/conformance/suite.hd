@@ -132,7 +132,7 @@ pub struct Run:
     pub work: Work
 
 ## What a run did. Test cases write a JSON line each to `stdout`
-## (`hd_run::case::CaseRun`).
+## (`host/cases.ts`).
 @derive(Debug, Serialize, Deserialize)
 pub struct Done:
     pub status: i32 = 0

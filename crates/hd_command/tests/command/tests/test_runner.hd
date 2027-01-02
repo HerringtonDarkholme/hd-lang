@@ -106,7 +106,8 @@ it("runs its children beside each other", timeout=5minutes):
             remove_file!(at.root.join(made)).unwrap()
 
 # A test file that is a named pipe has no writer, so opening it would wait
-# forever: the case's time limit ends it.
+# forever: on Node the case's time limit ends it, and on `native` `hd` opens no
+# file that is not a regular one.
 it("ends a wait for a test file at the time limit", timeout=5minutes):
     unix("a named pipe is a file only on Unix")
     at := place!(
@@ -118,7 +119,10 @@ it("ends a wait for a test file at the time limit", timeout=5minutes):
         ],
     )
     exits(
-        &start("mkfifo", ["__snapshots__/pkg/reads-a-pipe"]).current_dir(at.root).run!().unwrap(),
+        &start("mkfifo", ["__snapshots__/pkg/reads-a-pipe-1.snap"])
+            .current_dir(at.root)
+            .run!()
+            .unwrap(),
         0,
     )
     # cost: one run for each engine.

@@ -152,6 +152,7 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
             Dispatch::Now(talk.serve(move || answer(&work, &desk)))
         }
         "stage" => Dispatch::Now(desk.talk.told(r.rest().to_vec())),
+        "tested" => test_run::tested(&mut r),
         _ => Dispatch::Later(Box::new(move || answer(&job, &desk))),
     }
 }
@@ -217,7 +218,6 @@ fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
         }
         "test run" => test_run::here(r),
         "test node" => test_run::on_node(r),
-        "tested" => test_run::tested(r),
         "session" => {
             let (engine, terminal) = (build::engine(r)?, flag(r));
             whole(r).and_then(|()| desk.open(engine, terminal))
@@ -289,10 +289,6 @@ pub(crate) fn flag(r: &mut Reader<'_>) -> bool {
 
 pub(crate) fn text<'a>(r: &mut Reader<'a>) -> Option<&'a str> {
     flag(r).then(|| r.str())
-}
-
-pub(crate) fn text_owned(r: &mut Reader<'_>) -> Option<String> {
-    text(r).map(str::to_owned)
 }
 
 pub(crate) fn strings(r: &mut Reader<'_>) -> Vec<String> {

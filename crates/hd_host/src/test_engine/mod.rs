@@ -4,7 +4,6 @@
 pub(crate) mod engine;
 pub(crate) mod runner;
 
-pub(crate) use engine::Pre;
 pub use engine::{
     NamedProgram, PreparedTest, TestEngine, TestEnvironment, TestHostKind, TestModule,
 };

@@ -2,7 +2,8 @@
 ## asked.
 use pkg.command.check_jobs.Ran
 use pkg.command.machine.FakeLauncher
-use pkg.command.test_jobs.{put_texts, texts}
+use pkg.command.test_bodies.Body
+use pkg.command.test_jobs.{put_flag, put_texts, texts}
 use pkg.deps.machine.Machine
 use pkg.deps.testing.{FakeMachine, json_repository}
 use pkg.diag.record.{Report, write_reports}
@@ -899,3 +900,41 @@ tests:
         body=fn!(row: (string, string)):
             assert_equal(wide(target_name(target_flags(row._0))), row._1)
     )
+
+## The message in which the worker of the number `worker` says how `body` ended
+## ([`pkg.command.test_bodies`]).
+pub fn put_body(w: &mut Writer, worker: u32, body: &Body) -> void:
+    ended := &body.result
+    put := fn(w: &mut Writer, text: string?) -> void:
+        put_flag(w, text.is_some())
+        for text in text:
+            w.str(text)
+    w.u8(1)
+    w.u32(worker)
+    w.u32(u32(ended.case))
+    put_flag(w, body.waits)
+    w.u32(u32(body.passed))
+    put_flag(w, body.asked)
+    put_flag(w, body.early)
+    put_flag(w, body.buffer.is_some())
+    for buffer in body.buffer.as_ref():
+        w.blob(buffer)
+    put(w, body.shown)
+    put_flag(w, ended.row.is_some())
+    for (row, rows) in ended.row:
+        w.u32(row)
+        w.u32(rows)
+    w.u64(u64(ended.status))
+    put_flag(w, ended.trapped)
+    w.str(ended.stdout)
+    w.str(ended.stderr)
+    put(w, ended.skipped)
+    put_flag(w, ended.panic.is_some())
+    for (category, message) in ended.panic:
+        w.str(category)
+        w.str(message)
+    w.len(ended.trap.len())
+    for (function, at) in &ended.trap:
+        w.u32(function)
+        w.u32(at)
+    put_texts(w, &ended.snapshots)

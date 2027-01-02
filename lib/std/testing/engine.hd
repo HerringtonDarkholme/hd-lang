@@ -2,14 +2,15 @@
 
 # std.testing.engine: the property engine
 # (docs/compiler/engines-and-test-runner.md §19.4).
-# `hd test` builds this module alone, once per toolchain, and runs one
-# instance of it per worker, apart from the test module: it never runs
-# user code and never shares the program's memory. The host drives it one
-# step at a time: each `step` reads the host's input through `TestEngine`
-# and answers the next case to run, or the property's report. The host
-# only runs cases and keeps the runs the engine asks it to keep; the plan,
-# the draw buffers, outcomes, origins, reproduction, shrinking, validation,
-# the regression file's format and the report's texts are all here.
+# It never runs user code and never shares the program's memory: the program
+# `hd` has an `Engine` for each property that runs on `native`, and for Node
+# `hd test` builds this module alone, once per toolchain, which runs one
+# instance of it per worker. The host drives it one step at a time: each
+# step reads the host's input and answers the next case to run, or the
+# property's report. The host only runs cases and keeps the runs the engine
+# asks it to keep; the plan, the draw buffers, outcomes, origins,
+# reproduction, shrinking, validation, the regression file's format and the
+# report's texts are all here.
 use std.testing.CaseRequest
 use std.mem.replace
 
@@ -165,6 +166,8 @@ struct Prop:
     overruns: u64
     generation_overruns: u64
     saved: List[i64]?
+    # What is wrong with the regression file, which ends the property.
+    invalid: string?
     notice: string?
     expect_panic: string?
     classes: string
@@ -180,8 +183,12 @@ struct Prop:
     replayed: usize
     note: string
     replays: usize
+    # The shrink session, from stage 3 on.
+    shrinker: *mut Shrinker?
 
-let mut prop: *mut Prop? = .None
+## Plans one property at a time, from its `EngineInput.Start` to its report.
+pub struct Engine:
+    prop: *mut Prop? = .None
 
 # The failures that report as themselves, which no discard masks (Q9).
 fn fatal(category: string?) -> bool:
@@ -391,8 +398,6 @@ struct Shrinker:
     step_epoch: usize
     step_calls: usize
     w: Walk
-
-let mut shrinker: *mut Shrinker? = .None
 
 # `a` is simpler than `b`: shorter, or as long and smaller at its first
 # difference, each key unsigned.
@@ -1726,15 +1731,16 @@ fn overrun_note(p: *mut Prop) -> string?:
 
 # A regression file's nodes (`std-testing.prop.regression-format`), or
 # `.None` for a file in another format, which is ignored with its notice
-# (`std-testing.prop.regression-unsupported`).
-fn saved_nodes(text: string) -> List[i64]?:
+# (`std-testing.prop.regression-unsupported`). A line that is no node is an
+# error, which fails the property: the file may have a merge's markers in it.
+fn saved_nodes(text: string) -> Result[List[i64]?, string]:
     let mut lines: List[string] = []
     for line in text.lines():
         trimmed := line.strip_prefix("\u{feff}").unwrap_or(line).trim()
         if trimmed.len() > 0:
             lines.push(trimmed)
     if lines.len() == 0 || !(lines[0] == "hd-choices 2" || lines[0].starts_with("hd-choices 2 ")):
-        return .None
+        return .Ok(.None)
     let mut nodes: List[i64] = []
     for at in 1..lines.len():
         line := lines[at]
@@ -1755,73 +1761,84 @@ fn saved_nodes(text: string) -> List[i64]?:
             .Some(node) =>
                 nodes.push(node._0)
                 nodes.push(node._1)
-            .None => panic("invalid regression node `$line`")
-    .Some(nodes)
+            .None => return .Err("invalid regression node `$line`")
+    .Ok(.Some(nodes))
 
 fn unsupported() -> string:
     "Ignoring a regression entry from an unsupported format. The property will run with normal generation."
 
-# One step of the engine, the root `hd test` calls. Its cost is O(1) plus
-# the run it reads and the case it answers.
+# The engine of an instance that runs it alone.
+let mut engine: Engine = Engine::new()
+
+# One step of it, the root `hd test` calls.
 fn step() -> void $ TestEngine:
     host := $.use(TestEngine)
-    host.answer(advance(host.input()))
+    host.answer(engine.advance(host.input()))
 
-fn advance(input: EngineInput) -> EngineStep:
-    match input:
-        .Start(spec) =>
-            let saved: List[i64]?? = match spec.saved:
-                .Some(text) => .Some(saved_nodes(text))
-                .None => .None
-            let notice: string? = if saved == .Some(.None): .Some(unsupported()) else: .None
-            let p: *mut Prop = box(
-                Prop {
-                    cases: spec.cases,
-                    shrink: spec.shrink,
-                    examples: spec.examples,
-                    example: 0,
-                    seed: spec.seed,
-                    size: 0,
-                    passed: 0,
-                    discarded: 0,
-                    overruns: 0,
-                    generation_overruns: 0,
-                    saved: saved.unwrap_or(.None),
-                    notice: notice,
-                    expect_panic: spec.expect_panic,
-                    classes: spec.classes,
-                    strict: spec.strict,
-                    stage: 0,
-                    last: .None,
-                    runs: [],
-                    keeping: false,
-                    found: 0,
-                    replayed: 0,
-                    note: "",
-                    replays: 0,
-                },
-            )
-            prop = .Some(p)
-            next(p)
-        .Ran(record) =>
-            p := current()
-            ran(p, read(p, record))
-        .Batched(result) =>
-            p := current()
-            # Each case of the batch took a seed; each that passed, a size.
-            p.passed = p.passed + result.passed
-            p.size = p.size + i32(result.passed)
-            p.seed = p.seed + i64(result.passed)
-            match result.stopped:
-                .Some(record) =>
-                    p.seed = p.seed + 1
-                    ran(p, read(p, record))
-                .None => next(p)
+impl Engine:
+    pub fn new() -> Engine:
+        Engine {}
 
-fn current() -> *mut Prop:
-    match prop:
-        .Some(p) => p
-        .None => panic("std.testing.engine: a run before its property started")
+    ## One step. Its cost is O(1) plus the run it reads and the case it answers.
+    pub fn advance(&mut self, input: EngineInput) -> EngineStep:
+        match input:
+            .Start(spec) =>
+                saved := spec.saved.map(saved_nodes)
+                let notice: string? = if saved == .Some(.Ok(.None)):
+                    .Some(unsupported())
+                else:
+                    .None
+                invalid := saved.as_ref().and_then(fn(saved): saved.as_ref().err().copied())
+                let p: *mut Prop = box(
+                    Prop {
+                        cases: spec.cases,
+                        shrink: spec.shrink,
+                        examples: spec.examples,
+                        example: 0,
+                        seed: spec.seed,
+                        size: 0,
+                        passed: 0,
+                        discarded: 0,
+                        overruns: 0,
+                        generation_overruns: 0,
+                        saved: saved.and_then(fn(saved): saved.unwrap_or(.None)),
+                        invalid: invalid,
+                        notice: notice,
+                        expect_panic: spec.expect_panic,
+                        classes: spec.classes,
+                        strict: spec.strict,
+                        stage: 0,
+                        last: .None,
+                        runs: [],
+                        keeping: false,
+                        found: 0,
+                        replayed: 0,
+                        note: "",
+                        replays: 0,
+                        shrinker: .None,
+                    }
+                )
+                self.prop = .Some(p)
+                next(p)
+            .Ran(record) =>
+                p := self.current()
+                ran(p, read(p, record))
+            .Batched(result) =>
+                p := self.current()
+                # Each case of the batch took a seed; each that passed, a size.
+                p.passed = p.passed + result.passed
+                p.size = p.size + i32(result.passed)
+                p.seed = p.seed + i64(result.passed)
+                match result.stopped:
+                    .Some(record) =>
+                        p.seed = p.seed + 1
+                        ran(p, read(p, record))
+                    .None => next(p)
+
+    fn current(&self) -> *mut Prop:
+        match self.prop:
+            .Some(p) => p
+            .None => panic("std.testing.engine: a run before its property started")
 
 fn ran(p: *mut Prop, r: Run) -> EngineStep:
     p.last = .Some(r)
@@ -1838,7 +1855,7 @@ fn ran(p: *mut Prop, r: Run) -> EngineStep:
         .None => pass
     if p.stage == 0:
         if r.outcome == 5:
-            return report(p, verdict(p, false, .None, "", .None))
+            return done(p)
         if r.outcome == 4:
             return found(p, r)
         if r.outcome == 1 || r.outcome == 2:
@@ -1849,7 +1866,7 @@ fn ran(p: *mut Prop, r: Run) -> EngineStep:
         return next(p)
     if p.stage == 1 || p.stage == 2:
         return reproduced(p, r)
-    s := match shrinker:
+    s := match p.shrinker:
         .Some(s) => s
         .None => panic("std.testing.engine: an attempt outside a shrink")
     if p.stage == 3:
@@ -1877,6 +1894,8 @@ fn discard(p: *mut Prop, overrun: bool) -> EngineStep:
 # batch, so a passing case costs no crossing of its own: the host runs them
 # from consecutive seeds and sizes until one does not pass.
 fn next(p: *mut Prop) -> EngineStep:
+    if p.invalid.is_some():
+        return done(p)
     seed := p.seed
     if p.example < p.examples:
         p.seed = seed + 1
@@ -1902,7 +1921,12 @@ fn next(p: *mut Prop) -> EngineStep:
             CaseRequest { example: .None, seed: seed, size: p.size, replay: [], mode: 0 },
             p.cases - p.passed,
         )
-    report(p, verdict(p, false, .None, "", .None))
+    done(p)
+
+# The report of a property with no case left to run.
+fn done(p: *mut Prop) -> EngineStep:
+    failed := p.invalid.map(fn(why): "$why\n")
+    report(p, verdict(p, failed.is_some(), .None, failed.unwrap_or(""), .None))
 
 # A failure found (`std-testing.prop.reproduce`). One found in a shared
 # instance replays exactly in a fresh one first.
@@ -1999,13 +2023,16 @@ fn begin(p: *mut Prop, at: usize) -> EngineStep:
             w: walk(),
         },
     )
-    shrinker = .Some(s)
+    p.shrinker = .Some(s)
     p.stage = 3
     attempt(p, s, .Some(false))
 
 tests:
     use std.testing.{assert, assert_equal}
     use std.format.debug
+
+    fn advance(input: EngineInput) -> EngineStep:
+        engine.advance(input)
 
     # A draw buffer: format 2, `status`, and an unsigned integer node per key.
     fn buffer(status: u64, keys: List[i64]) -> List[u8]:
@@ -2168,7 +2195,7 @@ tests:
         _ := advance(.Batched(BatchResult { passed: 9, stopped: .Some(draw_stop(2, 0)) }))
         for _ in 0..18:
             _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(2, 0)) }))
-        assert_equal(current().generation_overruns, 19)
+        assert_equal(engine.current().generation_overruns, 19)
         r := final_report(
             advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(2, 0)) })),
         )
@@ -2203,8 +2230,8 @@ tests:
         for _ in 0..19:
             _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(1, 0)) }))
         _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(2, 0)) }))
-        assert_equal(current().discarded, 20)
-        assert_equal(current().generation_overruns, 1)
+        assert_equal(engine.current().discarded, 20)
+        assert_equal(engine.current().generation_overruns, 1)
         r := final_report(advance(.Batched(BatchResult { passed: 10, stopped: .None })))
         assert(!r.failed)
         assert_equal(
@@ -2217,7 +2244,7 @@ tests:
         s.saved = .Some("hd-choices 2 assertion-failed\ni 0\n")
         _ := advance(.Start(s))
         _ := advance(.Ran(draw_stop(2, 2)))
-        assert_equal(current().generation_overruns, 0)
+        assert_equal(engine.current().generation_overruns, 0)
         r := final_report(advance(.Batched(BatchResult { passed: 1, stopped: .None })))
         assert(!r.failed)
         assert_equal(
@@ -2231,10 +2258,10 @@ tests:
         for _ in 0..18:
             _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(draw_stop(2, 0)) }))
         _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(failing([8])) }))
-        assert_equal(current().stage, 3)
+        assert_equal(engine.current().stage, 3)
         step := advance(.Ran(draw_stop(2, 1)))
-        assert_equal(current().generation_overruns, 19)
-        assert_equal(current().overruns, 20)
+        assert_equal(engine.current().generation_overruns, 19)
+        assert_equal(engine.current().overruns, 20)
         let r = match step:
             .Report(r) => r
             .Run(r) => r.fallback.expect("a shrink's stopped-worker report")
@@ -2279,7 +2306,7 @@ tests:
     # discard outranks an ordinary failure.
     it("reads outcomes by precedence"):
         _ := advance(.Start(spec(1, 0)))
-        let p = current()
+        let p = engine.current()
         # Each use takes its own record.
         fatal_after_discard := fn() -> CaseRecord:
             CaseRecord {
@@ -2312,7 +2339,7 @@ tests:
         let mut s = spec(1, 0)
         s.classes = "hsup"
         _ := advance(.Start(s))
-        let p = current()
+        let p = engine.current()
         let mut r = failing([])
         r.frames = [(0 << 32) | 1, (1 << 32) | 2, (2 << 32) | 3]
         o := origin(p, &r)
@@ -2426,7 +2453,7 @@ tests:
         let mut r = failing([])
         r.buffer = .Some(laid(0, entries))
         _ := batched(0, .Some(r))
-        let s = match shrinker:
+        let s = match engine.current().shrinker:
             .Some(s) => s
             .None => panic("no session")
         s.w = walk()
@@ -2457,7 +2484,7 @@ tests:
         assert_equal(try_trivial_spans(s, false), .Some([1, 0, 0, 5]))
         let mut r = failing([])
         r.buffer = .Some(laid(0, [1, -1, 2, -2, 5]))
-        s.seen = .Some(read(current(), r))
+        s.seen = .Some(read(engine.current(), r))
         assert_equal(try_trivial_spans(s, false), .Some([1, 2, 5]))
         assert_equal(try_trivial_spans(s, false), .None)
 
@@ -2526,7 +2553,7 @@ tests:
         assert_equal(redistribute_integers(s, false), .Some([2, 6]))
         let mut r = failing([])
         r.buffer = .Some(framed(0, [1, 5, 5, 10, 1, 3, 3, 6]))
-        s.best = read(current(), r)
+        s.best = read(engine.current(), r)
         s.w = walk()
         assert_equal(redistribute_integers(s, false), .Some([2, 6]))
 
@@ -2589,7 +2616,7 @@ tests:
             words.extend([257, u64(k), u64(whole(k)), 0xffffffffffffffff])
         let mut r = failing([])
         r.buffer = .Some(framed(0, words))
-        s.best = read(current(), r)
+        s.best = read(engine.current(), r)
         s
 
     it("reads signed keys as unsigned at the ends of i64"):
