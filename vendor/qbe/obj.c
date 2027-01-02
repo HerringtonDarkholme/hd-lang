@@ -403,8 +403,8 @@ jumppad(Frag *f, uint a)
 	return a / Window != (a + n) / Window ? -a % Window : 0;
 }
 
-/* The windows that a trip of loop f, whose last jump is end, takes its
- * instructions from, and the pads on its way, for a loop that starts at a.
+/* The windows and the lines that a trip of loop f, whose last jump is end, takes
+ * its instructions from, and the pads on its way, for a loop that starts at a.
  * Returns -1 if it is long. O(MaxLoop) */
 static int
 loopcost(Frag *f, Frag *end, uint a)
@@ -413,7 +413,7 @@ loopcost(Frag *f, Frag *end, uint a)
 	uint n, pos, a0;
 	int pads;
 
-	a %= Window;
+	a %= Line;
 	a0 = a;
 	pads = 0;
 	pos = f->pos;
@@ -430,25 +430,34 @@ loopcost(Frag *f, Frag *end, uint a)
 		if (a - a0 > MaxLoop)
 			return -1;
 	}
-	return (a + Window-1) / Window + pads;
+	return (a + Window-1) / Window - a0 / Window + (a + Line-1) / Line + pads;
 }
 
 /* The bytes in front of loop f at address a. A loop starts at a multiple of 16,
- * and a short one at the next one if it runs better there. GCC and LLVM do so
- * for -falign-loops=32, but for all loops, which makes more code. */
+ * and a short one where it runs best: decoded instructions come from windows of 32
+ * bytes on older processors of Intel, and of a line since Ice Lake. That is at the
+ * next one, or at the next three behind a jump, as then nothing runs the pad. GCC
+ * and LLVM do so for -falign-loops=32, but for all loops, which makes more code. */
 static uint
 looppad(Frag *f, uint a)
 {
-	uint pad;
-	int here;
+	uint pad, best, n, max;
+	int cost, c;
 
 	pad = -a & 15;
 	if (T.arm64 || !f->loop)
 		return pad;
-	here = loopcost(f, f + f->loop, a + pad);
-	if (here > 1 && (uint)loopcost(f, f + f->loop, a + pad + 16) < (uint)here)
-		pad += 16;
-	return pad;
+	max = f > frag && f[-1].type == FJmp && f[-1].pos == f->pos ? 48 : 16;
+	best = pad;
+	cost = loopcost(f, f + f->loop, a + pad);
+	for (n=16; cost>2 && n<=max; n+=16) {
+		c = loopcost(f, f + f->loop, a + pad + n);
+		if (c >= 0 && c < cost) {
+			cost = c;
+			best = pad + n;
+		}
+	}
+	return best;
 }
 
 /* finds the last jump of each loop of the hot part, by the blocks' places in
