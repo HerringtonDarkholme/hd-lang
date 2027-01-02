@@ -23,7 +23,7 @@ use std::any::Any;
 
 use hd_base::{HashMap, HashSet};
 use hd_engine::{CCaller, Linker, ValType};
-use hd_host_abi::schema::{Contract, Imports, Interface, Part, Value};
+use hd_host_abi::schema::{Contract, Imports, Interface, Method, Part, Value};
 use hd_run::{Consent, StartError};
 
 use super::boundary::{self, Data, Delivery, Form, Len, Parks, Region};
@@ -42,8 +42,7 @@ pub(crate) struct Package {
     /// Per contract interface, its C table and each method's slot by name,
     /// or `None` for an interface that no C provider serves.
     c: Vec<Option<CInterface>>,
-    /// Each C-bound handle trait's interface, by trait name, which a C
-    /// method's handle result names (`Ret::Handle`).
+    /// Each C-bound handle trait's interface, by its module.
     c_handles: HashMap<String, usize>,
 }
 
@@ -81,7 +80,7 @@ impl Package {
             .enumerate()
             .filter_map(|(n, i)| {
                 let i = i.as_ref().filter(|i| i.table.handle)?;
-                Some((i.table.trait_name.clone(), n))
+                Some((i.table.module.clone(), n))
             })
             .collect();
         Self {
@@ -95,6 +94,18 @@ impl Package {
     /// Interface `index`'s C table, when a C provider serves it.
     fn c_interface(&self, index: usize) -> Option<&CInterface> {
         self.c.get(index).and_then(Option::as_ref)
+    }
+
+    /// The interface of the handle that the C-bound method `row` returns, which
+    /// the contract has as `method`; none if no table of the module is of it.
+    fn returned(&self, method: &Method, row: &hd_host_abi::c::Method) -> Option<usize> {
+        let (Value::Handle(module), Ret::Handle(name)) = (&method.result, &row.result) else {
+            return None;
+        };
+        // The row's name is what the library's hash has.
+        let index = *self.c_handles.get(module)?;
+        let c = self.c_interface(index)?;
+        (c.table.trait_name == *name).then_some(index)
     }
 
     /// Whether any root interface is served by a C provider.
@@ -229,7 +240,9 @@ pub(crate) fn preflight(
             ));
         };
         let Some(registration) = registrations[n].take() else {
-            unreachable!("ruled out: contract identities are unique (Contract::validate)")
+            return Err(refused(format!(
+                "the module requires package host trait {name:?} twice"
+            )));
         };
         // The second key, in the same visit: the app's own decision, which
         // no registration and no `--cap` flag replaces
@@ -259,16 +272,19 @@ pub(crate) fn preflight(
 /// Opens and creates the C provider of each C-bound root interface from
 /// `libraries` before anything is linked or the guest starts, in contract
 /// interface order (`cli.host.c.entry`, `cli.host.c.check`,
-/// `cli.host.c.create`). A provider runs only with the app manifest's
-/// consent to its trait (`native-two-keys`). Each method must have a slot
-/// the library filled, and a suspending one its abort slot too. Every check
-/// comes before any `create` runs.
+/// `cli.host.c.create`). `libraries` has one for each interface that the run
+/// reaches, and a handle trait's is that of the trait which returns it: the
+/// command chose them (`selfhost/src/command/providers.hd`). A provider runs
+/// only with the app manifest's consent to its trait (`native-two-keys`). Each
+/// called method must have a slot the library filled, and a suspending one its
+/// abort slot too. Every check comes before any `create` runs.
 ///
 /// Cost: one library open, one symbol probe and one `create` per C-bound
-/// root, and one slot probe per called method.
-pub(crate) fn c_preflight<'a>(
-    package: Option<&'a Package>,
-    libraries: &'a [Library],
+/// root, one symbol probe per handle trait, and one slot probe per called
+/// method.
+pub(crate) fn c_preflight(
+    package: Option<&Package>,
+    libraries: &[Library],
     consent: &Consent,
 ) -> Result<CBound, StartError> {
     let Some(package) = package.filter(|p| p.has_c()) else {
@@ -281,149 +297,71 @@ pub(crate) fn c_preflight<'a>(
         providers: (0..interfaces.len()).map(|_| None).collect(),
         handles: (0..interfaces.len()).map(|_| None).collect(),
     };
-    // Each opened library, and the handle traits to check, each with the
-    // library of the trait that returns it, which it shares (decision 1).
     let mut opened: HashMap<&std::path::Path, std::mem::ManuallyDrop<libloading::Library>> =
         HashMap::default();
-    let mut todo: Vec<(usize, &Library)> = Vec::new();
-    // Each queued handle trait's library, and each library's entry names
-    // taken so far: a conflict the check could not see, as between two
-    // modules, refuses the run (`cli.host.c.handle-library`,
-    // `cli.host.c.handle-entry`).
-    let mut queued: HashMap<usize, &Library> = HashMap::default();
-    let mut entries: HashMap<(&std::path::Path, &str), String> = HashMap::default();
-    let check_slots = |index: usize, table: &CTable, library: &Library, name: &str| {
-        let interface = &interfaces[index];
-        let Some(c) = package.c_interface(index) else {
-            return Ok(());
-        };
-        // Each called method's slot, and a suspending one's abort slot
-        // after it (`cli.host.c.slot`, `cli.host.c.abort-slot`): the
-        // contract lists only the methods the module calls.
-        for m in &interface.methods {
-            let slot = c.slots.get(&m.name).map(|&(slot, _)| slot);
-            let empty = |at: Option<usize>| at.and_then(|at| table.slot(at)).is_none();
-            let what = if empty(slot) {
-                "slot"
-            } else if m.suspends && empty(slot.map(|slot| slot + 1)) {
-                "abort slot"
-            } else {
-                continue;
-            };
-            return Err(refused(format!(
-                "the C provider `{}` of package `{}` leaves the {what} of {name:?}'s method `{}` empty",
-                library.name, library.package, m.member
-            )));
-        }
-        Ok(())
-    };
-    let mut load_table = |index: usize,
-                          c: &'a CInterface,
-                          lib: &libloading::Library,
-                          library: &'a Library,
-                          name: &str,
-                          todo: &mut Vec<(usize, &'a Library)>|
-     -> Result<Arc<CTable>, StartError> {
-        claim(&mut entries, library, &c.table.trait_name, name)?;
-        let table = crate::native::c::table(lib, library, name, &c.table).map_err(refused)?;
-        check_slots(index, &table, library, name)?;
-        for m in &c.table.methods {
-            if let Ret::Handle(handle) = &m.result
-                && let Some(&h) = package.c_handles.get(handle)
-            {
-                queue(&mut queued, todo, h, library, &interfaces[h])?;
-            }
-        }
-        Ok(table)
-    };
-    // Roots first, in contract order, then their handle traits; every
-    // check and refusal comes before any `create` runs.
-    let mut checked = Vec::new();
+    let mut roots = Vec::new();
     for (index, interface) in interfaces.iter().enumerate() {
-        let Some(c) = package.c_interface(index).filter(|_| !interface.handle) else {
+        let Some(c) = package.c_interface(index) else {
             continue;
         };
         let name = interface.identity.to_string();
-        consent
-            .package(interface)
-            .map_err(|why| refused(why.message(interface)))?;
-        let library = *by_module.get(interface.module.as_str()).ok_or_else(|| {
-            refused(format!(
-                "no C provider library was selected for package host trait {name:?}"
-            ))
-        })?;
+        if !interface.handle {
+            consent
+                .package(interface)
+                .map_err(|why| refused(why.message(interface)))?;
+        }
+        let library = match by_module.get(interface.module.as_str()) {
+            Some(library) => *library,
+            // No trait that the run reaches returns it.
+            None if interface.handle => continue,
+            None => {
+                return Err(refused(format!(
+                    "no C provider library was selected for package host trait {name:?}"
+                )));
+            }
+        };
         let path = library.path.as_path();
         if !opened.contains_key(path) {
             let lib = crate::native::c::load(library, &name).map_err(refused)?;
             opened.insert(path, lib);
         }
-        let table = load_table(index, c, &opened[path], library, &name, &mut todo)?;
-        checked.push((index, table, library, name));
-    }
-    // Then each handle trait a checked trait returns, once, over a
-    // worklist: one visit per handle trait and per method that returns one.
-    // A handle trait no C-bound trait returns gets no table.
-    while let Some((index, library)) = todo.pop() {
-        let Some(c) = package.c_interface(index) else {
-            continue;
-        };
-        let name = interfaces[index].identity.to_string();
-        let Some(lib) = opened.get(library.path.as_path()) else {
-            unreachable!("ruled out: a handle trait's library opened with its root")
-        };
-        bound.handles[index] = Some(load_table(index, c, lib, library, &name, &mut todo)?);
+        let table =
+            crate::native::c::table(&opened[path], library, &name, &c.table).map_err(refused)?;
+        for m in &interface.methods {
+            // The contract lists only the methods the module calls
+            // (`cli.host.c.slot`, `cli.host.c.abort-slot`).
+            let slot = c.slots.get(&m.name).copied();
+            let empty = |more: usize| slot.and_then(|(at, _)| table.slot(at + more)).is_none();
+            if empty(0) || (m.suspends && empty(1)) {
+                let what = if empty(0) { "slot" } else { "abort slot" };
+                return Err(refused(format!(
+                    "the C provider `{}` of package `{}` leaves the {what} of {name:?}'s method `{}` empty",
+                    library.name, library.package, m.member
+                )));
+            }
+            let returned = slot.and_then(|(_, row)| package.returned(m, &c.table.methods[row]));
+            if let Some(handle) = returned.map(|at| &interfaces[at])
+                && !by_module.contains_key(handle.module.as_str())
+            {
+                return Err(refused(format!(
+                    "no C provider library was selected for package host trait {:?}",
+                    handle.identity.to_string()
+                )));
+            }
+        }
+        if interface.handle {
+            bound.handles[index] = Some(table);
+        } else {
+            roots.push((index, table, library, name));
+        }
     }
     // Every table checked: each root's provider is created
     // (`cli.host.c.create`).
-    for (index, table, library, name) in checked {
+    for (index, table, library, name) in roots {
         bound.providers[index] =
             Some(crate::native::c::create(table, library, &name).map_err(refused)?);
     }
     Ok(bound)
-}
-
-/// Takes `library`'s entry name `trait_name` for the trait `label`, or
-/// refuses the run when another C-bound trait took it
-/// (`cli.host.c.handle-entry`).
-fn claim<'a>(
-    entries: &mut HashMap<(&'a std::path::Path, &'a str), String>,
-    library: &'a Library,
-    trait_name: &'a str,
-    label: &str,
-) -> Result<(), StartError> {
-    if let Some(other) = entries.insert((library.path.as_path(), trait_name), label.to_owned()) {
-        return Err(refused(format!(
-            "{label:?} and {other:?} would both take the entry symbol `{}_{trait_name}` of the C provider `{}` of package `{}`",
-            library.name, library.name, library.package
-        )));
-    }
-    Ok(())
-}
-
-/// Queues the handle interface `h` with the library of the trait that
-/// returns it, once, or refuses the run when traits of two libraries
-/// return it (`cli.host.c.handle-library`).
-fn queue<'a>(
-    queued: &mut HashMap<usize, &'a Library>,
-    todo: &mut Vec<(usize, &'a Library)>,
-    h: usize,
-    library: &'a Library,
-    handle: &Interface,
-) -> Result<(), StartError> {
-    match queued.get(&h) {
-        Some(other) if other.path != library.path => Err(refused(format!(
-            "the handle trait {:?} is returned by C providers of two libraries, `{}` and `{}`",
-            handle.identity.to_string(),
-            other.name,
-            library.name
-        ))),
-        Some(_) => Ok(()),
-        None => {
-            queued.insert(h, library);
-            todo.push((h, library));
-            Ok(())
-        }
-    }
 }
 
 /// The C providers of an instance's C-bound root interfaces and the checked
@@ -955,10 +893,7 @@ pub(crate) fn define(
                     "the import `{m}` `{n}` of C provider method {label} is no call of one"
                 ))
             })?;
-            let returned = match &row.result {
-                Ret::Handle(name) => package.c_handles.get(name).copied(),
-                _ => None,
-            };
+            let returned = package.returned(method, row);
             define_c(
                 &mut *linker,
                 defined,
