@@ -47,6 +47,7 @@ it("never waits inside a claim", timeout=10minutes):
         for dir in &dirs:
             children.push(
                 dir.command!(["check"])
+                    .input(.Null)
                     .stdout(Stdio.Piped)
                     .stderr(Stdio.Piped)
                     .spawn!()
