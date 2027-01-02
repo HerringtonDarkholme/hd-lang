@@ -4,6 +4,7 @@
 ## `Arc` that a box in a cycle holds.
 ##
 ## What threads would share is in a box here, and a lock is its plain use.
+use std.fs.File
 use std.ops.FnMut
 pub use std.sync.{Atomic}
 
@@ -80,6 +81,11 @@ impl[T] OnceLock[T]:
         *cell = .Some(value)
         .Ok(())
 
+    pub fn get_or_init(&self, init: fn() -> T) -> &T:
+        if (*self.value).is_none():
+            _ := self.set(init())
+        (*self.value).as_ref().unwrap()
+
 pub struct Scope['s]:
     pass
 
@@ -93,3 +99,9 @@ pub fn scope['s, R](mut code: impl FnMut(&mut Scope['s]) -> R) -> R:
 
 pub fn background![T](_code: fn() -> T) -> T:
     panic("a compiler with one thread starts no other")
+
+pub fn number_of(_file: &dyn File) -> i32?:
+    .None
+
+pub fn read_from(_number: i32, _start: u64, _len: usize) -> List[u8]?:
+    panic("a compiler with one thread reads no file for another")

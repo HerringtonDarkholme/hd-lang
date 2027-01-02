@@ -45,6 +45,6 @@ fn give(mut out: *mut dyn Compiler, response: &Response) -> void:
     out.bytes(CHECKED, &response.checked.join("\n").to_utf8())
     for module in &response.modules:
         if module.is_whole():
-            out.bytes(MODULE, module.bytes.get())
+            out.bytes(MODULE, module.held())
         else:
             out.bytes(MODULE, &module.to_list())

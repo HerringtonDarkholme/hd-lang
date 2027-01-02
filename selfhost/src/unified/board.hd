@@ -86,12 +86,12 @@ fn filled(
     w.bytes.reserve(size)
     let done: usize = 0
     for (at, piece, prefixed) in &pieces:
-        w.raw_span(base.bytes.get(), done, at)
+        w.raw_span(base.held(), done, at)
         if prefixed:
             w.u32(u32(piece.len))
         piece.write_into(&mut w)
         done = at
-    w.raw_span(base.bytes.get(), done, base.len)
+    w.raw_span(base.held(), done, base.len)
     .Ok(w.bytes)
 
 ## A job of a stage, in the run that it is a part of.

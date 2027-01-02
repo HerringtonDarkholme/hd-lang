@@ -83,10 +83,7 @@ impl Engine:
         name: Name,
         threads: usize,
     ) -> Result[Image, string] $ Launcher:
-        wasm := if module.wasm.is_whole():
-            module.wasm.bytes.clone()
-        else:
-            Arc::new(module.wasm.to_list())
+        wasm := module.wasm.buffer()
         let place: i64? = .None
         if module.linked:
             for (os_memory, count) in place_wanted(wasm.get()):

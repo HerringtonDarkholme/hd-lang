@@ -1,0 +1,84 @@
+## A section of a cache entry that the entry has packed ([`pkg.cache.entry`]).
+## Each block is unpacked when a reader first looks at it, and all that hold the
+## section share that: an edit reads the entries of the whole program, and looks
+## at little of most of them. RocksDB reads a block of its tables so.
+##
+## Cost: what a reader looks at, in whole blocks, each once.
+use pkg.cache.entry.{Place, block_of, block_range, blocks_in, plain_len, unpack_block, unpacked}
+use pkg.types.bytes_out.BytesOut
+use pkg.unified.sync.{Arc, OnceLock}
+use std.cmp.{max, min}
+
+pub struct Packed:
+    entry: Arc[List[u8]]
+    place: Place
+    pub len: usize
+    blocks: List[OnceLock[List[u8]]]
+    whole: OnceLock[List[u8]]
+
+## The packed section at `place` of `entry`, whose sum is right; `.None` when
+## it says to have more bytes than it can.
+pub fn packed(entry: Arc[List[u8]], place: Place) -> Packed?:
+    len := plain_len(entry.get(), place)?
+    blocks := [for _ in 0..blocks_in(len) => OnceLock::new()]
+    .Some(Packed { entry, place, len, blocks, whole: OnceLock::new() })
+
+impl Packed:
+    ## All of its plain bytes. A reader of a part asks [`Packed.read`].
+    pub fn whole(&self) -> &List[u8]:
+        for whole in self.whole.get():
+            return whole
+        let (entry, place) = (self.entry.clone(), self.place)
+        # ruled out: the entry's sum is right, so it is as it was packed.
+        self.whole.get_or_init(fn(): unpacked(entry.get(), place).unwrap())
+
+    fn block(&self, n: usize) -> &List[u8]:
+        for block in self.blocks[n].get():
+            return block
+        let (entry, place) = (self.entry.clone(), self.place)
+        # ruled out: as for the whole.
+        self.blocks[n].get_or_init(fn(): unpack_block(entry.get(), place, n).unwrap())
+
+    ## Adds the plain bytes `start..end`, which it has, to `out`.
+    pub fn read(&self, start: usize, end: usize, out: &mut BytesOut) -> void:
+        for whole in self.whole.get():
+            out.bytes(whole, start, end)
+            return
+        let at = start
+        while at < end:
+            n := block_of(at)
+            let (from, to) = block_range(self.len, n)
+            out.bytes(self.block(n), at - from, min(end, to) - from)
+            at = to
+
+tests:
+    use pkg.cache.entry.{entry_out, places_of}
+    use pkg.cache.key.Key
+    use pkg.hash.xxh3.Hash128
+    use pkg.types.bytes_out.bytes_out
+    use std.testing.{assert, assert_equal}
+
+    # A section of `len` bytes that packs well, as an entry has it.
+    fn section(len: usize) -> (List[u8], Packed):
+        plain := [for k in 0..len => u8(k / 300 % 256)]
+        none := Hash128 { lo: 0, hi: 0 }
+        let mut out = entry_out(Key { kind: .Check, hash: none }, 1, none, 0, 1, len)
+        out.section(&plain, 0, len)
+        entry := out.done()
+        place := places_of(&entry, 0, entry.len()).unwrap().pop().unwrap()
+        assert(place.packed)
+        (plain, packed(Arc::new(entry), place).unwrap())
+
+    it("gives each part, and unpacks the blocks that it is in alone"):
+        for len in [200usize, 4096, 40_000, 200_001]:
+            let (plain, all) = section(len)
+            assert_equal(all.len, len)
+            for (start, end) in [(0, 0), (len - 1, len), (len / 3, len / 2), (0, 4), (0, len)]:
+                let (_, of) = section(len)
+                let mut out = bytes_out(0)
+                of.read(start, end, &mut out)
+                assert_equal(out.done(), plain.slice(start, end))
+                open := of.blocks.iter().filter(fn(b): b.get().is_some()).count()
+                wanted := if start == end: 0usize else: block_of(end - 1) + 1 - block_of(start)
+                assert_equal(open, wanted)
+            assert_equal(all.whole().clone(), plain)
