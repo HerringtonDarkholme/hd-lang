@@ -59,7 +59,7 @@ REPL session. Each compile is one run of the compiler on one thread, as a dev bu
 **Jobs.** A page's Wasm cannot wait inside a call for what its caller has yet to
 do, so the program suspends for each job in `Page.next!()`
 (`selfhost/src/host.hd`), and `src/compiler-host.ts` wakes it with one and polls it
-(`startStage` of `host/stage.ts`). The first job is the bundle of std. The last
+(`startStage` of `src/stage.ts`). The first job is the bundle of std. The last
 byte of each after it says what it is:
 
 | Last byte | Job | Answer |
