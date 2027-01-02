@@ -289,11 +289,13 @@ fn work_of(
         },
     )
 
-# Lets `threads` threads with this one, which goes on, take the parts.
+# Lets `threads` threads with this one, which goes on, take the parts. Another thread reads all
+# of the program before its first one, so it is worth it for a part of its own alone: the code
+# of no function, which a store nearly always has, is none.
 fn start(s: &mut Scope, work: &Arc[Work], threads: usize, others: &mut List[Handle[Parts]]) -> void:
-    for _ in 1..min(threads, work.get().parts.len() + 1):
+    for _ in 1..min(threads, work.get().parts.len()):
         mine := work.clone()
-        # cost: a thread for each core, at most one for each part.
+        # cost: a thread for each core, and with this one at most one for each part.
         others.push(s.spawn(fn() -> Parts: run(mine.get(), .None)))
 
 # Has the threads take no more parts.

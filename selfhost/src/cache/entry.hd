@@ -16,7 +16,7 @@ use pkg.cache.key.{Key, Kind}
 use pkg.cache.lz4.{Packer, room, unpack}
 use pkg.hash.le.{u16_at, u32_at, u64_at}
 use pkg.hash.xxh3.{Hash128, xxh3_128_range}
-use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
+use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_onto}
 use std.ops.Fn
 use std.cmp.min
 
@@ -90,10 +90,13 @@ pub struct EntryOut:
     out: BytesOut
     kind: Kind
     count: usize
+    # Where it starts in `out`.
+    from: usize
     at: usize = 0
     packer: Packer? = .None
 
-## Starts the entry `key` of `count` sections, which have about `size` bytes.
+## Starts the entry `key` of `count` sections, which have about `size` bytes, after what
+## `before` has.
 pub fn entry_out(
     key: Key,
     layout: u16,
@@ -101,8 +104,10 @@ pub fn entry_out(
     flags: u32,
     count: usize,
     size: usize,
+    before: List[u8] = [],
 ) -> EntryOut:
-    let mut out = bytes_out(HEADER_LEN + count * (SECTION_ROW + 4) + size)
+    from := before.len()
+    let mut out = bytes_onto(before, HEADER_LEN + count * (SECTION_ROW + 4) + size)
     out.u32(MAGIC)
     out.u32(u32(key.kind.number()) | (u32(layout) << 16))
     out.pair(key.hash.lo, key.hash.hi)
@@ -113,7 +118,7 @@ pub fn entry_out(
     out.u32(flags)
     for _ in 0..count:
         out.pair(0, 0)
-    EntryOut { out, kind: key.kind, count }
+    EntryOut { out, kind: key.kind, count, from }
 
 impl EntryOut:
     ## Adds the section `from[start..end]`. Cost: the bytes, and what packing
@@ -146,10 +151,10 @@ impl EntryOut:
 
     # Says what the next section is, whose length is at `offset`.
     fn row(&mut self, part: u16, flags: u32, rows: u32, offset: usize) -> void:
-        row := HEADER_LEN + self.at * SECTION_ROW
+        row := self.from + HEADER_LEN + self.at * SECTION_ROW
         self.out.set_u32(row, u32(part) | (flags << 16))
         self.out.set_u32(row + 4, rows)
-        self.out.set_u32(row + 8, u32(offset))
+        self.out.set_u32(row + 8, u32(offset - self.from))
         self.at += 1
 
     # Adds the section packed, or nothing where that is no shorter.
@@ -187,10 +192,11 @@ impl EntryOut:
         # ruled out: who starts an entry adds as many sections as it said.
         if self.at != self.count:
             panic("an entry of ${self.at} sections, not ${self.count}")
-        out.set_u32(40, u32(out.written() - HEADER_LEN))
-        sum := xxh3_128_range(out.raw_bytes(), HEADER_LEN, out.written()).lo
-        out.set_u32(48, u32(sum & 0xFFFFFFFF))
-        out.set_u32(52, u32(sum >> 32))
+        let (from, start) = (self.from, self.from + HEADER_LEN)
+        out.set_u32(from + 40, u32(out.written() - start))
+        sum := xxh3_128_range(out.raw_bytes(), start, out.written()).lo
+        out.set_u32(from + 48, u32(sum & 0xFFFFFFFF))
+        out.set_u32(from + 52, u32(sum >> 32))
         out.done()
 
 ## A section of an entry: the place of its payload in the list that has the

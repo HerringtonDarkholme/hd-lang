@@ -38,6 +38,7 @@ use pkg.driver.run.Toolchains
 use pkg.hash.xxh3.{Hash128, xxh3_128_range}
 use pkg.types.wire.{Reader, writer}
 use pkg.unified.blobs.{BlobArena, BlobSlice, write_sections}
+use pkg.unified.chunk.Stored
 use pkg.unified.desk.{Desk, Keep, Miss}
 
 ## How many kinds of entry there are (`pkg.cache.key.Kind`).
@@ -105,7 +106,9 @@ impl Reading:
         if self.begun: (self.parts.clone(), .Nothing) else: (self.keys.clone(), self.miss)
 
     ## Takes the answer to [`Reading.wants`], and gives the parts of each entry that lacks one.
-    pub fn give(&mut self, found: List[BlobSlice?]) -> List[List[Key]]:
+    ## This thread reads what nobody has read.
+    pub fn give(&mut self, found: List[Stored?]) -> List[List[Key]]:
+        found := [for stored in &found => stored.as_ref().and_then(fn(s): s.slice())]
         if self.begun:
             return self.join(found)
         toolchain := self.toolchain

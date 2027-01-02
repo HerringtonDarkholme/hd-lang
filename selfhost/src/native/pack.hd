@@ -101,14 +101,15 @@ impl Pack:
     pub fn last(&self) -> (usize, usize):
         self.last
 
-    ## The entry of the pack with the code of `units`, and with `last` as its last module.
-    ## `salt` stands for the engine.
+    ## The entry of the pack with the code of `units`, and with `last` as its last module, after
+    ## what `before` has. `salt` stands for the engine.
     pub fn with(
         &self,
         key: Hash128,
         salt: Hash128,
         units: &List[Unit],
         last: &List[u8],
+        before: List[u8] = [],
     ) -> List[u8]:
         let mut order = [for k in 0..units.len() => k]
         order.sort_by_key(fn(k): units[*k].key)
@@ -117,7 +118,7 @@ impl Pack:
         for unit in units:
             size += if unit.kept: 0 else: ROW + unit.code.size
         entry := EntryKey { kind: .Clpack, hash: key }
-        let mut out = entry_out(entry, LAYOUT, salt, 0, 2, size)
+        let mut out = entry_out(entry, LAYOUT, salt, 0, 2, size, before)
         out.section_by(FUNCTIONS, fn(body: &mut BytesOut): self.merged(units, &order, body))
         out.section(last, 0, last.len(), part=LAST, rows=1)
         out.done()
@@ -183,6 +184,11 @@ tests:
         assert_equal(pack.rows.len(), 2)
         let (start, end) = pack.last()
         assert_equal(pack.bytes().slice(start, end), [5, 6])
+        alone := pack.with(key(), salt(), &[unit(3)], &[7])
+        assert_equal(
+            pack.with(key(), salt(), &[unit(3)], &[7], before=[1, 2, 3]),
+            [1, 2, 3, alone...],
+        )
         for n in 1..=9usize:
             assert_equal(pack.find(hash_of([2])).unwrap().copied(), [2, 2, 2])
             assert_equal(pack.find(hash_of([1])).is_some(), n <= 9)

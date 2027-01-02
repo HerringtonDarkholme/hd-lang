@@ -3,8 +3,8 @@
 ## capability, and a file call suspends, so one task of the first thread does
 ## the calls ([`pkg.unified.clerk`]), and the threads' requests wait here for it.
 ##
-## The bytes cross uncopied: a [`BlobSlice`] of what was read or is to be
-## written.
+## The bytes cross uncopied: a [`BlobSlice`] of what is to be written, and a [`Stored`] of what
+## is to be read, which the thread that asked reads itself.
 ##
 ## Cost: a request that wants an answer wakes the clerk and is woken by it, about
 ## 20 µs; one that wants none takes the lock once. So a batch of keys is one
@@ -14,6 +14,7 @@ use pkg.cache.key.Key
 use pkg.cache.run.Owner
 use pkg.hash.xxh3.Hash128
 use pkg.unified.blobs.BlobSlice
+use pkg.unified.chunk.Stored
 use pkg.unified.later.Wanted
 
 ## An entry to keep.
@@ -63,7 +64,7 @@ struct State:
     # The first of `asks` that nobody took.
     next: usize = 0
     tickets: u32 = 0
-    answers: Map[u32, List[BlobSlice?]] = {}
+    answers: Map[u32, List[Stored?]] = {}
     closed: bool = false
 
 pub struct Desk:
@@ -95,7 +96,7 @@ impl Desk:
         self.asked.notify_one()
 
     ## The whole entries of `keys` as they are stored, in their order.
-    pub fn find(&self, keys: List[Key], miss: Miss, owner: Owner) -> List[BlobSlice?]:
+    pub fn find(&self, keys: List[Key], miss: Miss, owner: Owner) -> List[Stored?]:
         self.asked_for(fn(ticket): Ask.Find(ticket, keys.clone(), miss, owner))
 
     ## Comes back once each of the texts was read, or found wrong.
@@ -103,7 +104,7 @@ impl Desk:
         _ := self.asked_for(fn(ticket): Ask.Read(ticket, wanted.clone()))
 
     # Has the ask of a ticket done, and waits for its answer.
-    fn asked_for(&self, ask: fn(u32) -> Ask) -> List[BlobSlice?]:
+    fn asked_for(&self, ask: fn(u32) -> Ask) -> List[Stored?]:
         ticket := self.state.lock(fn(state):
             state.tickets += 1
             state.asks.push(ask(state.tickets))
@@ -118,7 +119,7 @@ impl Desk:
         # ruled out: the wait ends once it is there.
         found.unwrap()
 
-    pub fn answer(&self, ticket: u32, found: List[BlobSlice?]) -> void:
+    pub fn answer(&self, ticket: u32, found: List[Stored?]) -> void:
         self.state.lock(fn(state): _ := state.answers.insert(ticket, found.clone()))
         self.answered.notify_all()
 
@@ -163,7 +164,7 @@ tests:
                             found := mine.get().find([key(asked), key(0)], .Nothing, Owner {})
                             let .Some(slice) = &found[0] else:
                                 return 0
-                            sum += if slice.len == usize(asked) + 1 && found[1].is_none(): 1 else: 0
+                            sum += if slice.size() == usize(asked) + 1 && found[1].is_none(): 1 else: 0
                         sum
                     )
                 )
@@ -191,7 +192,7 @@ tests:
                         [for k in keys => if k.hash.lo == 0:
                             .None
                         else:
-                            .Some(BlobSlice::from_list(List::filled(usize(k.hash.lo) + 1, 0u8)))]
+                            .Some(Stored::whole(List::filled(usize(k.hash.lo) + 1, 0u8)))]
                     )
                 .Do(_) => pass
                 .Nothing => pass

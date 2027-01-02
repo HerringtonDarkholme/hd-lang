@@ -129,7 +129,8 @@ impl Engine:
         for (pack, last) in pack.zip(made.last.as_ref()):
             let mut w = job("keep code")
             w.hash(key)
-            w.raw(&pack.with(key, salt, &made.units, last))
+            # In its place, as the image is.
+            w.bytes = pack.with(key, salt, &made.units, last, before=take(&mut w.bytes))
             asked!(w, fn(_r): ())?
         # An image that nothing may use again names its module, as the record of a session does.
         of := if module.key == ZERO: xxh3_128(wasm.get()) else: module.key

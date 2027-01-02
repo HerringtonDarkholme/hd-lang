@@ -1,0 +1,75 @@
+## Bytes of a pack that several entries of one request, or of one read ahead, lie in. The
+## first thread that looks at one of them reads them all, and the others wait for that. So
+## the threads of a compile read at once, where the one that holds the capabilities would
+## read for all of them one after the other.
+##
+## Prior art: `mmap` of a pack as git and LMDB have it, whose pages the thread that needs
+## them faults in. A read has no such fault for each page, and a file that another process
+## cuts is an error here and not a signal.
+##
+## Cost: one read of the system for a chunk, and no copy.
+use pkg.unified.blobs.BlobSlice
+use pkg.unified.sync.{Arc, OnceLock, Opened}
+
+pub struct Chunk:
+    # Where the bytes are while nobody has read them.
+    from: (Arc[Opened], u64, usize)? = .None
+    bytes: OnceLock[Arc[List[u8]]]
+
+impl Chunk:
+    ## The `size` bytes of `file` from `start` on.
+    pub fn of(file: Arc[Opened], start: u64, size: usize) -> Chunk:
+        Chunk { from: .Some((file, start, size)), bytes: OnceLock::new() }
+
+    ## One whose bytes are here.
+    pub fn read(bytes: List[u8]) -> Chunk:
+        cell := OnceLock::new()
+        _ := cell.set(Arc::new(bytes))
+        Chunk { bytes: cell }
+
+    ## Its bytes, or none of them if the file has fewer.
+    pub fn bytes(&self) -> Arc[List[u8]]:
+        from := self.from.clone()
+        self.bytes.get_or_init(fn() -> Arc[List[u8]]:
+            let .Some((file, start, size)) = from.as_ref() else:
+                return Arc::new([])
+            Arc::new(file.get().read(start, size).unwrap_or([]))
+        ).clone()
+
+## What the disk has of an entry: `len` bytes of a chunk.
+@derive(Clone)
+pub struct Stored:
+    chunk: Arc[Chunk]
+    start: usize
+    len: usize
+
+impl Stored:
+    pub fn new(chunk: Arc[Chunk], start: usize, len: usize) -> Stored:
+        Stored { chunk, start, len }
+
+    ## One that is `bytes`.
+    pub fn whole(bytes: List[u8]) -> Stored:
+        len := bytes.len()
+        Stored::new(Arc::new(Chunk::read(bytes)), 0, len)
+
+    ## How many bytes it has.
+    pub fn size(&self) -> usize:
+        self.len
+
+    ## The bytes, which the caller reads if nobody did, or none if the file has them no more.
+    pub fn slice(&self) -> BlobSlice?:
+        bytes := self.chunk.get().bytes()
+        if self.start + self.len > bytes.get().len():
+            return .None
+        .Some(BlobSlice::part(bytes, self.start, self.len))
+
+tests:
+    use std.testing.assert_equal
+
+    it("gives the bytes of an entry, and nothing of one that the file has not"):
+        chunk := Arc::new(Chunk::read([1, 2, 3, 4]))
+        given := fn(start: usize, len: usize) -> List[u8]?:
+            Stored::new(chunk.clone(), start, len).slice().map(fn(s): s.to_list())
+        assert_equal(given(1, 2), .Some([2, 3]))
+        assert_equal(given(0, 4), .Some([1, 2, 3, 4]))
+        assert_equal(given(2, 3), .None)
