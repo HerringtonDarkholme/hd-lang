@@ -9,6 +9,7 @@
 ## Cost: a hash of the words, which are some 20 bytes an instruction.
 use std.ops.Fn
 use pkg.hash.le.{u32_at, u64_at}
+use pkg.hash.xxh3.Hash128
 use pkg.native.object.Slice
 use pkg.native.sha256.{hash, swapped}
 use pkg.types.bytes_out.{BytesOut, bytes_out}
@@ -40,9 +41,14 @@ impl Key:
         out.pair(swapped(self.c), swapped(self.d))
 
 ## The hash of `bytes`.
-pub fn hash_of(bytes: List[u8]) -> Key:
-    let (a, b, c, d) = hash(&bytes)
+pub fn hash_of(bytes: &List[u8]) -> Key:
+    let (a, b, c, d) = hash(bytes)
     Key { a, b, c, d }
+
+## What names a module that hd itself linked. Its hash is the cache's own, as no stranger
+## gains by two modules of his with one name: the code is of his program either way.
+pub fn linked_key(of: Hash128) -> Key:
+    Key { a: of.hi, b: of.lo, c: 0, d: 1 }
 
 ## The key of the function whose words are in `from[start..end]`. `engine` stands for
 ## the engine's version and its options.
@@ -50,7 +56,7 @@ pub fn key_of(engine: u64, from: &List[u8], start: usize, end: usize) -> Key:
     let mut out = bytes_out(8 + end - start)
     out.u64(engine)
     out.bytes(from, start, end)
-    hash_of(out.done())
+    hash_of(&out.done())
 
 ## A function's code, and where it goes. The place is what [`pkg.qbe.il`] writes after
 ## a function's words: where its body is in the Wasm, which the code's locations count

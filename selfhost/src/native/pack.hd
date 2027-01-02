@@ -156,7 +156,7 @@ tests:
 
     fn unit(n: u8) -> Unit:
         code := whole([n, n, n])
-        Unit { key: hash_of([n]), code, place: whole([]), kept: false }
+        Unit { key: hash_of(&[n]), code, place: whole([]), kept: false }
 
     # The key of a pack, and what stands for the engine.
     fn key() -> Hash128:
@@ -175,11 +175,11 @@ tests:
         let (start, end) = pack.last()
         assert_equal(pack.bytes().slice(start, end), [5, 6])
         for n in 1..=9usize:
-            assert_equal(pack.find(hash_of([2])).unwrap().copied(), [2, 2, 2])
-            assert_equal(pack.find(hash_of([1])).is_some(), n <= 9)
-            assert(pack.find(hash_of([3])).is_none() && pack.find(NO_KEY).is_none())
+            assert_equal(pack.find(hash_of(&[2])).unwrap().copied(), [2, 2, 2])
+            assert_equal(pack.find(hash_of(&[1])).is_some(), n <= 9)
+            assert(pack.find(hash_of(&[3])).is_none() && pack.find(NO_KEY).is_none())
             pack = read_pack(pack.with(key(), salt(), &[unit(2)], &[]), key()).unwrap()
-        assert(pack.find(hash_of([1])).is_none())
+        assert(pack.find(hash_of(&[1])).is_none())
         assert_equal(pack.rows.len(), 1)
 
     it("is no pack of another key, and no damaged one"):

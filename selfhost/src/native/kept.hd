@@ -51,7 +51,7 @@ pub fn codes(bytes: &List[u8], at: usize) -> List[Coded]?:
         all.bytes(bytes, code + from, code + from + size)
         all.bytes(bytes, refers + next, refers + next + named)
         next += named
-        out.push(Coded { hash: hash_of(all.done()), place: u32_at(bytes, at + 8) })
+        out.push(Coded { hash: hash_of(&all.done()), place: u32_at(bytes, at + 8) })
     if next == refers_size: .Some(out) else: .None
 
 ## What the words of one function are made of.
@@ -86,7 +86,7 @@ pub fn facts_of(answer: &List[u8], codes: &List[Coded], imported: u32, known: u3
         code: codes[k].hash,
         seen: u32_at(answer, all + 4 * k),
     }]
-    Facts { all: hash_of(byte_slice(answer, 0, all)), imported, known, functions }
+    Facts { all: hash_of(&byte_slice(answer, 0, all)), imported, known, functions }
 
 ## The facts in `bytes` from `at` on, and where they end.
 pub fn read_facts(bytes: &List[u8], at: usize) -> (Facts, usize)?:

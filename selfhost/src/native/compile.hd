@@ -17,6 +17,7 @@ use std.cmp.min
 use std.ops.Fn
 use std.sync.{Arc, Atomic}
 use std.thread.{Handle, Scope, scope}
+use pkg.hash.xxh3.xxh3_128
 use pkg.hash.le.{u32_at, u64_at}
 use pkg.low.program.{CODES, CODE_ROW, program_at, with_names}
 use pkg.native.arch.Target
@@ -26,7 +27,7 @@ use pkg.native.module.{Shape, section, shape_of, wants_place}
 use pkg.native.object.{Slice, object_at, whole}
 use pkg.native.pack.{Pack, no_pack}
 use pkg.native.qbe.{code_of, end_thread}
-use pkg.native.unit.{KEY_SIZE, Key, NO_KEY, Unit, hash_of, key_at, key_of, place_size}
+use pkg.native.unit.{KEY_SIZE, Key, NO_KEY, Unit, hash_of, key_at, key_of, linked_key, place_size}
 use pkg.qbe.jobs.{Open, open, program_of}
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 
@@ -398,14 +399,11 @@ struct Last:
     facts: Facts
     units: List[Before]
 
-## Names a module and the kind of engine that takes it.
+## Names a module and the kind of engine that takes it: one that an engine takes, another
+## may refuse.
 pub fn name_of(asked: &Asked) -> Key:
     module := asked.module.get()
-    let mut all = bytes_out(1 + module.len())
-    # A module that one engine takes, another may refuse.
-    all.u8(if asked.linked: 1 else: 0)
-    all.bytes(module, 0, module.len())
-    hash_of(all.done())
+    if asked.linked: linked_key(xxh3_128(module)) else: hash_of(module)
 
 ## Whether the last module of `pack` was the one of this `name`, for the engine of `asked`:
 ## then it was checked too.
