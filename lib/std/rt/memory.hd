@@ -265,14 +265,38 @@ impl[T] Ptr[T]:
 pub struct Kept[T]:
     pub value: T
 
-## Moves `value` to the heap for the rest of the run, where no reference counts it and
-## no loan on it is checked: `as_mut` lends it to each of the calls that wait at once.
-## It is for a host's provider behind one of std's own, which the host serves such calls
-## of. As an address, it puts what holds it on no cycle.
-pub fn kept[T](value: T) -> Ptr[Kept[T]]:
+## The one owner of a [`Kept`] value, which ends with it.
+pub struct Keeper[T]:
+    at: Ptr[Kept[T]]
+
+## Moves `value` to the heap, where no reference counts it and no loan on it is checked:
+## `as_mut` lends it to each of the calls that wait at once. It is for a host's provider
+## behind one of std's own, which the host serves such calls of. As an address, it puts
+## what holds it on no cycle.
+pub fn kept[T](value: T) -> Keeper[T]:
     at := Ptr::[Kept[T]] { address: room(1, size_of::[Kept[T]](), align_of::[Kept[T]]()) }
     at.write(Kept { value })
-    at
+    Keeper { at }
+
+impl[T] !Copy for Keeper[T]
+
+impl[T] Keeper[T]:
+    ## Lends the value to a call, which the owner outlives.
+    pub fn as_mut['a](&self) -> &'a mut Kept[T]:
+        self.at.as_mut()
+
+    ## Lends the value to be read.
+    pub fn as_ref(&self) -> &Kept[T]:
+        self.at.as_ref()
+
+    ## A second value of the same bytes, for a `T` that owns nothing.
+    pub fn copied(&self) -> Kept[T]:
+        self.at.read()
+
+impl[T] Drop for Keeper[T]:
+    fn drop(&mut self) -> void:
+        _ := self.at.read()
+        free_room(self.at.address, size_of::[Kept[T]]())
 
 ## The number of heap bytes one value of `T` takes.
 @intrinsic("ptr_size_of")
@@ -354,7 +378,10 @@ impl[T] Drop for Buffer[T]:
 
 ## Keeps `value` until here. A value is dropped after its last use, and an address that
 ## was read from it is no use of it: whoever gives C that address calls this once C has
-## done with it, as Go's `runtime.KeepAlive` is called.
+## done with it, as Go's `runtime.KeepAlive` is called. A call of a C function itself
+## keeps what its arguments point into; a function of std's between them, or an address
+## in a struct, does not. In line this would be nothing, and keep nothing.
+@inline(.Never)
 pub fn keep_alive[T](_value: &T) -> void:
     pass
 

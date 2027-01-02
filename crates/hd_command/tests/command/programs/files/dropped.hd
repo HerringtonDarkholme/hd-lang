@@ -1,19 +1,24 @@
 # Opens files that it never disposes: each is closed when nothing has it any more, and
 # not before.
 use std.console.print
-use std.fs.{File, FsRead, FsWrite, OpenOptions, list_dir, open, read_text, stat}
+use std.fs.{Entry, File, FsRead, FsWrite, OpenOptions, list_dir, open, read_text, stat}
 use std.io.Read
 use std.path.Path
 use std.process.{Command, Process, Stdio}
 
+# The number of a file on its volume. The volume itself is left out: macOS gives one of
+# its own to each entry of `/dev/fd`.
+fn number(at: Entry) -> string:
+    debug(at.file_id.unwrap()).rsplit_once(":").unwrap()._1
+
 # How often the process has the file `name` open.
 fn held!(name: string) -> usize $ FsRead:
-    file := stat!(Path(name)).unwrap().unwrap().file_id
+    file := number(stat!(Path(name)).unwrap().unwrap())
     let mut times: usize = 0
     for entry in list_dir!(Path("/dev/fd")).unwrap():
         # The directory's own number is gone by now.
         match stat!(entry.path):
-            .Ok(.Some(at)) if at.file_id == file => times += 1
+            .Ok(.Some(at)) if at.file_id.is_some() && number(at) == file => times += 1
             _ => pass
     times
 

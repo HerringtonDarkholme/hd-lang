@@ -1087,7 +1087,10 @@ impl Removal:
             got := remove_at(directory, name, false)
             return if got == -ENOENT: 0 else: got
         # The next entry takes the room of this one's name.
-        self.enter(directory, c_name(name)._1)
+        got := self.enter(directory, c_name(name)._1)
+        # It is gone already: a level that was opened again lists on macOS the directory
+        # that `leave` removed after that, as `fdopendir` reads the first entries there.
+        if got == -ENOENT: 0 else: got
 
 ## Removes the file tree at `path`, without following a link in it, or the link there,
 ## and nothing if nothing is there. With `owned` it also removes directories that the
