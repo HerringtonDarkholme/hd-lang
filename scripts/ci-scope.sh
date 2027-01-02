@@ -76,7 +76,7 @@ manifests=$(git ls-tree --name-only "$head" crates/ | sed 's|$|/Cargo.toml|')
   # Inputs outside the crates. A prefix ending in "/" names a tree.
   BEGIN {
     nfile = split(files, file, " ")
-    split("lib/ tests/ host/ vendor/ .cargo/ .github/ scripts/ci- scripts/build-stages.sh scripts/stage0.sh scripts/ship-host.ts scripts/hd-suites.sh selfhost/STAGES selfhost/STAGE0 selfhost/src/unified/ selfhost/src/suites/ selfhost/src/conformance/ selfhost/src/cases/ selfhost/src/checks/ selfhost/src/testkit/ " stages " Cargo.toml Cargo.lock rust-toolchain.toml KNOWN_FAILURES.tsv package.json .node-version", conformance_inputs, " ")
+    split("lib/ tests/ host/ vendor/ .cargo/ .github/ scripts/ci- scripts/build-stages.sh scripts/stage0.sh scripts/ship-host.ts scripts/hd-suites.sh crates/hd_command/src/engine/served.hd selfhost/STAGES selfhost/STAGE0 selfhost/src/unified/ selfhost/src/suites/ selfhost/src/conformance/ selfhost/src/cases/ selfhost/src/checks/ selfhost/src/testkit/ " stages " Cargo.toml Cargo.lock rust-toolchain.toml KNOWN_FAILURES.tsv package.json .node-version", conformance_inputs, " ")
     split("spec/ bench/ examples/ selfhost/ README.md website/guide/ website/tour/ docs/compiler/ docs/examples.tsv .agents/skills/hd-lang/ crates/hd_command/tests/cases/samples/ crates/hd_command/tests/command/programs/", test_inputs, " ")
     part = "manifest"; index_ = 0; remaining = -1
   }

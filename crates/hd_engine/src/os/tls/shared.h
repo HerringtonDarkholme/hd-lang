@@ -1,26 +1,13 @@
-/* What the files of the systems have in common: names, protocols, and the contexts
- * that connections with the same certificates share. */
+/* Names, protocols, and the contexts that connections with the same certificates share:
+ * what does not depend on the library. */
 #ifndef HD_TLS_SHARED_H
 #define HD_TLS_SHARED_H
 
 #include <stdlib.h>
 #include <string.h>
+#include <windows.h>
 
 #include "tls.h"
-
-#ifdef _WIN32
-#include <windows.h>
-#define LOCK SRWLOCK
-#define LOCK_INIT SRWLOCK_INIT
-#define TAKE(lock) AcquireSRWLockExclusive(lock)
-#define GIVE(lock) ReleaseSRWLockExclusive(lock)
-#else
-#include <pthread.h>
-#define LOCK pthread_mutex_t
-#define LOCK_INIT PTHREAD_MUTEX_INITIALIZER
-#define TAKE(lock) pthread_mutex_lock(lock)
-#define GIVE(lock) pthread_mutex_unlock(lock)
-#endif
 
 typedef struct {
 	const uint8_t *at;
@@ -121,10 +108,10 @@ static context *context_for(const certificates *from, int64_t *failed)
 		uint8_t *copy;
 		size_t len;
 	} kept[COUNT];
-	static LOCK lock = LOCK_INIT;
+	static SRWLOCK lock = SRWLOCK_INIT;
 	struct kept found = {0};
 	size_t at = 0;
-	TAKE(&lock);
+	AcquireSRWLockExclusive(&lock);
 	while (at < COUNT && !(kept[at].of && kept[at].from.server == from->server
 		&& same_bytes(kept[at].from.roots, from->roots)
 		&& same_bytes(kept[at].from.cert, from->cert)
@@ -155,7 +142,7 @@ static context *context_for(const certificates *from, int64_t *failed)
 		kept[0] = found;
 		hold_context(found.of);
 	}
-	GIVE(&lock);
+	ReleaseSRWLockExclusive(&lock);
 	return found.of;
 }
 
