@@ -172,7 +172,14 @@ buffer. A request digest is a 64-bit hash of the method id and argument
 bytes; arguments of 8 bytes or less are stored as is. Output methods are
 recorded with a digest of their text, which replay produces again.
 
+On `native` the same record is an event for each row, in memory
+(`selfhost/src/durable/session.hd`): a call, a `Finish`, an `Abort` and a
+`Block` are each a call of an import with its reply, and there is no
+`Header`, and no `Cancel`, as a cancelled input never runs again.
+
 ### 4.3 Format
+
+The journal of the JS host, which a share link carries:
 
 ```text
 journal = Header Row*
@@ -193,20 +200,29 @@ a torn tail is cut at the last valid row.
 
 ### 4.5 Where It Lives
 
-The reader, writer, recorder and replayer live in `hd_run` and
-`host/journal.ts`. The terminal REPL keeps the journal in memory for the
-session; the browser keeps it in the page's memory for the session. Nothing
-is saved across a page reload, and Clear ends the session (owner).
+On `native` the program hd holds the record, in its own memory:
+`selfhost/src/durable/session.hd`. A session is on the import boundary that a
+durable run is on (`crates/hd_host/src/host/boundary.rs`,
+`crates/hd_run/src/durable.rs`), so one path records and replays both. An input
+that runs for the first time does not wait for hd: the boundary lets each call
+through, and tells hd what happened 64 KiB at a time and at the input's end. A
+call of a replayed input is one question to hd, which answers with the recorded
+reply or with the divergence.
+
+The JS host has its own reader, writer, recorder and replayer in
+`host/journal.ts`, and the browser keeps the journal in the page's memory for
+the session. Nothing is saved across a page reload, and Clear ends the session
+(owner).
 
 ### 4.6 Size And Growth
 
-The journal grows with the bytes the host delivers plus about 10 to 20
-bytes per event; a typical session is under 1 MB. Each session has a cap
-(64 MiB on the CLI, `hd_run::journal::SESSION_CAP`). In a linked `native`
-session the cap is a checkpoint threshold: a completed input that takes
-the active journal past it captures the memories and numeric globals
-and archives the rows so far, and a restore loads that image and replays
-only the active tail (`Checkpoint`, `hd_host/src/session.rs`).
+The record grows with the bytes the host delivers plus about 10 to 20
+bytes per event; a typical session is under 1 MB. On `native` it has no cap. A
+linked session in Wasm memory takes a checkpoint when a completed input takes
+what was recorded since the last one past 64 MiB (`CHECKPOINT_BOUND`,
+`hd_host/src/session.rs`): it captures the memories and numeric globals, and a
+restore loads that image and replays only the inputs after it. The record keeps
+every input, for a reload.
 
 ## 5. Replay
 
@@ -279,7 +295,8 @@ live call, and adopts that instance for the next input.
 A durable run keeps a journal of its own on disk, in another format, and
 resumes from it after a stop: [durable-runs.md](durable-runs.md). It shares
 this chapter's premise, that the host-call results in order determine a
-run, but not its code.
+run, and on `native` its path: the boundary and the questions to hd are the same
+(4.5).
 
 ## 7. Panics, Cancellation And Stops In The REPL
 

@@ -83,19 +83,11 @@ pub use crate::session::SessionRetention;
 
 /// `NativeSession`'s test hooks, which it keeps `pub(crate)`.
 pub trait SessionExt {
-    /// Rebuilds the session in linked base `wasm` from another session's
-    /// `journal`.
+    /// What the session recorded: a text for each input, event and end.
     ///
     /// # Errors
-    /// `wasm` is not a linked session's module, or the replay failed.
-    fn run_from(
-        &mut self,
-        journal: &[u8],
-        wasm: &[u8],
-        sources: &[(u32, &str)],
-    ) -> Result<crate::Ran, String>;
-    /// The host calls the session made, not served from a record.
-    fn host_calls(&self) -> u64;
+    /// The stage that keeps it failed.
+    fn told(&self) -> std::io::Result<Vec<String>>;
     /// Current retained code, instances and checkpoint storage.
     ///
     /// # Errors
@@ -104,16 +96,8 @@ pub trait SessionExt {
 }
 
 impl SessionExt for crate::NativeSession {
-    fn run_from(
-        &mut self,
-        journal: &[u8],
-        wasm: &[u8],
-        sources: &[(u32, &str)],
-    ) -> Result<crate::Ran, String> {
-        crate::NativeSession::run_from(self, journal, wasm, sources)
-    }
-    fn host_calls(&self) -> u64 {
-        crate::NativeSession::host_calls(self)
+    fn told(&self) -> std::io::Result<Vec<String>> {
+        crate::NativeSession::told(self)
     }
     fn retention(&mut self) -> Result<SessionRetention, String> {
         crate::NativeSession::retention(self)

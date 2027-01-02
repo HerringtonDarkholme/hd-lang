@@ -266,7 +266,6 @@ pub(crate) struct Ret {
 pub(crate) enum Value {
     Void,
     Int(i64),
-    F64(f64),
     Pair(i32, i32),
 }
 

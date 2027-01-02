@@ -66,9 +66,9 @@ pub(crate) fn call(
     let b = bytes(caller, params, 0)?;
     let host = caller.data_mut();
     let deadline = host.deadline();
+    let durable = host.is_durable();
     let cwd = crate::host::working_directory(host.environment.as_ref(), &mut host.process_cwd)
         .map_err(|e| Stop::Internal(e.to_string()))?;
-    let durable = host.durable.is_some();
     let how = api::How {
         deadline,
         durable,

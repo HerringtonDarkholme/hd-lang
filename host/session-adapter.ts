@@ -5,12 +5,11 @@ import { createNodeSession } from "./node-session.ts";
 
 type SessionApi = Pick<Session, "run" | "journal" | "hostCalls" | "close">;
 interface Action {
-  op: "open" | "run" | "journal" | "host_calls" | "recorded" | "close";
+  op: "open" | "run" | "journal" | "host_calls" | "close";
   session: number;
   wasm: string;
   source_count: number;
   live: number | null;
-  replay: string | null;
   full: boolean;
 }
 export interface Request {
@@ -39,12 +38,7 @@ async function run(
   action: Action,
   sources: Iterable<[number, string]>,
 ): Promise<unknown> {
-  const ran = await session.run(
-    Buffer.from(action.wasm, "base64"),
-    sources,
-    action.live,
-    action.replay === null ? null : Buffer.from(action.replay, "base64"),
-  );
+  const ran = await session.run(Buffer.from(action.wasm, "base64"), sources, action.live);
   return action.full ? ran : { dropped: ran.dropped, status: ran.live?.status ?? null };
 }
 
@@ -77,8 +71,6 @@ export async function dispatch(
           throw new Error("session already open");
         }
         sessions.set(action.session, create(sink));
-      } else if (action.op === "recorded") {
-        data = recorded(Buffer.from(action.wasm, "base64"));
       } else {
         const session = sessions.get(action.session);
         if (!session) {

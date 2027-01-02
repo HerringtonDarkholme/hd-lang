@@ -71,19 +71,6 @@ pub(crate) enum Prim {
     Scope,
 }
 
-/// Which journal row a call of an import writes (`docs/compiler/live-execution.md` §4.2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Record {
-    /// None: the `hd:prim` functions answer from their arguments alone,
-    /// and `hd:rt` `fact` only marks where a facts body runs, so a replay
-    /// makes them again.
-    Skip,
-    Call,
-    Finish,
-    Block,
-    Abort,
-}
-
 impl Kind {
     /// The `(module, name)` of this import, computed on demand for contract
     /// diagnostics so direct linking retains zero import strings on the happy path.
@@ -114,29 +101,6 @@ impl Kind {
                 .map_or(("hd:prim", std::borrow::Cow::Borrowed("")), |(m, n, _)| {
                     (*m, std::borrow::Cow::Borrowed(*n))
                 }),
-        }
-    }
-
-    pub(crate) fn record(self) -> Record {
-        match self {
-            Self::Prim(_)
-            | Self::Rt(
-                Rt::Fact
-                | Rt::Heap
-                | Rt::ThreadSpawn
-                | Rt::ThreadWatch { .. }
-                | Rt::StepMode
-                | Rt::Idle
-                | Rt::Child
-                | Rt::Names
-                | Rt::Served
-                | Rt::Stop,
-            ) => Record::Skip,
-            Self::Rt(Rt::Step { finish: true }) => Record::Finish,
-            Self::Rt(Rt::Block) => Record::Block,
-            Self::Rt(Rt::Abort) => Record::Abort,
-            Self::Fixture { finish: true, .. } | Self::Host { finish: true, .. } => Record::Finish,
-            _ => Record::Call,
         }
     }
 

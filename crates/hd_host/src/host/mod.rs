@@ -3,9 +3,10 @@
 //! `hd_host_abi` and the specification's result contracts.
 //!
 //! - `kind.rs` resolves each import to what runs it, and `link.rs`
-//!   defines it in a linker, with a REPL journal's record and replay.
+//!   defines it in a linker.
 //! - `boundary.rs` is the one interception point every import, std's or
-//!   a package's, is defined behind: a durable engine sees each call.
+//!   a package's, is defined behind: the record of a durable run or a REPL's
+//!   session sees each call.
 //! - `call.rs` routes each call to its provider's one entry point:
 //!   `console`, `sys` (`Clock`, `Sys`, `Random`, `Args`, `Env`), `fs`,
 //!   `process`, `http`, `net`, `testing::provider`, and the conformance
@@ -96,15 +97,11 @@ pub enum Stop {
     Internal(String),
     /// Property exhaustion is successful early termination, not a panic.
     EndCase,
-    /// A replayed input asked the host for what its record does not hold;
-    /// the replay keeps the message.
-    Diverged,
     /// A durable run's engine refused the call: the `durable-unsupported`
     /// panic.
     Unsupported(String),
-    /// A durable resume asked for what its journal does not hold, as the
-    /// message says ("diverged at row N"). The run stops with no more
-    /// rows.
+    /// A replay asked for what its record does not hold, as the message says
+    /// ("diverged at row N"). The run stops with no more rows.
     Resume(String),
     /// A step instance's panic, which that instance reported: the program
     /// panics with it at the step's call (`cli.durable.step.panic`): the
@@ -126,7 +123,6 @@ impl std::fmt::Display for Stop {
             Stop::TimeLimit => f.write_str(messages::TIME_LIMIT),
             Stop::Interrupted => f.write_str("stopped"),
             Stop::EndCase => f.write_str("the property has no remaining cases"),
-            Stop::Diverged => f.write_str("the replay diverged from its record"),
         }
     }
 }

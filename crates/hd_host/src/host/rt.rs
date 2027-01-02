@@ -204,7 +204,7 @@ pub(super) fn rt(
             Ret::int(if host.in_step {
                 2
             } else {
-                i64::from(host.durable.is_some() || has_test_steps)
+                i64::from(host.is_durable() || has_test_steps)
             })
         }
         Rt::Step { finish } if crate::WHOLE => return crate::steps::call(finish, caller, params),

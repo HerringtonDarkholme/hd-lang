@@ -346,11 +346,9 @@ impl NativeEngine {
         // (`StepHost`), which must see each call of the step too.
         let plain_direct = !crate::WHOLE
             || durable.is_none()
-                && host.durable.is_none()
+                && host.recorded.is_none()
                 && package.is_none()
-                && entry != Entry::Worker
-                && host.replay.is_none()
-                && host.journal.is_none();
+                && entry != Entry::Worker;
         let mut linker = (!plain_direct).then(|| Linker::new(&self.engine));
         let mut defined = HashSet::default();
         if !crate::WHOLE {

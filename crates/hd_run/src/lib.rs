@@ -1,8 +1,8 @@
 //! `hd_run`: the embedding API (`crates/hd_host/DESIGN.md` §17.9), the poll/wake
 //! driver (`docs/compiler/wasm.md` §14.4), the test runner core
-//! (`docs/compiler/engines-and-test-runner.md` §19), the live-execution journal
-//! (`docs/compiler/live-execution.md` §4), and what a host and a durable run
-//! say to each other (`durable`; `docs/compiler/durable-runs.md`). No
+//! (`docs/compiler/engines-and-test-runner.md` §19), and what a host and the
+//! record of a durable run or a REPL's session say to each other (`durable`;
+//! `docs/compiler/durable-runs.md`, `docs/compiler/live-execution.md` §4). No
 //! engine lives here: hd's own is in `hd_host`.
 
 // Only the signal actions are unsafe: their registration (`signals`) and
@@ -18,7 +18,10 @@ mod grant;
 #[cfg(unix)]
 pub mod groups;
 mod imports;
-pub mod journal;
+/// The names that the launcher has for a session's record.
+pub mod journal {
+    pub use crate::durable::{End, SharedStage};
+}
 #[cfg(any(unix, windows))]
 pub mod process_path;
 #[cfg(any(unix, windows))]
