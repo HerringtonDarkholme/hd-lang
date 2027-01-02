@@ -2007,6 +2007,82 @@ selectreductions(Fn *fn)
 		filluse(fn);
 }
 
+/* An address takes an index times 8 at most.  So the offset of an element of 16
+ * bytes, 24, 32, 40 and so on is 8 times a product that one lea makes, if it is
+ * in sums alone: x * 16 is then lea and no copy and shift.  Each sum has the 8 as
+ * a product of its own, which goes into its lea, or the address of what reads
+ * and writes there.  Requires use.  O(I) and the uses of such products. */
+static void
+eighths(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *ni, t;
+	Ref *of;
+	Tmp *o;
+	Use *u;
+	int64_t v;
+	uint n, nins, old;
+	int odd, sh, any;
+
+	old = fn->ntmp;
+	of = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if ((i->op != Omul && i->op != Oshl) || i->cls != Kl
+			|| rtype(i->to) != RTmp || isreg(i->to)
+			|| rtype(i->arg[0]) != RTmp || isreg(i->arg[0])
+			|| !isconbits(fn, i->arg[1], &v))
+				continue;
+			if (i->op == Oshl)
+				v = (uint64_t)1 << (v & 63);
+			if (!leatimes(v, Kl, &odd, &sh) || sh < 3 || v == 8)
+				continue;
+			o = &fn->tmp[i->to.val];
+			for (u=o->use; u<&o->use[o->nuse]; u++)
+				if (u->type != UIns || u->u.ins->op != Oadd
+				|| u->u.ins->cls != Kl
+				|| rtype(u->u.ins->arg[0]) != RTmp
+				|| rtype(u->u.ins->arg[1]) != RTmp
+				|| req(u->u.ins->arg[0], u->u.ins->arg[1]))
+					break;
+			if (o->nuse == 0 || u < &o->use[o->nuse])
+				continue;
+			if (!of)
+				of = alloc(old * sizeof of[0]);
+			of[i->to.val] = newtmp("isel", Kl, fn);
+			i->to = of[i->to.val];
+			i->op = v == 16 ? Oadd : Omul;
+			i->arg[1] = v == 16 ? i->arg[0] : getcon(v / 8, fn);
+		}
+	if (!of)
+		return;
+	ni = vnew(0, sizeof ni[0], PHeap);
+	for (b=fn->start; b; b=b->link) {
+		nins = 0;
+		any = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; addins(&ni, &nins, i++)) {
+			if (i->op != Oadd || i->cls != Kl)
+				continue;
+			for (n=0; n<2; n++) {
+				if (rtype(i->arg[n]) != RTmp || i->arg[n].val >= old
+				|| req(of[i->arg[n].val], R))
+					continue;
+				t = (Ins){.op = Omul, .cls = Kl,
+					.to = newtmp("isel", Kl, fn)};
+				t.arg[0] = of[i->arg[n].val];
+				t.arg[1] = getcon(8, fn);
+				addins(&ni, &nins, &t);
+				i->arg[n] = t.to;
+				any = 1;
+			}
+		}
+		if (any)
+			idup(b, ni, nins);
+	}
+	vfree(ni);
+	filluse(fn);
+}
+
 void
 amd64_isel(Fn *fn)
 {
@@ -2020,6 +2096,7 @@ amd64_isel(Fn *fn)
 	AddrNums num;
 
 	selectreductions(fn);
+	eighths(fn);
 
 	/* assign slots to fast allocs */
 	b = fn->start;
