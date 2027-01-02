@@ -17,10 +17,6 @@ mod grant;
 #[cfg(unix)]
 pub mod groups;
 mod imports;
-/// The names that the launcher has for a session's record.
-pub mod journal {
-    pub use crate::durable::{End, SharedStage};
-}
 #[cfg(any(unix, windows))]
 pub mod process_path;
 #[cfg(any(unix, windows))]
