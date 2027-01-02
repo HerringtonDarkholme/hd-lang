@@ -291,7 +291,7 @@ fn encode(answered: &Answered, out: &mut Encoder<'_>) -> HostResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use hd_testkit::stages::Wanted;
+    use hd_testkit::builds::{Wanted, build};
 
     use super::*;
 
@@ -301,7 +301,7 @@ mod tests {
     fn a_program_locks_files() -> Result<(), String> {
         let root = std::env::temp_dir();
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-launcher-native");
-        let wasm = hd_testkit::stages::module(&Wanted {
+        let of = Wanted {
             files: &[
                 (
                     "src/main.hd",
@@ -316,7 +316,8 @@ mod tests {
             build: "release",
             hosts: &["host.Compiler", "host.Launcher", "host.Page"],
             ..Wanted::default()
-        });
+        };
+        let wasm = build(&[], &of).module();
         let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
         let image = dir.join("locks.native");
         let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;

@@ -11,4 +11,3 @@ mod support;
 
 mod ended_instance;
 mod native_companion;
-mod node_stages;

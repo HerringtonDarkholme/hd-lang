@@ -65,14 +65,6 @@ pub enum Program {
     /// The program that writes the ABI model's files, which only
     /// `hd_host_abi`'s test runs.
     AbiModel,
-    /// The program that prints a body for the tests' `tir` and `own` views
-    /// ([`testing`]).
-    TirView,
-    /// The runner of the stage cases, an instance per case ([`testing`]).
-    Cases,
-    /// The runner of the conformance suite, an instance per case
-    /// ([`testing`]).
-    Conformance,
     /// The program `hd`, which `hd` starts for the commands that it has. It
     /// is no stage: the ordinary runner runs it, with std's traits
     /// (`crates/hd_command/src/launcher.rs`). This one asks the stages to
@@ -143,9 +135,6 @@ impl Program {
             Program::Durable => "durable",
             Program::Frames => "frames",
             Program::AbiModel => "abi_model",
-            Program::TirView => "tir_view",
-            Program::Cases => "cases",
-            Program::Conformance => "conformance",
             Program::Hd => "hd",
             Program::HdNative => "hd_native",
         }

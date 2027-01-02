@@ -1,0 +1,47 @@
+## Checks of the views of a case: what one says where no baseline can hold it.
+##
+## Cost: a few builds of a small program.
+use pkg.cases.suite.Suite
+use pkg.suites.cases.show
+use std.testing.assert
+
+## Each check: what it says, and what panics where that does not hold.
+pub fn checks() -> List[(string, fn!() -> void $ Suite)]:
+    [
+        ("a std build links its case in std's package", in_std),
+        ("a helper's name is that of an emitted function", helpers),
+        ("each view of a case is of its main file alone", modules),
+    ]
+
+fn program!(name: string) -> string $ Suite:
+    $.use(Suite).read!("programs/stages/$name").unwrap().expect(name)
+
+# Only std may use what the program does (#2324).
+fn in_std!() -> void $ Suite:
+    text := program!("std_only_use.hd")
+    functions := fn!(build: string) -> Result[string, string] $ Suite:
+        show!("# @dump: functions\n# @build: $build\n$text", "functions")
+    linked := functions!("std").unwrap()
+    assert(linked.contains("rt_tests.stage_case"), linked)
+    plain := functions!("dev").unwrap()
+    assert(!plain.contains("rt_tests.stage_case"), plain)
+    refused := show!("# @dump: diagnostics\n# @build: dev\n$text", "diagnostics").unwrap()
+    assert(refused.contains("std-only-use"), refused)
+
+fn helpers!() -> void $ Suite:
+    misspelt := show!(program!("misspelt_helper.hd"), "wat").err().unwrap()
+    assert(misspelt.contains("`@helper app/main/valeu` names no function"), misspelt)
+    assert(misspelt.contains("near: app/main/value"), misspelt)
+    # A release build asks its dev build before it fails.
+    unknown := show!(program!("unknown_helper.hd"), "wat").err().unwrap()
+    why := "`@helper no/such/helper` names no function this build or its dev build emits; no emitted function's name is near"
+    assert(unknown.contains(why), unknown)
+
+fn modules!() -> void $ Suite:
+    main := "use pkg.other.answer\n\nfn result() -> i32: answer()\n"
+    other := "pub fn answer() -> i32: +42\n"
+    text := "# @dump: tir own wat counts layout\n# @file: main.hd\n$main\n# @file: other.hd\n$other"
+    for view in ["tir", "own", "wat", "counts", "layout"]:
+        shown := show!(text, view).unwrap()
+        assert(shown.contains("fn result()"), "$view: $shown")
+        assert(!shown.contains("pub fn answer()"), "$view: $shown")

@@ -19,8 +19,6 @@ mod report;
 pub mod sched;
 pub mod selfhost;
 mod stdlib;
-#[cfg(feature = "testing")]
-pub mod testing;
 mod texts;
 mod toolchains;
 mod values;

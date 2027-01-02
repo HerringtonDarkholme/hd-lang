@@ -16,6 +16,7 @@ pub use self.{
     stages,
     sync,
     test_modules,
+    tir_view,
     trace,
     works,
 }

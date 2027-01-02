@@ -9,8 +9,8 @@
 //! - [`sources`]: uniform `set_id`-indexed source sets and zero-copy `Texts`
 //! - [`pool`]: `OP_PAR_MAP` fan-out and persistent affinity worker pool (`OP_POOL_*`)
 //!
-//! Every constant in [`op`] mirrors `selfhost/src/driver/protocol.hd` verbatim
-//! and is verified by `tests/unit/front.rs` so both sides cannot drift.
+//! Every constant in [`op`] mirrors `selfhost/src/driver/protocol.hd`
+//! verbatim: an edit of one is an edit of both.
 
 pub(crate) mod blobs;
 pub(crate) mod cache;
@@ -40,44 +40,6 @@ use crate::{Bug, CacheSection, Counters, Host, lock, selfhost, stage_of, u32_of}
 pub(crate) const MAX_STAGE_DEPTH: u8 = 3;
 const MAX_RUN_DEPTH: usize = 8;
 
-#[cfg(feature = "testing")]
-mod call_spy {
-    use std::cell::RefCell;
-
-    thread_local! {
-        static COUNTS: RefCell<Option<[usize; 256]>> = const { RefCell::new(None) };
-    }
-
-    pub(super) fn note(opcode: u8) {
-        COUNTS.with(|c| {
-            if let Some(arr) = c.borrow_mut().as_mut()
-                && let Some(slot) = arr.get_mut(usize::from(opcode))
-            {
-                *slot += 1;
-            }
-        });
-    }
-
-    /// Runs `f` while counting `DriverHost` requests served on this thread by
-    /// opcode (`0..256`), returning `(result, counts)`.
-    pub fn with_host_call_counts<R>(f: impl FnOnce() -> R) -> (R, [usize; 256]) {
-        struct Reset(Option<[usize; 256]>);
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                COUNTS.with(|c| *c.borrow_mut() = self.0.take());
-            }
-        }
-        let prev = COUNTS.with(|c| c.borrow_mut().replace([0; 256]));
-        let _reset = Reset(prev);
-        let res = f();
-        let counts = COUNTS.with(|c| c.borrow().unwrap_or([0; 256]));
-        (res, counts)
-    }
-}
-
-#[cfg(feature = "testing")]
-pub use call_spy::with_host_call_counts;
-
 pub(crate) fn rlock<T>(l: &RwLock<T>) -> RwLockReadGuard<'_, T> {
     l.read().unwrap_or_else(PoisonError::into_inner)
 }
@@ -97,13 +59,6 @@ macro_rules! host_protocol_ops {
             $( pub const $n8: u8 = $v8; )*
             $( pub const $n32: u32 = $v32; )*
 
-            /// Complete list of shared `u8` host protocol constants for drift tests.
-            #[cfg(feature = "testing")]
-            pub const ALL_U8: &[(&str, u8)] = &[$( (stringify!($n8), $n8), )*];
-
-            /// Complete list of shared `u32` host protocol constants for drift tests.
-            #[cfg(feature = "testing")]
-            pub const ALL_U32: &[(&str, u32)] = &[$( (stringify!($n32), $n32), )*];
         }
     };
 }
@@ -674,8 +629,6 @@ impl<'a> DriverHost<'a> {
         }
         let mut r = Reader::new(req);
         let opcode = r.u8();
-        #[cfg(feature = "testing")]
-        call_spy::note(opcode);
         let need_coord = || format!("coordinator-only request opcode {opcode} outside coordinator");
         match opcode {
             op::OP_BLOB_PUT => job.run.blobs.op_put(&mut r),
@@ -1104,8 +1057,6 @@ pub fn run_raw<'a>(
     host.store.runs(&toolchains.all());
     let threads = host.threads();
     let keep = HostKeep::standard(threads);
-    #[cfg(feature = "testing")]
-    keep.register_session(4, selfhost::Session::holding_tir_view(threads));
     let extra_ids: Vec<u32> = extra_blobs
         .iter()
         .map(|b| keep.blobs.push(CacheSection::whole(Arc::clone(b))))
@@ -1123,99 +1074,5 @@ pub fn run_raw<'a>(
         counters: std::mem::take(&mut *lock(&driver.counters)),
         reply: reply.unwrap_or_default(),
         blobs: Arc::clone(&keep.blobs),
-    }
-}
-
-/// Thin test-only harness exposing `DriverHost` RPC dispatch to `tests/unit/`
-/// so all assertions live in integration tests rather than `src/`.
-#[cfg(feature = "testing")]
-pub struct TestHost<'a> {
-    driver: DriverHost<'a>,
-    job: JobCtx<'a>,
-}
-
-#[cfg(feature = "testing")]
-impl<'a> TestHost<'a> {
-    #[must_use]
-    pub fn new(host: &'a Host<'a>) -> Self {
-        let threads = host.threads();
-        let keep = Arc::new(HostKeep::new(selfhost::Session::holding(threads), threads));
-        let driver = DriverHost::new(
-            host,
-            Toolchains::one(hd_base::Hash128(1)),
-            keep,
-            Vec::new(),
-            Vec::new(),
-        );
-        let job = JobCtx::with_run(Arc::clone(&driver.root_run), 0);
-        Self { driver, job }
-    }
-
-    /// Pushes `bytes` directly into the active `BlobArena` so tests can inspect
-    /// `Arc::strong_count` across `OP_BLOB_FREE`.
-    #[must_use]
-    pub fn push_arc(&self, bytes: Arc<[u8]>) -> u32 {
-        self.job.run.blobs.push(crate::CacheSection::whole(bytes))
-    }
-
-    /// Reads raw bytes of `id` directly from the active `BlobArena`.
-    pub fn blob_bytes(&self, id: u32) -> Result<Vec<u8>, String> {
-        Ok(self.job.run.blobs.get(id)?.as_bytes().to_vec())
-    }
-
-    /// Number of currently live non-empty blobs in the root `BlobArena`.
-    #[must_use]
-    pub fn live_blob_count(&self) -> usize {
-        self.driver.root_run.blobs.live_count()
-    }
-
-    /// Serves one raw request on the current job context.
-    pub fn serve(&mut self, req: &[u8]) -> Result<Vec<u8>, String> {
-        self.driver.serve(None, &mut self.job, req)
-    }
-
-    /// Serves one raw request inside a coordinator context at nesting depth `0`.
-    pub fn serve_coord(&mut self, req: &[u8]) -> Result<Vec<u8>, String> {
-        let coord = CoordCtx {
-            pool: RefCell::new(PoolGuard::new(&self.driver)),
-            scope: None,
-            own: RefCell::new(None),
-            depth: 0,
-        };
-        self.driver.serve(Some(&coord), &mut self.job, req)
-    }
-
-    /// Registers a custom test stage factory for `slot`.
-    pub fn register_slot(&self, slot: u8, make: selfhost::CustomStageMaker) {
-        self.driver.keep.register_slot(
-            slot,
-            Arc::new(move |init, threads| {
-                selfhost::Session::holding_custom(
-                    threads.max(1),
-                    Arc::from(init),
-                    Arc::clone(&make),
-                )
-            }),
-        );
-    }
-
-    /// Runs a full coordinator job on `slot` inside a real thread scope so
-    /// tests can exercise `OP_STAGE_CALL` nesting and `OP_POOL_*` end to end.
-    pub fn run_slot_coordinator(&self, slot: u8, start: Vec<u8>) -> Result<Vec<u8>, String> {
-        let session = self.driver.keep.slot_session(slot)?;
-        let res = self
-            .driver
-            .run_coord_nested(&session, Arc::clone(&self.driver.root_run), 0, true, start)
-            .map_err(|e| e.what);
-        if let Some(bug) = lock(&self.driver.bug).take() {
-            return Err(bug.what);
-        }
-        res
-    }
-
-    /// Drops the current `JobCtx` (releasing any unfinished `Owed` / `ClaimGuard`
-    /// RAII guards) and replaces it with a fresh one.
-    pub fn reset_job(&mut self) {
-        self.job = JobCtx::with_run(Arc::clone(&self.job.run), 0);
     }
 }

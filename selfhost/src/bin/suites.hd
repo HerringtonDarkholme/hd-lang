@@ -1,0 +1,87 @@
+# The suites of the compiler, whose cases compile in this process (#3384).
+#
+#     suites conformance [--exact] [NAME...]    the specification's conformance suite,
+#                                               std's tests and the examples
+#     suites cases [--exact] [NAME...]          the stage cases and their baselines
+#     suites checks                             the checks of whole compiler runs
+#     suites reasons [FOLDER]                   the count operations of the benchmarks
+#     suites count-modules FOLDER PROGRAM...    modules that count their operations
+#     suites count-audit [PROGRAM...]           the count sites that a run goes through
+#     suites serve THREADS                      does the jobs of the process that
+#                                               started it
+#
+# It runs in the checkout. The tests whose names have one of `NAME` run, or all,
+# except the one that `--skip NAME` names.
+# `docs/compiler/testing-the-compiler.md` names the variables that they read.
+use pkg.suites.counts.{audit, modules, reasons}
+use pkg.suites.crew.crew
+use pkg.suites.jobs.{Place, serve}
+use pkg.suites.run.{run, tests_of}
+use std.cli.{Args, args}
+use std.console.{Console, ConsoleInput, eprintln, println}
+use std.fs.{FsRead, FsWrite}
+use std.cmp.min
+use std.host.{Env, Sys, current_dir, current_exe, env}
+use std.path.Path
+use std.process.{ExitCode, Process}
+use std.time.{Clock, elapsed, monotonic}
+
+# How many jobs are beside each other: `HD_TEST_JOBS`, or one per core up to
+# `most`.
+fn threads(most: u32) -> usize $ Env + Sys:
+    asked := env("HD_TEST_JOBS").and_then(fn(jobs): jobs.trim().parse::[usize]().ok())
+    cores := usize(min($.use(Sys).cpu_count().unwrap_or(4), most))
+    asked.filter(fn(jobs): jobs > 0).unwrap_or(cores)
+
+pub fn main!(
+) -> ExitCode $ Args + Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Process + Sys:
+    let mut words = args()
+    root := current_dir().unwrap()
+    exe := current_exe().unwrap()
+    native := env("HD_SUITE_ENGINE")
+        .map(fn(at): Path(at))
+        .unwrap_or(root.join("target/release/suite-engine"))
+    command := if words.is_empty(): "" else: words.remove(0)
+    if command == "serve":
+        serve!(Place { root, native }, exe, words[0].parse::[usize]().unwrap())
+        return ExitCode(0)
+    let counting: bool? = match command:
+        "reasons" => .Some(reasons!(crew(exe, root, threads(8)), words.get(0)))
+        "count-modules" if words.len() > 1 =>
+            folder := words.remove(0)
+            .Some(modules!(crew(exe, root, threads(8)), folder, words.clone()))
+        "count-audit" => .Some(audit!(crew(exe, root, threads(8)), words.clone()))
+        _ => .None
+    for good in counting:
+        return ExitCode(if good: 0 else: 1)
+    known := tests_of(command)
+    if known.is_empty():
+        # A program of the suite may start this one, as `hd`, to read what it says.
+        println("usage: suites conformance|cases|checks [--exact] [--skip NAME] [NAME...]")
+        return ExitCode(if command == "--help": 0 else: 2)
+    exact := words.contains(&"--exact")
+    skipped := words.index_of(&"--skip")
+        .filter(fn(at): at + 1 < words.len())
+        .map(fn(at): words.remove(at + 1))
+    names := words.filter(fn(w): !w.starts_with("--"))
+    hands := crew(exe, root, threads(8))
+    takes := fn(name: string) -> bool:
+        named := (
+            names.is_empty()
+            || names.any(fn(part): name == *part || (!exact && name.contains(*part)))
+        )
+        named && skipped != .Some(name)
+    chosen := known.filter(fn(test): takes(test.name))
+    println("\nrunning ${chosen.len()} tests")
+    started := monotonic()
+    let mut failed: List[string] = []
+    for test in &chosen:
+        wrong := run!(hands, test.of.clone())
+        println("test ${test.name} ... ${(if wrong.is_empty(): "ok" else: "FAILED")}")
+        if !wrong.is_empty():
+            eprintln(wrong.join("\n"))
+            failed.push(test.name)
+    println(
+        "\ntest result: ${(if failed.is_empty(): "ok" else: "FAILED")}. ${chosen.len() - failed.len()} passed; ${failed.len()} failed; finished in ${elapsed(started).as_secs_f64():.2}s"
+    )
+    ExitCode(if failed.is_empty(): 0 else: 101)

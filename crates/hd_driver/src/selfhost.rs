@@ -139,42 +139,7 @@ fn installs(
 /// with nothing selected, takes the embedded stages, which the first job of
 /// each starts ([`embedded`]).
 fn installed() -> Option<&'static Installed> {
-    #[cfg(feature = "testing")]
-    INSTALLED.get_or_init(|| {
-        let embedded = embedded();
-        let runner = Arc::clone(&embedded.runner);
-        let stages = [
-            (Ported::Driver, embedded.driver),
-            (Ported::Opt, embedded.opt),
-            (Ported::Code, embedded.code),
-        ];
-        installs(runner, embedded.front, &stages)
-    });
     INSTALLED.get()
-}
-
-/// The stages of a process of tests: on Node, or, as in `hd`, in process
-/// when this crate has the feature `native`. Their images are then in
-/// `target/stages/native`, which every test process of the checkout shares
-/// (`hd_host::kept_stage`).
-///
-/// # Panics
-/// A stage's file cannot be written.
-#[cfg(feature = "testing")]
-#[must_use]
-pub fn embedded() -> &'static hd_stages::testing::Embedded {
-    #[cfg(feature = "native")]
-    {
-        use hd_stages::testing::Embedded;
-        static STAGES: OnceLock<Embedded> = OnceLock::new();
-        STAGES.get_or_init(|| {
-            let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
-            let stages = hd_stages_native::Stages::kept_in(dir.as_ref());
-            Embedded::on(Arc::new(stages), hd_host::stage_key(false))
-        })
-    }
-    #[cfg(not(feature = "native"))]
-    hd_stages::testing::embedded()
 }
 
 /// The part of the compiler's identity of the stages up to `until`, when any
@@ -193,37 +158,12 @@ pub(crate) fn opt() -> Result<&'static dyn StageRunner, String> {
     Ok(&*installed.ok_or(NOT_INSTALLED)?.runner)
 }
 
-/// What the ported stages hold for one run of the driver: the front
-/// stage's instances, each started by a job that finds none idle and
-/// dropped with the run, and with it every tree and interface it keeps.
-///
-/// The run's threads work at once, each in an instance of its own: as many
-/// as [`Self::holding`] allows, which is one for a run on one thread. A
-/// thread takes the instance it had last, and a worker of the front half keeps
-/// its own until that is done ([`Run::front_half`]). The instances share no
-/// memory. What an instance needs of another's work it asks the driver for, in
-/// bytes: an interface as the store keeps one, a parse as columns, and std's
-/// import index as rows.
-///
-/// A job's requests are answered from what the run has built already. The
-/// few that wait (a file's skim, the import index) wait for
-/// work under way in an instance that waits for nothing itself. A request
-/// that asked for another job is refused, not left to wait for its own.
-///
-/// [`Run::front_half`]: crate::Run::front_half
-#[cfg(feature = "testing")]
-pub type CustomStageMaker = Arc<dyn Fn(&[u8]) -> Result<Box<dyn Front>, String> + Send + Sync>;
-
 #[derive(Clone)]
 enum StageKind {
     Driver,
     Front,
     Opt(Arc<[u8]>),
     Code,
-    #[cfg(feature = "testing")]
-    TirView,
-    #[cfg(feature = "testing")]
-    Custom(CustomStageMaker, Arc<[u8]>),
 }
 
 pub(crate) struct Session {
@@ -304,10 +244,6 @@ impl Held<'_> {
                         .and_then(|installed| installed.runner.front()),
                     StageKind::Opt(settings) => opt().and_then(|r| r.opt(settings.to_vec())),
                     StageKind::Code => code().and_then(StageRunner::code),
-                    #[cfg(feature = "testing")]
-                    StageKind::TirView => hd_stages::testing::tir_view_instance(),
-                    #[cfg(feature = "testing")]
-                    StageKind::Custom(make, init) => make(init),
                 };
                 fresh.and_then(|front| none.insert(front).run(job, serve))
             }
@@ -321,8 +257,6 @@ impl Held<'_> {
                     hd_base::work::add(Counter::StageOptJobs, 1);
                 }
                 StageKind::Code => hd_base::work::add(Counter::StageCalls, 1),
-                #[cfg(feature = "testing")]
-                StageKind::TirView | StageKind::Custom(..) => {}
             }
         }
         ran.map_err(|why| {
@@ -352,17 +286,13 @@ impl Held<'_> {
 
 impl Session {
     /// Human-readable stage label for diagnostics (`"driver"`, `"front"`,
-    /// `"opt"`, `"code"`, `"tir_view"`).
+    /// `"opt"`, `"code"`).
     pub(crate) fn label(&self) -> &'static str {
         match &self.kind {
             StageKind::Driver => "driver",
             StageKind::Front => "front",
             StageKind::Opt(_) => "opt",
             StageKind::Code => "code",
-            #[cfg(feature = "testing")]
-            StageKind::TirView => "tir_view",
-            #[cfg(feature = "testing")]
-            StageKind::Custom(..) => "custom",
         }
     }
 
@@ -400,28 +330,6 @@ impl Session {
     pub(crate) fn holding_code(most: usize) -> Session {
         Session {
             kind: StageKind::Code,
-            instances: Mutex::default(),
-            freed: Condvar::new(),
-            most: most.max(1),
-        }
-    }
-
-    /// Test-only `tir_view` stage instances (`Host::render_tir`).
-    #[cfg(feature = "testing")]
-    pub(crate) fn holding_tir_view(most: usize) -> Session {
-        Session {
-            kind: StageKind::TirView,
-            instances: Mutex::default(),
-            freed: Condvar::new(),
-            most: most.max(1),
-        }
-    }
-
-    /// Test-only session running custom fake stage instances.
-    #[cfg(feature = "testing")]
-    pub(crate) fn holding_custom(most: usize, init: Arc<[u8]>, make: CustomStageMaker) -> Session {
-        Session {
-            kind: StageKind::Custom(make, init),
             instances: Mutex::default(),
             freed: Condvar::new(),
             most: most.max(1),

@@ -24,10 +24,10 @@ fn write!(root: Path, path: string, text: string) -> void $ FsWrite:
 fn manifest(name: string, rest: string = "") -> string:
     "[package]\nname = \"$name\"\ndescription = \"a crate — with a multibyte dash\"\n\n$rest"
 
-# hd_driver -> hd_base (normal), hd_testkit (dev); hd_testkit ->
+# hd_driver -> hd_base (normal) and hd_testkit (dev, so not followed); hd_host ->
 # hd_probe (a [dependencies.NAME] table); hd_base -> hd_sched (a target
-# table) and hd_leaf (dev, so not followed past the root); hd_outer depends
-# on hd_driver and is outside the closure.
+# table) and hd_leaf (dev); hd_outer depends on hd_driver and is outside the
+# closure.
 GRAPH := [
     (
         "crates/hd_driver/Cargo.toml",
@@ -44,9 +44,10 @@ GRAPH := [
         ),
     ),
     (
-        "crates/hd_testkit/Cargo.toml",
-        manifest("hd_testkit", "[dependencies.hd_probe]\nworkspace = true\n"),
+        "crates/hd_host/Cargo.toml",
+        manifest("hd_host", "[dependencies.hd_probe]\nworkspace = true\n"),
     ),
+    ("crates/hd_testkit/Cargo.toml", manifest("hd_testkit")),
     ("crates/hd_probe/Cargo.toml", manifest("hd_probe")),
     ("crates/hd_sched/Cargo.toml", manifest("hd_sched")),
     ("crates/hd_leaf/Cargo.toml", manifest("hd_leaf")),
@@ -57,7 +58,7 @@ GRAPH := [
     ("crates/README.md", "not a crate\n"),
     (
         "selfhost/STAGES",
-        "# a comment\nsyntax: hd.toml src/lexer\ncode: hd.toml src/emit src/host.hd\ndiag: src/words\n",
+        "# a comment\nfront: hd.toml src/lexer\ncode: hd.toml src/emit src/host.hd\ndiag: src/words\n",
     ),
 ]
 
@@ -159,8 +160,9 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
         script,
         root,
         [
-            "crates/hd_driver/tests/stages.rs",
+            "crates/hd_driver/tests/cases/a.hd",
             "crates/hd_base/src/lib.rs",
+            "crates/hd_host/src/lib.rs",
             "crates/hd_testkit/src/lib.rs",
             "crates/hd_probe/src/lib.rs",
             "crates/hd_driver/src/sched.rs",
@@ -172,39 +174,44 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
             "crates/hd_command/tests/cases/samples/arith/main.hd",
             "scripts/ci-tests.sh",
             "scripts/hd-tools.sh",
+            "scripts/hd-suites.sh",
             "website/guide/01-start.md",
             "website/src/page.ts",
             "tools/src/a.hd",
             "selfhost/src/lexer/scan.hd",
             "selfhost/src/emit/body.hd",
             "selfhost/src/host.hd",
+            "selfhost/src/suites/run.hd",
             "selfhost/src/words/say.hd",
         ],
     )
     expected := [
-        ("crates/hd_driver/tests/stages.rs", ("true", "true")),
+        ("crates/hd_driver/tests/cases/a.hd", ("true", "true")),
         ("crates/hd_base/src/lib.rs", ("true", "true")),
-        ("crates/hd_testkit/src/lib.rs", ("true", "true")),
+        ("crates/hd_host/src/lib.rs", ("true", "true")),
+        ("crates/hd_testkit/src/lib.rs", ("false", "false")),
         ("crates/hd_probe/src/lib.rs", ("true", "true")),
         ("crates/hd_driver/src/sched.rs", ("true", "true")),
         ("crates/hd_leaf/src/lib.rs", ("false", "false")),
         ("crates/hd_outer/src/lib.rs", ("false", "false")),
-        # Spec chapters and CLI cases feed only the driver tests: the
-        # examples inventory, and the CLI files driver tests include.
+        # Spec chapters and CLI cases feed only the other suites: the
+        # examples inventory, and the CLI files that the checks read.
         ("spec/lang/01-lexical.md", ("false", "true")),
         ("spec/conformance/lang/a.hd", ("true", "true")),
         ("spec/conformance/cli/doc-layout/cmd", ("false", "true")),
         ("crates/hd_command/tests/cases/samples/arith/main.hd", ("false", "true")),
         ("scripts/ci-tests.sh", ("true", "true")),
         ("scripts/hd-tools.sh", ("false", "false")),
+        ("scripts/hd-suites.sh", ("true", "true")),
         ("website/guide/01-start.md", ("false", "true")),
         ("website/src/page.ts", ("false", "false")),
         ("tools/src/a.hd", ("false", "false")),
-        # The stages that a link runs feed both; the driver's tests read the
-        # rest of the package.
+        # The compiler and the suites feed both; a stage case may read the rest
+        # of the package.
         ("selfhost/src/lexer/scan.hd", ("true", "true")),
         ("selfhost/src/emit/body.hd", ("true", "true")),
         ("selfhost/src/host.hd", ("true", "true")),
+        ("selfhost/src/suites/run.hd", ("true", "true")),
         ("selfhost/src/words/say.hd", ("false", "true")),
     ]
     for (path, verdict) in &expected:
@@ -216,10 +223,6 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
 NOT_INPUTS := [
     # crates/hd_project/src/edit.rs: a manifest key.
     "tools",
-    # crates/hd_driver/tests/count_reasons.rs walks crates/*/tests/cases;
-    # it is its own test target, in the workspace remainder shard, which
-    # every run runs.
-    "crates",
     # crates/hd_driver/src/opt_answers.rs: the name of a question of a stage.
     "docs",
 ]
@@ -236,7 +239,10 @@ fn guard!(script: Path, root: Path) -> void $ Process:
         .map(fn(v): v._0 == "true")
         .unwrap_or(false) =>
     dir.clone()]
-    assert(closure.contains(&"crates/hd_driver"), reason="the closure starts at hd_driver")
+    assert(
+        closure.contains(&"crates/hd_driver"),
+        reason="the closure starts at hd_driver and hd_host",
+    )
     escaped := [for name in &tops => name.replace(".", "\\.")].join("|")
     # cost: one git grep over the closure's sources.
     found := Command::new("git")
@@ -248,7 +254,13 @@ fn guard!(script: Path, root: Path) -> void $ Process:
                 "-E",
                 "\"(\\.\\./)*($escaped)(/[^\"]*)?\"",
                 "--",
-                "crates/hd_driver",
+                [for name in [
+                    "cases",
+                    "checks",
+                    "conformance",
+                    "suites",
+                    "testkit",
+                ] => "selfhost/src/$name"]...,
                 [for dir in &closure => "$dir/src"]...,
             ],
         )

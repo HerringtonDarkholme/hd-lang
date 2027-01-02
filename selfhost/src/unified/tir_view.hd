@@ -1,0 +1,265 @@
+## The text of a body for the tests' `tir` and `own` views: what
+## `SLOT_TIR_VIEW` runs ([`view`]).
+##
+## A job carries:
+## - `ns_deep: u8` (`0xFF` for no deep lookups, else `KvBoard` hash-map ns),
+## - `kind_deep: u8` (`EntryKind::Deep`),
+## - `sec_by_mod`: `count: u32`, then `(mod_hash: Hash128, blob_id: u32)*`,
+## - `body_blob: u32`, `body_off: u32`, `body_len: u32`, `index_off: u32`,
+##   `index_len: u32`, `has_deep_prefix: u8`,
+## - `kept`: `count: u32`, then `(call: u32, value: u32)*`.
+##
+## Reads the body slice and any needed module item sections directly from
+## `BlobArena` (`OP_BLOB_READ`), and any deep type rows from `KvBoard` /
+## `CacheStore` (`OP_HKV_GET` / `OP_CACHE_GET`). Column 1 has the rendered text.
+##
+## Cost: one text of the body for each step of its deepest place, since a field's
+## type says what the next step names.
+use pkg.driver.host.DriverHost
+use pkg.driver.protocol.READ_ALL
+use pkg.hash.xxh3.Hash128
+use pkg.resolve.item.{Field, decode_into}
+use pkg.tir.render.{TYPE_BYTES, render_kept}
+use pkg.tir.wire.read_shared
+use pkg.types.intern.{ITEM, MODULE, NONE, PACKAGE, Paths}
+use pkg.types.pool.{Pool, new_pool}
+use pkg.types.show.within
+use pkg.types.wire.{DeepRows, deep, learn_rows, reader}
+
+struct HostDeep:
+    take_fn: fn(Hash128) -> List[u8]
+
+impl DeepRows for HostDeep:
+    fn take(&mut self, hash: Hash128) -> List[u8]:
+        (self.take_fn)(hash)
+
+# Field `k` of the type `t`.
+type Key = (u32, u32)
+# A field's name and type.
+type Named = (string, u32)
+
+## The text that `job` asks for.
+pub fn view(host: &DriverHost, job: List[u8]) -> string:
+    let mut r = reader(job)
+    ns_deep := r.u8()
+    kind_deep := r.u8()
+    let mut sec_by_mod: Map[Hash128, u32] = {}
+    for _ in 0..r.count():
+        mh := r.hash()
+        bid := r.u32()
+        sec_by_mod[mh] = bid
+    body_blob := r.u32()
+    body_off := usize(r.u32())
+    body_len := r.u32()
+    index_off := usize(r.u32())
+    index_len := usize(r.u32())
+    has_deep_prefix := r.u8() != 0
+    kept := [for _ in 0..r.count() => (r.u32(), r.u32())]
+    if !r.ok():
+        return "no view of this body: malformed request\n"
+    raw_body := if body_len == READ_ALL:
+        host.blob_read(body_blob)
+    else:
+        host.blob_read_slices(
+            &[(body_blob, body_off, usize(body_len)), (body_blob, index_off, index_len)],
+        )
+    let mut body_bytes: List[u8] = if has_deep_prefix:
+        raw_body
+    else:
+        let mut prefixed: List[u8] = [0u8, 0, 0, 0]
+        prefixed.extend(raw_body)
+        prefixed
+    host_copy := *host
+    let sec_cache: *mut Map[Hash128, List[u8]] = box({})
+    get_sec := fn(mh: Hash128) -> List[u8]:
+        match sec_cache.get(&mh):
+            .Some(b) => return b.clone()
+            .None => pass
+        let bytes = match sec_by_mod.get(&mh).copied():
+            .Some(bid) if bid != 0 => host_copy.blob_read(bid)
+            _ => []
+        sec_cache[mh] = bytes.clone()
+        bytes
+    get_deep := fn(h: Hash128) -> List[u8]:
+        if ns_deep == 0xFF:
+            return []
+        let mut hr = reader(host_copy.hkv_get(ns_deep, &[h]))
+        if !hr.at_end() && hr.u8() != 0:
+            return hr.blob()
+        match host_copy.cache_get_inline(kind_deep, h, false, count=false):
+            .Some(secs) if !secs.is_empty() => secs[0].clone()
+            _ => []
+    shown(body_bytes, kept, get_sec, get_deep)
+
+fn shown(
+    body_bytes: List[u8],
+    kept: List[(u32, u32)],
+    get_sec: fn(Hash128) -> List[u8],
+    get_deep: fn(Hash128) -> List[u8],
+) -> string:
+    let mut pool = new_pool()
+    let mut paths = Paths::new()
+    let mut head = reader(body_bytes)
+    rows := box(deep(box(HostDeep { take_fn: get_deep })))
+    learn_rows(rows, &mut head)
+    let .Some(body) = read_shared(head.raw(head.left()), rows, &mut pool, &mut paths) else:
+        panic("the body does not read")
+    std_root := paths.intern(NONE, PACKAGE, "std")
+    core := paths.intern(std_root, MODULE, "core")
+    option := paths.intern(core, ITEM, "Option")
+    let known: *mut Map[Key, Named?] = box({})
+    let mut declared: Map[u32, List[Field]] = {}
+    let from: u32 = 0
+    while true:
+        # A section that was read names the parameters of all its items.
+        params := pool.params_from(from)
+            .filter(fn(param): paths.param_name(param._0, param._1).is_none())
+        from = pool.item_count()
+        let wanted: *mut List[Key] = box([])
+        let mut types = within(&mut pool, &paths, option, TYPE_BYTES)
+        field := fn(t: u32, k: u32) -> Named?:
+            match known.get(&(t, k)):
+                .Some(field) => *field
+                .None =>
+                    wanted.push((t, k))
+                    .None
+        text := render_kept(&body, &mut types, field, &kept)
+        let mut new: List[Key] = []
+        for key in &*wanted:
+            if !known.contains_key(key):
+                known[*key] = .None
+                new.push(*key)
+        let mut defs: List[u32] = []
+        for (t, _) in &new:
+            for (def, _) in pool.adt(t):
+                if !declared.contains_key(&def):
+                    declared[def] = []
+                    defs.push(def)
+        for (owner, _) in &params:
+            if !declared.contains_key(&owner):
+                declared[owner] = []
+                defs.push(owner)
+        if new.is_empty() && defs.is_empty():
+            return text
+        for def in &defs:
+            mod_node := paths.def_module(*def)
+            if mod_node == NONE:
+                continue
+            section := get_sec(paths.hash(mod_node))
+            if section.is_empty():
+                continue
+            let mut decoded = decode_into(&mut pool, &mut paths, section)
+                .expect("a section of items reads")
+            for item in decoded.records.item(*def):
+                match item.data:
+                    .Struct(fields, _) => declared[*def] = fields
+                    _ => pass
+        for (t, k) in &new:
+            let .Some((def, args)) = pool.adt(t) else:
+                continue
+            for field in declared.get(&def).and_then(fn(fields): fields.get(usize(k))):
+                args := pool.list_items(args)
+                known[(t, k)] = .Some(
+                    (paths.symbols.resolve(field.name), pool.subst_owner(field.ty, def, &args)),
+                )
+
+tests:
+    use std.testing.assert_equal
+    use pkg.tir.body.{KIND_FN, L_PARAM, Place, READ_COPY}
+    use pkg.tir.builder.builder
+    use pkg.tir.tag.{INTRINSIC, ITEM_REF, I_CELL_FLAG, PROVIDER_GET, READ}
+    use pkg.tir.wire.write_body
+    use pkg.resolve.item.{Generic, Item, ItemData, TypeAttrs, encode_items}
+    use pkg.resolve.names.new_names
+    use pkg.types.pool.{BOOL, EMPTY_LIST, I32, STRING, VOID}
+    use pkg.types.wire.writer
+
+    fn sample() -> (List[u8], Hash128, List[u8]):
+        names := new_names()
+        module := names.paths.intern(names.paths.intern(NONE, PACKAGE, "app"), MODULE, "main")
+        outer_def := names.paths.intern(module, ITEM, "Outer")
+        inner_def := names.paths.intern(module, ITEM, "Inner")
+        outer := names.pool.intern_ty(&.Adt(.Declared(outer_def), EMPTY_LIST))
+        inner := names.pool.intern_ty(&.Adt(.Declared(inner_def), EMPTY_LIST))
+        f := names.paths.intern(module, ITEM, "f")
+        let mut t = builder(f, KIND_FN)
+        block := t.open_block()
+        param := names.pool.generic_param(f, 0, false)
+        _ := t.local(param, names.paths.symbols.intern("y"), L_PARAM, 0)
+        x := t.local(outer, names.paths.symbols.intern("x"), L_PARAM, 0)
+        _ := t.record(&[7, 7, 7])
+        for k in [0u32, 1]:
+            at := t.place(&Place { root: .Local(x), proj: [.Field(0), .Field(k)] })
+            _ := t.emit(READ, at, READ_COPY, u32(I32), 0)
+        at := t.place(&Place { root: .Local(x), proj: [.Deref, .Field(1)] })
+        word := t.const_value(u32(I32), u64(at))
+        _ := t.emit(INTRINSIC, I_CELL_FLAG, t.record(&[word]), u32(BOOL), 0)
+        _ := t.emit(PROVIDER_GET, t.record(&[u32(STRING)]), NONE, u32(STRING), 0)
+        item := t.record(&[names.paths.intern(module, ITEM, "g")])
+        _ := t.emit(ITEM_REF, item, t.record(&[names.pool.list(&[u32(I32)])]), u32(I32), 0)
+        root := t.close_block(block, NONE, VOID, 0)
+        let mut body_w = writer()
+        body_w.len(0)
+        body_w.append(
+            write_body(&t.close(root, &[]), &names.pool, &names.paths).expect("written body"),
+        )
+        let items: List[*Item] = [
+            box(
+                Item {
+                    def: outer_def,
+                    name: names.sym("Outer"),
+                    public: true,
+                    generics: [Generic { name: names.sym("T") }],
+                    data: ItemData.Struct(
+                        [Field { name: names.sym("inner"), ty: inner }],
+                        TypeAttrs {},
+                    ),
+                },
+            ),
+            box(
+                Item {
+                    def: inner_def,
+                    name: names.sym("Inner"),
+                    public: true,
+                    generics: [Generic { name: names.sym("T") }],
+                    data: ItemData.Struct(
+                        [Field { name: names.sym("size"), ty: u32(I32) }],
+                        TypeAttrs {},
+                    ),
+                },
+            ),
+            box(
+                Item {
+                    def: f,
+                    name: names.sym("f"),
+                    public: true,
+                    generics: [Generic { name: names.sym("T") }],
+                    data: ItemData.Struct([], TypeAttrs {}),
+                },
+            ),
+        ]
+        sec := encode_items(names, &items, &[], &[])
+        (body_w.bytes, names.paths.hash(module), sec)
+
+    it("names fields and type parameters by their declarations, and records by what they hold"):
+        let (body_bytes, mod_h, sec) = sample()
+        assert_equal(
+            shown(
+                body_bytes,
+                [],
+                fn(mh):
+                    if mh == mod_h: sec.clone() else: []
+                ,
+                fn(k): []
+            ),
+            """app/main/f (Fn)
+  local \$0 y: T [param]
+  local \$1 x: Outer [param]
+  %0 = Read copy [\$1 .inner .size] : i32
+  %1 = Read copy [\$1 .inner .1] : i32
+  %2 = Intrinsic CellFlag [*\$1 .1] : bool
+  %3 = ProviderGet string : string
+  %4 = ItemRef app/main/g [i32] : i32
+  %5 = Block - : ()
+""",
+        )

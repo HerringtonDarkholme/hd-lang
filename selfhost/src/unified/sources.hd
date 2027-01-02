@@ -150,6 +150,17 @@ impl Sources:
         let (p, at) = self.bound.lock(fn(bound): bound.modules.get(usize(m)))?
         self.sets.get_ref(p)?.get().files.get_ref(at)
 
+    ## The files of each set whose texts the run's blobs hold.
+    pub fn taken(&self) -> List[List[string]]:
+        let mut out: List[List[string]] = [for _ in 0..self.sets.len() => []]
+        read := self.bound.lock(
+            fn(bound):
+                [for (at, blob) in bound.modules.iter().zip(&bound.blobs) if *blob != 0 => *at]
+        )
+        for (set, at) in read:
+            out[set].push(self.sets[set].get().files[at].name())
+        out
+
     ## The sources of a run inside this one, from the sets of `OP_RUN_BEGIN`.
     pub fn child(&self, r: &mut Reader) -> Result[Sources, string]:
         let mut sets: List[Arc[SourceSet]] = []

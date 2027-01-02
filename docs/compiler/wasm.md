@@ -1830,7 +1830,7 @@ is unchanged.
 - **Who asks.** A checked build links the report only when it asks for it
   (`F_REPORT` of `selfhost/src/driver/request.hd`: the conformance runner and
   the CLI's checked builds do). One that does not, as the count budgets'
-  `count_ops`, has no descriptor aliases, metadata or report exports, so CI
+  `count-modules`, has no descriptor aliases, metadata or report exports, so CI
   takes every tool from its one test build. An unchecked module has none
   either.
 - **The sweep.** `HD_CONFORMANCE_CHECKED=1` builds every
@@ -2607,7 +2607,7 @@ pointer takes the helper's no-op branch.
 The stage cases (`selfhost/src/cases`) have exact `layout` and `counts`
 views. Layout filters source declarations; counts filters final operations
 with the source spans, excluding std/helper bodies and context outside the subject. Topic
-files in `hd_driver/tests/stages` cover padding, nested/List fields,
+files in `crates/hd_driver/tests/cases` cover padding, nested/List fields,
 conditional counted leaves, cycle capability, parameters, returns, loops,
 field writes. A backend encoding regression covers direct frees. The WAT
 view remains a separate topic/tool.

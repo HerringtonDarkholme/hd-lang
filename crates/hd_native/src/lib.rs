@@ -103,9 +103,6 @@ impl Made {
             | Program::Frames
             | Program::Driver
             | Program::AbiModel
-            | Program::TirView
-            | Program::Cases
-            | Program::Conformance
             | Program::Hd
             | Program::HdNative => None,
         }

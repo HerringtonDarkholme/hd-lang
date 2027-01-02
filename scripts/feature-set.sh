@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks that every test build asks for one set of features
-# (crates/README.md, "One Feature Set"): a package that the tests of
-# `hd_driver` build has the same features in every other selection that
+# (crates/README.md, "One Feature Set"): a package below `hd_testkit`, which
+# every test build has, has the same features in every other selection that
 # builds it, so cargo keeps one copy of it.
 #
 # cost: one `cargo tree` per selection, which compiles nothing.
@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 selections=(
-  "-p hd_driver"
+  "-p hd_testkit"
   "-p hd_command"
   "-p hd_project"
   "-p hd_host"

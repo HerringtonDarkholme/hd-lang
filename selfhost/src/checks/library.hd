@@ -123,15 +123,14 @@ fn damaged(bench: &dyn Bench) -> void:
     plain := program(bench, &module(source), Build {}, .Own(""))
     made := plain.made(bench)
     let (_, key) = made.front.check_keys.iter().find(fn(at): at._0 == "std.text").unwrap()
-    held := bench.entry(&.Own(""), "check", key.hex())
-    let mut entry = entry_decode(&held, Key { kind: .Check, hash: key }).unwrap()
-    assert(!entry.sections[3].bytes.is_empty())
-    entry.sections[3].bytes = [1, 0, 0, 0, 0xff]
+    let mut held = bench.entry(&.Own(""), "check", key.hex())
+    assert(!held[3].is_empty())
+    held[3] = [1, 0, 0, 0, 0xff]
     for threads in [1u32, 2]:
         store := Store.Own("$threads")
         # Nothing that is made of the bodies.
         bench.copy(&.Own(""), &store, ["check", "graph", "depfiles", "parse", "iface"])
-        bench.put(&store, "check", key.hex(), entry_encode(&entry))
+        bench.put(&store, "check", key.hex(), held.clone())
         let mut again = plain.clone()
         again.on.store = store
         again.on.threads = threads

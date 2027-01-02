@@ -8,17 +8,15 @@
 //! and the session cases of `spec/conformance/cli`.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 
 use hd_base::wire::Reader;
-use hd_driver::Host;
 use hd_run::durable::{NoHost, op};
 use hd_run::journal::{End, read_handles, tag};
 use hd_run::{HostSetup, Outcome};
 
 use hd_host::internals::Shared;
 use hd_host::{EngineConfig, HostIo, NativeEngine, NativeSession, Ran, thread_stack};
-use hd_testkit::stages::{Goal, Wanted, build};
+use hd_testkit::builds::{Goal, Wanted, build};
 
 #[path = "session_parity_tests.rs"]
 mod parity;
@@ -230,18 +228,16 @@ pub(crate) fn with_session(body: impl FnOnce(&mut NativeSession, &Streams) + Sen
 /// and the session they run in.
 pub(crate) struct Repl<'s> {
     pub(crate) session: &'s mut NativeSession,
-    /// The std every build of the session uses.
-    std: &'s hd_driver::StandardLibrary,
+    /// Modules of std that every build of the session has in place of std's own.
+    std: &'s [(&'s str, &'s str)],
     /// The path and the text of each input, by its number.
     files: BTreeMap<u32, (String, String)>,
     next: u32,
     /// The text of each input the session keeps, and whether it ended
     /// with status 0, so later inputs see it.
     kept: BTreeMap<u32, (String, bool)>,
-    /// The build cache every build of the session shares.
-    store: hd_testkit::OverlayStore<'static>,
     /// What the session's linked modules hold, for the next build.
-    deltas: Vec<Arc<[u8]>>,
+    deltas: Vec<Vec<u8>>,
     /// The build of the modules, which says what engine runs them. Only one for V8
     /// runs on both.
     engine: &'static str,
@@ -282,7 +278,7 @@ impl Repl<'_> {
     /// The module of the kept inputs `from` to `number`, of a session whose earlier
     /// modules left `deltas`, which say what it reads from them. `hd repl` builds the
     /// next input alone, `from` itself.
-    fn build_from(&self, (from, number): (u32, u32), deltas: &[Arc<[u8]>]) -> Linked {
+    fn build_from(&self, (from, number): (u32, u32), deltas: &[Vec<u8>]) -> Linked {
         let of = Wanted {
             files: &(self.files.iter())
                 .filter(|(n, _)| **n <= number)
@@ -294,9 +290,11 @@ impl Repl<'_> {
                 number,
                 failed: self.failed(),
             },
+            std: self.std,
             ..Wanted::default()
         };
-        let out = build(&Host::serial(self.std, &self.store), deltas, &of);
+        let deltas: Vec<&[u8]> = deltas.iter().map(Vec::as_slice).collect();
+        let out = build(&deltas, &of);
         assert!(out.reports.is_empty(), "{number}: {:?}", out.reports);
         Linked {
             wasm: out.wasm.expect("a module"),
@@ -345,23 +343,22 @@ struct Built {
     number: u32,
     source: String,
     wasm: Vec<u8>,
-    delta: Arc<[u8]>,
+    delta: Vec<u8>,
 }
 
 /// A module of a session's inputs, and what it leaves for the next one.
 struct Linked {
     wasm: Vec<u8>,
-    delta: Arc<[u8]>,
+    delta: Vec<u8>,
 }
 
 pub(crate) fn repl(session: &mut NativeSession) -> Repl<'_> {
     Repl {
         session,
-        std: hd_testkit::std_library(),
+        std: &[],
         files: BTreeMap::new(),
         next: 0,
         kept: BTreeMap::new(),
-        store: hd_testkit::warm_std_store(),
         deltas: Vec::new(),
         engine: "native",
     }
@@ -540,24 +537,18 @@ fn a_session_journal_records_each_input_s_host_calls_in_order() {
 /// gets one, `std.rt.memory`'s `PROBE`, and a module that reads it.
 #[test]
 fn a_later_input_first_reads_a_runtime_constant() {
-    let mut sources = hd_testkit::std_sources();
-    let memory = [
-        &*hd_project::SourceSet::text(&sources, "rt/memory.hd").expect("std.rt.memory"),
+    let memory = concat!(
+        include_str!("../../../../lib/std/rt/memory.hd"),
         include_str!("programs/repl/a_later_input_first_reads_a_runtime_constant_memory.hd"),
-    ]
-    .concat();
-    sources.insert("rt/memory.hd", &memory);
-    let root = hd_project::SourceSet::text(&sources, "mod.hd").expect("std's root module");
-    let root = root.replace("    validate,\n", "    validate,\n    session_probe,\n");
-    sources.insert("mod.hd", &root);
-    sources.insert(
-        "session_probe.hd",
-        include_str!("programs/repl/a_later_input_first_reads_a_runtime_constant_std.hd"),
     );
-    let std = hd_driver::StandardLibrary::new(
-        std::sync::Arc::new(sources),
-        hd_base::hash128(memory.as_bytes()),
-    );
+    let root = include_str!("../../../../lib/std/mod.hd")
+        .replace("    validate,\n", "    validate,\n    session_probe,\n");
+    let probe = include_str!("programs/repl/a_later_input_first_reads_a_runtime_constant_std.hd");
+    let std = [
+        ("rt/memory.hd", memory),
+        ("mod.hd", &root),
+        ("session_probe.hd", probe),
+    ];
     with_session(|session, io| {
         let mut repl = repl(session);
         repl.std = &std;

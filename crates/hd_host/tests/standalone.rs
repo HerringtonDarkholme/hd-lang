@@ -28,7 +28,7 @@ use hd_host::standalone::{OpenError, StandaloneConfig, open_embedded, package};
 use hd_host::{HostIo, RunOptions, precompile_reusing, precompile_stage, run_native};
 use hd_run::{Consent, Grants, HostSetup, Limit, Limits, RunEnd, artifact};
 use hd_stages::{Program, StageDir};
-use hd_testkit::stages::{Wanted, module};
+use hd_testkit::builds::{Wanted, build};
 
 trait Ran {
     /// As `output`, once the executable is free: on Linux a test on another
@@ -58,7 +58,7 @@ fn workspace_root() -> PathBuf {
 }
 
 fn compile_hd_to_native(source: &str, release: bool) -> Vec<u8> {
-    let mut wasm = module(&Wanted {
+    let of = Wanted {
         files: &[("main.hd", source)],
         build: if release {
             "release native"
@@ -67,7 +67,8 @@ fn compile_hd_to_native(source: &str, release: bool) -> Vec<u8> {
         },
         positions: true,
         ..Wanted::default()
-    });
+    };
+    let mut wasm = build(&[], &of).module();
     hd_run::cut_section(&mut wasm, "hd.inlined");
     hd_run::cut_section(&mut wasm, "hd.names");
 

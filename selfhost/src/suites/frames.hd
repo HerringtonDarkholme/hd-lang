@@ -1,0 +1,90 @@
+## Messages over the pipes of a process: the length of a header in four bytes, the
+## highest first, the header, which is JSON, and the bytes that it gives the
+## lengths of (`host/conformance-worker.ts`).
+##
+## Cost: each byte is read once and copied once.
+use std.io.{IoError, Read, Write}
+use std.mem.take
+
+## The bytes of `header`, with its length before them.
+pub fn framed(header: string) -> List[u8]:
+    bytes := header.to_utf8()
+    length := u32(bytes.len())
+    lengths := [for shift in [24u32, 16, 8, 0] => u8((length >> shift) & 255)]
+    [lengths..., bytes...]
+
+## The messages that a process reads.
+pub struct Messages:
+    source: *mut dyn Read
+    # What was read and not taken, whose first `at` bytes are taken.
+    held: List[u8] = []
+    at: usize = 0
+
+# One read takes as much as a pipe holds.
+let ROOM: usize = 65_536
+
+impl Messages:
+    pub fn new(source: *mut dyn Read) -> Messages:
+        Messages { source }
+
+    ## The next `count` bytes.
+    pub fn take!(&mut self, count: usize) -> Result[List[u8], IoError]:
+        while self.held.len() - self.at < count:
+            if self.at > 0:
+                self.held = self.held.split_off(self.at)
+                self.at = 0
+            let mut more = self.source.read!(ROOM)?
+            if more.is_empty():
+                return .Err(.UnexpectedEof)
+            if self.held.is_empty():
+                self.held = take(&mut more)
+            else:
+                self.held.append(&mut more)
+        if self.at == 0 && self.held.len() == count:
+            return .Ok(take(&mut self.held))
+        out := self.held.slice(self.at, self.at + count)
+        self.at += count
+        .Ok(out)
+
+    ## The next header; none at the end of the input.
+    pub fn header!(&mut self) -> Result[string?, IoError]:
+        let length: u32 = 0
+        if self.held.len() == self.at:
+            self.held = self.source.read!(ROOM)?
+            self.at = 0
+            if self.held.is_empty():
+                return .Ok(.None)
+        for byte in self.take!(4)?:
+            length = (length << 8) | u32(byte)
+        text := string::from_utf8(self.take!(usize(length))?).map_err(fn(_e): IoError.InvalidUtf8)?
+        .Ok(.Some(text))
+
+tests:
+    use std.io.Cursor
+
+    # Gives its bytes one at a time.
+    struct Slow:
+        inner: Cursor
+
+    impl Read for Slow:
+        fn read!(&mut self, _max: usize) -> Result[List[u8], IoError]:
+            self.inner.read!(1)
+
+    it("gives the headers and the bytes after them, however they arrive"):
+        bytes := [framed("{\"id\":1}")..., 7u8, 8, 9, framed("")..., framed("é")...]
+        let sources: List[*mut dyn Read] = [
+            box(Cursor::new(bytes.clone())),
+            box(Slow { inner: Cursor::new(bytes) }),
+        ]
+        for source in sources:
+            let mut m = Messages::new(source)
+            assert_equal(m.header!(), .Ok(.Some("{\"id\":1}")))
+            assert_equal(m.take!(1), .Ok([7u8]))
+            assert_equal(m.take!(2), .Ok([8u8, 9]))
+            assert_equal(m.header!(), .Ok(.Some("")))
+            assert_equal(m.header!(), .Ok(.Some("é")))
+            assert_equal(m.header!(), .Ok(.None))
+
+    it("a message that is cut short is an error"):
+        let mut m = Messages::new(box(Cursor::new(framed("{}").slice(0, 5))))
+        assert_equal(m.header!(), .Err(.UnexpectedEof))

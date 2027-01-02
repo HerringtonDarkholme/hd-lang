@@ -78,25 +78,25 @@ else
   # Only the stages count (crates/hd_native/codegen/main.rs). The packages and
   # features are CI's, so its caches have the other crates.
   HD_STAGES_COUNTS="$out/raw" cargo --config .github/cargo-tests.toml build --locked --release \
-    --all-features -p hd_command -p hd_driver --bin hd --test conformance \
+    --all-features -p hd_command --bin hd \
     --message-format=json-render-diagnostics > "$out/build.jsonl"
-  built() {
-    jq -r --arg name "$1" 'select(.executable != null and .target.name == $name).executable' "$out/build.jsonl"
-  }
-  hd="$(built hd)"
-  # Small programs are most of what the tests compile: two samples of 5 % of
-  # some areas, of all kinds of cases and of the optimized pipeline.
-  for mode in HD_CONFORMANCE_ENGINE=native "HD_CONFORMANCE_PHASE=runtime HD_CONFORMANCE_PIPELINE=optimized"; do
-    # shellcheck disable=SC2086 # a mode is words
-    (cd crates/hd_driver && env $mode HD_CONFORMANCE_ONLY=std/,lang/traits/,lang/functions/ HD_CONFORMANCE_SHARD=0/20 \
-      "$(built conformance)" --exact specification_conformance_passes_except_known_failures)
-  done
+  hd="$(jq -r 'select(.executable != null and .target.name == "hd").executable' "$out/build.jsonl")"
 fi
 node scripts/bootstrap-tools-std.ts "$out/build.jsonl"
+export HD_STD="$root/target/tools-bootstrap/lib/std" HD_STAGES="$root/target/stages" HD_CACHE="$out/work/cache" HD_BOOTSTRAP=1
+if [[ $# -ne 0 ]]; then
+  # Small programs are most of what the tests compile: 5 % of some areas of the
+  # conformance suite, each in both pipelines. Many are to be refused or to
+  # panic, so no status is read.
+  find spec/conformance/std spec/conformance/lang/{traits,functions} -name '*.hd' | LC_ALL=C sort | awk 'NR % 20 == 0' |
+    while read -r program; do
+      timeout 20 "$hd" "$program" < /dev/null > /dev/null 2>&1 || true
+      timeout 20 "$hd" --release "$program" < /dev/null > /dev/null 2>&1 || true
+    done
+fi
 
 # A copy, so its `build/` and the cache are not the checkout's.
 cp -r selfhost/hd.toml selfhost/src "$out/work"
-export HD_STD="$root/target/tools-bootstrap/lib/std" HD_STAGES="$root/target/stages" HD_CACHE="$out/work/cache" HD_BOOTSTRAP=1
 cd "$out/work"
 "$hd" check
 "$hd" build src/bin/front_stage.hd

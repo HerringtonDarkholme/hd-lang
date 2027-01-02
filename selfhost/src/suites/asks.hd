@@ -1,0 +1,216 @@
+## What a job of a suite has: the compiler, on its own thread, and the first
+## thread, which it asks for the files of the suite's folder and for runs of the
+## programs that it builds ([`pkg.suites.desk`]).
+##
+## Cost: one request per question.
+use pkg.cache.key.{Key, Kind, kind_of as kind_at}
+use pkg.cache.run.Owner
+use pkg.cases.build.Ran
+use pkg.cases.builds.{Drive, Driver, Store}
+use pkg.checks.bench.{Bench, Entry}
+use pkg.conformance.suite.Run
+use pkg.hash.xxh3.{Hash128, xxh3_128}
+use pkg.suites.desk.{Answer, Asked, Desk}
+use pkg.suites.library.Runs
+use pkg.types.wire.writer
+use pkg.unified.blobs.BlobSlice
+use pkg.unified.cache.{Cache, KINDS, Sections}
+use std.encoding.json.{decode, encode}
+use std.encoding.{Deserialize, Serialize}
+use std.sync.Arc
+
+# How long the program of a stage case may run. One runs in milliseconds.
+let LIMIT_MS: u64 = 60_000
+
+@derive(Serialize, Deserialize)
+pub enum Ask:
+    Read(path: string)
+    ## The JSON of each name in a folder and whether it is a folder.
+    List(path: string)
+    ## Writes the bytes that follow.
+    Write(path: string)
+    Remove(path: string)
+    ## The JSON of what the module that follows did ([`Ran`]), on hd's own engine
+    ## or on Node: its entry, or the test cases `chosen`. It may run `limit_ms`
+    ## milliseconds.
+    Execute(native: bool, chosen: string?, limit_ms: u64)
+    ## What Node writes to standard output for a script of the checkout with its
+    ## arguments, `args`, where `{}` stands for a folder with `files`, each a name and
+    ## the length of its bytes, which follow.
+    Node(args: List[string], files: List[(string, usize)])
+    ## The JSON of what the module that follows did (`Done`).
+    Run(Run)
+    ## Starts an engine, if none is idle, while the first program builds.
+    Warm
+    ## Writes a line to standard error.
+    Log(line: string)
+    ## The JSON of the seconds since the job began.
+    Clock
+    ## What the native engine's code cache did.
+    CodeCache
+
+pub struct Asks:
+    pub desk: Arc[Desk]
+    pub runs: *Runs
+
+impl Asks:
+    pub fn ask(&self, asked: Ask, rest: List[u8] = []) -> Answer:
+        self.desk.get().ask(Asked { line: json(asked), rest: Arc::new(rest) })
+
+    ## The answer to `asked`.
+    pub fn given(&self, asked: Ask, rest: List[u8] = []) -> Result[List[u8], string]:
+        match self.ask(asked, rest):
+            .Given(bytes) => .Ok(bytes.get().clone())
+            .Nothing => .Err("no such file")
+            .Failed(why) => .Err(string::from_utf8_lossy(why))
+
+    ## The text of a file; none where there is none.
+    pub fn read(&self, path: string) -> Result[string?, string]:
+        match self.ask(.Read(path)):
+            .Given(bytes) =>
+                match string::from_utf8(bytes.get().clone()):
+                    .Ok(text) => .Ok(.Some(text))
+                    .Err(_) => .Err("it is not UTF-8")
+            .Nothing => .Ok(.None)
+            .Failed(why) => .Err(string::from_utf8_lossy(why))
+
+    ## The names in a folder, and whether each is one; none where there is none.
+    pub fn list(&self, path: string) -> Result[List[(string, bool)]?, string]:
+        match self.ask(.List(path)):
+            .Given(bytes) => .Ok(.Some(read(bytes.get().clone())))
+            .Nothing => .Ok(.None)
+            .Failed(why) => .Err(string::from_utf8_lossy(why))
+
+    pub fn write(&self, path: string, text: string) -> Result[void, string]:
+        self.given(.Write(path), text.to_utf8()).map(fn(_rest): ())
+
+    pub fn remove(&self, path: string) -> Result[void, string]:
+        self.given(.Remove(path)).map(fn(_rest): ())
+
+    ## What the module in the blob `blob` of `run` did, whose cases are those of
+    ## `chosen` or its entry, when it ended within `limit_ms`.
+    pub fn execute(
+        &self,
+        run: u32,
+        blob: u32,
+        native: bool,
+        chosen: string?,
+        limit_ms: u64 = LIMIT_MS,
+    ) -> Result[Ran, string]:
+        self.given(.Execute(native, chosen, limit_ms), self.blob(run, blob)?)
+            .map(fn(bytes): read(bytes))
+
+    ## What Node writes for a script ([`Ask.Node`]), or to standard error when it
+    ## fails.
+    pub fn node(
+        &self,
+        args: List[string],
+        files: List[(string, List[u8])],
+    ) -> Result[string, string]:
+        let mut all: List[u8] = []
+        lengths := [for (name, bytes) in &files => (name, bytes.len())]
+        for (_, bytes) in files:
+            all.extend(bytes)
+        self.given(.Node(args, lengths), all).map(fn(bytes): string::from_utf8_lossy(bytes))
+
+impl Driver for Asks:
+    fn drive(&self, on: Drive, job: List[u8]) -> Result[(u32, List[u8]), string]:
+        self.runs.drive(on, job)
+
+    fn blob(&self, run: u32, blob: u32) -> Result[List[u8], string]:
+        self.runs.blob(run, blob)
+
+    fn printed(&self, run: u32, blob: u32, end: usize) -> Result[List[(u64, string)], string]:
+        self.runs.printed(run, blob, end)
+
+    fn std_text(&self, path: string) -> Result[string, string]:
+        self.runs.std_text(path)
+
+# As a check names a kind.
+fn named(kind: Kind) -> string:
+    debug(&kind).strip_prefix("Kind.").unwrap_or("").lower()
+
+fn kind_of(name: string) -> Kind:
+    (0..KINDS).into_iter()
+        .filter_map(fn(n): kind_at(u16(n)))
+        .find(fn(kind): named(*kind) == name)
+        .expect("no kind of entry `$name`")
+
+impl Bench for Asks:
+    fn file(&self, path: string) -> string:
+        self.read(path).unwrap().expect(path)
+
+    fn looked(&self, run: u32, kind: string) -> (u32, u32):
+        self.runs.looked(run, kind_of(kind))
+
+    fn files(&self, run: u32) -> List[List[string]]:
+        self.runs.run(run).unwrap().get().root.get().sources.taken()
+
+    # Cost: one hash of each entry.
+    fn stored(&self, store: &Store) -> List[Entry]:
+        cache := self.runs.store(store)
+        [for (key, toolchain, _) in self.runs.news(store) => Entry {
+            kind: named(key.kind),
+            key: key.hash.hex(),
+            holds: held(&stored(&cache, toolchain, key)).hex(),
+        }]
+
+    fn copy(&self, from: &Store, to: &Store, kinds: List[string]) -> void:
+        source := self.runs.store(from)
+        target := self.runs.store(to)
+        for (key, toolchain, _) in self.runs.made(from):
+            if kinds.is_empty() || kinds.contains(&named(key.kind)):
+                target.get().put(toolchain, key, stored(&source, toolchain, key).get().clone())
+        _ := self.runs.news(to)
+
+    fn entry(&self, store: &Store, kind: string, key: string) -> List[List[u8]]:
+        cache := self.runs.store(store)
+        key := Key { kind: kind_of(kind), hash: Hash128::from_hex(key).unwrap() }
+        # Of two compilers' entries of one key, memory has the last.
+        for toolchain in cache.get().toolchains():
+            for sections in cache.get().get(toolchain, &[key], false, Owner {})[0].as_ref():
+                return [for s in sections.get() => s.to_list()]
+        panic("the store has no such entry")
+
+    fn put(&self, store: &Store, kind: string, key: string, sections: List[List[u8]]) -> void:
+        cache := self.runs.store(store)
+        key := Key { kind: kind_of(kind), hash: Hash128::from_hex(key).unwrap() }
+        let (_, toolchain, _) = cache.get()
+            .made_since(0)
+            .iter()
+            .find(fn(made): made._0 == key)
+            .unwrap()
+        cache.get().put(toolchain, key, [for s in sections => BlobSlice::from_list(s)])
+
+    fn node(&self, args: List[string], files: List[(string, List[u8])]) -> Result[string, string]:
+        Asks::node(self, args, files)
+
+    fn brought(&self, bytes: List[u8]) -> (u32, u32):
+        self.runs.given(bytes)
+
+    fn ran(&self, run: u32, blob: u32, native: bool, limit_ms: u64) -> Ran:
+        self.execute(run, blob, native, .None, limit_ms).unwrap()
+
+    fn output(&self, run: u32, blob: u32) -> string:
+        match self.execute(run, blob, false, .None).unwrap():
+            .Ended(exit, stdout, stderr) =>
+                "$exit:${string::from_utf8_lossy(stdout)}${string::from_utf8_lossy(stderr)}"
+            .Overran => panic("it overran its time")
+            .Failed(why) => panic(why)
+
+# The entry `key`, which `cache` has.
+fn stored(cache: &Arc[Cache], toolchain: Hash128, key: Key) -> Sections:
+    let mut found = cache.get().get(toolchain, &[key], false, Owner {})
+    found.remove(0).unwrap()
+
+fn held(sections: &Sections) -> Hash128:
+    let mut w = writer()
+    for s in sections.get():
+        w.blob(&s.to_list())
+    xxh3_128(&w.bytes)
+
+pub fn json[T < Serialize](value: T) -> List[u8]:
+    encode(value).expect("no job holds a number JSON cannot").to_utf8()
+
+pub fn read[T < Deserialize](bytes: List[u8]) -> T:
+    decode(string::from_utf8_lossy(bytes)).expect("a suite reads what it writes")

@@ -21,6 +21,8 @@ runtime-bin = []
 # What `tests/unit` and `tests/standalone` reach inside the engine, its test
 # hooks, and the standalone runtime stub; the dev-dependency on itself turns it on.
 testing = ["compiler", "runtime-bin"]
+# The program that runs what the compiler's suites build (`selfhost/src/suites`).
+suite-engine = ["compiler", "dep:serde", "dep:serde_json"]
 
 [[bin]]
 name = "hd-runtime-min"
@@ -31,6 +33,11 @@ required-features = ["runtime-bin"]
 name = "hd-runtime-min-offline"
 path = "src/bin/hd_runtime_offline.rs"
 required-features = ["runtime-bin"]
+
+[[bin]]
+name = "suite-engine"
+path = "src/bin/suite_engine.rs"
+required-features = ["suite-engine"]
 
 [dependencies]
 tempfile = "=3.27.0"
@@ -70,6 +77,8 @@ tokio = { version = "=1.53.2", default-features = false, features = [
     "time",
 ] }
 hd_engine = { workspace = true, default-features = false }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
 sha2 = { version = "0.10", default-features = false, optional = true }
 
 [lints]
@@ -88,14 +97,11 @@ socket2 = { version = "0.6", features = ["all"] }
 # A test whose compile waits on a worker of a pool.
 rayon = "1"
 wasm-encoder = "=0.258.3"
-# Whole-history REPL session tests build with hd_driver and run here;
-# session-collection tests (C2) build them with hd_driver.
-hd_driver = { path = "../hd_driver", default-features = false }
 hd_project = { path = "../hd_project" }
-# The stages on Node, for `node_stages`.
-hd_stages = { path = "../hd_stages", features = ["testing"] }
+# The journal of the session tests, and the native image that `standalone` packs.
+hd_stages = { path = "../hd_stages" }
 hd_stages_native = { path = "../hd_stages_native" }
-# The pinned Node (`hd_testkit::node`) for the parity and session tests.
+# The modules that the tests run, and the pinned Node.
 hd_testkit = { path = "../hd_testkit" }
 
 [target.'cfg(windows)'.dependencies]
