@@ -214,12 +214,13 @@ impl Import:
                 return .None
         .Some((ty, r.uleb()?))
 
-    ## A reply of the bytes `payload`: a ready `.start`'s status 0 and length,
-    ## or a call's length, then the bytes.
+    ## A reply of the bytes `payload`: a call's are its reply, and a ready
+    ## `.start`'s come after its status 0 and their length.
     pub fn reply(&self, payload: Writer) -> List[u8]:
+        if !self.start:
+            return payload.bytes
         let mut out = Writer::new()
-        if self.start:
-            out.byte(0)
+        out.byte(0)
         out.uleb(u64(payload.bytes.len()))
         out.take(payload.bytes)
         out.bytes
