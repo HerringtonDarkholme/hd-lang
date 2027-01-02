@@ -1,0 +1,60 @@
+# skip arm64-text (hd writes objects there, and only those have it)
+# A vector that lives across a call: on arm64 a callee keeps half of v8 to
+# v15 and no more, so the whole vector has to be in memory meanwhile. The
+# callee here uses all of them, and keeps what the ABI asks.
+
+# once after the call, and a half of it that is a number
+export
+function $once(l %p, l %q, d %d) {
+@start
+	%v =v loadv %p
+	call $uses()
+	storev %v, %q
+	%r =l add %q, 16
+	stored %d, %r
+	ret
+}
+
+# in a loop, with a vector that no turn changes and one that each does
+export
+function w $turns(l %p, l %q, w %n) {
+@start
+	%step =v loadv %p
+@loop
+	%sum =v phi @start v_0_0, @loop %next
+	%i =w phi @start 0, @loop %j
+	call $uses()
+	%next =v vadd32 %sum, %step
+	%j =w add %i, 1
+	%c =w csltw %j, %n
+	jnz %c, @loop, @end
+@end
+	storev %next, %q
+	ret %j
+}
+
+# >>> driver
+# #include <string.h>
+# extern void once(void *, void *, double);
+# extern int turns(void *, void *, int);
+# void uses(void) {
+# #if defined __aarch64__
+# 	__asm__ volatile(
+# 		"movi v8.16b, #85\n\tmovi v9.16b, #85\n\tmovi v10.16b, #85\n\tmovi v11.16b, #85\n\t"
+# 		"movi v12.16b, #85\n\tmovi v13.16b, #85\n\tmovi v14.16b, #85\n\tmovi v15.16b, #85\n\t"
+# 		"movi v16.16b, #85\n\tmovi v31.16b, #85"
+# 		: : : "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15", "v16", "v31");
+# #elif defined __x86_64__
+# 	__asm__ volatile("pxor %%xmm8, %%xmm8\n\tpxor %%xmm15, %%xmm15" : : : "xmm8", "xmm15");
+# #endif
+# }
+# int main() {
+# 	_Alignas(16) int a[4] = {1, 2, 3, 4}, b[8] = {0}, c[4] = {7, 14, 21, 28};
+# 	double d;
+# 	once(a, b, 2.5);
+# 	memcpy(&d, b + 4, sizeof d);
+# 	if (memcmp(a, b, 16) || d != 2.5)
+# 		return 1;
+# 	return 2 * (turns(a, b, 7) != 7 || memcmp(b, c, 16));
+# }
+# <<<
