@@ -38,11 +38,11 @@ pub fn shared(m: *Module, t: u32) -> bool:
     known := &m.u.names.known
     [known.send, known.sync].all(fn(of: &u32): *of == NONE || m.bounds.choice(t, *of).is_some())
 
-## The value that the statement `stmt` gives the name that it binds with `:=`, which
-## nothing sets again. None for a `let`, but for one of hd's own compiler.
+## The value that the statement `stmt` gives the name that it binds with `:=` or `const`,
+## which nothing sets again. None for a `let`, but for one of hd's own compiler.
 pub fn bound_value(m: *Module, stmt: usize) -> usize?:
     src := m.src
-    if src.kind(stmt) == LET_STMT && m.u.r.world.own_compiler:
+    if src.kind(stmt) == LET_STMT && (src.is_fixed(stmt) || m.u.r.world.own_compiler):
         parts := [for c in src.children(stmt) if src.kind(c) != DECORATOR => c]
         return if parts.len() < 2: .None else: parts.last()
     if src.kind(stmt) != EXPR_STMT:
@@ -51,7 +51,7 @@ pub fn bound_value(m: *Module, stmt: usize) -> usize?:
     if src.kind(binding) == BINDING_EXPR: src.children(binding).last() else: .None
 
 ## Whether the value `n` of the type `t` is written out. A binding that it names
-## is one of the module that `:=` binds, or one of `kept`.
+## is one of the module that `:=` or `const` binds, or one of `kept`.
 pub fn written_out(m: *Module, n: usize, t: u32, kept: &Set[string]) -> bool:
     src := m.src
     known := &m.u.names.known
@@ -78,7 +78,7 @@ pub fn written_out(m: *Module, n: usize, t: u32, kept: &Set[string]) -> bool:
                     continue
                 let .Some(stmt) = m.tops.get(&name).copied() else:
                     return false
-                if src.kind(stmt) != EXPR_STMT && !kept.contains(&name):
+                if !src.is_fixed(stmt) && !kept.contains(&name):
                     return false
                 let .Some(value) = bound_value(m, stmt) else:
                     return false

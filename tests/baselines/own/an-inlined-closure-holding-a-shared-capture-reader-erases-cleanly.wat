@@ -21,7 +21,7 @@
     i32.const 3
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $main#8 (param $env i32) (param $value i32) (param $ctx i32) (result i32)
     ;; 26 |     looped := fn(mut value: usize) -> usize:

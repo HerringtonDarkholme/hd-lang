@@ -1259,7 +1259,7 @@ the closure. The mode is never written:
 4. r[fn.crossing.global.written] [`fn.crossing.global.send`](#r-fn.crossing.global.send) does not apply to a binding whose value is **written out**. Each of these is written out:
    - a value whose type is `Send` and `Sync`
    - a string literal without a prefix or an interpolation
-   - the name of a `:=` binding of the same module whose value is written out
+   - the name of a `:=` or `const` binding of the same module whose value is written out
    - a tuple, list, map, enum variant or optional made only of written-out values
    - a struct literal of written-out values, when the type of each field that it leaves to a default is `Send` and `Sync`
 5. r[fn.crossing.global.runtime] The storage of the [runtime modules](10-modules.md#r-module.rt.modules) is not such a binding: it is the instance's own, not the program's.

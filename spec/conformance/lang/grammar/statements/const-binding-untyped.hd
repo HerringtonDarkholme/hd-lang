@@ -1,0 +1,3 @@
+# test: a const writes its type
+# Spec 02 Statements: grammar.stmt.const.type.
+const LIMIT = 3 # diagnostic: missing-binding-type

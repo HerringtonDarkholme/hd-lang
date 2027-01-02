@@ -310,7 +310,7 @@
     call $"impl[T < Number & 'static] Wrap[T].read[string]"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $"impl[T < Number & 'static] Wrap[T].read[i32]" (param $self i32) (result i32) (local $t0 i32)
     ;; 24 |         invoke(fn() -> i32: token.number())

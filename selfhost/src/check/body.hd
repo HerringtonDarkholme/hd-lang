@@ -440,6 +440,7 @@ use pkg.resolve.state.{
     RowEntry,
     TyParam,
     Unit,
+    Constant,
     top_bindings as constant_bindings,
 }
 use pkg.resolve.uses.{tests_block, tests_items}
@@ -901,7 +902,7 @@ pub struct Module:
     pub changing: *mut Map[u32, bool]
     # The initializers of the module's `:=` bindings, which a constant one
     # may name.
-    pub constants: *Map[string, usize]
+    pub constants: *Map[string, Constant]
     # The node of each closure literal with a type of its own, by its body
     # and its number there.
     pub closures: *mut Map[(u32, u32), usize]

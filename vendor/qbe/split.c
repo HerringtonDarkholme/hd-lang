@@ -287,9 +287,9 @@ leaves(Blk *b, Var *v, uint *to, uint id)
 			if (to[2*b->id+n] == id)
 				return 0;
 		} else if (s->loop >= b->loop
-		&& (bshas(s->in, v->p)
+		&& (pshas(s->in, v->p)
 		 || to[2*b->id+n] == id
-		 || (v->move && bshas(s->in, v->a))))
+		 || (v->move && pshas(s->in, v->a))))
 			return 0;
 	}
 	return 1;
@@ -468,7 +468,7 @@ loopsplit(Fn *fn_)
 	x = 0;
 	for (v=var; v<&var[nvar]; v++) {
 		b = v->b;
-		if (!b || !bshas(b->out, v->p))
+		if (!b || !pshas(b->out, v->p))
 			continue;
 		if (x != (uint)v->same + 1) { /* they follow each other */
 			x = v->same + 1;
@@ -500,10 +500,10 @@ loopsplit(Fn *fn_)
 				s = e ? b->s2 : b->s1;
 				if (!s || s == v->h)
 					continue;
-				if (!bshas(s->in, v->p)
+				if (!pshas(s->in, v->p)
 				&& to[2*b->id+e] != x
 				&& !(v->move
-				 && bshas(s->in, v->a)))
+				 && pshas(s->in, v->a)))
 					continue;
 				if (s->npred != 1 || s->phi) {
 					if (!edge[2*b->id+e]) {

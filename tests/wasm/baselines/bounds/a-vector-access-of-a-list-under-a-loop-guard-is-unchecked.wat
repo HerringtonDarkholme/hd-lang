@@ -897,12 +897,11 @@
     call $"impl[T] Drop for Buffer[T].drop[usize]"
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[u32]"
-    ;; 64 |     items := [for i in 0..23 => u32(i)]
     local.get $t0
     i32.const 216
     i32.add
     global.set $stack
+    return_call $"println[u32]"
   )
   (func $sum (param $items i32) (result i32) (local $at i32) (local $t0 i32) (local $total v128)
     ;; 12 |     let (at, total) = (0usize, Simd::[u32, 4]::splat(0))

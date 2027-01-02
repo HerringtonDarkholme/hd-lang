@@ -221,6 +221,9 @@ pub fn badge_of(signature: string) -> string:
             || *w == "let"
         ):
             return w.clone()
+        # Both forms of a public binding are the constants of a module.
+        if *w == "const":
+            return "let"
     "item"
 
 ## What a Markdown page is built against: how a documentation text turns
@@ -420,6 +423,7 @@ tests:
         assert_equal(kind_of("pub fn total() -> i32"), "fn")
         assert_equal(kind_of("impl string"), "builtin")
         assert_equal(kind_of("pub let N: i32"), "let")
+        assert_equal(kind_of("pub const N: i32"), "let")
 
     it("writes a module page with sections, members and impl lines"):
         text := "## Tools for the shop.\n\n## A cart's line.\n@derive(Eq)\npub struct Line:\n    ## The product.\n    pub name: string\n    price: i32\n\nimpl Line:\n    ## Makes a line.\n    ##\n    ## ```hd\n    ## l := Line.new(\"tea\")\n    ## ```\n    pub fn new(name: string) -> Line:\n        Line { name: name, price: 0 }\n\n## Adds the prices.\n##\n## ```hd\n## x := total(1)  # error: type-mismatch\n## ```\npub fn total(\n    prices: List[i32],\n) -> i32:\n    +0\n"

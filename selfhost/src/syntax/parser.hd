@@ -1812,7 +1812,10 @@ impl Parser:
                     if initialized:
                         error := self.errors.len()
                         let (lo, hi) = self.token_span(at)
-                        self.error("syntax-error", "a typed binding begins with 'let', not 'const'")
+                        self.error(
+                            "syntax-error",
+                            "a 'const' is at the top level of a module; a typed binding in a function begins with 'let'",
+                        )
                         self.fix_error(
                             error,
                             "replace `const` with `let`",
@@ -2081,6 +2084,11 @@ impl Parser:
         if self.declaration_start():
             self.declaration(place)
             return
+        if self.at_const(0):
+            self.attach_docs()
+            marker := self.start()
+            self.const_binding(marker, false)
+            return
         # `lex.doc.attach`: a module's binding is a declaration.
         if place == PLACE_TOP && self.at(KW_LET):
             self.attach_docs()
@@ -2147,6 +2155,8 @@ impl Parser:
             self.impl_decl(marker)
         else if kind == KW_TYPE:
             self.type_decl(marker, decorated)
+        else if place != PLACE_BODY && decorated != DECORATED_OTHER && self.at_const(0):
+            self.const_binding(marker, public)
         else if kind == KW_LET && place == PLACE_TOP && decorated == DECORATED_LIFECYCLE && !public:
             # grammar.annot.binding-lines: a module's binding takes only
             # lifecycle lines.
@@ -2157,6 +2167,56 @@ impl Parser:
             self.expected("a declaration")
             self.recover_line()
             _ := self.complete(marker, ERROR_NODE)
+
+    # The token `n` from here is the `const` of a top-level binding
+    # (`lex.contextual.const-binding`): a name or `mut` is next on its line.
+    fn at_const(&mut self, n: usize) -> bool:
+        next := self.nth(n + 1)
+        (
+            self.nth(n) == IDENT
+            && (is_name(next) || next == KW_MUT)
+            && !self.nth_line_first(n + 1)
+            && self.spells_index(self.pos() + n, "const")
+        )
+
+    # `[pub] const NAME: T = value` (`grammar.stmt.const`): a `let` statement
+    # with `const` for its `let`.
+    fn const_binding(&mut self, marker: usize, public: bool) -> void:
+        word := self.pos()
+        after := self.nth(2)
+        if self.nth(1) == KW_MUT:
+            self.error_at(
+                "syntax-error",
+                word + 1,
+                "a 'const' never changes, so it takes no 'mut': write 'const NAME: T = value'",
+            )
+        else if after != COLON && public:
+            self.error_at(
+                "missing-binding-type",
+                word + 1,
+                "a public binding writes its type, which other modules read: write 'pub const NAME: T = value'",
+            )
+        else if after != COLON:
+            let mut edits: List[Edit] = []
+            if after == EQ || after == COLON_EQ:
+                let (lo, _) = self.token_span(word)
+                let (name, _) = self.token_span(word + 1)
+                edits.push(Edit { lo, hi: name, text: "" })
+            if after == EQ:
+                let (lo, hi) = self.token_span(word + 2)
+                edits.push(Edit { lo, hi, text: ":=" })
+            self.error_fixed(
+                "missing-binding-type",
+                word + 1,
+                "a 'const' writes its type: write 'const NAME: T = value', or 'NAME := value' for the value's own type",
+                "bind it with `:=`",
+                edits,
+            )
+        if self.nth(1) != KW_MUT && after != COLON && after != EQ:
+            self.recover_line()
+            _ := self.complete(marker, LET_STMT)
+            return
+        self.let_rest(marker, CTX_STMT)
 
     # `pub let NAME: T = value` (`module.vis.pub.binding`).
     fn pub_let(&mut self, marker: usize) -> void:

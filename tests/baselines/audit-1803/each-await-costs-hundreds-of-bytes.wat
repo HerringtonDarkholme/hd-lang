@@ -504,7 +504,7 @@
     i32.const 4
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[string]"
+    return_call $"println[string]"
   )
   (func $three'1 (param $frame i32) (param $x i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32) (local $t1 i32) (local $t4 i32) (local $t11 i32) (local $t6 i32) (local $t3 i32) (local $t7 i32) (local $t5 i32) (local $t9 i32) (local $t8 i32) (local $t10 i32) (local $t17 i32) (local $t2 i32) (local $t0 i32) (local $t12 i32) (local $t13 i32) (local $t14 i64) (local $t15 i64) (local $t16 i64)
     ;; 15 |     let mut v = x

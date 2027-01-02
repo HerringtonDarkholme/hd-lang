@@ -451,12 +451,15 @@ pub fn broken_names(src: &Src) -> List[string]:
                             prev = before
                         else if i >= 2:
                             prev = src.tkind(toks[i - 2])
-                        if ident && (next == .Some(COLON_EQ) || prev == .Some(KW_LET)):
+                        # `const` may be a name too, but one before a name is not.
+                        constant := i >= 1 && src.text(toks[i - 1]) == "const"
+                        if ident && (next == .Some(COLON_EQ) || prev == .Some(KW_LET) || constant):
                             out.push(src.text(t))
     out
 
 ## The span of a head's name, else of its whole declaration.
 pub fn head_name_span(src: &Src, h: &Head) -> Span:
+    # The first word of a `pub const` is no name.
     match src.name(h.node):
-        .Some(t) => src.token_span(t)
-        .None => src.span(h.node)
+        .Some(t) if h.kind != BINDING => src.token_span(t)
+        _ => src.span(h.node)

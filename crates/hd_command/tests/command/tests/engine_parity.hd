@@ -300,6 +300,12 @@ test result: FAILED. 0 passed; 2 failed; 0 ignored""",
             engine,
         )
 
+# A call that ends a function takes its place, also where the function had bytes
+# of its own, so a million of them need no more stack than one.
+it("makes a million calls in the stack of one", timeout=5minutes):
+    ran := both!(&alone!("tail_calls"), ["--release", "main.hd"])
+    assert_equal(ran.stdout, "999995\n1000000\n")
+
 it("gives a program its arguments and its name", timeout=5minutes):
     ran := both!(&alone!("args"), ["main.hd", "--", "a", "b c", ""])
     assert_equal(ran.stdout, "main.hd\n[a]\n[b c]\n[]\n")

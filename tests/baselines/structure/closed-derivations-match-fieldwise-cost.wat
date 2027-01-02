@@ -376,13 +376,11 @@
         i32.const 23
         local.get $provider0
         local.get $provider0.vtable
-        call $"println[string]"
-    ;; 57 |     value := Pair { first: 3, second: 5 }
         local.get $t0
         i32.const 96
         i32.add
         global.set $stack
-        return
+        return_call $"println[string]"
     ;; 64 |     assert_equal(debug(&value), debug(Direct { pair: value }))
       end
     end

@@ -52,7 +52,7 @@
     call $take
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $take (result i32)
     ;; 8 |     +7
@@ -72,7 +72,7 @@
     call $take
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $take (result i32)
     ;; 8 |     +7

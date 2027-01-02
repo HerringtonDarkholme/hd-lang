@@ -18,7 +18,7 @@
     global.get $binding
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $discard
     ;; 28 |     value := Value.Number(tick())

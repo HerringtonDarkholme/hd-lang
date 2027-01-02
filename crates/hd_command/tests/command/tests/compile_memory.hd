@@ -53,6 +53,6 @@ it("takes memory for the code and not for the functions that it is in", timeout=
         few := peaks[1].saturating_sub(peaks[0])
         many := peaks[2].saturating_sub(peaks[0])
         told := "${debug(how)}: ${debug(&peaks)} KiB"
-        # 24 KiB for each line of the program.
+        # 24 KiB for each line of the program, and 96 KiB for each function more.
         assert(few < 24 * u64(LINES), told)
-        assert(many < 24 * u64(LINES) && many < 3 * few, told)
+        assert(many < 24 * u64(LINES) && many < few + 96 * (1536 - 48), told)

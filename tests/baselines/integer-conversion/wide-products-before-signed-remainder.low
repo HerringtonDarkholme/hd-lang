@@ -10,7 +10,7 @@ b0:
   call println[i32](%1, $provider0, $provider0.vtable)
   # 18 |     println(square(65535, 3))
   %2 = call square(65535, 3) !cold
-  call println[i32](%2, $provider0, $provider0.vtable)
+  call println[i32](%2, $provider0, $provider0.vtable) !tail
   # 16 |     println(product(3, 5, 4))
   return
 function square(i64 $x, i32 $d) -> i32
