@@ -130,11 +130,13 @@ it("reads one file more after a save of the same bytes", timeout=5minutes):
     let mut more: List[u64] = []
     for shop in &shops:
         _ := report!(shop)
-        settled := counter(report!(shop), "stage_fuel")
+        settled := report!(shop)
         shop.write!([("src/m0.hd", shop.read!("src/m0.hd"))])
         saved := report!(shop)
-        assert_equal(counter(saved, "entry_lookups"), 0, saved)
-        more.push(counter(saved, "stage_fuel").saturating_sub(settled))
+        # The report of the whole check, and no entry of a module.
+        for ran in [settled, saved]:
+            assert_equal(counter(ran, "entry_lookups"), 1, ran)
+        more.push(counter(saved, "stage_fuel").saturating_sub(counter(settled, "stage_fuel")))
     assert(more[1] * 2 <= more[0] * 3, "more for a save: ${debug(&more)}")
 
 # #1801 draft 13: `hd doc std.NAME` built the whole package before it answered

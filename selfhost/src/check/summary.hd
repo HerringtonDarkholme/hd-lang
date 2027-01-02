@@ -16,7 +16,7 @@
 ## Cost: what the bodies' facts hold (`check.late`), one pass over a body for
 ## each of its crossing closures, and two solves for a binding.
 use std.collections.Set
-use pkg.check.body.{Checked, INPUT, Module}
+use pkg.check.body.{Checked, Module}
 use pkg.check.init.INIT
 use pkg.check.joined.{CONSTANT, Does, Flow, MUTABLE, OWN, SHORT, UNSHARED, WRITTEN, write_flow}
 use pkg.check.late.{Facts, add_facts}
@@ -215,16 +215,23 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
         for d in &f.writes:
             _ := written.insert(*d)
     names := m.u.names
-    is_fixed := fn(name: string) -> bool:
-        !m.mutable_tops.contains(&name) && !written.contains(&names.item(m.path, name))
+    # hd's own compiler binds its constants with `let` until the release that builds it
+    # knows a better form; those that no code assigns count as bound with `:=`
+    # (`module.rt.own-compiler.let`).
+    let mut kept: Set[string] = Set::new()
+    if m.u.r.world.own_compiler:
+        for (name, _) in &m.tops:
+            if !m.mutable_tops.contains(name) && !written.contains(&names.item(m.path, *name)):
+                _ := kept.insert(*name)
     for x in &mut out:
-        # A later input of a session may set what a `let` of this one binds.
-        if written.contains(&x.def) || (m.start == INPUT && x.flags & SHORT == 0):
+        if written.contains(&x.def):
             x.flags += WRITTEN
+        else if m.u.r.world.own_compiler && x.flags & MUTABLE == 0:
+            x.flags |= SHORT
         if x.flags & OWN == 0 && !shared(m, x.ty):
             let known = false
             for value in bound_value(m, gathered.stmts[x.stmt]._1):
-                known = written_out(m, value, x.ty, &is_fixed)
+                known = written_out(m, value, x.ty, &kept)
             if !known:
                 x.flags += UNSHARED
     out.sort_by_key(fn(x): (x.stmt, names.path(x.def)))
@@ -437,25 +444,25 @@ tests:
 
     it("finds which values are written out (fn.crossing.global.written)"):
         # Nothing is `Send` here, so each value is text or made of it.
-        let mut source = "enum E:\n    Plain\n    Named(string)\n\nstruct S:\n    a: string\n    b: string = \"\"\n\nfn f() -> string: \"\"\n\nlet set = \"a\"\n\nfn g() -> void:\n    set = \"b\"\n\nlet mut grown = (\"a\", \"b\")\n"
+        let mut source = "enum E:\n    Plain\n    Named(string)\n\nstruct S:\n    a: string\n    b: string = \"\"\n\nfn f() -> string: \"\"\n\nlet kept = \"a\"\n"
         values := [
-            (true, "string", "\"a\""),
-            (true, "string", "(x0)"),
-            (true, "(string, (string, string))", "(\"a\", (\"b\", x0))"),
-            (true, "S", "S { a: \"a\", b: x0 }"),
-            (true, "(E, E)", "(.Plain, .Named(\"a\"))"),
-            (true, "E", "E.Plain"),
-            (true, "E", "E.Named(x0)"),
-            (false, "string", "f()"),
-            (false, "string", "set"),
-            (false, "(string, string)", "grown"),
-            (false, "(string, string)", "(\"a\", f())"),
-            (false, "string", "x2._0"),
-            (false, "S", "S { a: \"a\" }"),
-            (false, "E", "E.Named(f())"),
+            (true, "\"a\""),
+            (true, "(x0)"),
+            (true, "(\"a\", (\"b\", x0))"),
+            (true, "S { a: \"a\", b: x0 }"),
+            (true, "(E.Plain, E.Named(\"a\"))"),
+            (true, "E.Plain"),
+            (true, "E.Named(x0)"),
+            (false, "f()"),
+            # No `let` is read, be it assigned or not.
+            (false, "kept"),
+            (false, "(\"a\", f())"),
+            (false, "x2._0"),
+            (false, "S { a: \"a\" }"),
+            (false, "E.Named(f())"),
         ]
-        for (k, (_, ty, value)) in values.iter().enumerate():
-            source += "let x$k: $ty = $value\n"
+        for (k, (_, value)) in values.iter().enumerate():
+            source += "x$k := $value\n"
         let (m, bodies) = module_after([], source)
         for c in &bodies:
             for d in &c.refusal.rows:
@@ -464,5 +471,5 @@ tests:
         read := summary_of(m, &bodies)
         for b in &read.bindings:
             found[m.u.names.path(b.def)] = b.flags & UNSHARED == 0
-        for (k, (written, _, value)) in values.iter().enumerate():
+        for (k, (written, value)) in values.iter().enumerate():
             assert_equal(found.get(&"app/x$k").copied(), .Some(written), reason=value)

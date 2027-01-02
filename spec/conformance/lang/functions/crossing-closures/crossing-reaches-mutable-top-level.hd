@@ -1,4 +1,4 @@
-# test: a crossing closure that reads a let top-level binding that a function assigns is rejected
+# test: a crossing closure that reads a let top-level binding is rejected
 # Spec 07 Crossing Closures: fn.crossing.global.
 use std.meta.Wire
 
@@ -6,9 +6,6 @@ fn run[T < Wire](code: fn() -> T + Wire) -> T:
     code()
 
 let counter = +0
-
-fn add() -> void:
-    counter += 1
 
 fn demo() -> i32:
     run(fn() -> i32: counter) # diagnostic: crossing-top-level-binding

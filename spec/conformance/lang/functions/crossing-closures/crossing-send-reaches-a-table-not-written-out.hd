@@ -7,7 +7,7 @@ fn spawn[T < Send](code: fn() -> T + Send) -> T:
 
 first := "get"
 
-let verbs = [("post", 1), ("$first!", 2)]
+verbs := [("post", 1), ("$first!", 2)]
 
 fn demo() -> usize:
     spawn(fn() -> usize: verbs.len()) # diagnostic: crossing-top-level-binding

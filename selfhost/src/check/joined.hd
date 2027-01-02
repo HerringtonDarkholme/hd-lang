@@ -227,13 +227,13 @@ pub fn order(parts: &List[Flow]) -> Order:
 let CROSSING: string = "crossing-top-level-binding"
 
 fn assigned(name: string) -> string:
-    "this crossing closure reaches the top-level binding `$name`, which is assigned or `let mut`, directly or through a callee; another domain would change only its own copy, so pass the value in"
+    "this crossing closure reaches the top-level `let` binding `$name`, directly or through a callee; another domain would change only its own copy, so bind it with `:=` or pass the value in"
 
 fn not_shared(name: string) -> string:
     "this crossing closure reaches the top-level binding `$name`, directly or through a callee; another thread must not share it, for its type is not `Send` and `Sync` and its value is not written out in literals"
 
 # Why a body is bad: the bits of [`reached`]'s `bad`, and a binding that is,
-# one that is assigned if there is one.
+# one that a `let` binds if there is one.
 struct Why:
     bits: u8 = 0
     name: string = ""
@@ -266,7 +266,7 @@ pub fn reached(parts: &List[Flow]) -> List[Told]:
         for (name, _, flags) in &part.bindings:
             if flags & OWN != 0:
                 continue
-            let why: u8 = if flags & (MUTABLE | WRITTEN) != 0: 1 else: 0
+            let why: u8 = if flags & SHORT == 0: 1 else: 0
             if flags & UNSHARED != 0:
                 why += 2
             if why != 0:
@@ -498,17 +498,22 @@ tests:
             ),
         )
 
+    # The binding that a message names, and whether it is the one of a `let`.
+    fn said(message: string) -> string:
+        quoted := [for part in message.split("`") => part]
+        if quoted[1] == "let": "${quoted[3]} let" else: "${quoted[1]} shared"
+
     it("finds the closures that reach a binding of one domain (fn.crossing.global)"):
         for (parts, says) in [
-            (["let A mut\nroot A"], "0:0 A assigned"),
+            (["let A mut\nroot A"], "0:0 A let"),
             (["let A\nroot A\nsend A"], ""),
             (["own A\nroot A\nsend A"], ""),
             (["odd A\nroot A\nsend A"], "0:1 A shared"),
-            (["odd A\nlet B mut\nfn f A\nfn g f B\nsend g"], "0:0 B assigned"),
-            (["let A mut\nfn f A", "fn g f\nroot g\nroot h"], "1:0 A assigned"),
-            (["let A mut\nfn x.m A\nkey T.m x.m", "root !T.m"], "1:0 A assigned"),
+            (["odd A\nlet B mut\nfn f A\nfn g f B\nsend g"], "0:0 B let"),
+            (["let A mut\nfn f A", "fn g f\nroot g\nroot h"], "1:0 A let"),
+            (["let A mut\nfn x.m A\nkey T.m x.m", "root !T.m"], "1:0 A let"),
         ]:
             got := [for t in reached(
                 &[for p in &parts => flow(*p)],
-            ) => "${t.part}:${t.place} ${t.message.split("`").nth(1).unwrap_or("")} ${(if t.message.contains("is assigned"): "assigned" else: "shared")}"]
+            ) => "${t.part}:${t.place} ${said(t.message)}"]
             assert_equal(got.join(", "), says, reason=parts.join(" | "))

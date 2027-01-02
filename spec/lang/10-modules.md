@@ -1746,6 +1746,7 @@ pub fn main() -> void:
 2. r[module.rt.std-only] Only a module of the standard library may use a runtime module, or a name declared in one.
 3. r[module.rt.std-only.error] So a use declaration in any other package whose path names a runtime module, or a name inside one, is an error. Error: `std-only-use`.
 4. r[module.rt.own-compiler] Only the build script of an implementation written in hd may let that implementation's package use runtime modules and `@extern("c")`.
+   - r[module.rt.own-compiler.let] In that package, [`fn.crossing.global`](07-functions.md#r-fn.crossing.global) also takes a `let` without `mut` that no code assigns. This exemption ends with the first release that has a top-level binding with a written type that never changes.
 5. r[module.rt.core-prelude] A runtime module sees only the `std.core` row of the [prelude](#prelude). It imports any other name it uses.
 6. r[module.rt.bytes] `std.rt.bytes` declares, with `pub`, each byte, text, and panic [primitive](../std/README.md#standard-library-primitives) that more than one std module calls. Each std module that calls one imports it from there, so each primitive is declared once.
 7. r[module.rt.entry] `std.rt.entry` holds the hd that reports an entry's or a test case's result. It uses std modules outside the runtime, so it is a folder of its own, `rt/entry`.

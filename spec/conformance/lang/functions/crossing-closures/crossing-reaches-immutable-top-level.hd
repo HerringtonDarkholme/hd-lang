@@ -1,4 +1,4 @@
-# test: a crossing closure may read a top-level binding that keeps its first value, be it a let, which each domain initializes alike
+# test: a crossing closure may read an immutable top-level binding, which each domain initializes alike
 # Spec 07 Crossing Closures: fn.crossing.global.
 use std.meta.Wire
 
@@ -7,7 +7,5 @@ fn run[T < Wire](code: fn() -> T + Wire) -> T:
 
 limit := +10
 
-let step = +2
-
 fn demo(n: i32) -> i32:
-    run(fn() -> i32: n + limit + step)
+    run(fn() -> i32: n + limit)

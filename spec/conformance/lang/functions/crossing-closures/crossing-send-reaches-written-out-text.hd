@@ -1,4 +1,4 @@
-# test: threads read and copy top-level tables of text that are written out in literals, all at once
+# test: threads read and copy top-level tables of text that := binds to literals, all at once
 # Spec 07 Crossing Closures: fn.crossing.global.written.
 # expect-stdout: 16000 get! post! a b x:1
 use std.thread.{Scope, scope}
@@ -16,12 +16,12 @@ struct Verb:
 
 first := "get"
 
-let verbs: List[Verb] = [
+verbs := [
     Verb { name: first, words: ["a", "b"], kind: .Plain, alias: .None },
     Verb { name: "post", words: [], kind: .Named("x", 1), alias: "send" },
 ]
 
-let places: Map[string, (usize, string)] = { "get": (0, "get!"), "post": (1, "post!") }
+places := { "get": (0usize, "get!"), "post": (1, "post!") }
 
 fn text(kind: &Kind) -> string:
     match kind:

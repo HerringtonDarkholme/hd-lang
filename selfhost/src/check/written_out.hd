@@ -7,7 +7,6 @@
 ## Cost: one visit of each node of the value that is not of a shared type, and
 ## of those of the bindings that it names.
 use std.collections.Set
-use std.ops.Fn
 use pkg.check.body.Module
 use pkg.check.interp.is_plain
 use pkg.resolve.scope.ITEM
@@ -51,9 +50,8 @@ pub fn bound_value(m: *Module, stmt: usize) -> usize?:
     if parts.len() < 2: .None else: parts.last()
 
 ## Whether the value `n` of the type `t` is written out. A binding that it names
-## is one of the module that nothing but its own statement sets, which
-## `is_fixed` says.
-pub fn written_out[F < Fn(string) -> bool](m: *Module, n: usize, t: u32, is_fixed: &F) -> bool:
+## is one of the module that `:=` binds, or one of `kept`.
+pub fn written_out(m: *Module, n: usize, t: u32, kept: &Set[string]) -> bool:
     src := m.src
     known := &m.u.names.known
     let (list, map, option) = (known.list, known.map, known.option)
@@ -79,9 +77,9 @@ pub fn written_out[F < Fn(string) -> bool](m: *Module, n: usize, t: u32, is_fixe
                     continue
                 let .Some(stmt) = m.tops.get(&name).copied() else:
                     return false
-                let .Some(value) = bound_value(m, stmt) else:
+                if src.kind(stmt) != EXPR_STMT && !kept.contains(&name):
                     return false
-                if !(*is_fixed)(name):
+                let .Some(value) = bound_value(m, stmt) else:
                     return false
                 work.push((value, t))
             continue
