@@ -527,6 +527,9 @@ it("starts children that many tasks share, and leaves none", timeout=5minutes):
     exits(&both!(&at, ["main.hd", "--", "end"]), 0)
     exits(&both!(&at, ["main.hd", "--", "panic"]), 3)
     assert(elapsed(start) < 200s, "a child outlived its program")
+    # Node starts a process more for each of them.
+    brief := at.hd!(["--engine", "native", "main.hd", "--", "brief"])
+    assert_equal(brief.stdout, "4000 true\n", brief.stderr)
 
 it("leaves the calls that a grant limits to the host", timeout=5minutes):
     unix("a program makes the file calls of Linux and macOS alone")

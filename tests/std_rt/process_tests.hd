@@ -73,16 +73,17 @@ tests:
             assert_equal(rest(slows), "")
 
     it("can watch a child that ended before"):
-        if has_processes() && platform() == LINUX:
-            let (child, output) = started("exit 0", [])
-            assert_equal(rest(output), "")
-            watch := process.watch(child)
-            # A Linux before 5.3 has no such file, and a sandbox may refuse it.
-            if watch > 0:
-                close_file(i32(watch))
-            else:
-                assert([-EPERM, -ENOSYS].contains(&watch))
-            assert_equal(process.reap(child, true), .Ok(.Some((0, .None))))
+        if has_processes():
+            for _ in 0..50:
+                let (child, output) = started("exit 0", [])
+                assert_equal(rest(output), "")
+                watch := process.watch(child)
+                # A Linux before 5.3 has no such file, and a sandbox may refuse it.
+                if watch > 0:
+                    close_file(i32(watch))
+                else:
+                    assert([-EPERM, -ENOSYS].contains(&watch) && platform() == LINUX, "$watch")
+                assert_equal(process.reap(child, true), .Ok(.Some((0, .None))))
 
     it("finds a program as a shell does"):
         if has_processes():

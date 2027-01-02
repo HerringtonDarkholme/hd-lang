@@ -39,6 +39,7 @@ use std.rt.sys.{LINUX, clear_error, is_arm, last_error, platform, signed}
 ## `errno` values, which Linux and macOS number alike.
 pub let EPERM: i64 = 1
 pub let ENOENT: i64 = 2
+pub let ESRCH: i64 = 3
 ## What opens a FIFO to write that nobody reads.
 pub let ENXIO: i64 = 6
 pub let EINTR: i64 = 4

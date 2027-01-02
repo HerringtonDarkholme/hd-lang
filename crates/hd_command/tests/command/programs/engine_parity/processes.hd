@@ -103,8 +103,19 @@ fn files!() -> void $ Process + Console + FsRead + FsWrite:
     nowhere := Path("${string(at.path)}/no/out")
     println(debug(sh("true").stdout(.Append(nowhere)).run!().is_err()))
 
+# Children that end at once, some before this program watches them: each is waited for.
+fn brief!() -> void $ Process + Console:
+    let many: List[i64] = map_join!([for n in 0..4000i64 => n], 8, fn!(n: i64) -> i64 $ Process:
+        true_ := Command::new("true")
+        if n % 2 == 0: i64(true_.status!().unwrap()) else: i64(true_.run!().unwrap().status)
+    )
+    println("${many.len()} ${many.iter().all(fn(status): *status == 0)}")
+
 pub fn main!() -> void $ Process + Console + Clock + FsRead + FsWrite + Args:
     for how in args().first():
+        if how == "brief":
+            brief!()
+            return
         kept := sh("trap '' TERM; echo started; sleep 300").spawn!().unwrap()
         sleep!(200ms)
         if how == "panic":

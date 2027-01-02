@@ -1307,10 +1307,11 @@ impl OsChildState:
         if self.ended.is_none():
             rt.signal_group(self.number, signal)
 
-    # Whether the child has ended, and reaps it then.
+    # Whether the child has ended, and reaps it then. macOS may say that it ended a little
+    # before it can be reaped, and says so once: that wait is for the kernel alone.
     fn look(&mut self) -> Result[rt.Ending?, i64]:
         if self.ended.is_none():
-            for ending in rt.child_reap(self.number, false)?:
+            for ending in rt.child_reap(self.number, self.ends.is_some_and(fn(ends): ends.fresh))?:
                 self.ended = .Some(ending)
                 host_child(self.number, false)
                 self.looks = .None
@@ -1490,14 +1491,16 @@ fn os_start(
             host_child(number, false)
             .Err(os_failed(program, system_text(error)))
 
-# What changes when the child `number` has ended. A Linux before 5.3 has no such file, and
+# What changes when the child `number` has ended, and is fresh from then on. A Linux before 5.3 has no such file, and
 # a sandbox may refuse it.
 fn os_heard_end(number: i32) -> Result[*mut Source?, i64]:
     opened := rt.child_watch(number)
     if opened < 0:
         return if opened == -rt.ENOSYS || opened == -rt.EPERM: .Ok(.None) else: .Err(opened)
     match add_source(i32(opened)):
-        .Ok(ends) => .Ok(.Some(ends))
+        .Ok(ends) =>
+            ends.fresh = false
+            .Ok(.Some(ends))
         .Err(error) =>
             rt.close_file(i32(opened))
             .Err(error)

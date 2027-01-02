@@ -381,7 +381,6 @@ fn fields_of(text: string, from: usize) -> Result[List[(string, string)], Fault]
         at = end + 2
     .Ok(fields)
 
-# The text without the spaces and tabs at its ends, which are the only ones that count.
 ## The fields with names in lowercase, those of one name together in their order, as each
 ## host gives them.
 pub fn grouped(fields: &List[(string, string)]) -> List[(string, string)]:
@@ -394,6 +393,7 @@ pub fn grouped(fields: &List[(string, string)]) -> List[(string, string)]:
     out.sort_by_key(fn(field): field._0)
     [for (_, field) in out => field]
 
+# The text without the spaces and tabs at its ends, which are the only ones that count.
 fn trimmed(text: string, from: usize, to: usize) -> string:
     let (start, end) = (from, to)
     while start < end && is_blank(bytes_at(text, start)):
