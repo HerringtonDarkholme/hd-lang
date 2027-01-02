@@ -101,6 +101,16 @@ pub struct FnSig:
     pub wheres: List[(u32, u32)] = []
     pub crossing: List[Crossing] = []
 
+## What the intrinsic key of a C function starts with, which an `@extern("c")` line
+## declares: its name follows, then `/` and how many of its parameters come
+## before C's `...` if it has one.
+pub let C_KEY: string = "c:"
+
+## The name of the C function with the key `key`, as the linker has it, if it
+## is one's.
+pub fn c_function(key: string) -> string?:
+    key.strip_prefix(C_KEY)
+
 ## A field or payload member (`Field`).
 @derive(Eq, Clone)
 pub struct Field:

@@ -327,7 +327,9 @@ pub fn call(f: &mut Func, function: usize, tail: bool, stops: bool) -> Result[vo
     of := env.module.types[env.module.functions[function]]
     if function < env.module.imported_functions:
         callee := f.field(env.layout.functions[function])
-        f.call(callee, of)
+        match env.module.c_functions.get(function):
+            .Some(fixed) => f.c_call(callee, of, fixed)
+            .None => f.call(callee, of)
         return .Ok(())
     own := function - env.module.imported_functions
     if stops:

@@ -127,6 +127,10 @@ pub let INLINED: u32 = 0x10000000
 ## Fits in QBE's 29-bit `Odbgloc` payload (`< 0x2000_0000`).
 pub let TRAP_LOC: u32 = 0x1fffff00
 
+# How much of its stack a program has free for a C function that it calls there. None
+# that std calls takes more: glibc's `realpath` takes a tenth of it.
+let C_ROOM: i64 = 65536
+
 pub struct Func:
     pub env: *Env
     pub il: Il
@@ -181,6 +185,8 @@ pub struct Func:
     pub hot: usize
     ## What the calls in a small body in place of a call may cost yet.
     pub left: usize?
+    # A word of the function's frame, if it calls one of C's functions (`c_call`).
+    frame_word: Arg?
     # The types of blocks with no parameters, by the result.
     plain: List[*Signature]
 
@@ -230,6 +236,7 @@ pub fn new_func(env: *Env, r: Bytes) -> Func:
         dead: false,
         nested: 0,
         calls: false,
+        frame_word: .None,
         passed: 0,
         at: 0,
         plain,
@@ -244,6 +251,7 @@ impl Func:
         self.labels = 1
         self.dead = false
         self.calls = false
+        self.frame_word = .None
         self.first = 0
         self.body = 0
         self.last = true
@@ -568,15 +576,6 @@ impl Func:
         let mut given = [(I64, instance)]
         for arg in &args:
             given.push((I64, *arg))
-        to := self.temporary()
-        self.il.call(.Some((to, I64)), .Request(request), &given)
-        .Tmp(to)
-
-    ## Has the engine do an OS request (`OsAlloc`, `OsFree`, `OsWait`, `OsNotify`)
-    ## without prepending an instance index (`crates/hd_engine/src/call.rs`).
-    pub fn os_request(&mut self, request: u32, args: List[Arg]) -> Arg:
-        self.mark()
-        given := [for arg in &args => (I64, *arg)]
         to := self.temporary()
         self.il.call(.Some((to, I64)), .Request(request), &given)
         .Tmp(to)
@@ -951,6 +950,34 @@ impl Func:
         for (ty, result) in more:
             self.il.give(ty, result)
         self.il.ret(.Some(.Tmp(to)))
+
+    ## Calls C's function at `callee`, of the type `of`, whose `...` comes after
+    ## `fixed` of its parameters if that says a number.
+    ##
+    ## It reads the stack `C_ROOM` below its frame first, so that a stack with less
+    ## than that ends in this function, as a call of an hd function does. In C's own
+    ## code the end would come while it holds a lock, or a system call that writes to
+    ## the stack would fail for it.
+    ##
+    ## Cost: a load and the page that it touches.
+    pub fn c_call(&mut self, callee: Arg, of: *Signature, fixed: usize?) -> void:
+        args := self.arguments(of)
+        word := match self.frame_word:
+            .Some(word) => word
+            .None =>
+                to := self.temporary()
+                self.il.native_slot(to, ops.ALLOC8, 8)
+                self.frame_word = .Some(.Tmp(to))
+                .Tmp(to)
+        self.mark()
+        # An atomic load stays although nothing uses it, and QBE takes none for a load
+        # of the slot.
+        _ := self.one(I64, ops.ATLOAD64, self.two(I64, ops.ADD, word, .Const(-C_ROOM)))
+        if of.results.is_empty():
+            return self.il.c_call(.None, callee, &args, fixed)
+        to := self.temporary()
+        self.il.c_call(.Some((to, of.results[0])), callee, &args, fixed)
+        self.push(of.results[0], .Tmp(to))
 
     ## Calls `callee`, of the type `of`, with its arguments on the stack.
     pub fn call(&mut self, callee: Arg, of: *Signature) -> void:

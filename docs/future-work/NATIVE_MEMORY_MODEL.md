@@ -41,7 +41,7 @@ After (native on 64-bit OS pointers):
 - Toolchain cache keys (`crates/hd_driver/src/toolchains.rs`) include the target name (`"native"`, `"wasm32"`, `"wasm64"`), so native and Wasm cache entries never collide.
 
 ### 2. Aligned-Segment OS Allocator & Lock-Free Radix Directory (`lib/std/rt/`)
-- Four minimal OS primitives in `hd_engine::os` (Linux, macOS, Windows):
+- Four minimal OS primitives in `std.rt.sys` (Linux, macOS, Windows), which calls the system's C functions. The engine only holds a list of what a program has mapped: `std` says each change to it by one call (`hd_segment`), and the end of the program or the session gives back what is left.
   - `os_alloc(bytes, align) -> usize`: zeroed RW pages (`mmap` + slack trim on Unix; `VirtualAlloc2` with `AddressRequirements.Alignment` on Windows).
   - `os_free(ptr, bytes)`: `munmap` on Unix; `VirtualFree(ptr, 0, MEM_RELEASE)` on Windows.
   - `os_wait_u32(addr, expected, timeout_ns)` / `os_notify(addr, count)`: direct futex / striped condvar / `WaitOnAddress` on any aligned 64-bit address.

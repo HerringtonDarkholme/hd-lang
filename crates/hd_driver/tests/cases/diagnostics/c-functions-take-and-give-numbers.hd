@@ -1,0 +1,48 @@
+# @dump: diagnostics
+# @build: std
+# @std-module: rt/hint.hd
+# module.rt.extern.arguments, module.rt.extern.signature
+
+@extern("c")
+fn getpid() -> i32:
+    panic("extern")
+
+@extern("c", "open", fixed=2)
+fn open_file(path: usize, flags: i32, mode: u32) -> i32:
+    panic("extern")
+
+@extern("c", fixed=3)
+fn past_the_end(path: usize, flags: i32) -> i32:
+    panic("extern")
+
+@extern("rust")
+fn another_language() -> void:
+    panic("extern")
+
+@extern("c", symbol="x")
+fn another_argument() -> void:
+    panic("extern")
+
+@extern("c")
+fn numbers(on: bool, byte: u8, half: i16, x: f32, y: f64) -> f64:
+    panic("extern")
+
+@extern("c", fixed=1)
+fn a_short_float_past_them(format: usize, x: f32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn text(path: string) -> void:
+    panic("extern")
+
+@extern("c")
+fn a_character() -> char:
+    panic("extern")
+
+@extern("c")
+fn of_any[T](address: usize) -> void:
+    panic("extern")
+
+@extern("c")
+fn that_waits!() -> i32:
+    panic("extern")

@@ -98,8 +98,6 @@ let OPS: List[Op] = [
     Op.Exchange,
     Op.Data,
     Op.PtrOf,
-    Op.OsAlloc,
-    Op.OsFree,
     Op.ReplyPtr,
     Op.ReplyLen,
 ]
@@ -164,8 +162,6 @@ fn cost(op: Op) -> u32:
         .Fill => 3
         .Grow => 3
         .Data => 3
-        .OsAlloc => 3
-        .OsFree => 3
         # The program's stack may move.
         .Slot => 2
         _ => 1

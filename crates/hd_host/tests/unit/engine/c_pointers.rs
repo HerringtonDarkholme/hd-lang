@@ -189,6 +189,7 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
         out: Box::new(Shared::default()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let setup = HostSetup {
         grants: Grants::with_consent(
@@ -341,6 +342,7 @@ fn run_wrapped(library: &Library, init: &[I<'_>], engine: &hd_host::Wrapped) -> 
         out: Box::new(Shared::default()),
         err: Box::new(err.clone()),
         input: None,
+        process: false,
     };
     let setup = HostSetup {
         grants: Grants::with_consent(

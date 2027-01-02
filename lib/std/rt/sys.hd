@@ -1,0 +1,374 @@
+# std.rt.sys: the operating system's own functions, in C, for std alone
+# (spec/lang/10-modules.md#r-module.rt.extern). A runtime module, so only std may
+# use it (spec/lang/10-modules.md#r-module.rt.std-only).
+#
+# A declaration marked `@extern("c")` is the C function of its name. A native
+# program calls it on its own stack, as C would: the engine writes each address
+# into the instance once, so a call is a load and an indirect call, with no way out
+# through the host. What only some systems have is called on those alone
+# ([`platform`]). Nothing here has an address of C's in a program for Wasm, where a
+# call of one stops it: callers ask `is_os_memory()` first, which the link decides.
+#
+# Prior art: Rust's `std::sys::pal`, which calls libc and not the kernel's numbers
+# (macOS and Windows keep theirs private), Go's `runtime/sys_darwin.go`, and
+# mimalloc's `src/prim`, whose primitives these are.
+use std.rt.hint.inline
+use std.rt.memory.{
+    address_of,
+    atomic_load_u32,
+    is_os_memory,
+    load_u32,
+    load_u64,
+    panic_with,
+    store_u32,
+}
+
+## What [`platform`] has in its low byte.
+pub let LINUX: u32 = 1
+pub let MACOS: u32 = 2
+pub let WINDOWS: u32 = 3
+
+@extern("c", "hd_platform")
+fn engine_platform() -> u32:
+    panic("extern")
+
+## The system that the program runs on: [`LINUX`], [`MACOS`] or [`WINDOWS`].
+@inline(.Always)
+pub fn platform() -> u32:
+    engine_platform() & 0xFF
+
+## Whether the machine is AArch64, whose Linux has some flags and numbers of its own.
+@inline(.Always)
+pub fn is_arm() -> bool:
+    engine_platform() >> 8 == 2
+
+# --- Errors ---
+
+@extern("c", "__errno_location")
+fn linux_errno() -> usize:
+    panic("extern")
+
+@extern("c", "__error")
+fn macos_errno() -> usize:
+    panic("extern")
+
+@extern("c", "GetLastError")
+fn windows_error() -> u32:
+    panic("extern")
+
+## Why the last call that failed on this thread did: `errno`, or what Windows's
+## `GetLastError` says.
+pub fn last_error() -> u32:
+    system := platform()
+    if system == WINDOWS:
+        return windows_error()
+    load_u32(if system == LINUX: linux_errno() else: macos_errno())
+
+## Forgets that error, before a call that says by it alone whether it failed.
+pub fn clear_error() -> void:
+    system := platform()
+    if system != WINDOWS:
+        store_u32(if system == LINUX: linux_errno() else: macos_errno(), 0)
+
+# --- Memory ---
+
+@extern("c")
+fn mmap(address: usize, bytes: usize, protection: i32, flags: i32, file: i32, offset: i64) -> usize:
+    panic("extern")
+
+@extern("c")
+fn munmap(address: usize, bytes: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn madvise(address: usize, bytes: usize, advice: i32) -> i32:
+    panic("extern")
+
+# The engine's own: `bytes` are mapped at `address`, or 0 for a mapping that goes. It
+# gives back what a program still has at its end, as its process may go on.
+@extern("c", "hd_segment")
+fn says(address: usize, bytes: usize) -> void:
+    panic("extern")
+
+@extern("c")
+fn VirtualAlloc2(
+    process: usize,
+    address: usize,
+    bytes: usize,
+    kind: u32,
+    protection: u32,
+    parameters: usize,
+    count: u32,
+) -> usize:
+    panic("extern")
+
+@extern("c")
+fn VirtualFree(address: usize, bytes: usize, kind: u32) -> i32:
+    panic("extern")
+
+PROT_READ_WRITE := 3i32
+# `MAP_PRIVATE | MAP_ANONYMOUS`. Without Linux's `MAP_NORESERVE`, as glibc's malloc: the
+# kernel then refuses a request for more than the machine has, which panics
+# `heap-exhausted`, and does not kill the process once the pages are written.
+LINUX_MAP := i32(0x22)
+MACOS_MAP := i32(0x1002)
+MAP_FAILED := ~usize(0)
+# The smallest page of any system: a mapping starts at a multiple of it.
+LEAST_PAGE := 4096usize
+# The size of a large page on x86-64, and on arm64 with pages of 4 KiB, and the fewest
+# bytes of a mapping that asks for them.
+LARGE_PAGE := 2_097_152usize
+LARGE := 16_777_216usize
+
+# Maps `bytes` of zeros where the system likes; 0 if it has no room.
+fn mapped(bytes: usize) -> usize:
+    flags := if platform() == LINUX: LINUX_MAP else: MACOS_MAP
+    at := mmap(0, bytes, PROT_READ_WRITE, flags, -1, 0)
+    if at == MAP_FAILED: 0 else: at
+
+# `MEM_ADDRESS_REQUIREMENTS`, then the `MEM_EXTENDED_PARAMETER` that names it.
+struct Aligned:
+    lowest: u64 = 0
+    highest: u64 = 0
+    alignment: u64
+    kind: u64 = 1
+    requirements: u64 = 0
+
+# Windows gives an aligned place itself. Its own alignment, 64 KiB, is written 0.
+fn windows_alloc(bytes: usize, align: usize) -> usize:
+    let mut wants = Aligned { alignment: if align <= 65536: 0 else: u64(align) }
+    at := address_of(&wants)
+    wants.requirements = u64(at)
+    # This process; reserve and commit, to read and write.
+    VirtualAlloc2(MAP_FAILED, 0, bytes, 0x3000, 4, address_of(&wants.kind), 1)
+
+## Maps `bytes` of zeros at a multiple of `align`, a power of two: both are multiples
+## of 64 KiB, which every system's pages divide. Gives 0 if there is no room.
+##
+## On Linux a mapping of 16 MiB or more asks for pages of 2 MiB, as jemalloc's `thp` and
+## mimalloc's `allow_thp` do: a first write then clears 2 MiB for one fault, not 512. A
+## page is used for what is written alone, so it adds less than 2 MiB, an eighth of the
+## least such mapping.
+##
+## Cost: one system call where the place that the system likes is aligned, as the one
+## next to the last such mapping is, and at most five; one more for a large one.
+pub fn os_alloc(bytes: usize, align: usize) -> usize:
+    at := if platform() == WINDOWS: windows_alloc(bytes, align) else: aligned(bytes, align)
+    if at != 0:
+        says(at, bytes)
+        if platform() == LINUX && bytes >= LARGE && align >= LARGE_PAGE:
+            # 14 is `MADV_HUGEPAGE`. A kernel without large pages refuses, which
+            # changes nothing.
+            _ := madvise(at, bytes, 14)
+    at
+
+fn aligned(bytes: usize, align: usize) -> usize:
+    first := mapped(bytes)
+    if first & (align - 1) == 0:
+        return first
+    _ := munmap(first, bytes)
+    # Enough that an aligned part lies inside, which alone stays.
+    room := bytes + (align - LEAST_PAGE)
+    if room < bytes:
+        return 0
+    start := mapped(room)
+    if start == 0:
+        return 0
+    at := (start + (align - 1)) & ~(align - 1)
+    if at != start:
+        _ := munmap(start, at - start)
+    rest := (start + room) - (at + bytes)
+    if rest != 0:
+        _ := munmap(at + bytes, rest)
+    at
+
+## Gives back the `bytes` that [`os_alloc`] mapped at `address`.
+pub fn os_free(address: usize, bytes: usize) -> void:
+    # Before another thread can have the address.
+    says(address, 0)
+    if platform() == WINDOWS:
+        # `MEM_RELEASE` takes all of a mapping, and no size.
+        _ := VirtualFree(address, 0, 0x8000)
+        return
+    _ := munmap(address, bytes)
+
+# --- Waiting at an address ---
+
+@extern("c", fixed=1)
+fn syscall(number: i64, word: usize, operation: i64, value: i64, time: usize) -> i64:
+    panic("extern")
+
+@extern("c")
+fn __ulock_wait(operation: u32, address: usize, value: u64, microseconds: u32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn __ulock_wake(operation: u32, address: usize, value: u64) -> i32:
+    panic("extern")
+
+@extern("c")
+fn WaitOnAddress(address: usize, expected: usize, bytes: usize, milliseconds: u32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn WakeByAddressSingle(address: usize) -> void:
+    panic("extern")
+
+@extern("c")
+fn WakeByAddressAll(address: usize) -> void:
+    panic("extern")
+
+@extern("c")
+fn clock_gettime(clock: i32, time: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn GetTickCount64() -> u64:
+    panic("extern")
+
+NANOS := 1_000_000_000i64
+
+# C's `struct timespec`.
+struct Time:
+    seconds: i64
+    nanos: i64
+
+# The number of `futex` in Linux: x86-64 has its own, AArch64 the common one.
+fn futex_number() -> i64:
+    if is_arm(): 98 else: 202
+
+# What the clock `number` of a system that is not Windows says: seconds, and the
+# nanoseconds after them.
+fn clock(number: i32) -> (i64, u32):
+    time := Time { seconds: 0, nanos: 0 }
+    at := address_of(&time)
+    _ := clock_gettime(number, at)
+    (i64(load_u64(at)), u32(load_u64(at + 8)))
+
+## The time since 1970 on Linux and macOS, in seconds and nanoseconds.
+pub fn wall_time() -> (i64, u32):
+    clock(0)
+
+## The time on a clock that never goes back, on Linux and macOS, and does not count the
+## time that the machine slept: `CLOCK_MONOTONIC`, and `CLOCK_UPTIME_RAW` on macOS.
+pub fn running_time() -> (i64, u32):
+    clock(if platform() == LINUX: 1 else: 8)
+
+# Nanoseconds on a clock that only goes on.
+fn now() -> i64:
+    system := platform()
+    if system == WINDOWS:
+        return i64(GetTickCount64()) * 1_000_000
+    let (seconds, nanos) = clock(if system == LINUX: 1 else: 6)
+    seconds * NANOS + i64(nanos)
+
+fn at_most(n: i64, most: i64) -> i64:
+    if n < most: n else: most
+
+# Waits for `left` nanoseconds at most, or for any time if that is negative, and
+# says whether the word had `expected` and, if it did, whether something woke this.
+fn wait_once(address: usize, expected: u32, left: i64) -> u32?:
+    system := platform()
+    if system == LINUX:
+        time := Time { seconds: left / NANOS, nanos: left % NANOS }
+        until := if left < 0: 0usize else: address_of(&time)
+        # `FUTEX_WAIT`. The host may wake it, so it is not `FUTEX_PRIVATE_FLAG`.
+        if syscall(futex_number(), address, 0, i64(expected), until) == 0:
+            return .Some(0)
+        return match last_error():
+            # `EAGAIN`; `EINTR` and `ETIMEDOUT`.
+            11 => .Some(1)
+            4 => .None
+            110 => .None
+            _ => panic_with("invalid-wait", "a wait at an address that the program does not have")
+    if system == MACOS:
+        # `UL_COMPARE_AND_WAIT | ULF_NO_ERRNO`; no time is for ever.
+        micros := if left < 0: 0i64 else: at_most(left / 1000 + 1, 0xFFFF_FFFF)
+        got := __ulock_wait(0x0100_0001, address, u64(expected), u32(micros))
+        return if got >= 0: .Some(0) else: .None
+    word := expected
+    millis := if left < 0: i64(0xFFFF_FFFF) else: at_most(left / 1_000_000 + 1, 0xFFFF_FFFE)
+    if WaitOnAddress(address, address_of(&word), 4, u32(millis)) != 0: .Some(0) else: .None
+
+## Waits while the word at `address` holds `expected`, for `timeout` nanoseconds at
+## most, or for any time if that is negative: 0 if something woke it, 1 if the word
+## had another value, 2 if the time passed. Some systems wake a wait for nothing.
+##
+## Cost: one system call a wake-up, and the clock's only for a timeout.
+pub fn os_wait_u32(address: usize, expected: u32, timeout: i64) -> u32:
+    until := if timeout < 0: 0i64 else: now().saturating_add(timeout)
+    while true:
+        if atomic_load_u32(address) != expected:
+            return 1
+        let left: i64 = -1
+        if timeout >= 0:
+            left = until - now()
+            if left <= 0:
+                return 2
+        match wait_once(address, expected, left):
+            .Some(how) => return how
+            .None => pass
+    0
+
+## Wakes `count` of those that wait at `address`, or all if that is more than one and
+## the system has no way to wake some. Gives how many it woke if the system says.
+##
+## Cost: one system call, which finds the waits at the address in the kernel's table.
+pub fn os_notify(address: usize, count: u32) -> u32:
+    system := platform()
+    if system == LINUX:
+        # `FUTEX_WAKE`, which takes no more than an `i32`.
+        most := at_most(i64(count), 0x7FFF_FFFF)
+        woken := syscall(futex_number(), address, 1, most, 0)
+        return if woken < 0: 0 else: u32(woken)
+    if system == MACOS:
+        # As above, and `ULF_WAKE_ALL`.
+        _ := __ulock_wake(if count == 1: 0x0100_0001 else: 0x0100_0101, address, 0)
+    else if count == 1:
+        WakeByAddressSingle(address)
+    else:
+        WakeByAddressAll(address)
+    0
+
+# --- Waits on either kind of memory ---
+
+@intrinsic("mem_atomic_wait_u32")
+fn wasm_atomic_wait_u32(address: usize, expected: u32, timeout: i64) -> u32:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_notify")
+fn wasm_atomic_notify(address: usize, count: u32) -> u32:
+    panic("intrinsic")
+
+## Waits while the 4 bytes from `address` hold `expected`, until a notify there wakes it or `timeout` nanoseconds pass, never for a negative `timeout`: 0 when woken, 1 when they held another value, 2 when the time passed. Only a heap that threads share may wait.
+@inline(.Always)
+pub fn atomic_wait_u32(address: usize, expected: u32, timeout: i64) -> u32:
+    if is_os_memory():
+        os_wait_u32(address, expected, timeout)
+    else:
+        wasm_atomic_wait_u32(address, expected, timeout)
+
+## Wakes at most `count` of the waits at `address`, oldest first, and gives how many it woke.
+@inline(.Always)
+pub fn atomic_notify(address: usize, count: u32) -> u32:
+    if is_os_memory(): os_notify(address, count) else: wasm_atomic_notify(address, count)
+
+# --- This process ---
+
+@extern("c")
+fn getpid() -> i32:
+    panic("extern")
+
+## The number of this process, on Linux and macOS.
+pub fn process_id() -> u32:
+    u32(getpid())
+
+# --- The host ---
+
+## What the program may reach by calls of the host capability `capability`, by its
+## manifest key, that std makes itself: `*` is everything, and `=` the entries after it,
+## a NUL before each. Empty text leaves every call to the host, which has a journal, a
+## replay or a test case's directory to keep, or a system whose calls std has not.
+@intrinsic("host_scope")
+pub fn host_scope(_capability: string) -> string:
+    panic("intrinsic")

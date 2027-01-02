@@ -35,6 +35,13 @@ unsafe extern "C" {
     fn pthread_jit_write_protect_np(enabled: libc::c_int);
 }
 
+/// The address of the function `name` of the libraries that the process has.
+pub fn symbol(name: &std::ffi::CStr) -> Option<usize> {
+    // SAFETY: `name` ends in a zero, and a lookup runs no code of a library.
+    let address = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };
+    (!address.is_null()).then_some(address as usize)
+}
+
 // ---------------------------------------------------------------------------
 // Virtual memory mappings
 // ---------------------------------------------------------------------------
@@ -209,73 +216,6 @@ pub fn prepare_stack(map: &Map, guard: usize, size: usize) -> Result<()> {
     map.open(guard, size)
 }
 
-/// Allocates `bytes` of zero-initialized read-write virtual memory aligned to
-/// `align`. Returns null on invalid arguments or OOM.
-///
-/// Prior art: mimalloc's `mi_os_mem_alloc_aligned` — over-reserves
-/// `bytes + align - page_size()` when `align > page_size()`, aligns up, and
-/// trims leading and trailing slack pages with `munmap`.
-///
-/// Cost: O(1) syscalls (`1 mmap` at page alignment, at most `1 mmap + 2 munmap`
-/// for super-page alignment).
-#[must_use]
-pub fn os_alloc(bytes: usize, align: usize) -> *mut u8 {
-    let page = page_size();
-    if !super::valid_os_alloc_args(bytes, align, page) {
-        return null_mut();
-    }
-    let prot = libc::PROT_READ | libc::PROT_WRITE;
-    let flags = libc::MAP_PRIVATE | libc::MAP_ANON;
-    if align == page {
-        // SAFETY: fresh private anonymous mapping at a kernel-chosen address.
-        let raw = unsafe { libc::mmap(null_mut(), bytes, prot, flags, -1, 0) };
-        return if raw == libc::MAP_FAILED {
-            null_mut()
-        } else {
-            raw.cast()
-        };
-    }
-    let Some(reserve) = bytes.checked_add(align - page) else {
-        return null_mut();
-    };
-    // SAFETY: fresh private anonymous mapping; slack pages are unmapped below.
-    let raw = unsafe { libc::mmap(null_mut(), reserve, prot, flags, -1, 0) };
-    if raw == libc::MAP_FAILED {
-        return null_mut();
-    }
-    let base = raw as usize;
-    let Some(aligned) = base.checked_next_multiple_of(align) else {
-        // SAFETY: `raw` is the live `reserve`-byte mapping returned above.
-        unsafe { libc::munmap(raw, reserve) };
-        return null_mut();
-    };
-    let prefix = aligned - base;
-    let suffix = (base + reserve) - (aligned + bytes);
-    if prefix > 0 {
-        // SAFETY: leading slack `[base..aligned)` is page-aligned and disjoint.
-        unsafe { libc::munmap(raw, prefix) };
-    }
-    if suffix > 0 {
-        // SAFETY: trailing slack `[aligned + bytes..base + reserve)` is page-aligned and disjoint.
-        unsafe { libc::munmap((aligned + bytes) as *mut libc::c_void, suffix) };
-    }
-    aligned as *mut u8
-}
-
-/// Releases a segment returned by [`os_alloc`]. No-op if `ptr` is null or
-/// `bytes == 0`.
-///
-/// # Safety
-/// `ptr` must be null or a live pointer returned by `os_alloc(bytes, _)` that
-/// is no longer accessed by any thread.
-pub unsafe fn os_free(ptr: *mut u8, bytes: usize) {
-    if ptr.is_null() || bytes == 0 {
-        return;
-    }
-    // SAFETY: caller guarantees `[ptr..ptr + bytes)` is a live `os_alloc` mapping.
-    unsafe { libc::munmap(ptr.cast(), bytes) };
-}
-
 /// Re-arms the stack overflow guard after a stack-overflow trap (no-op on
 /// macOS, where the guard zone stays `PROT_NONE`).
 pub fn reset_stack_guard(_activation: &Activation) {}
@@ -373,6 +313,30 @@ pub fn futex_wake(word: &AtomicU32, count: u32) -> Result<u32> {
         }
     }
     Ok(woken)
+}
+
+// What libc++ and Apple's own libraries wait by. `os_sync_wait_on_address` is the
+// same call, from macOS 14.4 on.
+unsafe extern "C" {
+    fn __ulock_wait(operation: u32, address: *const u32, value: u64, micros: u32) -> i32;
+    fn __ulock_wake(operation: u32, address: *const u32, value: u64) -> i32;
+}
+const UL_COMPARE_AND_WAIT: u32 = 1;
+const ULF_WAKE_ALL: u32 = 0x100;
+const ULF_NO_ERRNO: u32 = 0x0100_0000;
+
+/// Waits while `*word == expected`, or for less.
+pub fn address_wait(word: &AtomicU32, expected: u32) {
+    let operation = UL_COMPARE_AND_WAIT | ULF_NO_ERRNO;
+    // SAFETY: `word` is live; no time is for ever.
+    unsafe { __ulock_wait(operation, word.as_ptr(), expected.into(), 0) };
+}
+
+/// Wakes all that wait at `word`, which need not be there any more.
+pub fn address_wake(word: *const AtomicU32) {
+    let operation = UL_COMPARE_AND_WAIT | ULF_WAKE_ALL | ULF_NO_ERRNO;
+    // SAFETY: the kernel only looks up the address.
+    unsafe { __ulock_wake(operation, word.cast(), 0) };
 }
 
 /// Waits while `*word == expected`, for at most `timeout`.

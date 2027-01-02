@@ -28,7 +28,8 @@ fn ask(f: &mut Func, number: Arg, buffer: Arg) -> void:
 pub fn glue(f: &mut Func) -> void:
     env := f.env
     (f.at, f.start) = (0, 0)
-    for k in 0..env.module.imported_functions:
+    # An instance has the address of C's own code for C's functions.
+    for k in env.module.c_functions.len()..env.module.imported_functions:
         import(f, k)
     for k in env.module.imported_functions..env.module.known.len():
         entry(f, k)
