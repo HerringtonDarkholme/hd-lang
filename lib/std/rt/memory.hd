@@ -261,42 +261,43 @@ impl[T] Ptr[T]:
     pub fn offset(self, count: usize) -> Ptr[T]:
         panic("intrinsic")
 
-## A value that [`kept`] moved to the heap.
+## A value on the heap that no reference counts and no loan is checked on: `as_mut` lends
+## it to each of the calls that wait at once. It is for a host's provider behind one of
+## std's own, which the host serves such calls of: a call that waits keeps the provider
+## that has this. As an address, it puts what holds it on no cycle.
 pub struct Kept[T]:
-    pub value: T
+    at: Ptr[Slot[T]]
 
-## The one owner of a [`Kept`] value, which ends with it.
-pub struct Keeper[T]:
-    at: Ptr[Kept[T]]
+# The host's provider is a trait value, and `&mut` of one is its object, not the place
+# that has it: a field is a place whatever its type is.
+struct Slot[T]:
+    value: T
 
-## Moves `value` to the heap, where no reference counts it and no loan on it is checked:
-## `as_mut` lends it to each of the calls that wait at once. It is for a host's provider
-## behind one of std's own, which the host serves such calls of. As an address, it puts
-## what holds it on no cycle.
-pub fn kept[T](value: T) -> Keeper[T]:
-    at := Ptr::[Kept[T]] { address: room(1, size_of::[Kept[T]](), align_of::[Kept[T]]()) }
-    at.write(Kept { value })
-    Keeper { at }
+impl[T] !Copy for Kept[T]
 
-impl[T] !Copy for Keeper[T]
+impl[T] !Clone for Kept[T]
 
-impl[T] Keeper[T]:
-    ## Lends the value to a call, which the owner outlives.
-    pub fn as_mut['a](&self) -> &'a mut Kept[T]:
-        self.at.as_mut()
+## Moves `value` to the heap, until what this gives is dropped.
+pub fn kept[T](value: T) -> Kept[T]:
+    at := Ptr::[Slot[T]] { address: room(1, size_of::[Slot[T]](), align_of::[Slot[T]]()) }
+    at.write(Slot { value })
+    Kept { at }
 
-    ## Lends the value to be read.
-    pub fn as_ref(&self) -> &Kept[T]:
-        self.at.as_ref()
+impl[T] Kept[T]:
+    ## Lends the value.
+    pub fn as_mut['a](&self) -> &'a mut T:
+        &mut self.at.as_mut().value
 
-    ## A second value of the same bytes, for a `T` that owns nothing.
-    pub fn copied(&self) -> Kept[T]:
-        self.at.read()
+    ## The same value once more, which must be one that holds nothing counted.
+    pub fn twin(&self) -> T:
+        self.at.read().value
 
-impl[T] Drop for Keeper[T]:
+impl[T] Drop for Kept[T]:
+    # module.rt.drop.caller-read: the place is private to this, which is not `Copy`, and
+    # a loan of it lives as long as the call that the holder of this serves.
     fn drop(&mut self) -> void:
         _ := self.at.read()
-        free_room(self.at.address, size_of::[Kept[T]]())
+        free_room(self.at.address, size_of::[Slot[T]]())
 
 ## The number of heap bytes one value of `T` takes.
 @intrinsic("ptr_size_of")

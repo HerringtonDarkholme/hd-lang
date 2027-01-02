@@ -57,7 +57,7 @@ use std.path.Path
 use std.rt.{Drop}
 use std.rt.{marking}
 use std.rt
-use std.rt.{Keeper, host_scope, kept, process_id}
+use std.rt.{Kept, host_scope, kept, process_id}
 use std.rt.file
 
 ## The exit status a `main` returns: a small number the process ends with.
@@ -1057,7 +1057,7 @@ fn os_process[W < Process & 'static](wire: W) -> *mut dyn Process:
 
 # The host's provider for a program whose files are its own (`OsReader` of `std.fs`).
 struct OsProcess[W]:
-    wire: Keeper[W]
+    wire: Kept[W]
 
 OS_STALE := "stdio source is closed or already moved"
 
@@ -1107,25 +1107,25 @@ impl[W < Process] Process for OsProcess[W]:
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]:
         let mut given: List[*mut file.Held] = []
         command := os_routed(command, &mut given, false)?
-        os_gave(self.wire.as_mut().value.run!(command), &given)
+        os_gave(self.wire.as_mut().run!(command), &given)
 
     fn output_bytes!(&mut self, command: Command) -> Result[ProcessOutputBytes, ProcessError]:
         let mut given: List[*mut file.Held] = []
         command := os_routed(command, &mut given, false)?
-        os_gave(self.wire.as_mut().value.output_bytes!(command), &given)
+        os_gave(self.wire.as_mut().output_bytes!(command), &given)
 
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
         let mut given: List[*mut file.Held] = []
         command := os_routed(command, &mut given, false)?
-        os_gave(self.wire.as_mut().value.status!(command), &given)
+        os_gave(self.wire.as_mut().status!(command), &given)
 
     fn which!(&mut self, name: string) -> Result[Path?, ProcessError]:
-        self.wire.as_mut().value.which!(name)
+        self.wire.as_mut().which!(name)
 
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
         let mut given: List[*mut file.Held] = []
         command := os_routed(command, &mut given, true)?
-        os_gave(self.wire.as_mut().value.spawn!(command), &given)
+        os_gave(self.wire.as_mut().spawn!(command), &given)
 
 # Answers each program with the results scripted for it
 # (r-std-process.scripted.decl).
