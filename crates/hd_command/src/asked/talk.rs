@@ -69,18 +69,23 @@ impl<T> Line<T> {
 
 /// What `hears` gets, looking for it before this thread sleeps.
 pub(crate) fn hear<T>(hears: &Receiver<T>) -> Option<T> {
-    look(hears).or_else(|| hears.recv().ok())
+    look(|| match hears.try_recv() {
+        Ok(what) => Some(Some(what)),
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => Some(None),
+    })
+    .unwrap_or_else(|| hears.recv().ok())
 }
 
-/// What `hears` gets within [`LOOKS`].
-pub(crate) fn look<T>(hears: &Receiver<T>) -> Option<T> {
+/// What `there` finds within [`LOOKS`].
+pub(crate) fn look<T>(there: impl Fn() -> Option<T>) -> Option<T> {
     let asked = Instant::now();
     while beside() && asked.elapsed() < LOOKS {
-        match hears.try_recv() {
-            Ok(what) => return Some(what),
-            Err(TryRecvError::Empty) => std::hint::spin_loop(),
-            Err(TryRecvError::Disconnected) => return None,
+        let found = there();
+        if found.is_some() {
+            return found;
         }
+        std::hint::spin_loop();
     }
     None
 }

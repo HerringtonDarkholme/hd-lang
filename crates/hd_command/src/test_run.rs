@@ -6,13 +6,12 @@
 //! the program answers (`selfhost/src/command/test_run.hd` says what each job
 //! holds).
 
-use std::path::PathBuf;
-use std::sync::{Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 
 use hd_base::wire::{Reader, Writer};
 
 use crate::asked::talk::look;
-use crate::asked::{Dispatch, flag, module, whole};
+use crate::asked::{Dispatch, Reply, whole};
 use crate::lock;
 use crate::test_cmd::package;
 
@@ -21,29 +20,71 @@ mod in_process;
 /// The kinds of the events of a run, beside those of `hd_host::testing`.
 const END: u8 = 0;
 const FAILED: u8 = 2;
+#[cfg(windows)]
 const LINE: u8 = 3;
+#[cfg(windows)]
 const CLOSED: u8 = 4;
 
-/// What happens in the run of this process.
-static EVENTS: Mutex<Option<Events>> = Mutex::new(None);
-
+/// What happens in the run of this process, and its workers, which wait for answers.
 struct Events {
-    heard: mpsc::Receiver<Vec<u8>>,
-    /// The workers, which wait for answers.
+    heard: Mutex<Heard>,
     workers: Vec<mpsc::Sender<Vec<u8>>>,
 }
 
-/// Where a run says what happens. The program has ended when nothing hears.
+/// What the program has not taken yet, or how it gets what comes next: never both.
+#[derive(Default)]
+struct Heard {
+    events: Vec<u8>,
+    program: Option<Reply>,
+    /// Nothing more happens.
+    over: bool,
+}
+
+static EVENTS: Mutex<Option<Arc<Events>>> = Mutex::new(None);
+
+/// Where a run says what happens.
 #[derive(Clone)]
-struct Tell(mpsc::Sender<Vec<u8>>);
+struct Tell(Arc<Events>);
 
 impl Tell {
     fn event(&self, kind: u8, rest: impl FnOnce(&mut Writer)) {
         let mut event = Writer::default();
         event.u8(kind);
         rest(&mut event);
-        drop(self.0.send(event.bytes));
+        self.tell(event.bytes);
     }
+
+    /// Gives the program `event` if it waits, and else leaves it there.
+    ///
+    /// cost: one wake, of the program itself, for what comes while it waits.
+    fn tell(&self, event: Vec<u8>) {
+        let mut heard = lock(&self.0.heard);
+        if let Some(program) = heard.program.take() {
+            drop(heard);
+            program(Ok(event));
+        } else {
+            heard.events.extend(event);
+        }
+    }
+}
+
+/// Ends what a run says, also when it panicked, and said so.
+struct Ends(Tell);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        let mut heard = lock(&self.0.0.heard);
+        heard.over = true;
+        let program = heard.program.take();
+        drop(heard);
+        if let Some(program) = program {
+            program(ended());
+        }
+    }
+}
+
+fn ended() -> Result<Vec<u8>, String> {
+    Err("internal: the run of the tests ended".to_owned())
 }
 
 /// Starts `run` on a thread of its own, beside which what the build made reaches
@@ -53,15 +94,20 @@ fn start(
     workers: usize,
     run: impl FnOnce(&Tell, Vec<mpsc::Receiver<Vec<u8>>>) -> Result<(), String> + Send + 'static,
 ) -> Result<Vec<u8>, String> {
-    let (tell, heard) = mpsc::channel();
     let (workers, answers) = (0..workers).map(|_| mpsc::channel()).unzip();
-    *lock(&EVENTS) = Some(Events { heard, workers });
+    let events = Arc::new(Events {
+        heard: Mutex::default(),
+        workers,
+    });
+    *lock(&EVENTS) = Some(Arc::clone(&events));
+    let ends = Ends(Tell(events));
     // cost: one thread for each run of test cases.
     std::thread::Builder::new()
         .stack_size(crate::WORKER_STACK)
         .spawn(move || {
-            let tell = Tell(tell);
-            if let Err(why) = run(&tell, answers) {
+            let ends = ends;
+            let tell = &ends.0;
+            if let Err(why) = run(tell, answers) {
                 tell.event(FAILED, |w| w.str(&why));
             }
             tell.event(END, |_| ());
@@ -73,38 +119,22 @@ fn start(
 /// `test run`: runs cases on the package's engine, which is in this process.
 pub(crate) fn here(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package()?;
-    skip_used(r);
+    // The programs that it runs, which the program `hd` has given their code
+    // (`selfhost/src/unified/inside.hd`).
+    for _ in 0..r.count() {
+        let _ = r.u32();
+    }
     let run = in_process::Run::read(package, r)?;
     whole(r)?;
     start(run.workers(), move |tell, answers| run.go(tell, answers))
 }
 
-/// `test node`: runs the cases that the program `hd` wrote in a directory,
-/// where the test programs go too.
+/// `node test`: runs the cases of a package on Node.
+#[cfg(windows)]
 pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let package = package()?;
-    skip_used(r);
-    let property = flag(r).then(|| module(r)).transpose()?;
-    let directory = PathBuf::from(r.str());
-    let programs: Vec<_> = (0..r.count()).map(|_| r.u32() as usize).collect();
-    whole(r)?;
+    let command = crate::node::windows::batch(r)?;
     start(0, move |tell, _| {
-        let write = |name: &str, wasm: &[u8]| {
-            let path = directory.join(name);
-            std::fs::write(&path, wasm).map_err(|e| format!("{}: {e}", path.display()))
-        };
-        if let Some(engine) = property {
-            write("engine.wasm", engine.wasm()?)?;
-        }
-        for (i, at) in programs.into_iter().enumerate() {
-            let module = package
-                .built
-                .get(at)
-                .and_then(|built| built.module.as_ref());
-            let module = module.ok_or("internal: a test program was not built")?;
-            write(&format!("program-{i}.wasm"), module.wasm()?)?;
-        }
-        let closed = crate::node::run_batch(&directory, package.root(), &mut |line| {
+        let closed = crate::node::windows::run_batch(command, &mut |line| {
             tell.event(LINE, |w| w.str(line));
         })?;
         tell.event(CLOSED, |w| {
@@ -123,9 +153,9 @@ pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// gives what happened in the run since the last one, waiting until something has.
 ///
 /// cost: what a worker asks next after an answer comes at once, and is looked for
-/// here; else one thread that waits.
+/// here; else no thread waits, as the worker itself gives the program its message.
 pub(crate) fn tested(r: &mut Reader<'_>) -> Dispatch {
-    let Some(events) = lock(&EVENTS).take() else {
+    let Some(events) = lock(&EVENTS).clone() else {
         return Dispatch::Now(Err("internal: no cases run".to_owned()));
     };
     let answers: Vec<_> = (0..r.count())
@@ -141,42 +171,33 @@ pub(crate) fn tested(r: &mut Reader<'_>) -> Dispatch {
             let _ = worker.send(answer);
         }
     }
-    match answered.then(|| look(&events.heard)).flatten() {
-        Some(first) => Dispatch::Now(events.since(Some(first))),
-        None => Dispatch::Later(Box::new(move || {
-            let first = events.heard.recv().ok();
-            events.since(first)
-        })),
+    if answered && let Some(first) = look(|| events.take()) {
+        return Dispatch::Now(first);
     }
+    Dispatch::When(Box::new(move |program| {
+        let mut heard = lock(&events.heard);
+        match heard.take() {
+            None => heard.program = Some(program),
+            Some(there) => {
+                drop(heard);
+                program(there);
+            }
+        }
+    }))
 }
 
 impl Events {
-    /// `first`, and what else has happened; none when the run is over.
-    fn since(self, first: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
-        // A run that ends without its last event panicked, and said so.
-        let mut ended = first.is_none();
-        let mut out = Vec::new();
-        for event in first.into_iter().chain(self.heard.try_iter()) {
-            ended |= event.first() == Some(&END);
-            out.extend(event);
-        }
-        if out.is_empty() {
-            return Err("internal: the run of the tests ended".to_owned());
-        }
-        if !ended {
-            *lock(&EVENTS) = Some(self);
-        }
-        Ok(out)
+    fn take(&self) -> Option<Result<Vec<u8>, String>> {
+        lock(&self.heard).take()
     }
 }
 
-/// The programs and the other modules that a run has, which it starts with: the program
-/// `hd` has given their code where it compiles (`selfhost/src/unified/inside.hd`).
-fn skip_used(r: &mut Reader<'_>) {
-    for _ in 0..r.count() {
-        let _ = r.u32();
-    }
-    for _ in 0..r.count() {
-        let _ = r.u64();
+impl Heard {
+    /// What has happened, if anything has.
+    fn take(&mut self) -> Option<Result<Vec<u8>, String>> {
+        if self.events.is_empty() {
+            return self.over.then(ended);
+        }
+        Some(Ok(std::mem::take(&mut self.events)))
     }
 }

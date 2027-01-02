@@ -65,6 +65,7 @@ pub(super) fn look_up(name: String, to: i32) {
     }
     pool.threads += 1;
     let started = std::thread::Builder::new().name("hd-names".into());
+    // cost: at most `MOST` threads, for the names that wait.
     if started.spawn(work).is_err() {
         pool.threads -= 1;
         if pool.threads == 0 {

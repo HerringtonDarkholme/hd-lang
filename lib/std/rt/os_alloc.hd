@@ -154,7 +154,8 @@ HUGE_OWNER_OFF := 16
 HUGE_GLOBAL_PREV_OFF := 24
 HUGE_GLOBAL_NEXT_OFF := 32
 
-# GlobalState layout (one 4 KiB OS page allocated lazily on first use).
+# GlobalState layout (4 KiB, the first of a mapping that is made on first use, whose
+# other 15 parts are the first nodes: `take_node`).
 G_RTREE_LOCK_OFF := 0
 G_LIST_LOCK_OFF := 4
 G_RTREE_ROOT_OFF := 8
@@ -188,6 +189,11 @@ G_OLDEST_OFF := 1040
 G_MAPS_OFF := 1048
 G_UNMAPS_OFF := 1992
 G_MAPPED_OFF := 2000
+# The next node, where the mapping that has it ends, and the newest mapping of nodes
+# after the first, whose first 4 KiB say which was before it (`take_node`).
+G_NODE_OFF := 2008
+G_NODE_END_OFF := 2016
+G_NODE_MAPS_OFF := 2024
 G_BINS_OFF := 1056
 BINS := 103
 # What is known of each size, a byte: nothing, that a mapping of it went back to
@@ -205,7 +211,7 @@ KEPT_OLDER_OFF := 16
 KEPT_PREV_OFF := 24
 KEPT_NEXT_OFF := 32
 
-# HeapRecord layout (one 4 KiB OS page per active thread; recycled on retire).
+# HeapRecord layout (a 4 KiB node per active thread; recycled on retire).
 # Its first part is laid out as `std.rt.alloc`'s metadata is on linear memory,
 # so compiled code allocates and frees a block of a known class in the same
 # way in both (`selfhost/src/emit/rt/object.hd`): the 40 class span lists from
@@ -241,9 +247,7 @@ let cur_heap: usize = 0
 
 # Linear-memory fallback bump/reuse pool where there are no OS primitives: on
 # Wasm, where the allocator's tests run too.
-let fb_small_ptr: usize = 0
-let fb_small_end: usize = 0
-let fb_small_free: usize = 0
+let fb_page_free: usize = 0
 let fb_seg_free: usize = 0
 
 ## Default `os_alloc`: calls the OS intrinsic on native OS memory, or falls back
@@ -255,27 +259,18 @@ pub fn default_os_alloc(bytes: usize, align: usize) -> usize:
         # Round up to 64 KiB (`PAGE`), satisfying 4 KiB (Linux x86-64),
         # 16 KiB (macOS ARM64), and 64 KiB (Windows / ARM64 Linux) OS pages.
         mapped := (bytes + PAGE - 1) & ~(PAGE - 1)
-        a := if align < PAGE: PAGE else: align
-        return os_alloc(mapped, a)
+        return os_alloc(mapped, align)
     if bytes == 0:
         return 0
     if align <= PAGE && bytes <= PAGE:
-        if bytes == RADIX_NODE_BYTES && fb_small_free != 0:
-            ptr := fb_small_free
-            fb_small_free = load_usize(ptr)
-            fill(ptr, 0, RADIX_NODE_BYTES)
+        if fb_page_free != 0:
+            ptr := fb_page_free
+            fb_page_free = load_usize(ptr)
+            fill(ptr, 0, PAGE)
             return ptr
-        if fb_small_ptr + bytes <= fb_small_end:
-            ptr := fb_small_ptr
-            fb_small_ptr = ptr + bytes
-            return ptr
-        first := match grow(1):
-            .Some(p) => p
+        match grow(1):
+            .Some(first) => return first * PAGE
             .None => return 0
-        base := first * PAGE
-        fb_small_ptr = base + bytes
-        fb_small_end = base + PAGE
-        return base
     if bytes == SEG_SIZE && align == SEG_SIZE && fb_seg_free != 0:
         ptr := fb_seg_free
         fb_seg_free = load_usize(ptr)
@@ -313,9 +308,9 @@ pub fn default_os_free(ptr: usize, bytes: usize) -> void:
         return
     if ptr == 0:
         return
-    if bytes == RADIX_NODE_BYTES:
-        store_usize(ptr, fb_small_free)
-        fb_small_free = ptr
+    if bytes <= PAGE:
+        store_usize(ptr, fb_page_free)
+        fb_page_free = ptr
     else if bytes == SEG_SIZE:
         store_usize(ptr, fb_seg_free)
         fb_seg_free = ptr
@@ -444,21 +439,21 @@ fn ensure_global() -> usize:
 @inline(.Never)
 fn init_global() -> usize:
     if !threaded():
-        g := default_os_alloc(RADIX_NODE_BYTES, RADIX_NODE_BYTES)
+        g := default_os_alloc(PAGE, RADIX_NODE_BYTES)
         if g == 0:
             panic_with("heap-exhausted", "cannot allocate global allocator state")
-        init_classes(g)
+        init_state(g)
         global_state = g
         return g
     slot := address_of(&shared_global_state)
     let at = atomic_load_usize(slot)
     if at == 0 && atomic_compare_exchange_usize(slot, 0, 1) == 0:
-        g := default_os_alloc(RADIX_NODE_BYTES, RADIX_NODE_BYTES)
+        g := default_os_alloc(PAGE, RADIX_NODE_BYTES)
         if g == 0:
             atomic_store_usize(slot, 0)
             _ := default_os_notify(slot, u32(0xffffffff))
             panic_with("heap-exhausted", "cannot allocate global allocator state")
-        init_classes(g)
+        init_state(g)
         atomic_store_usize(slot, g)
         _ := default_os_notify(slot, u32(0xffffffff))
         at = g
@@ -468,8 +463,11 @@ fn init_global() -> usize:
     global_state = at
     at
 
-# Writes the byte size of each class and its reciprocal, ceil(2^48 / bytes), once.
-fn init_classes(g: usize) -> void:
+# Writes where the first nodes are, and the byte size of each class and its reciprocal,
+# ceil(2^48 / bytes), once.
+fn init_state(g: usize) -> void:
+    store_usize(g + G_NODE_OFF, g + RADIX_NODE_BYTES)
+    store_usize(g + G_NODE_END_OFF, g + PAGE)
     let class: usize = 1
     while class <= CLASSES:
         let bytes = STEP * (class + 1)
@@ -515,8 +513,26 @@ pub fn rtree_nodes_count() -> usize:
     g := get_global()
     if g == 0: 0 else: load_usize(g + G_RTREE_NODES_OFF)
 
+# 4 KiB of zeros, which stay until the program ends: a part of the directory or a heap's
+# record. 0 if the system has no room. The caller holds `G_RTREE_LOCK`.
+#
+# Cost: one mapping for 15 of them. A small program has 4, so it asks the system once, and
+# gives back one mapping at its end.
+fn take_node(g: usize) -> usize:
+    let node = load_usize(g + G_NODE_OFF)
+    if node == load_usize(g + G_NODE_END_OFF):
+        first := map(g, PAGE, RADIX_NODE_BYTES)
+        if first == 0:
+            return 0
+        store_usize(first, load_usize(g + G_NODE_MAPS_OFF))
+        store_usize(g + G_NODE_MAPS_OFF, first)
+        store_usize(g + G_NODE_END_OFF, first + PAGE)
+        node = first + RADIX_NODE_BYTES
+    store_usize(g + G_NODE_OFF, node + RADIX_NODE_BYTES)
+    node
+
 fn alloc_radix_node(g: usize) -> usize:
-    node := map(g, RADIX_NODE_BYTES, RADIX_NODE_BYTES)
+    node := take_node(g)
     if node == 0:
         panic_with("heap-exhausted", "cannot allocate radix directory node")
     store_usize(g + G_RTREE_NODES_OFF, load_usize(g + G_RTREE_NODES_OFF) + 1)
@@ -804,7 +820,9 @@ fn init_heap() -> usize:
         cur_heap = h
         return h
     # No retired heap available: allocate a fresh 4 KiB HeapRecord.
-    h = map(g, RADIX_NODE_BYTES, RADIX_NODE_BYTES)
+    mutex_lock(g + G_RTREE_LOCK_OFF)
+    h = take_node(g)
+    mutex_unlock(g + G_RTREE_LOCK_OFF)
     if h == 0:
         panic_with("heap-exhausted", "cannot allocate thread heap record")
     id := usize(atomic_add_u64(g + G_NEXT_HEAP_ID_OFF, 1)) + 1
@@ -1808,31 +1826,15 @@ pub fn teardown_for_test() -> usize:
             next := load_usize(seg + SEG_GLOBAL_NEXT_OFF)
             unmap(g, seg, SEG_SIZE)
             seg = next
-        # 3. Free all 4 KiB radix tree nodes (L3 -> L2 -> L1).
-        root := usize(atomic_load_u64(g + G_RTREE_ROOT_OFF))
-        if root != 0:
-            let i: usize = 0
-            while i < RADIX_FANOUT:
-                l2 := usize(load_u64(root + i * 8))
-                if l2 != 0:
-                    let j: usize = 0
-                    while j < RADIX_FANOUT:
-                        l3 := usize(load_u64(l2 + j * 8))
-                        if l3 != 0:
-                            unmap(g, l3, RADIX_NODE_BYTES)
-                        j = j + 1
-                    unmap(g, l2, RADIX_NODE_BYTES)
-                i = i + 1
-            unmap(g, root, RADIX_NODE_BYTES)
-        # 4. Free all allocated HeapRecords.
-        let h = load_usize(g + G_ALL_HEAPS_OFF)
-        while h != 0:
-            next := load_usize(h + H_NEXT_ALL_OFF)
-            unmap(g, h, RADIX_NODE_BYTES)
-            h = next
+        # 3. Free the mappings of the directory and of the heaps' records.
+        let nodes = load_usize(g + G_NODE_MAPS_OFF)
+        while nodes != 0:
+            before := load_usize(nodes)
+            unmap(g, nodes, PAGE)
+            nodes = before
         lost = mappings()._2
-        # 5. Free GlobalState itself.
-        default_os_free(g, RADIX_NODE_BYTES)
+        # 4. Free GlobalState itself, and the nodes beside it.
+        default_os_free(g, PAGE)
     if threaded():
         atomic_store_usize(address_of(&shared_global_state), 0)
     global_state = 0

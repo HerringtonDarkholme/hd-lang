@@ -1,4 +1,4 @@
-//! Which engine runs a program: V8 through Node (`node::run`, the
+//! Which engine runs a program: V8 through Node (`selfhost/src/unified/node.hd`, the
 //! developer default), or hd's own in this process (`hd_host`), `native`,
 //! chosen by `--engine NAME` or else `HD_ENGINE`. The one in this process runs the default profile's `Console`, `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`,
 //! `FsWrite`, `Process`, `Random`, `Sys`, `Http`, `Net` and their handle traits; a
@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use hd_run::{HostSetup, Limits, RunEnd};
+use hd_run::Limits;
 
 /// The engine in this process.
 pub(crate) mod in_process;
@@ -87,40 +87,17 @@ impl EngineKind {
     }
 }
 
-/// Runs a built program to its end on `kind`, with the process's standard
-/// streams, with the Wasm frames of the trap it ended in, innermost first
-/// (empty when it ended any other way). On Node the program and its configuration are in the directory
-/// `site`, which the run removes.
-///
-/// An unhandled Ctrl-C ends `hd` by the signal (`cli.cancel.kill`): on
-/// `native` at once, the children's groups first (`hd_run::groups`); on
-/// Node `hd` passes each signal on to the program's process
-/// (`cli.cancel.forward`), which takes it by its own `Signals` wait or
-/// ends by it, and then `hd` ends by it too.
-pub(crate) fn run(
-    kind: EngineKind,
-    module: &crate::asked::build::Module,
-    host: &HostSetup,
-    site: Option<crate::node::Scratch>,
-    c: &[crate::node::CLibrary],
-    sampling: Option<&hd_host::Samples>,
-    durable: Option<&DurableEngine>,
-) -> Result<RunEnd, String> {
-    match kind {
-        EngineKind::Node => {
-            if durable.is_some() {
-                return Err("a durable run needs the native engine; add `--engine native`".into());
-            }
-            if matches!(module, crate::asked::build::Module::Native(_)) {
-                return Err("a .native module does not run on Node; build `--format wasm` for a portable module".into());
-            }
-            let site = site.ok_or("internal: the program has no directory to run in")?;
-            Ok(crate::node::run(site, &host.args))
-        }
-        // It binds the C providers `c` and refuses any other reachable package
-        // trait before guest start.
-        EngineKind::Native => in_process::run(module, host, c, sampling, durable),
-    }
+/// The library of one C-bound root trait, selected from its declaring
+/// package's `native/<target-triple>/` folder (`cli.host.c.file`).
+#[derive(Clone, Debug)]
+pub struct CLibrary {
+    pub module: String,
+    pub path: std::path::PathBuf,
+    /// The `c` of the trait's `[host]` entry.
+    pub name: String,
+    /// The declaring package, as its manifest names it.
+    pub package: String,
+    pub triple: String,
 }
 
 /// What stops the input that a session runs, or takes such a stop back

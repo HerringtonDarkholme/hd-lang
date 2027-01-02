@@ -1,8 +1,8 @@
 ## The state of the test cases that run on `native`. An engine makes an instance,
-## runs one body of a case in it and says how it ended
-## (`crates/hd_host/src/test_engine/runner.rs`). All else of a case is here: the rows
-## of its table, the cases of its property, which [`std.testing.engine`] plans, its
-## snapshot files, its regression file and its temporary directories.
+## runs one body of a case in it, or that of each row of its table, and says how it ended
+## (`crates/hd_host/src/test_engine/runner.rs`). All else of a case is here: the cases
+## of its property, which [`std.testing.engine`] plans, its snapshot files, its
+## regression file and its temporary directories.
 ##
 ## A worker, which is a thread that runs one case after another, sends messages. Each
 ## starts with its kind, the worker's number and the case's, each of these a `u32`. An
@@ -11,17 +11,16 @@
 ##
 ## | kind | holds | answer |
 ## | --- | --- | --- |
-## | 1 | how a body ended ([`Body`]) | what is next, if the worker waits: 0 nothing, 1 the rows from one on, and how many, 2 cases of a property, whether the first may run in the instance before, how many, and the request of the first |
+## | 1 | how a body ended ([`Body`]) | what is next, if the worker waits: 0 nothing, 1 cases of a property, whether the first may run in the instance before, how many, and the request of the first |
 ## | 5 | how many cases, shrink attempts and examples a property has | its first request, if any |
 ## | 6 | the text of a `snapshot_file`, its row if it has one, and how many the body checked | what is wrong, or nothing |
 ## | 7 | that the body wants its directory | the directory's path |
 ##
 ## An answer starts with 0, or is 1 and why the run failed.
 ##
-## Cost: a body that passes on its own is one message and no answer. A worker waits
-## once more for each step of a property's engine, which runs the cases that pass as
-## one batch, and once for all rows of a table after its first. So the wait is a part
-## of few cases' time.
+## Cost: a body that passes on its own, as a row of a table, is one message and no
+## answer. A worker waits once more for each step of a property's engine, which runs the
+## cases that pass as one batch. So the wait is a part of few cases' time.
 use pkg.command.node.SnapshotFiles
 use pkg.types.wire.{Reader, Writer, writer}
 use std.encoding.json.encode
@@ -256,14 +255,10 @@ impl Bodies:
         case := body.result.case
         let mut next = writer()
         match body.result.row:
-            .Some((_, 0)) =>
-                next.u8(0)
-                return (.Some(Ended { case, row: .Some((0, 0)) }), .Ok(next.bytes))
             .Some((_, rows)) =>
-                next.u8(1)
-                next.u32(1)
-                next.u32(rows - 1)
-                return (.Some(body.result), .Ok(next.bytes))
+                result := if rows == 0: Ended { case, row: .Some((0, 0)) } else: body.result
+                next.u8(0)
+                return (.Some(result), .Ok(next.bytes))
             .None => pass
         if !body.asked && !self.properties.contains_key(&case):
             next.u8(0)
@@ -445,7 +440,7 @@ impl Property:
     fn next(&self, w: &mut Writer) -> void:
         # The worker asks again after so many.
         left := (self.batch.unwrap_or(1) - self.passed).min(1 << 30)
-        w.u8(2)
+        w.u8(1)
         w.u8(if self.reuse: 1 else: 0)
         w.u32(u32(left))
         for request in self.at(self.passed):
@@ -536,7 +531,7 @@ tests:
     # The cases that an answer names, in words.
     fn cases_in(answer: List[u8]) -> string:
         let mut r = reader(answer)
-        assert_equal((r.u8(), r.u8()), (0, 2))
+        assert_equal((r.u8(), r.u8()), (0, 1))
         from := if r.u8() == 1: "on" else: "fresh"
         count := r.u32()
         assert_equal((r.u8(), r.u32()), (0, 0))
@@ -572,13 +567,12 @@ tests:
             assert(ended.last() && heard.answer.is_none())
         )
 
-    it("a table has its rows after the first, and ends once without any"):
+    it("a table ends once for each row, and once without any"):
         _ := on!(fn!():
             let mut bodies = bodies(Subject {})
             row := fn(row: u32, rows: u32): Ended { case: 0, row: .Some((row, rows)) }
-            first := said!(&mut bodies, Body { waits: true, result: row(0, 3) })
-            assert(!first.ended.unwrap().last())
-            assert_equal(first.answer, .Some((4, [0, 1, 1, 0, 0, 0, 2, 0, 0, 0])))
+            first := said!(&mut bodies, Body { result: row(0, 3) })
+            assert(!first.ended.unwrap().last() && first.answer.is_none())
             last := said!(&mut bodies, Body { result: row(2, 3) })
             assert(last.ended.unwrap().last() && last.answer.is_none())
             none := said!(&mut bodies, Body { result: Ended { ...row(0, 0), stdout: "a" } })

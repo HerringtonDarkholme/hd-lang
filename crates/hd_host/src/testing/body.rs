@@ -23,7 +23,6 @@ const FAILED: u8 = 1;
 
 /// What a worker does next, its answer after a body that waits.
 const OVER: u8 = 0;
-const ROWS: u8 = 1;
 
 /// The program `hd`, as one worker talks to it.
 pub trait Talk {
@@ -88,8 +87,6 @@ pub(crate) struct Outcome {
 /// What a worker runs next.
 pub(crate) enum Next {
     Over,
-    /// The rows from this one on, so many.
-    Rows(u32, u32),
     Cases(Cases),
 }
 
@@ -285,10 +282,15 @@ impl State {
             && status.is_none_or(|status| status == [0; 4])
     }
 
-    /// Whether the program says what comes after this body, the case's first.
-    pub(crate) fn goes_on(&self) -> bool {
-        let body = &self.lock().body;
-        body.asked || body.rows.is_some_and(|rows| rows > 1)
+    /// Whether the body asked for a property's case, and so the program says what
+    /// comes after it.
+    pub(crate) fn asked(&self) -> bool {
+        self.lock().body.asked
+    }
+
+    /// How many rows the case has, as its first body told.
+    pub(crate) fn rows(&self) -> u32 {
+        self.lock().body.rows.unwrap_or(1)
     }
 
     /// Tells how the body ended, the last of `passed` more, and asks what is next
@@ -305,7 +307,6 @@ impl State {
         let mut r = Reader::new(&said);
         let next = match r.u8() {
             OVER => Next::Over,
-            ROWS => Next::Rows(r.u32(), r.u32()),
             _ => Next::Cases(Cases {
                 reuse: r.u8() == 1,
                 count: r.u32(),

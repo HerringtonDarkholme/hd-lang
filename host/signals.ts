@@ -18,7 +18,7 @@ const { openSync, readSync, closeSync } = process.getBuiltinModule("node:fs");
 const waits = new Map(kinds.map((kind) => [kind, new Set<() => void>()]));
 const listeners = new Map<SignalKind, () => void>();
 let relayListening = false;
-let forwarded: { fd: number; offset: number; direct: boolean } | null = null;
+let forwarded: { fd: number; offset: number; direct: readonly SignalKind[] } | null = null;
 const ignore = () => {};
 const dispatch = (kind: SignalKind): void => {
   const pending = waits.get(kind)!;
@@ -58,11 +58,11 @@ function update(kind: SignalKind): void {
   if (active && !listeners.has(kind)) {
     const listener = () => dispatch(kind);
     listeners.set(kind, listener);
-    if (!forwarded || forwarded.direct) {
+    if (!forwarded || forwarded.direct.includes(kind)) {
       process.on(names[kind], listener);
     }
   } else if (!active && listeners.has(kind)) {
-    if (!forwarded || forwarded.direct) {
+    if (!forwarded || forwarded.direct.includes(kind)) {
       process.off(names[kind], listeners.get(kind)!);
     }
     listeners.delete(kind);
@@ -88,28 +88,37 @@ function subscribe(kind: SignalKind, ready: () => void): Release {
 }
 let source: Source | null = isMainThread ? { wait: subscribe } : null;
 export const signalSource = (): Source | null => source;
+// Whether this process has a controlling terminal, as `hd` asks before it hands that on.
+function hasTerminal(): boolean {
+  try {
+    closeSync(openSync("/dev/tty", "r"));
+    return true;
+  } catch {
+    return false;
+  }
+}
 // CLI-only: SIGUSR2 wakes an append-only queue, retaining original kinds.
 // A `direct` host also hears signals sent to its own process: `hd test`'s
 // host has no terminal, so a terminal's Ctrl-C reaches only `hd`, which
-// relays it, and none arrives twice. `hd run`'s host owns the terminal and
-// ignores its duplicates.
+// relays it, and none arrives twice. `hd run`'s host leads the group that has
+// the terminal: a Ctrl-C reaches it alone, so it hears that itself. It ignores
+// any other signal to its own process as a duplicate of what `hd` relays, and
+// without a terminal an interrupt too: a service manager sends one to both.
 export function configureSignalRelay(path?: string, direct = false): Release {
   if (!path) {
     return () => {};
   }
-  forwarded = { fd: openSync(path, "r"), offset: 0, direct };
-  if (!direct) {
-    for (const kind of kinds) {
-      process.on(names[kind], ignore);
-    }
+  const heard = direct ? kinds : kinds.filter((kind) => kind === "Interrupt" && hasTerminal());
+  const ignored = kinds.filter((kind) => !heard.includes(kind));
+  forwarded = { fd: openSync(path, "r"), offset: 0, direct: heard };
+  for (const kind of ignored) {
+    process.on(names[kind], ignore);
   }
   return () => {
     process.off("SIGUSR2", forwardedReady);
     relayListening = false;
-    if (!direct) {
-      for (const kind of kinds) {
-        process.off(names[kind], ignore);
-      }
+    for (const kind of ignored) {
+      process.off(names[kind], ignore);
     }
     closeSync(forwarded!.fd);
     forwarded = null;

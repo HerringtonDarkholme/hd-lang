@@ -271,9 +271,11 @@ fn prepared(
         return fault("the link's job is of another version")
     given := r.blob()
     settings := read_settings(&mut reader(given.clone()))
-    # What of the job is no unit's, for the next link.
+    # What of the job is no unit's, for the next link. Of the settings it is what picks
+    # the module, and not how many threads the build has: that follows the load of the
+    # machine.
     let mut same = new_out()
-    same.w.blob(&given)
+    same.w.hash(settings.collection_base)
     let .Some(asks) = asking(asker, given) else:
         return fault("the link's settings do not read")
     build := asks.build.clone()
@@ -497,12 +499,7 @@ impl Job:
     # numbers in the code of one that is not optimized are spaced
     # (`pkg.link.spread`), and a tool, an audit and a session ask for more.
     fn keeps(&self) -> bool:
-        (
-            self.on(STORES)
-            && !self.settings.os_memory
-            && !self.has(F_EMIT_OPTIMIZED)
-            && !self.on(OPEN | TOOLS | AUDITS | INPUT)
-        )
+        self.on(STORES) && !self.has(F_EMIT_OPTIMIZED) && !self.on(OPEN | TOOLS | AUDITS | INPUT)
 
     # Where the store keeps what an earlier link of the program made that is
     # `of`.

@@ -491,7 +491,7 @@ tests:
             assert_equal(
                 world.compiler.lines(),
                 [
-                    "durable stored 8 $program() native in=/work resumed limits: consent: pkg.disk.Disk:1$more",
+                    "durable stored 8 $program() in=/work resumed limits: consent: pkg.disk.Disk:1$more",
                 ],
             )
 

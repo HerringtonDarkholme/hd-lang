@@ -1,11 +1,10 @@
-// The JavaScript host of the playground's compiler: what its module imports, over a
-// caller that answers its requests and takes its columns.
+// The JavaScript host of the playground's compiler (compiler-host.ts): what its
+// module imports, over a caller that answers its requests and takes its columns.
 //
-// The program calls a few functions of its own package host trait (`Page` of
-// `selfhost/src/host.hd`). Each list of bytes is lent
-// (module.host.package.native-references): its address and length in the guest heap,
-// `hd.heap`. Every other argument, and each result, crosses in the exchange memory,
-// `hd.x`, as unsigned LEB128.
+// It calls a few functions of its own package host trait. Each list of
+// bytes is lent (module.host.package.native-references): its address
+// and length in the guest heap, `hd.heap`. Every other argument, and each
+// result, crosses in the exchange memory, `hd.x`, as unsigned LEB128.
 //
 // cost: O(1) per host call, besides one copy of each list, which the
 // caller makes from the view it is given.
@@ -27,9 +26,8 @@ type Memory = WebAssembly.Memory;
 /** A stage that lives between jobs and suspends for each (`host.Page` of
  * `selfhost/src/host.hd`), where its caller cannot hold it inside a call. */
 export interface ResidentStage {
-  /** Does one job, whose columns and requests go to the caller. Throws, with
-   * the stage's own panic report when there is one, if it does not end well; the
-   * instance is of no more use then. */
+  /** Does one job, whose columns and requests go to the caller. Throws
+   * the program's own panic report when there is one; the instance is of no more use then. */
   run(job: Uint8Array): void;
 }
 

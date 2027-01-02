@@ -187,25 +187,24 @@ impl NativeBodyRunner {
     /// property that the program `hd` names, and tells how each ended.
     ///
     /// cost: one message for each body but for the passing cases of a batch, and
-    /// one wait for each step of a property, and for a table of more than one row.
+    /// one wait for each step of a property.
     pub fn run(mut self) -> Result<(), String> {
         self.start_time();
         let first = self.body(0, None, false)?;
-        let mut next = self.state.said(&first, 0, self.state.goes_on())?;
+        // The first body says how many rows there are.
+        let rows = self.state.rows();
+        let mut next = self.state.said(&first, 0, self.state.asked())?;
+        for row in 1..rows {
+            self.start_time();
+            let ended = self.body(row, None, false)?;
+            self.state.said(&ended, 0, false)?;
+        }
         loop {
             // The wait for the program is not the case's time.
             let waited = self.state.take_waited();
             self.deadline = self.deadline.map(|at| at + waited);
             next = match next {
                 Next::Over => return Ok(()),
-                Next::Rows(from, count) => {
-                    for row in from..from.saturating_add(count) {
-                        self.start_time();
-                        let ended = self.body(row, None, false)?;
-                        self.state.said(&ended, 0, false)?;
-                    }
-                    return Ok(());
-                }
                 Next::Cases(cases) => {
                     let (ended, passed) = self.cases(cases)?;
                     self.state.said(&ended, passed, true)?

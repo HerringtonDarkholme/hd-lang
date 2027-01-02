@@ -2420,7 +2420,8 @@ tests:
     use pkg.emit.facts.facts
     use pkg.emit.layout.{ENUM, new_cx, new_env}
     use pkg.memory.shared_cell
-    use pkg.tir.body.{Callee, L_PARAM}
+    use pkg.low.func.TAIL
+    use pkg.tir.body.{Callee, L_PARAM, READ_BORROW}
     use pkg.tir.builder.{TirBuilder, builder}
     use pkg.types.pool.new_pool
 
@@ -2498,7 +2499,7 @@ tests:
             panic("no body here asks for it")
 
         fn way(&mut self, t: u32, of: u8, retain: bool) -> Result[Counted, string]:
-            panic("no body here asks for it")
+            .Ok(.Address(0, true))
 
         fn in_place(&mut self, t: u32, of: u8, retain: bool) -> Result[(Hash128, bool), string]:
             panic("no body here asks for it")
@@ -2871,6 +2872,27 @@ tests:
                     if f.op[i] == .Const && f.imm[i] == u64(*n):
                         made += 1
                 assert_equal(made, 1)
+
+    it("a shim that ends in a count jumps to what counts"):
+        # Two counts of the parameter, as of two fields: the second ends the function.
+        let mut b = builder(1, 0)
+        block := b.open_block()
+        text := u32(pool.STRING)
+        p := b.local(text, NONE, L_PARAM, 0)
+        x := b.get(p, READ_BORROW, text, 0)
+        info := b.record(&[0, 0, 0, 0])
+        for _ in 0..2:
+            _ := b.emit(tag.RELEASE, x, info, u32(pool.VOID), NONE)
+        root := b.close_block(block, NONE, u32(pool.VOID), 0)
+        let mut made = b.close(root, &[])
+        made.phase = LOWERED
+        body := box(made)
+        rows := box(facts(&*body))
+        let mut program = Texts { asked: [], layouts: new_cx(new_pool(), new_env(), false) }
+        shape := Shape { params: rows.params.clone(), result: u32(pool.VOID) }
+        f := lower(body, rows, &mut program, false, &shape).unwrap()
+        marks := [for i in 0..f.op.len() if f.op[i] == .Call => f.known[i] & TAIL]
+        assert_equal(marks, [0, TAIL])
 
     it("nothing runs after a call that reaches nothing"):
         let (f, _) = lowered(u32(pool.I32), fn(b):

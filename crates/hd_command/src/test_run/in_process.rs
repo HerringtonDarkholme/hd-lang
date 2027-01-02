@@ -45,7 +45,7 @@ struct Worker(Rc<(Tell, mpsc::Receiver<Vec<u8>>)>);
 
 impl Talk for Worker {
     fn tell(&mut self, message: Vec<u8>) {
-        drop(self.0.0.0.send(message));
+        self.0.0.tell(message);
     }
 
     fn ask(&mut self, message: Vec<u8>) -> Result<Vec<u8>, String> {
@@ -151,7 +151,7 @@ impl Run {
             }
             let module = built[at].module.as_ref();
             let module = module.ok_or("internal: a case of no program")?;
-            let compiled = loaded(engine, module.native()?)?;
+            let compiled = loaded(engine, module)?;
             let kind = if built[at].here {
                 TestHostKind::Integration
             } else {
@@ -215,7 +215,7 @@ fn loaded(engine: &TestEngine, native: &Native) -> Result<TestModule, String> {
 fn child(r: &mut Reader<'_>) -> Result<NamedProgram, String> {
     let (name, node) = (r.str().to_owned(), flag(r));
     let program = if node {
-        crate::node::node_program().into()
+        "node".into()
     } else {
         std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?
     };

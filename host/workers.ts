@@ -160,7 +160,7 @@ export function startThread(
 // report gets one, as core.ts writes a trap's; the panic status goes to
 // the run's status file, and the process kills itself, which no thread
 // blocked in a wait can delay. `hd` reports the file's status, not the
-// signal (node.rs `NodeInstance::run`).
+// signal (selfhost/src/unified/node.hd).
 async function runThread(thread: {
   module: WebAssembly.Module;
   heap: WebAssembly.Memory;
@@ -201,7 +201,7 @@ async function runThread(thread: {
         writeSync(2, `internal error: ${(error as Dynamic).message}\n`);
       }
       if (endFile) {
-        writeFileSync(endFile, JSON.stringify("Stopped"));
+        writeFileSync(endFile, JSON.stringify({ status: 3, frames: [] }));
       }
       process.kill(process.pid, "SIGKILL");
     }

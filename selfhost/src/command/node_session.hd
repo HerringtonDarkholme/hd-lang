@@ -54,7 +54,15 @@ enum Unended:
 pub fn start!(
 ) -> Result[*mut NodeSession, string] $ Console + ConsoleInput + FsWrite + Launcher + Process:
     site := site!()?
-    words := [site.flags.clone()..., "--input-type=module", "--eval", START, site.file("node.js")]
+    words := [
+        site.flags.clone()...,
+        "--require",
+        site.file("code-cache.js"),
+        "--input-type=module",
+        "--eval",
+        START,
+        site.file("node.js"),
+    ]
     let mut process = Command::new("node")
         .args(words)
         .input(Stdio.Piped)

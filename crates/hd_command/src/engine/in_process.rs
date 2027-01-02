@@ -5,7 +5,7 @@ use hd_host as host;
 use hd_run::{HostSetup, RunEnd};
 
 /// The selected C libraries as the host takes them.
-pub(crate) fn libraries(c: &[crate::node::CLibrary]) -> Vec<host::native::c::Library> {
+pub(crate) fn libraries(c: &[super::CLibrary]) -> Vec<host::native::c::Library> {
     c.iter()
         .map(|l| host::native::c::Library {
             module: l.module.clone(),
@@ -21,16 +21,15 @@ pub(crate) fn libraries(c: &[crate::node::CLibrary]) -> Vec<host::native::c::Lib
 /// An unhandled Ctrl-C ends `hd` by its signal (`cli.cancel.kill`), so
 /// the run sets no interrupt, and its code has no epoch checks unless its
 /// time limit or sampling needs them. The C providers `c` are bound before
-/// the guest starts (`host::RunOptions::c`).
+/// the guest starts (`host::RunOptions::c`), and one that has none is refused.
 #[allow(unsafe_code)]
-pub(super) fn run(
-    module: &crate::asked::build::Module,
+pub(crate) fn run(
+    native: &hd_run::artifact::Native,
     host: &HostSetup,
-    c: &[crate::node::CLibrary],
+    c: &[super::CLibrary],
     sampling: Option<&host::Samples>,
     durable: Option<&super::DurableEngine>,
 ) -> Result<RunEnd, String> {
-    let native = module.native()?;
     let io = host::HostIo::process();
     let libraries = libraries(c);
     let options = host::RunOptions {
@@ -58,7 +57,7 @@ pub(crate) fn target() -> Result<Vec<u8>, String> {
 }
 
 /// The machine code that earlier commands left under `key`, which only this user can
-/// write: 0 where none is kept, 1 where there is none yet, or 2 and the entry.
+/// write, and then 2; or 0 alone where none is kept, and 1 where there is none yet.
 ///
 /// cost: one read of a file.
 pub(crate) fn code(key: hd_base::Hash128) -> Vec<u8> {
@@ -67,15 +66,19 @@ pub(crate) fn code(key: hd_base::Hash128) -> Vec<u8> {
     };
     match store.read(&key) {
         None => vec![1],
-        Some(entry) => [&[2], &entry[..]].concat(),
+        Some(mut entry) => {
+            entry.push(2);
+            entry
+        }
     }
 }
 
-/// Keeps `entry` as [`code`] of `key`, beside what the command does next.
-pub(crate) fn keep_code(key: hd_base::Hash128, entry: Vec<u8>) {
+/// Keeps the entry that `job` has from `from` on as [`code`] of `key`, beside what the
+/// command does next.
+pub(crate) fn keep_code(key: hd_base::Hash128, job: Vec<u8>, from: usize) {
     crate::behind(move || {
         if let Some(store) = host::PrivateCode::of(crate::native_code()) {
-            store.write(&key, &entry);
+            store.write(&key, &job[from..]);
         }
     });
 }

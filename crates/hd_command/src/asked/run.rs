@@ -1,22 +1,20 @@
-//! The user's program, which a command runs last. The program `hd` says how
+//! The user's program, which a command runs last in this process. The program `hd` says how
 //! to run it (`exec`), and ends; the launcher then runs it with the streams,
 //! the signals and the process of `hd`, and ends as it does
 //! (`cli.exit.program`).
 //!
 //! cost: nothing beside the run itself.
 
-use std::borrow::Cow;
-use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Mutex;
 
 use hd_base::wire::{Reader, Writer};
+use hd_run::artifact::Native;
 use hd_run::{Consent, Grants, HostSetup, Limit, RunEnd};
 
-use super::build::{Module, engine, kept};
+use super::build::kept;
 use super::{flag, strings, text, whole};
-use crate::engine::{EngineKind, ProgramLimits};
-use crate::node::CLibrary;
+use crate::engine::{CLibrary, ProgramLimits};
 
 /// What the command reported before its program began, and whether as JSON
 /// lines.
@@ -30,14 +28,10 @@ struct Said {
 /// A program that is ready to run.
 pub(crate) struct Next {
     pub(crate) host: HostSetup,
-    pub(crate) engine: EngineKind,
     /// Where `--profile` writes, and the samples.
     profile: Option<(String, hd_host::Samples)>,
     said: Said,
-    pub(crate) module: Module,
-    /// On Node, the directory that the program `hd` made for the run
-    /// (`selfhost/src/command/node.hd`).
-    pub(crate) site: Option<PathBuf>,
+    pub(crate) module: Native,
     pub(crate) c: Vec<CLibrary>,
 }
 
@@ -87,39 +81,31 @@ pub(crate) fn libraries(r: &mut Reader<'_>) -> Vec<CLibrary> {
 
 /// Reads how to run the program, with `module` and the C libraries `c`, ready
 /// to run.
-pub(super) fn read_next(
-    r: &mut Reader<'_>,
-    module: Module,
-    c: Vec<CLibrary>,
-) -> Result<Next, String> {
+pub(super) fn read_next(r: &mut Reader<'_>, module: Native, c: Vec<CLibrary>) -> Next {
     let program = r.str().to_owned();
     let args = strings(r);
-    let engine = engine(r)?;
     let grants = grants(r);
     let limits = ProgramLimits {
         wall_ms: flag(r).then(|| r.u64()),
     };
     let profile = text(r).map(|path| (path.to_owned(), hd_host::Samples::default()));
-    let site = text(r).map(PathBuf::from);
     let said = Said {
         json: flag(r),
         errors: r.u64(),
         warnings: r.u64(),
     };
-    Ok(Next {
+    Next {
         host: HostSetup {
             grants,
             limits: limits.into(),
             args,
             program,
         },
-        engine,
         profile,
-        site,
         said,
         module,
         c,
-    })
+    }
 }
 
 /// Makes the program that the command runs ready: it takes the kept module and
@@ -149,7 +135,7 @@ fn exec_ready(
     if let Some(start) = start {
         std::env::set_current_dir(start).map_err(|e| format!("{start}: {e}"))?;
     }
-    let next = read_next(&mut Reader::new(asked), module, c)?;
+    let next = read_next(&mut Reader::new(asked), module, c);
     *crate::lock(&NEXT) = Some(next);
     Ok(Vec::new())
 }
@@ -164,7 +150,7 @@ pub(crate) fn next() -> Option<Next> {
 
 impl Next {
     /// Runs the program, and ends with its status.
-    pub(crate) fn run(mut self) -> ExitCode {
+    pub(crate) fn run(self) -> ExitCode {
         let ended = self.ended(None);
         ExitCode::from(self.report(ended))
     }
@@ -173,7 +159,7 @@ impl Next {
     /// `hd` around it. One that `resumed` fails where it cannot go on
     /// (`cli.resume.refused`).
     pub(super) fn run_durable(
-        mut self,
+        self,
         engine: &crate::engine::DurableEngine,
         resumed: bool,
     ) -> Result<u8, String> {
@@ -189,12 +175,10 @@ impl Next {
         Ok(self.report(ended))
     }
 
-    fn ended(&mut self, engine: Option<&crate::engine::DurableEngine>) -> Result<RunEnd, String> {
-        crate::engine::run(
-            self.engine,
+    fn ended(&self, engine: Option<&crate::engine::DurableEngine>) -> Result<RunEnd, String> {
+        crate::engine::in_process::run(
             &self.module,
             &self.host,
-            self.site.take().map(crate::node::Scratch),
             &self.c,
             self.profile.as_ref().map(|(_, samples)| samples),
             engine,
@@ -235,13 +219,13 @@ impl Next {
         }
         // The sections that name the places of the frames and the functions of the profile.
         let module = if trap.is_empty() && profile.is_none() {
-            Ok(Cow::default())
+            Ok(Vec::new())
         } else {
             self.module.full_metadata()
         };
         out.blob(&module.unwrap_or_else(|why| {
             eprintln!("warning: cannot read the tables of the program: {why}");
-            Cow::default()
+            Vec::new()
         }));
         super::put_text(&mut out, profile.map(|(path, _)| path.as_str()));
         if let Some((_, samples)) = profile {

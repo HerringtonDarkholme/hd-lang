@@ -383,6 +383,9 @@ The images of the stages `hd` runs, by content, and the Node host that starts
 them are native code, so they are in `native/stages/`, beside `obj`: outside
 the cap, and removed by `hd clean --cache`. An image that nothing has used for
 five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
+`native/node/` has V8's code of the JavaScript host, which Node keeps and checks
+itself (`host/code-cache.ts`). A module has one file there for each Node, however
+many runs there are, so nothing collects it.
 
 - **Logical framing is unchanged.** Each range in a data pack is one complete
   HDCE frame: the same 64-byte header, 16-byte section rows, length-prefixed
@@ -392,8 +395,13 @@ five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
   storage addresses, never semantic cache keys. The storage namespace
   (`pack-v3`) versions the container independently.
 - **The store is an hd program.** `selfhost/src/cache/` decides every
-  read, write, claim, merge and collection. The threads of a command share one (`selfhost/src/unified/cache.hd`), whose disk
-  work the first thread does (`clerk.hd`). Rust keeps only what makes a file safe to
+  read, write, claim, merge and collection. The threads of a command share one (`selfhost/src/unified/cache.hd`), whose index
+  the first thread keeps (`clerk.hd`): it says where each entry lies, and the thread
+  that asked reads the entry's bytes itself, at their offset in a file they all hold
+  open (`chunk.hd`), as LLVM's ThinLTO cache gives each backend thread its own buffer.
+  So large entries aren't read one after another. A command that only looks
+  something up starts no thread. When a build misses its linked program, the clerk
+  reads ahead, on a thread of its own, what the last run's record names. Rust keeps only what makes a file safe to
   run: the private native code (`LooseStore` in `crates/hd_host/src/code_store.rs`)
   and the lock that unlocks before it closes (`LockFile`).
 - **One pending batch, one pack.** `Store` retains a command's

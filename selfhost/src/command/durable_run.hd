@@ -122,7 +122,7 @@ pub fn start!(
         program: start.name,
         artifact: artifact_of(&disk.program),
         profile: "default",
-        engine: start.engine.name(),
+        engine: "native",
         limits: start.limits.pinned(),
         consent: start.consent.pinned(),
         time_limit_ms: start.time_limit,

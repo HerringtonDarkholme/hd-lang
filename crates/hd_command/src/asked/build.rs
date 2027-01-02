@@ -1,53 +1,18 @@
-//! The modules and images that the program `hd` hands over to run (`hd run`). One stays
-//! here, by its number, until the command ends.
+//! The images that the program `hd` hands over to run (`hd run`). One stays here, by its
+//! number, until the command ends.
 
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use hd_base::wire::{Reader, Writer};
 use hd_run::artifact::Native;
 
-use super::{flag, number, whole};
+use super::{number, whole};
 use crate::engine::{self, EngineKind};
-
-/// A module for Node, or the image that the program `hd` made of one for the engine in
-/// this process.
-pub(crate) enum Module {
-    Wasm(Vec<u8>),
-    Native(Native),
-}
-
-impl Module {
-    /// What the engine in this process runs.
-    pub(crate) fn native(&self) -> Result<&Native, String> {
-        match self {
-            Module::Native(native) => Ok(native),
-            Module::Wasm(_) => Err("internal: a module has no machine code".to_owned()),
-        }
-    }
-
-    /// What Node runs.
-    pub(crate) fn wasm(&self) -> Result<&[u8], String> {
-        match self {
-            Module::Wasm(wasm) => Ok(wasm),
-            Module::Native(_) => Err("internal: Node runs no machine code".to_owned()),
-        }
-    }
-
-    /// Complete Wasm bytes or full native metadata projection (including cold
-    /// panic-position sections).
-    pub(crate) fn full_metadata(&self) -> Result<Cow<'_, [u8]>, String> {
-        match self {
-            Module::Native(native) => native.full_metadata().map(Cow::Owned),
-            Module::Wasm(wasm) => Ok(Cow::Borrowed(wasm)),
-        }
-    }
-}
 
 /// The modules that the program `hd` handed over, by the numbers that it gave them.
 pub(crate) struct Kept {
-    modules: Vec<Option<Module>>,
+    modules: Vec<Option<Native>>,
 }
 
 pub(crate) fn kept() -> MutexGuard<'static, Kept> {
@@ -59,7 +24,7 @@ pub(crate) fn kept() -> MutexGuard<'static, Kept> {
 
 impl Kept {
     /// Keeps `module` under the number `at`, which the program `hd` gave it.
-    fn put(&mut self, at: usize, module: Module) -> Result<(), String> {
+    fn put(&mut self, at: usize, module: Native) -> Result<(), String> {
         // The program counts its modules from 0, and has none to spare.
         if at > self.modules.len() + 65_536 {
             return Err(format!("there is no module {at}"));
@@ -72,7 +37,7 @@ impl Kept {
     }
 
     /// Takes the module `at`, whose number then names nothing.
-    pub(crate) fn take(&mut self, at: usize) -> Result<Module, String> {
+    pub(crate) fn take(&mut self, at: usize) -> Result<Native, String> {
         let module = self.modules.get_mut(at).and_then(Option::take);
         module.ok_or_else(|| format!("there is no module {at}"))
     }
@@ -95,28 +60,36 @@ pub(crate) fn engine(r: &mut Reader<'_>) -> Result<EngineKind, String> {
     }
 }
 
-/// A module that the program `hd` has for an engine: the image that it made of it
-/// (`selfhost/src/unified/images.hd`), or its Wasm.
+/// A module that the program `hd` has for the engine: the image that it made of it
+/// (`selfhost/src/unified/images.hd`).
 ///
-/// cost: its bytes once.
-pub(super) fn module(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
+/// cost: one move of its bytes to the start of `job`, which stays.
+pub(super) fn module(mut job: Vec<u8>) -> Result<Vec<u8>, String> {
+    let r = &mut Reader::new(&job);
+    r.str();
     let at = number(r);
-    if flag(r) {
-        let native = image(r)?;
-        whole(r)?;
-        kept().put(at, Module::Native(native))?;
-        return Ok(Vec::new());
-    }
-    let wasm = r.blob().to_vec();
+    let size = r.blob().len();
+    let end = r.pos();
+    made(r);
     whole(r)?;
-    kept().put(at, Module::Wasm(wasm))?;
+    job.truncate(end);
+    job.drain(..end - size);
+    kept().put(at, Native::from_bytes(job)?)?;
     Ok(Vec::new())
 }
 
-/// The image that the program `hd` made of a module, as the bytes of a `.native` file.
-/// Before it is what a trace says of that, as of the engine's own compiles: the threads that
-/// it had, and how many functions it compiled, reused and translated.
+/// The image that the program `hd` made of a module, as the bytes of a `.native` file, and
+/// after it how it was [`made`].
 pub(crate) fn image(r: &mut Reader<'_>) -> Result<Native, String> {
+    let bytes = r.blob().to_vec();
+    made(r);
+    Native::from_bytes(bytes)
+}
+
+/// What a trace says of an image that the program `hd` made, as of the engine's own
+/// compiles: the threads that it had, and how many functions it compiled, reused and
+/// translated.
+fn made(r: &mut Reader<'_>) {
     let jobs = r.u32();
     let [compiled, reused, translated] = [r.u32(), r.u32(), r.u32()];
     let tell = |what: String| drop(hd_base::trace::span("phase", || what));
@@ -128,7 +101,6 @@ pub(crate) fn image(r: &mut Reader<'_>) -> Result<Native, String> {
     tell(format!(
         "native: compiled {compiled}, reused {reused}, translated {translated}"
     ));
-    Native::from_bytes(r.blob().to_vec())
 }
 
 /// Opens the native image at a path, or the one in an executable there, under a
@@ -156,14 +128,14 @@ pub(super) fn open_image(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
                 out.hash(config);
                 out.hash(stub);
             }
-            kept().put(at, Module::Native(image))?;
+            kept().put(at, image)?;
         }
         Err(why) => out.str(&why),
     }
     Ok(out.bytes)
 }
 
-/// The bytes of a module, which a durable run keeps.
+/// What an image says of its module, which a durable run keeps.
 ///
 /// cost: one copy of it.
 pub(super) fn bytes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
@@ -172,7 +144,7 @@ pub(super) fn bytes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let kept = kept();
     let module = kept.modules.get(module).and_then(Option::as_ref);
     let module = module.ok_or("there is no such module")?;
-    module.full_metadata().map(std::borrow::Cow::into_owned)
+    module.full_metadata()
 }
 
 /// The real path of each path, as far as it exists

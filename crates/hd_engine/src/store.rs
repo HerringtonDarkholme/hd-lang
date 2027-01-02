@@ -1,6 +1,7 @@
 //! A store: its data, its instances, and what their code reaches.
 #![allow(unsafe_code)]
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -59,7 +60,7 @@ pub(crate) struct Core {
     pub deadline: u64,
     /// What the host gave, of which the heaps say how much code used.
     pub fuel: u64,
-    stack: Option<Map>,
+    stack: Option<Stack>,
     /// Compact VM contexts for native-pointer instances (no `Heap`/`BELOW`).
     pub vmctxs: Vec<VmCtx>,
     /// Optional shared `.rodata` mapping passed from a parent instance to a
@@ -192,6 +193,47 @@ impl TableData {
 /// any function is, as a function touches its frame only here and there.
 pub(crate) const GUARD: usize = 16 << 20;
 
+/// The stack of a store's code, with [`GUARD`] below it. The thread that drops the store
+/// keeps it for the next one: a run of tests makes a store for each of them, and a mapping that
+/// goes interrupts every other thread of the process (Linux's TLB shootdown). Wasmtime's
+/// pool of stacks is there for the same.
+///
+/// Cost: two system calls for the first store of a thread. A thread keeps one stack, with
+/// what was written of it, until it ends.
+struct Stack {
+    map: Map,
+    size: usize,
+}
+
+thread_local! {
+    static KEPT: Cell<Option<Stack>> = const { Cell::new(None) };
+}
+
+impl Stack {
+    fn take(size: usize) -> Result<Stack> {
+        let kept = KEPT.try_with(Cell::take).ok().flatten();
+        if let Some(stack) = kept.filter(|stack| stack.size == size) {
+            return Ok(stack);
+        }
+        let map = Map::reserve(GUARD + size)?;
+        // The system may give more than that: Windows, a multiple of 64 KiB.
+        crate::os::prepare_stack(&map, GUARD, map.length() - GUARD)?;
+        Ok(Stack { map, size })
+    }
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        // A thread that ends keeps nothing, and the closure's stack goes then.
+        let stack = self.stack.take();
+        let _ = KEPT.try_with(move |kept| {
+            if stack.is_some() {
+                kept.set(stack);
+            }
+        });
+    }
+}
+
 impl Core {
     fn new(engine: &Engine) -> Core {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -218,13 +260,11 @@ impl Core {
         prepare_traps();
         if self.stack.is_none() {
             let size = (self.engine.0.config.stack + ROOM).next_multiple_of(page_size());
-            let map = Map::reserve(GUARD + size)?;
-            // The system may give more than that: Windows, a multiple of 64 KiB.
-            crate::os::prepare_stack(&map, GUARD, map.length() - GUARD)?;
-            self.activation.low = map.first() as usize;
-            self.activation.high = self.activation.low + map.length() - ROOM;
+            let stack = Stack::take(size)?;
+            self.activation.low = stack.map.first() as usize;
+            self.activation.high = self.activation.low + stack.map.length() - ROOM;
             self.top = self.activation.high;
-            self.stack = Some(map);
+            self.stack = Some(stack);
         }
         Ok(())
     }
