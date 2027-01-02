@@ -313,16 +313,18 @@ results: printed by the release cursor in content order
 ```
 
 On `native` the program `hd` has the state of every case
-(`selfhost/src/command/test_bodies.hd`): its rows, the engine of its
+(`selfhost/src/command/test_bodies.hd`): the engine of its
 property, its snapshot and regression files and its temporary directories.
 The Rust (`crates/hd_host/src/test_engine/runner.rs`) makes an instance, runs
 one body in it and says how it ended. Each worker talks to the program over a
 channel (`crates/hd_host/src/testing/body.rs`): an ordinary case is one
-message, which the worker does not wait for. It waits for an answer after the
-first row of a table, after each step of a property, and where a body calls
+message, which the worker does not wait for, and so is each row of a table. It
+waits for an answer after each step of a property, and where a body calls
 `snapshot_file` or `temp_dir`. That wait is no part of the case's time limit.
-Passing cases of a property and the rows of a table run as a range that one
-answer names, so none of them waits.
+Passing cases of a property run as a range that one answer names, so none of
+them waits. While the program waits, no thread of its own does: a worker's
+message is the answer to its question. A worker keeps the stack of one instance
+for the next.
 
 On Node, one process supervises the command's test programs (`host/test.ts`).
 It compiles each module once and sends the `WebAssembly.Module` to fresh

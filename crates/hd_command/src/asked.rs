@@ -73,7 +73,12 @@ const DOC_TEMPLATES: [(&str, &str); 30] = doc_templates!(
 pub(crate) enum Dispatch {
     Now(Result<Vec<u8>, String>),
     Later(Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>),
+    /// Takes how to answer, which the thread does that has the answer.
+    When(Box<dyn FnOnce(Reply)>),
 }
+
+/// Gives a job its answer.
+pub(crate) type Reply = Box<dyn FnOnce(Result<Vec<u8>, String>) + Send>;
 
 /// The next event of a trace.
 fn traced(r: &mut Reader<'_>) -> hd_base::trace::Event {

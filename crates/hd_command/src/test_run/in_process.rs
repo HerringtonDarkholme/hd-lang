@@ -45,7 +45,7 @@ struct Worker(Rc<(Tell, mpsc::Receiver<Vec<u8>>)>);
 
 impl Talk for Worker {
     fn tell(&mut self, message: Vec<u8>) {
-        drop(self.0.0.0.send(message));
+        self.0.0.tell(message);
     }
 
     fn ask(&mut self, message: Vec<u8>) -> Result<Vec<u8>, String> {

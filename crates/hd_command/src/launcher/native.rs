@@ -15,7 +15,7 @@ use hd_run::{HostSetup, RunEnd};
 
 use crate::repl::Desk;
 
-use super::{Answer, Answered, Asked, Held, Value, launcher};
+use super::{Answer, Answered, Asked, Held, Reply, Value, launcher};
 
 mod crew;
 use crew::Role;
@@ -196,6 +196,7 @@ fn ask_launcher(
     let answered = match launcher(asked, desk) {
         Answer::Now(answered) => answered,
         Answer::Later(wait) => return answer(NativeCall::Pending(later(wait)), handles),
+        Answer::When(ask) => return answer(NativeCall::Pending(when(ask)), handles),
     };
     let mut out = Encoder::new(handles);
     let handle = |out: &mut Encoder<'_>, held| {
@@ -246,6 +247,7 @@ fn ask_file(
         // An abandoned wait ends with the lock's holder, and its file with
         // it.
         Answer::Later(wait) => NativeCall::Pending(later(wait)),
+        Answer::When(ask) => NativeCall::Pending(when(ask)),
     };
     answer(call, handles)
 }
@@ -254,6 +256,13 @@ fn ask_file(
 fn later(wait: Box<dyn FnOnce() -> Answered + Send>) -> PendingCall<Answered> {
     let (call, completion) = pending(|| ());
     Answer::later(wait, move |answered| completion.complete(Ok(answered)));
+    call
+}
+
+/// The call that ends when `ask` has its answer.
+fn when(ask: Box<dyn FnOnce(Reply)>) -> PendingCall<Answered> {
+    let (call, completion) = pending(|| ());
+    ask(Box::new(move |answered| completion.complete(Ok(answered))));
     call
 }
 

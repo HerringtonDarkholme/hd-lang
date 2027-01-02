@@ -117,6 +117,7 @@ impl Output {
             let streams = Arc::clone(&self.streams);
             let queued = Arc::clone(&self.queued);
             let (send, recv) = channel();
+            // cost: one thread for the process, at the first write that waits.
             self.thread = crate::only(std::thread::spawn(move || {
                 while let Ok(message) = recv.recv() {
                     match message {
