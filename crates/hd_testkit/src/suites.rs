@@ -79,12 +79,14 @@ impl Crew {
         let why = |e| format!("{} does not start: {e}", program.display());
         // No more than the tests of this process ask for at once.
         let threads = std::thread::available_parallelism().map_or(4, usize::from);
+        // cost: one process for each test binary.
         let mut command = Command::new(program);
         command
             .args(["serve", &threads.to_string()])
             .current_dir(root())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
+        // cost: the same process.
         let mut child = hd_base::process::synchronized(|| command.spawn()).map_err(why)?;
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             unreachable!("ruled out: both are pipes")
@@ -151,6 +153,7 @@ fn program() -> Result<PathBuf, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // cost: the script once for each test binary.
     let out = hd_base::process::synchronized(|| command.spawn())
         .and_then(Child::wait_with_output)
         .map_err(|e| format!("scripts/hd-suites.sh: {e}"))?;

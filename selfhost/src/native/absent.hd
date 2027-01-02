@@ -1,5 +1,5 @@
-## Stands in for `pkg.native.qbe`, `pkg.native.sha256` and `pkg.native.process` in the compiler that
-## stage0 builds (`selfhost/STAGES`), where a package may not name C functions. That
+## Stands in for `pkg.native.qbe`, `pkg.native.sha256`, `pkg.native.process` and
+## `pkg.native.child` in the compiler that stage0 builds (`selfhost/STAGES`), where a package may not name C functions. That
 ## compiler writes one module and makes no machine code, so nothing calls these.
 use pkg.native.object.Slice
 
@@ -34,4 +34,46 @@ pub fn code_at(_address: usize, _size: usize) -> List[u8]:
     absent()
 
 pub fn map_code(_file: string) -> bool:
+    absent()
+
+pub struct Child:
+    pass
+
+pub struct Ending:
+    pub code: i32?
+    pub signal: i32?
+    pub errors: string
+    pub broken: string?
+
+pub fn is_ours() -> bool:
+    absent()
+
+pub fn has_stack(_bytes: u64) -> bool:
+    absent()
+
+pub fn start(
+    _words: &List[string],
+    _directory: string,
+    _signals: i32,
+    _queue: string,
+    _captured: bool,
+) -> Result[*mut Child, (string, bool)]:
+    absent()
+
+pub fn output(_child: *mut Child) -> Result[List[u8], string]:
+    absent()
+
+pub fn ended(_child: *mut Child) -> Result[Ending, string]:
+    absent()
+
+pub fn stop(_child: &Child) -> void:
+    absent()
+
+pub fn kill_groups(_groups: &List[i32]) -> void:
+    absent()
+
+pub fn is_handed(_signal: i32) -> bool:
+    absent()
+
+pub fn end_by(_signal: i32) -> void:
     absent()

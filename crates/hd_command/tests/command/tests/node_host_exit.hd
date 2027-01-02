@@ -50,6 +50,25 @@ it("ends the Node host after main returns, every time", timeout=5minutes):
         ran := at.through!("node", [host, WASM, limit...]).run!().unwrap()
         assert_equal((ran.status, ran.stdout, ran.stderr), (0, "done\n", ""), "round $round")
 
+# Each run has the host in a directory of its own, which goes, and its link to the cache
+# with it. What the link leads to stays, and a second run adds nothing to it.
+it("keeps V8's code of the host in the cache", timeout=3minutes):
+    unix("a link there needs a right that few have")
+    at := place!("kept", [("main.hd", "println(\"said\")\n")])
+    kept := fn!() -> List[string]:
+        found := at.through!("find", ["../kept.cache/native/node", "-type", "f"]).run!().unwrap()
+        let mut names = [for name in found.stdout.lines() => name]
+        names.sort()
+        names
+    let first: List[string] = []
+    for round in 0..2:
+        ran := at.hd!(["--engine", "node", "main.hd"])
+        assert_equal((ran.status, ran.stdout, ran.stderr), (0, "said\n", ""))
+        if round == 0:
+            first = kept!()
+    assert(first.len() > 10, "${first.len()}")
+    assert_equal(kept!(), first)
+
 it("cuts a start that never ends"):
     at := place!("init", [])
     write_bytes!(at.root.join("main.wasm"), spinning()).unwrap()

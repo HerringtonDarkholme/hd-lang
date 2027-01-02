@@ -1,7 +1,8 @@
 ## `hd run [NAME]` (`cli.run.*`), `hd FILE` (`cli.file.run`), a program on
 ## standard input (`cli.stdin.program`) and `hd FILE.wasm` (`cli.wasm.*`): each
-## makes a module ready, and says how it runs. It runs after this program has
-## ended, as the last thing of the command ([`Start`]).
+## makes a module ready, and says how it runs. It runs as the last thing of the command: in
+## this process after this program has ended ([`Start`]), or on Node, for whose end this
+## program waits ([`node.run`]).
 ##
 ## Cost: the compiler's build, and what that reports.
 use pkg.command.build.{Wanted, artifact, unless_failed, unless_reported}
@@ -9,6 +10,7 @@ use pkg.command.compile.{Builds, Features, How, Module, Start, exec, module, pre
 use pkg.command.denied.{Needs, denied}
 use pkg.command.durable_run.{Durable, start as start_durable}
 use pkg.command.engine.{Choice, chosen, for_module}
+use pkg.command.epilogue.Ended
 use pkg.command.help
 use pkg.command.limits.{Limits, limits}
 use pkg.command.loaded.{Package, alone, load, no_package}
@@ -79,13 +81,27 @@ pub fn start!(
     limits := match limits_of!(&ready, &options):
         .Ok(limits) => limits
         .Err(why) => return reporter.fail(why)
-    let site: string? = .None
     if engine == .Node:
         if options.profile.is_some():
             return reporter.fail("guest profiling requires `--engine native`")
-        match node.ready!(&ready.module, ready.name, &limits, options.time_limit, &providers):
-            .Ok(made) => site = .Some(made)
+        site := match node.ready!(
+            &ready.module,
+            ready.name,
+            &limits,
+            options.time_limit,
+            &providers,
+        ):
+            .Ok(site) => site
             .Err(why) => return reporter.fail(why)
+        return match node.run!(site, &options.args, ready.here):
+            .Ok(ended) =>
+                Ended {
+                    ...ended,
+                    json: options.json,
+                    errors: reporter.errors,
+                    warnings: reporter.warnings,
+                }.says!()
+            .Err(why) => reporter.fail(why)
     for file in options.profile:
         for why in unwritable!(Path(file)):
             return reporter.fail("profile $file: $why")
@@ -106,11 +122,9 @@ pub fn start!(
         module: ready.module.number,
         name: ready.name,
         args: options.args,
-        engine,
         limits,
         consent,
         libraries: providers.libraries,
-        site,
         time_limit: options.time_limit,
         profile: options.profile,
         here: ready.here,
@@ -478,6 +492,11 @@ tests:
         line: string,
     ) -> void:
         said := world.run!(command, line)
+        if line.contains("--format json"):
+            # The program ran on Node, so this command says how it went.
+            summary := "{\"kind\":\"summary\",\"errors\":0,\"warnings\":0,\"passed\":0,\"failed\":0,\"ignored\":0,\"status\":0}\n"
+            assert_equal(said, (0, "", summary))
+            return
         if !line.contains("--durable"):
             assert_equal(said, (0, "", ""))
             return
@@ -493,7 +512,7 @@ tests:
             [
                 "driver module 0 entry=main node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
-                "exec 7 shop() node limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 site=/tmp/hd-run-0 0/0",
+                "node run /tmp/hd-run-0()",
             ],
         ),
         (
@@ -501,7 +520,7 @@ tests:
             [
                 "driver module 0 entry=main node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
-                "exec 7 shop(a,b) node limits: FsRead:/work/a Http:x Net:deny consent: Clock:1 Net:0 limit=5000 site=/tmp/hd-run-0 json 0/0",
+                "node run /tmp/hd-run-0(a,b)",
             ],
         ),
         (
@@ -509,7 +528,7 @@ tests:
             [
                 "driver module 0 entry=\$tasks.seed release node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
-                "exec 7 seed() node here=/work limits: FsRead:/work/a,/work/b Net:deny consent: Clock:1 Net:0 Env:1 site=/tmp/hd-run-0 0/0",
+                "node run /tmp/hd-run-0() here=/work",
             ],
         ),
         (
@@ -517,20 +536,40 @@ tests:
             [
                 "driver module 0 entry=main target=native release native own image epochs there=/work/build/release/shop.native",
                 "native 7 epochs /work/build/release/shop.native",
-                "exec 7 shop() native limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 profile=p 0/0",
+                "exec 7 shop() limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 profile=p 0/0",
             ],
         ),
         (
             "--release --engine native --durable",
             [
                 "driver module 0 entry=main target=native release native own",
-                "durable 7 shop() native in=/work limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
+                "durable 7 shop() in=/work limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
             ],
         ),
     ], body=fn!(row: (string, List[string])):
         world := shop!(both())
         told!(&world, run, row._0)
         assert_equal(world.compiler.lines().into_iter().skip(1).collect(), row._1)
+    )
+
+    it_each("Node reads the limits of a run in its directory", [
+        (
+            "shop",
+            "{\"program\":\"shop\",\"grants\":{\"FsRead\":[\"/work/a\"],\"Net\":false},\"processLauncher\"",
+        ),
+        (
+            "shop --time-limit 5s --cap Http=x",
+            "{\"program\":\"shop\",\"grants\":{\"FsRead\":[\"/work/a\"],\"Http\":[\"x\"],\"Net\":false},\"timeLimitMs\":5000,\"processLauncher\"",
+        ),
+        (
+            "seed",
+            "{\"program\":\"seed\",\"grants\":{\"FsRead\":[\"/work/a\",\"/work/b\"],\"Net\":false},\"processLauncher\"",
+        ),
+    ], body=fn!(row: (string, string)):
+        world := shop!(both())
+        told!(&world, run, row._0)
+        config := world.text!("/tmp/hd-run-0/config.json")
+        assert(config.starts_with(row._1), config)
     )
 
     it("a host trait that the native engine lacks sends a release to Node, unless it is named"):
@@ -549,7 +588,7 @@ tests:
                 "single jobs=0 file=a.hd holds=",
                 "driver module 0 entry=a node portable",
                 "write 7 /tmp/hd-run-0/main.wasm",
-                "exec 7 a.hd(x) node limits: consent: site=/tmp/hd-run-0 0/0",
+                "node run /tmp/hd-run-0(x)",
             ],
         ),
         (
@@ -557,7 +596,7 @@ tests:
             [
                 "single jobs=0 file=a.hd holds=",
                 "driver module 0 entry=a target=native release native own",
-                "durable 7 a.hd() native in=/work limits: consent: 0/0",
+                "durable 7 a.hd() in=/work limits: consent: 0/0",
             ],
         ),
         (
@@ -565,14 +604,14 @@ tests:
             [
                 "prebuilt /tmp/none/x.wasm",
                 "write 7 /tmp/hd-run-0/main.wasm",
-                "exec 7 /tmp/none/x.wasm() node limits: consent: site=/tmp/hd-run-0 0/0",
+                "node run /tmp/hd-run-0()",
             ],
         ),
         (
             "/tmp/none/x.native --engine native",
             [
                 "prebuilt /tmp/none/x.native image",
-                "exec 7 /tmp/none/x.native() native limits: consent: 0/0",
+                "exec 7 /tmp/none/x.native() limits: consent: 0/0",
             ],
         ),
     ], body=fn!(row: (string, List[string])):
@@ -586,7 +625,7 @@ tests:
         world.input = ["pass"]
         assert_equal(world.run!(fn!(_words): stdin!(), ""), (0, "", ""))
         start := world.compiler.lines()[3]
-        assert_equal(start, "exec 7 main.hd() node limits: consent: site=/tmp/hd-run-0 0/0")
+        assert_equal(start, "node run /tmp/hd-run-0()")
 
     it_each("what it cannot run is an error", [
         ("a b", "`hd run` takes at most one NAME"),
@@ -638,10 +677,7 @@ tests:
         world.compiler.with_trait()
         assert_equal(world.run!(file, "x.wasm"), (0, "", ""))
         start := world.compiler.lines()[3]
-        assert_equal(
-            start,
-            "exec 7 x.wasm() node limits: consent: pkg.disk.Disk:1 site=/tmp/hd-run-0 0/0",
-        )
+        assert_equal(start, "node run /tmp/hd-run-0()")
         config := world.text!("/tmp/hd-run-0/config.json")
         provider := "{\"module\":\"hd:pkg:disk\",\"grantPath\":\"pkg.disk.Disk\",\"path\":\"/work/disk.mjs\"}"
         assert(config.contains("\"hostProviders\":[$provider]"), config)

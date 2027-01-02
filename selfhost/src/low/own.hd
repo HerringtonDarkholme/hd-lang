@@ -8,6 +8,7 @@
 use pkg.emit.type_counts.{ALL, THIN}
 use pkg.low.cell
 use pkg.low.count.{address, count, portion}
+use pkg.low.func.TAIL
 use pkg.low.lower.Lower
 use pkg.low.variant
 use pkg.tir.body.{BARE_LOCAL, Place, READ_BY_TAG, is_const}
@@ -69,7 +70,19 @@ pub fn retain(l: &mut Lower, i: u32, v: u32) -> Result[void, string]:
 ## A count statement of a lowered body, a shim's, on value `v`. Its reason says
 ## which portion it counts, and whether `v` refers to the part, which its shim
 ## counts where it lies.
+##
+## A shim that ends in a count jumps to what counts, as one of LLVM's thunks does, so
+## the release of an object of any type is one call through the table and no more.
 pub fn shim_count(l: &mut Lower, i: u32, v: u32, retain: bool) -> Result[void, string]:
+    first := l.f.op.len()
+    shim_counted(l, i, v, retain)?
+    if l.program.native():
+        for at in first..l.f.op.len():
+            if l.f.op[at] == .Call:
+                l.note(at, TAIL)
+    .Ok(())
+
+fn shim_counted(l: &mut Lower, i: u32, v: u32, retain: bool) -> Result[void, string]:
     b := l.b
     reason := b.extra[usize(b.b[usize(i)]) + 4]
     of := u8(reason & ~IN_PLACE)

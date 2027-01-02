@@ -14,6 +14,7 @@ pub use self.{
     kv,
     later,
     library,
+    node,
     package_sources,
     repl_desk,
     sources,

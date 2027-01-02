@@ -183,7 +183,6 @@ impl Running:
         }
         batch := batch!(placed, &shared)?
         let mut w = job("test node")
-        put_used(&mut w, [for program in &batch.programs => u32(*program)], property)
         put_flag(&mut w, property.is_some())
         for number in property:
             w.u64(number)
@@ -212,7 +211,7 @@ impl Running:
                 &child.providers.libraries,
             )?
         let mut w = job("test run")
-        put_used(&mut w, [for one in &placed => u32(one.program)], .None)
+        put_used(&mut w, [for one in &placed => u32(one.program)])
         put_flag(&mut w, run.durable)
         put_flag(&mut w, run.time_limit.is_some())
         for limit in run.time_limit:
@@ -379,17 +378,13 @@ fn of_host(run: &Run, case: &Case, one: &Chosen, place: usize, root: string, own
         }
     }
 
-# What a job runs, which it starts with: the places of the test programs, each once, and the
-# number of the property engine.
-fn put_used(w: &mut Writer, programs: List[u32], property: u64?) -> void:
+# What a job runs, which it starts with: the places of the test programs, each once.
+fn put_used(w: &mut Writer, programs: List[u32]) -> void:
     let mut programs = programs
     programs.sort()
     programs.dedup()
     w.len(programs.len())
     w.words(&programs)
-    w.len(if property.is_some(): 1 else: 0)
-    for number in property:
-        w.u64(number)
 
 # What the case `one` is when its bodies run here. `classes` has what a property's
 # failure finds its origin by, of each test program, if a property runs.

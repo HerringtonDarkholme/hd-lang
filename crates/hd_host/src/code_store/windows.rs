@@ -11,7 +11,9 @@ use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::Path;
 use std::ptr::{null, null_mut};
 
-use windows_sys::Win32::Foundation::{ERROR_SUCCESS, GENERIC_WRITE, LocalFree};
+use windows_sys::Win32::Foundation::{
+    ERROR_LOCK_VIOLATION, ERROR_SUCCESS, GENERIC_WRITE, LocalFree,
+};
 use windows_sys::Win32::Security::Authorization::{
     GetSecurityInfo, SE_FILE_OBJECT, SetSecurityInfo,
 };
@@ -22,8 +24,10 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_READ_ATTRIBUTES, READ_CONTROL, WRITE_DAC, WRITE_OWNER,
+    FILE_READ_ATTRIBUTES, LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx,
+    READ_CONTROL, UnlockFileEx, WRITE_DAC, WRITE_OWNER,
 };
+use windows_sys::Win32::System::IO::OVERLAPPED;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 use super::acl;
@@ -171,4 +175,52 @@ pub fn create_private(path: &Path, user: &[u8]) -> io::Result<File> {
         .open(path)?;
     restrict(&file, user, false)?;
     Ok(file)
+}
+
+/// The byte that a lock of a file takes: past the end of each file that `hd` locks, which
+/// Windows allows.
+fn locked_byte() -> OVERLAPPED {
+    let mut at = OVERLAPPED::default();
+    at.Anonymous.Anonymous.Offset = 1 << 30;
+    at
+}
+
+/// Locks [`locked_byte`] of `file`, for it alone if `exclusive`, and with `waits` once
+/// nobody is in its way.
+#[allow(unsafe_code)]
+pub(super) fn lock_byte(
+    file: &File,
+    exclusive: bool,
+    waits: bool,
+) -> Result<(), std::fs::TryLockError> {
+    let mut at = locked_byte();
+    let flags = (if exclusive {
+        LOCKFILE_EXCLUSIVE_LOCK
+    } else {
+        0
+    }) | (if waits { 0 } else { LOCKFILE_FAIL_IMMEDIATELY });
+    // SAFETY: the handle is open for the call, and `at` outlives it: the handle is
+    // synchronous, so the call is done when it returns.
+    if unsafe { LockFileEx(file.as_raw_handle(), flags, 0, 1, 0, &raw mut at) } != 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    Err(
+        if error.raw_os_error() == Some(ERROR_LOCK_VIOLATION.cast_signed()) {
+            std::fs::TryLockError::WouldBlock
+        } else {
+            std::fs::TryLockError::Error(error)
+        },
+    )
+}
+
+/// Undoes [`lock_byte`].
+#[allow(unsafe_code)]
+pub(super) fn unlock_byte(file: &File) -> io::Result<()> {
+    let mut at = locked_byte();
+    // SAFETY: as in `lock_byte`.
+    if unsafe { UnlockFileEx(file.as_raw_handle(), 0, 1, 0, &raw mut at) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
