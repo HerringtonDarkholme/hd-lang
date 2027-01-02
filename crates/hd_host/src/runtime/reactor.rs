@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(windows)]
 use std::sync::mpsc::Receiver;
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 #[cfg(windows)]
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
@@ -184,8 +184,8 @@ pub type Owner = (&'static str, i64);
 
 /// What does an offloaded operation.
 enum Task {
-    /// Whoever has the [`Answer`], which learns from this that one is wanted.
-    Answer { _wanted: Arc<()> },
+    /// Whoever has the [`Answer`].
+    Answer,
     #[cfg(windows)]
     Io {
         abort: AbortHandle,
@@ -204,7 +204,7 @@ enum Task {
 impl Task {
     fn abort(&self) {
         match self {
-            Task::Answer { .. } => {}
+            Task::Answer => {}
             #[cfg(windows)]
             Task::Io { abort, .. } => abort.abort(),
             #[cfg(unix)]
@@ -219,7 +219,7 @@ impl Task {
     fn ended(&self) {
         match self {
             // A call that blocks cannot be ended, and its answer comes too late.
-            Task::Answer { .. } => {}
+            Task::Answer => {}
             #[cfg(windows)]
             Task::Io { ended, .. } => {
                 let _ = ended.recv();
@@ -250,25 +250,10 @@ impl<F: Future> Future for Tracked<F> {
 /// What gives an operation its result, once, from any thread. An operation whose
 /// answer is dropped ends without one.
 pub struct Answer<T> {
-    wanted: Weak<()>,
     to: Option<Box<dyn FnOnce(Option<T>) + Send>>,
 }
 
 impl<T> Answer<T> {
-    /// What gives `to` the answer, which is wanted while `wanted` is there.
-    pub fn new(wanted: &Arc<()>, to: impl FnOnce(Option<T>) + Send + 'static) -> Answer<T> {
-        Answer {
-            wanted: Arc::downgrade(wanted),
-            to: Some(Box::new(to)),
-        }
-    }
-
-    /// Whether the operation still waits for it.
-    #[must_use]
-    pub fn is_wanted(&self) -> bool {
-        self.wanted.strong_count() != 0
-    }
-
     pub fn give(mut self, answer: T) {
         if let Some(to) = self.to.take() {
             to(Some(answer));
@@ -681,9 +666,8 @@ impl Reactor {
         done: impl FnOnce(Option<T>) -> Done + Send + 'static,
     ) -> (i32, Answer<T>) {
         let h = self.start(None, Work::Offloaded(None));
-        let wanted = Arc::new(());
         let inbox = Arc::clone(&self.inbox);
-        let answer = Answer::new(&wanted, move |answer| {
+        let to = Box::new(move |answer| {
             let done = done(answer);
             let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
             queue.done.push((h, done));
@@ -691,9 +675,9 @@ impl Reactor {
         });
         if let Some(op) = self.ops.get_mut(&h) {
             op.owner = owner;
-            op.task = Some(Task::Answer { _wanted: wanted });
+            op.task = Some(Task::Answer);
         }
-        (h, answer)
+        (h, Answer { to: Some(to) })
     }
 
     /// An operation whose `work` blocks, on a thread of its own (`pool.rs`), and ends

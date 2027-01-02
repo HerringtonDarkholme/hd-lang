@@ -52,6 +52,8 @@ pub(crate) enum Rt {
     Served,
     /// The file to close once the program is to stop (`names::tell_stop`).
     Stop,
+    /// The worker that a native program has (`workers::start`).
+    Worker,
     /// Whether this host runs a step in an instance of its own.
     StepMode,
     /// A step's run in an instance of its own: its `.start`, or its
@@ -173,7 +175,8 @@ impl Kind {
                 | Rt::Fact
                 | Rt::Child
                 | Rt::Names
-                | Rt::Stop,
+                | Rt::Stop
+                | Rt::Worker,
             ) => results.is_empty(),
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => pair(),
             Self::Fixture { method, finish } if !finish && method.is_waiting() => pair(),
@@ -295,7 +298,7 @@ impl Kind {
 
 /// The imports no host trait owns (`rt.rs`).
 #[rustfmt::skip]
-const RUNTIME: [(&str, &str, Kind); 24] = [
+const RUNTIME: [(&str, &str, Kind); 25] = [
     ("hd:rt", "block", Kind::Rt(Rt::Block)),
     ("hd:rt", "abort", Kind::Rt(Rt::Abort)),
     ("hd:rt", "stderr", Kind::Rt(Rt::Stderr)),
@@ -316,6 +319,7 @@ const RUNTIME: [(&str, &str, Kind); 24] = [
     ("hd:rt", "names", Kind::Rt(Rt::Names)),
     ("hd:rt", "served", Kind::Rt(Rt::Served)),
     ("hd:rt", "stop", Kind::Rt(Rt::Stop)),
+    ("hd:rt", "worker", Kind::Rt(Rt::Worker)),
     ("hd:prim", "string_lower", Kind::Prim(Prim::Lower)),
     ("hd:prim", "string_upper", Kind::Prim(Prim::Upper)),
     ("hd:prim", "snapshot_update", Kind::Prim(Prim::SnapshotUpdate)),

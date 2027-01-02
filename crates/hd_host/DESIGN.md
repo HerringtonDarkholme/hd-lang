@@ -148,7 +148,7 @@ checks of its declared type. Their providers are fixture code:
 | scalars only, never waits | one function with Wasm parameters and results | `hd:Clock` `now() -> i64` |
 | structured values, never waits | `(len: i32) -> i32`: arguments in the exchange buffer, result length back | `hd:Env` `get` |
 | may wait | `name.start(len) -> (i32 status, i32 value)`, then `name.finish(h) -> i32` | `hd:FsRead` `read_text.start`, `read_text.finish` |
-| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish`, `idle(watch) -> i64` (`RUNTIME_IMPORTS` of `selfhost/src/host_abi/table.hd`) | |
+| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish`, `idle(watch) -> i64`, `child`, `names`, `stop`, `served`, `worker(ours, theirs)` (`RUNTIME_IMPORTS` of `selfhost/src/host_abi/table.hd`) | |
 | host primitive | `hd:prim` `name`, no receiver, never waits | `string_lower` |
 
 An `i32` argument is unsigned on both hosts: a length, an address, a
@@ -267,6 +267,15 @@ full stream. An adapter that keeps the host's provider has it at an address (`ke
 two lookups of a name, would each have a loan on one object and conflict. A provider that
 holds a reference may also be in a cycle, which links the cycle collector, 10 KB, into
 the smallest program.
+
+**Workers.** What a program of Linux or macOS sends its worker, and what that replies, is
+hd too (`OwnWorkers` and `OwnPort` of `lib/std/workers_internal.hd`). The two instances
+have a `socketpair` and nothing else: a message is a number, a size and a frame, and a
+send that is cancelled says so by its number, so the worker leaves out what it has not
+begun. Only the host can start an instance (`hd:rt/worker`, `crates/hd_host/src/workers.rs`):
+it has both ends, and closes the worker's once its instance ends, a panic included, by
+which the program learns that the worker is lost. Everywhere else the host serves
+`Workers`, with one instance for each send.
 
 **Calls that another program makes.** A run with a journal or a replay, a REPL session, a
 test case and a Wasm program may not make such a call themselves: what their own heap
@@ -510,8 +519,7 @@ the variant index and the path.
   has the result later: a worker, a step instance, the serving program, or a
   thread that blocks in the system, such as in the open of a FIFO
   (`runtime/pool.rs`; each call has a free thread or a new one, and idle
-  threads end). It puts the result in its instance's reactor inbox, and says
-  whether anyone still wants it. Timers
+  threads end). It puts the result in its instance's reactor inbox. Timers
   and standard-input lines complete through the same inbox, but a wait that
   only input can end reads it on the program's own thread; a console
   write never waits (`host/output.rs` blocks until the stream takes it). On

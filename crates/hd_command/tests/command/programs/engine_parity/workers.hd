@@ -1,0 +1,50 @@
+# Sends of many tasks at once, of which some are cancelled before the worker takes them,
+# and those that a worker leaves without a reply.
+use std.remote.{CrossError, Workers}
+use std.task.{join, map_join, race}
+use std.testing.assert
+
+fn fail(n: u64) -> u64:
+    if n > 0:
+        panic("the worker stops")
+    n
+
+fn slow(rounds: u64) -> u64:
+    let x = 1u64
+    for k in 0..rounds:
+        x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(k)
+    x % 2 + 1
+
+fn sent!(n: u64) -> Result[u64, CrossError] $ Workers:
+    # Frames and replies of 1 byte to 200 kB, which no socket holds whole.
+    body := List::filled(if n % 50 == 0: 200_000 else: usize(n), n)
+    back := $.use(Workers).run!(fn() -> List[u64]: [for x in &body => *x + 1])?
+    assert([for x in &back if *x != n + 1 => 1].is_empty(), "reply $n")
+    .Ok(u64(back.len()))
+
+fn crash!(n: u64) -> Result[u64, CrossError] $ Workers:
+    $.use(Workers).run!(fn() -> u64: fail(n))
+
+fn busy!() -> Result[u64, CrossError] $ Workers:
+    $.use(Workers).run!(fn() -> u64: slow(50_000_000))
+
+fn now!() -> Result[u64, CrossError]:
+    .Ok(0)
+
+# While the worker is busy, one sends what would stop it, and waits no longer.
+fn gives_up!() -> Result[u64, CrossError] $ Workers:
+    race!(crash(1), now())
+
+fn shown(result: Result[u64, CrossError]) -> string:
+    match result:
+        .Ok(n) => "$n"
+        .Err(cross) => "$cross"
+
+pub fn main!() -> void $ Console + Workers:
+    got := map_join!([for n in 0..200u64 => n], 64, sent)
+    println(shown(.Ok([for n in &got => n.unwrap_or(0)].iter().fold(0u64, fn(a, b): a + *b))))
+    let (first, second, third) = join!(busy(), gives_up(), sent(3))
+    println("${first.is_ok()} ${shown(second)} ${shown(third)}")
+    # Each has the next worker.
+    for n in 1..4u64:
+        println("${shown(crash!(n))} ${shown(sent!(n))}")

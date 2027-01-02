@@ -101,6 +101,11 @@ fn run(cx: &mut Cx, roots: &Roots) -> Outcome[void]:
     worker := cx.worker_sends
     match cx.crossing:
         .Some(items) if worker =>
+            # What std puts in front of the providers that only this root has.
+            for key in cx.env.row_keys(cx.pool, items.serve, EMPTY_LIST):
+                for bridge in cx.env.host_bridge(key, false):
+                    at := cx.pool.list(&[bridge.wire])
+                    cx.out.ports.push((key, cx.target(bridge.adapter, at, NONE)?.key))
             cx.out.worker = .Some((items.serve, serve(cx, items.serve, EMPTY_LIST)?))
         _ => pass
     # One that runs a step in an instance of its own holds the step

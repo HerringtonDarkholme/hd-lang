@@ -14,8 +14,6 @@
 //! its end; its answer comes too late. Cost: one thread and one
 //! instance per step; one copy of the frame in, one of the result out.
 
-use std::sync::{Arc, mpsc};
-
 use hd_engine::{Caller, Val};
 
 use crate::abi::CrossError;
@@ -145,35 +143,24 @@ fn start(
     frame: Vec<u8>,
     done: Answer<Stepped>,
 ) -> std::io::Result<()> {
-    // The one frame `next` gives; after it, `next` gives `.None`.
-    let (frames, port) = mpsc::channel();
-    let (out, replied) = mpsc::channel();
-    let wanted = Arc::new(());
-    let reply = Answer::new(&wanted, move |reply: Option<Vec<u8>>| {
-        // ruled out: the instance has ended, so nobody reads what it replied.
-        let _ = reply.map(|reply| out.send(reply));
-    });
-    // ruled out: `port` is alive until the thread takes it.
-    let _ = frames.send((frame, reply));
     std::thread::Builder::new()
         .name("hd-step".into())
         .stack_size(stack)
         // cost: one OS thread per step a durable run starts
         .spawn(move || {
             let mut host = host.host();
-            host.workers.port = Some((port, None));
+            host.workers.port.frame = Some(frame);
             let stepped = match source.instantiate(host) {
-                Ok(mut inst) => run(&mut inst, &replied),
+                Ok(mut inst) => run(&mut inst),
                 Err(e) => Err(Ended::Failed(format!("cannot start: {e}"))),
             };
-            drop(wanted);
             done.give(stepped);
         })
         .map(drop)
 }
 
 /// Runs the step instance `inst` to its end, and what it gave.
-fn run(inst: &mut crate::instance::NativeInstance, replied: &mpsc::Receiver<Vec<u8>>) -> Stepped {
+fn run(inst: &mut crate::instance::NativeInstance) -> Stepped {
     use hd_run::{Instance as _, RunEnd};
     let outcome = match inst.init() {
         RunEnd::Exit(0) => hd_run::drive(inst, usize::MAX),
@@ -186,9 +173,9 @@ fn run(inst: &mut crate::instance::NativeInstance, replied: &mpsc::Receiver<Vec<
             host.err(text);
         })
         .map_err(|e| Ended::Failed(format!("failed: {e}")))?;
-    match (outcome, replied.try_recv()) {
-        (RunEnd::Exit(0), Ok(reply)) => ran(&reply),
-        (RunEnd::Exit(0), Err(_)) => Err(Ended::Failed("ended without a reply".into())),
+    match (outcome, host.workers.port.reply.take()) {
+        (RunEnd::Exit(0), Some(reply)) => ran(&reply),
+        (RunEnd::Exit(0), None) => Err(Ended::Failed("ended without a reply".into())),
         (
             RunEnd::Panic {
                 category,

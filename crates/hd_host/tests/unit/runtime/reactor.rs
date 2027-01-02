@@ -218,10 +218,9 @@ mod tests {
         assert_eq!(finish(&mut r, next), 2, "a later op gets its own result");
     }
 
-    /// Who has the answer learns that an operation has ended, and its answer, or its
-    /// loss, ends no other.
+    /// The answer of an operation that has ended, or its loss, ends no other.
     #[test]
-    fn an_answer_is_wanted_until_its_operation_ends() {
+    fn an_answer_ends_only_its_own_operation() {
         let mut host = Host::placeholder();
         let r = &mut host.reactor;
         let mut asks = || r.answered(None, |n| Done::Test(n.unwrap_or(7)));
@@ -229,7 +228,7 @@ mod tests {
             (given, give),
             (dropped, unanswered),
             (aborted, late),
-            (_, left),
+            (_, _left),
         ] = std::array::from_fn(|_| asks());
         give.give(5);
         drop(unanswered);
@@ -239,17 +238,12 @@ mod tests {
         }
         assert_eq!(ended, [given, dropped]);
         assert_eq!((finish(r, given), finish(r, dropped)), (5, 7));
-        assert!(late.is_wanted() && left.is_wanted());
         host.abort(aborted);
-        assert!(!late.is_wanted() && left.is_wanted());
         late.give(6);
         let r = &mut host.reactor;
         assert!(r.due().is_empty(), "nobody waits for it");
         assert!(r.drop_all().is_empty(), "nothing was delivered");
-        assert!(!left.is_wanted() && !r.waiting());
-        let (_, left) = r.answered(None, |n| Done::Test(n.unwrap_or(7)));
-        drop(host);
-        assert!(!left.is_wanted());
+        assert!(!r.waiting());
     }
 
     /// Calls that wait for each other all run, and one that panics ends alone.

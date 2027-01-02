@@ -43,13 +43,14 @@ use std.url.{Url}
 use std.meta.Wire
 use std.num.Integer
 use std.random.Random
-use std.rt.{char_from_scalar}
+use std.rt.{char_from_scalar, host_scope}
 use std.meta.{Field, Key, Members, Source, Structure, Variant, Walker}
 use std.net.Net
 use std.process.Process
 use std.served_internal
 use std.served_internal.{Codec}
 use std.time.Clock
+use std.workers_internal.{own_port, own_workers}
 
 ## A marker for interface traits whose methods another place may run.
 ##
@@ -339,6 +340,12 @@ pub trait Workers:
     ## Sends one crossing's frame to a worker and returns its encoded reply.
     fn send!(&mut self, frame: List[u8]) -> Result[List[u8], CrossError]
 
+# A native program sends its frames itself, unless the host keeps them (`OWN_PROVIDERS` of
+# `selfhost/src/host_abi/table.hd`).
+fn os_workers[W < Workers & 'static](wire: W) -> *mut dyn Workers:
+    # The provider outlives this call, which the program's entry makes once.
+    if host_scope("Workers") == "": box(wire) else: box(own_workers())
+
 impl dyn Workers:
     ## Runs `code` on a worker and returns its result.
     ##
@@ -402,6 +409,14 @@ pub trait WorkerPort:
     fn next(&mut self) -> List[u8]?
     ## Sends the reply to the frame [`WorkerPort.next`] gave.
     fn reply(&mut self, frame: List[u8]) -> void
+
+# The same for what a worker reads and replies, whose open file the host says. Any other
+# instance has none.
+fn os_port[W < WorkerPort & 'static](wire: W) -> *mut dyn WorkerPort:
+    # The provider outlives this call, which the instance's entry makes once.
+    match i32::parse_radix(host_scope("WorkerPort"), 10):
+        .Ok(file) => box(own_port(file))
+        .Err(_) => box(wire)
 
 ## A worker instance's root: answers each frame its parent sends, in order, until there are none.
 ##

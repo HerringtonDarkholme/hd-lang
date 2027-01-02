@@ -44,6 +44,7 @@ fn class_of(module: string, name: string) -> Class:
                 "names" => .Skip
                 "served" => .Skip
                 "stop" => .Skip
+                "worker" => .Skip
                 "step.start" => .Step
                 "step.finish" => .Step
                 _ => .Record
