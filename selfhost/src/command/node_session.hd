@@ -19,7 +19,7 @@ use std.task.{TimedOut, apply, timeout}
 use std.time.{Clock, s}
 
 # Its argument is the module of the host.
-let START: string = "import { pathToFileURL } from 'node:url'; const { driveNodeSession } = await import(pathToFileURL(process.argv[1])); await driveNodeSession();"
+let START: string = "require(process.argv[1]).driveNodeSession();"
 
 pub struct NodeSession:
     site: Site
@@ -56,9 +56,7 @@ pub fn start!(
     site := site!()?
     words := [
         site.flags.clone()...,
-        "--require",
-        site.file("code-cache.js"),
-        "--input-type=module",
+        "--input-type=commonjs",
         "--eval",
         START,
         site.file("node.js"),

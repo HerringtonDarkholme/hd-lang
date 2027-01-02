@@ -259,7 +259,8 @@ export async function supervise(
   return stoppedWorkers;
 }
 
-if (workerData?.hdTestRun === true) {
+// The worker of a run's cases. Its rejection is the worker's `error` event.
+async function caseWorker(): Promise<void> {
   // The run arrives once the supervisor takes this worker (`takeWorker`).
   const run: Dynamic = await new Promise((resolve) => parentPort!.once("message", resolve));
   const releaseSignals = connectSignals(run.signals, run.signalFlag);
@@ -290,4 +291,8 @@ if (workerData?.hdTestRun === true) {
     run.start,
   );
   releaseSignals();
+}
+
+if (workerData?.hdTestRun === true) {
+  void caseWorker();
 }

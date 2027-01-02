@@ -25,17 +25,18 @@ use std.path.Path
 let STACK: string = "--stack-size=16384"
 let TWICE: u64 = 32 << 20
 
-fn flags() -> List[string]:
-    # Windows has the size in the file of `node`.
-    if child.is_ours() && child.has_stack(TWICE): [STACK] else: []
+## The size in MiB of V8's young generation from the start, which is what it grows to: at V8's
+## first size, 1 MiB, the start of the host fills it, and a collection takes 4 ms. Its memory is
+## used as it fills.
+let YOUNG: string = "--min-semi-space-size=16"
 
-## The flags by which Node keeps V8's code of the host in the directory `site`
-## (`host/code-cache.ts`).
-pub fn first(site: &Path) -> List[string]:
-    ["--require", "${site.join("code-cache.js")}"]
+# Both are for the start of V8 alone: `host/start.ts` takes them back.
+fn flags() -> List[string]:
+    # Windows has the size of the stack in the file of `node`.
+    if child.is_ours() && child.has_stack(TWICE): [STACK, YOUNG] else: [YOUNG]
 
 ## The answer to a job `node`: what `files`, the launcher's, says and holds, and how `program`,
-## this `hd`, starts Node. V8's code of them is kept in the directory `code`.
+## this `hd`, starts Node. V8's code of them is kept in the directory `code` (`host/start.ts`).
 pub fn site(files: &List[u8], program: string?, code: Path?) -> List[u8]:
     let mut r = reader(files.clone())
     let mut w = writer()
@@ -77,7 +78,6 @@ pub fn run!(
     at := Path(site)
     words := [
         flags()...,
-        first(&at)...,
         ["run.js", "main.wasm", "config.json"].map(fn(name): "${at.join(*name)}")...,
         args...,
     ]
@@ -198,7 +198,6 @@ pub fn batch!(outer: *mut dyn Launcher, site: string, root: string) -> Result[*m
     at := Path(site)
     words := [
         flags()...,
-        first(&at)...,
         "${at.join("test.js")}",
         "--batch",
         "${at.join("batch.json")}",

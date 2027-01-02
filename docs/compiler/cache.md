@@ -383,9 +383,10 @@ The images of the stages `hd` runs, by content, and the Node host that starts
 them are native code, so they are in `native/stages/`, beside `obj`: outside
 the cap, and removed by `hd clean --cache`. An image that nothing has used for
 five days goes when a command makes one (`crates/hd_command/DESIGN.md` §7.6).
-`native/node/` has V8's code of the JavaScript host, which Node keeps and checks
-itself (`host/code-cache.ts`). A module has one file there for each Node, however
-many runs there are, so nothing collects it.
+`native/node/` has V8's code of the JavaScript host (`host/start.ts`): a private file for
+each module that Node starts, version of the host and version or flags of V8, which checks
+the last two again. The run that writes one removes those that were written more than 30 days
+ago.
 
 - **Logical framing is unchanged.** Each range in a data pack is one complete
   HDCE frame: the same 64-byte header, 16-byte section rows, length-prefixed
