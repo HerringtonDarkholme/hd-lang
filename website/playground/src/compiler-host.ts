@@ -2,8 +2,8 @@
 // program, which waits for a job, does it and waits for the next
 // (website/playground/DESIGN.md). It asks its host for nothing but the next job.
 
-import { startStage } from "../../../host/stage.ts";
-import type { ResidentStage } from "../../../host/stage.ts";
+import { startStage } from "./stage.ts";
+import type { ResidentStage } from "./stage.ts";
 import { STATUS, type Compiled, type Compiler, type WireResponse } from "./compiler-wire.ts";
 
 /** The last byte of a job (`KIND_*` of selfhost/src/lsp/web_session.hd). */
