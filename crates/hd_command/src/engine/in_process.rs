@@ -5,7 +5,7 @@ use hd_host as host;
 use hd_run::{HostSetup, RunEnd};
 
 /// The selected C libraries as the host takes them.
-pub(crate) fn libraries(c: &[crate::node::CLibrary]) -> Vec<host::native::c::Library> {
+pub(crate) fn libraries(c: &[super::CLibrary]) -> Vec<host::native::c::Library> {
     c.iter()
         .map(|l| host::native::c::Library {
             module: l.module.clone(),
@@ -21,16 +21,15 @@ pub(crate) fn libraries(c: &[crate::node::CLibrary]) -> Vec<host::native::c::Lib
 /// An unhandled Ctrl-C ends `hd` by its signal (`cli.cancel.kill`), so
 /// the run sets no interrupt, and its code has no epoch checks unless its
 /// time limit or sampling needs them. The C providers `c` are bound before
-/// the guest starts (`host::RunOptions::c`).
+/// the guest starts (`host::RunOptions::c`), and one that has none is refused.
 #[allow(unsafe_code)]
-pub(super) fn run(
-    module: &crate::asked::build::Module,
+pub(crate) fn run(
+    native: &hd_run::artifact::Native,
     host: &HostSetup,
-    c: &[crate::node::CLibrary],
+    c: &[super::CLibrary],
     sampling: Option<&host::Samples>,
     durable: Option<&super::DurableEngine>,
 ) -> Result<RunEnd, String> {
-    let native = module.native()?;
     let io = host::HostIo::process();
     let libraries = libraries(c);
     let options = host::RunOptions {

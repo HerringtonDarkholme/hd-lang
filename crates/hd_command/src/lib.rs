@@ -1,7 +1,6 @@
 //! The `hd` command. It owns everything outside the core (design-overview
 //! §2.2) that the program `hd` does not do itself: it starts that program, and has
-//! the engines (`node::run`, or hd's own engine in-process with `--engine native`;
-//! `engine.rs`).
+//! hd's own engine, in this process, and the JavaScript host for Node (`node.rs`).
 //!
 //! It is a library with one entry, [`main`], and one `hd` binary (`main.rs`).
 //! Developer builds omit that engine by default; native release builds enable
@@ -78,6 +77,10 @@ pub(crate) fn fail(message: &str) -> ExitCode {
 /// default main-thread stacks are 1 MiB), commands keep the dedicated
 /// `WORKER_STACK` thread.
 pub fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    if let Some(status) = node::owned::exec() {
+        return status;
+    }
     #[cfg(unix)]
     hd_host::served::offer(engine::served::opened);
     if hd_run::profiled() {

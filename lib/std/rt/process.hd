@@ -4,9 +4,9 @@
 # errors of what these say; Windows's processes are still the host's.
 #
 # Each child leads a process group of its own, so that it ends with all that it started.
-# It has the three standard files that it is given and no other. No call here waits but
-# for a child that has ended: a child's end is a change of a file that [`watch`] opens,
-# and the caller waits for that in [`std.rt.reactor`].
+# It has the three standard files that it is given, and no other but one that the caller
+# names. No call here waits but for a child that has ended: a child's end is a change of a
+# file that [`watch`] opens, and the caller waits for that in [`std.rt.reactor`].
 #
 # Prior art: Rust's `std::process` (`posix_spawn`, an empty signal mask, `SIGPIPE` as the
 # system has it), Go's pidfd in `os`, and libuv's `EVFILT_PROC`.
@@ -250,6 +250,8 @@ pub struct Starting:
     pub directory: Buffer[u8]? = .None
     ## Its standard input, output and error: open files of this process.
     pub files: (i32, i32, i32)
+    ## One more file that it gets, under the same number, which is above those of the three.
+    pub also: i32? = .None
 
 # Room for each of C's `posix_spawnattr_t`, `posix_spawn_file_actions_t` and `sigset_t`.
 ATTRIBUTES := 512usize
@@ -299,6 +301,9 @@ pub fn start(s: &Starting) -> i64:
     for (from, to) in [(input, 0i32), (output, 1), (errors, 2)]:
         if error == 0:
             error = posix_spawn_file_actions_adddup2(files, from, to)
+    for file in s.also:
+        if error == 0:
+            error = posix_spawn_file_actions_adddup2(files, file, file)
     if error == 0:
         arguments := s.arguments.ended()
         own := match &s.environment:

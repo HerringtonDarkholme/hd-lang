@@ -371,11 +371,13 @@ mod tests {
         )?;
         let why = |e: std::io::Error| e.to_string();
         let said = dir.join("err.txt");
+        // cost: one process, for a fixed program of this test.
         let mut child = std::process::Command::new(std::env::current_exe().map_err(why)?)
             .args(["a_thread_that_stops_ends_the_command", "--nocapture"])
             .env(INNER, &*dir)
             .stdout(std::process::Stdio::null())
             .stderr(std::fs::File::create(&said).map_err(why)?)
+            // cost: the same process.
             .spawn()
             .map_err(why)?;
         let until = std::time::Instant::now() + std::time::Duration::from_secs(120);

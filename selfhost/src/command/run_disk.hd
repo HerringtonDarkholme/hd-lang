@@ -1,12 +1,12 @@
 ## The files of the durable runs below `.hd/runs`, for [`pkg.durable`].
 ##
-## Cost: an append is one write and one sync of its data.
+## Cost: an append is one look for the end, one write and one sync of its data.
 use pkg.command.compile.sync_dir
 use pkg.durable.machine.Machine
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.host.{Launcher, LockFile}
 use std.fs.{File, FsRead, FsWrite, OpenOptions}
-use std.io.{ReadAt, Write}
+use std.io.{ReadAt, Seek, Write}
 use std.path.Path
 use std.process.{Process, id as process_id}
 
@@ -80,7 +80,7 @@ impl RunDisk:
         file.dispose!()
         written
 
-# Writes `bytes` at the end of `file`, durably.
+# Writes `bytes` where `file` is, its end, durably.
 fn appended!(file: *mut dyn File, bytes: List[u8]) -> Result[void, string]:
     file.write!(bytes).map_err(fn(e): "$e")?
     file.sync_data!().map_err(fn(e): "$e")
@@ -124,7 +124,8 @@ impl Machine for RunDisk:
         opened := match self.write:
             .Some(write) =>
                 $.with(FsWrite=write):
-                    OpenOptions::new().read(true).append(true).open!(Path(path))
+                    # Not to append: Windows cuts no file that is open for that alone.
+                    OpenOptions::new().read(true).write(true).open!(Path(path))
             .None => self.read.open!(Path(path))
         file := match opened:
             .Ok(file) => file
@@ -141,7 +142,10 @@ impl Machine for RunDisk:
         self.file(file)?.read_at!(at, most).map_err(fn(e): "$e")
 
     fn append!(&mut self, file: u32, bytes: &List[u8]) -> Result[void, string]:
-        appended!(self.file(file)?, bytes.clone())
+        file := self.file(file)?
+        # The lock keeps every other writer away, so the end stays where it is found.
+        _ := file.seek!(.End(0)).map_err(fn(e): "$e")?
+        appended!(file, bytes.clone())
 
     fn cut!(&mut self, file: u32, len: u64) -> Result[void, string]:
         file := self.file(file)?

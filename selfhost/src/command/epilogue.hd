@@ -2,7 +2,8 @@
 ## frames of its panic, its profile, an error of `hd` itself, and the JSON
 ## summary.
 ##
-## The program `hd` has ended by then, and has left the process to the user's: the host
+## One that ran on Node ends before the program `hd` does, which says it then. For one that
+## runs in this process `hd` has ended, and has left the process to the user's: the host
 ## (`crates/hd_command/src/asked/run.rs`) starts it again for these words alone, as
 ## `hd --epilogue`, and not at all where there is nothing to say.
 ##
@@ -21,25 +22,24 @@ use std.console.eprint
 use std.fs.{FsWrite, write_atomic}
 use std.path.Path
 
-# How the program ended, as the host has it.
-struct Ended:
-    # What the command had reported before the program began.
-    json: bool
-    errors: u64
-    warnings: u64
-    status: u8
-    # Why `hd` could not run it.
-    failure: string?
-    # The trap of a panic, innermost first.
-    trap: List[RawFrame]
-    # The program's module, which an image has without its code: nothing if neither the trap nor
-    # the profile needs its names.
-    module: List[u8]
-    # Where its profile goes, and what was profiled.
-    profile: (string, Profiled)?
+## How the program ended, and what the command had reported before it began.
+pub struct Ended:
+    pub json: bool = false
+    pub errors: u64 = 0
+    pub warnings: u64 = 0
+    pub status: u8
+    ## Why `hd` could not run it.
+    pub failure: string? = .None
+    ## The trap of a panic, innermost first.
+    pub trap: List[RawFrame] = []
+    ## The program's module, which an image has without its code: nothing if neither the trap nor
+    ## the profile needs its names.
+    pub module: List[u8] = []
+    ## Where its profile goes, and what was profiled.
+    pub profile: (string, Profiled)? = .None
 
-# The program that was profiled, and its samples.
-struct Profiled:
+## The program that was profiled, and its samples.
+pub struct Profiled:
     program: string
     samples: Samples
 
@@ -58,25 +58,29 @@ fn read_ended(r: &mut Reader) -> Ended:
 fn read_profiled(r: &mut Reader) -> Profiled:
     Profiled { program: r.str(), samples: read_samples(r) }
 
-## Says it, and gives the status of the command.
+## Says it of the program that ran in this process, and gives the status of the command.
 pub fn run!() -> u8 $ Console + FsWrite + Launcher:
-    ended := match asked!(job("ended"), read_ended):
-        .Ok(ended) => ended
-        .Err(why) => return Reporter::beside_program(false).fail(why)
-    let mut reporter = Reporter::beside_program(ended.json)
-    reporter.errors = ended.errors
-    reporter.warnings = ended.warnings
-    for why in ended.failure.as_ref():
-        return reporter.fail(why.clone())
-    eprint(frames(&ended.module, &ended.trap))
-    for (path, run) in ended.profile:
-        # A module whose tables do not read has a profile all the same, without names.
-        sections := sections_of(&ended.module, &[IMPORTS], &["name", "hd.names", "hd.positions"])
-        names := sections.and_then(fn(sections): function_names(&sections)).unwrap_or([])
-        text := profile(run.program, run.samples, names)
-        for why in write_atomic!(Path(path), text.to_utf8()).err():
-            return reporter.fail("profile $path: $why")
-    reporter.finish(ended.status)
+    match asked!(job("ended"), read_ended):
+        .Ok(ended) => ended.says!()
+        .Err(why) => Reporter::beside_program(false).fail(why)
+
+impl Ended:
+    ## Says it, and gives the status of the command.
+    pub fn says!(self) -> u8 $ Console + FsWrite:
+        let mut reporter = Reporter::beside_program(self.json)
+        reporter.errors = self.errors
+        reporter.warnings = self.warnings
+        for why in self.failure.as_ref():
+            return reporter.fail(why.clone())
+        eprint(frames(&self.module, &self.trap))
+        for (path, run) in self.profile:
+            # A module whose tables do not read has a profile all the same, without names.
+            sections := sections_of(&self.module, &[IMPORTS], &["name", "hd.names", "hd.positions"])
+            names := sections.and_then(fn(sections): function_names(&sections)).unwrap_or([])
+            text := profile(run.program, run.samples, names)
+            for why in write_atomic!(Path(path), text.to_utf8()).err():
+                return reporter.fail("profile $path: $why")
+        reporter.finish(self.status)
 
 # The lines of a panic's frames; none of a module that another compiler made, whose
 # tables do not read.

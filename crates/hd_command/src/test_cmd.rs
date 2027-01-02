@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use hd_base::wire::Reader;
 
-use crate::asked::build::{Module, image};
+use hd_run::artifact::Native;
+
+use crate::asked::build::image;
 use crate::asked::{flag, whole};
 use crate::lock;
 
@@ -25,7 +27,7 @@ pub(crate) struct Package {
 /// doc test.
 pub(crate) struct Built {
     /// None if none of the cases is its.
-    pub(crate) module: Option<Module>,
+    pub(crate) module: Option<Native>,
     /// Whether it holds integration tests or a doc test, which run with the
     /// package directory as their working directory and a closed standard
     /// input (`cli.test.env.cwd`, `cli.test.env.stdin`).
@@ -43,11 +45,7 @@ pub(crate) fn handed(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let root = PathBuf::from(r.str());
     let built = (0..r.count())
         .map(|_| {
-            let module = match r.u8() {
-                0 => None,
-                1 => Some(Module::Wasm(r.blob().to_vec())),
-                _ => Some(Module::Native(image(r)?)),
-            };
+            let module = flag(r).then(|| image(r)).transpose()?;
             Ok(Built {
                 module,
                 here: flag(r),

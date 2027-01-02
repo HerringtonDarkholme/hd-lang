@@ -49,6 +49,8 @@ struct Span:
 pub struct Trace:
     # Whether it has spans.
     times: bool
+    # Whether it asks the system for the time, where the system says it to every thread.
+    asks: bool
     now: Atomic[u64]
     threads: Atomic[u32]
     spans: Mutex[List[Span]]
@@ -58,15 +60,20 @@ impl Trace:
     pub fn new(times: bool = true) -> Trace:
         Trace {
             times,
+            asks: times && micros_now().is_some(),
             now: Atomic::new(0u64),
             threads: Atomic::new(0u32),
             spans: Mutex::new([]),
             work: [for _ in 0..WORK_KINDS => Atomic::new(0u64)],
         }
 
+    ## One whose time is only what [`Trace.tell`] says.
+    pub fn told() -> Trace:
+        Trace { ...Trace::new(), asks: false }
+
     ## Whether it notes when things happen, and has to hear the time.
     pub fn listens(&self) -> bool:
-        self.times && micros_now().is_none()
+        self.times && !self.asks
 
     ## Counts `n` more of the work `kind`.
     pub fn count(&self, kind: u8, n: u64) -> void:
@@ -77,7 +84,7 @@ impl Trace:
         self.now.store(now, .Relaxed)
 
     pub fn now(&self) -> u64:
-        let system: u64? = if self.times: micros_now() else: .None
+        let system: u64? = if self.asks: micros_now() else: .None
         system.unwrap_or_else(fn(): self.now.load(.Relaxed))
 
     ## The number of a thread that starts.
@@ -135,7 +142,7 @@ tests:
     use std.testing.assert_equal
 
     it("gives each span once, in the order of their ends"):
-        trace := Arc::new(Trace::new())
+        trace := Arc::new(Trace::told())
         trace.get().tell(5)
         outer := begin(&trace, "outer")
         trace.get().tell(7)

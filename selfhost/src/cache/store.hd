@@ -251,7 +251,7 @@ impl Store:
         self.note(key, self.touch(key, place))
         .Some(Found { place, pack })
 
-    ## Every place that this run's record has, for a caller that reads ahead.
+    ## Every place that this run's record has.
     pub fn recorded_places!(*mut self) -> (*Rows)? $ FsRead + Locks + Clock:
         self.used = true
         record := self.record?
@@ -278,9 +278,9 @@ impl Store:
             record.seen[key] = marked
         .Some(Found { place, pack })
 
-    ## The pack `id`, marked used, for a caller that gives it back to the window; `.None`
-    ## when it is gone.
-    pub fn open_pack!(*mut self, id: Hash128) -> (*mut Shared)? $ FsRead + Locks + Clock:
+    # The pack `id`, marked used, for a caller that gives it back to the window; `.None`
+    # when it is gone.
+    fn open_pack!(*mut self, id: Hash128) -> (*mut Shared)? $ FsRead + Locks + Clock:
         for pack in self.near.get(&id).copied():
             if self.window.again(pack):
                 return .Some(pack)

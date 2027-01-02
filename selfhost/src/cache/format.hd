@@ -15,10 +15,10 @@ use pkg.hash.le.{pair_at, u16_at, u32_at, u64_at}
 use pkg.hash.xxh3.{Hash128, hash_order}
 use pkg.hash.stable.stable
 use pkg.types.bytes_out.byte_slice
+use std.ops.Range
 use pkg.types.wire.{Writer, writer}
 use std.cmp.{max, min}
 use std.num.Integer
-use std.ops.Range
 
 pub let HEADER: usize = 32
 # The bytes of a row: a kind, a key, a pack, an offset, a length, a time.
@@ -189,6 +189,11 @@ impl Rows:
     pub fn file(&self) -> &List[u8]:
         &self.bytes
 
+    ## The rows of `kind` in a record.
+    pub fn of_kind(&self, kind: Kind) -> Range[usize]:
+        number := usize(kind.number())
+        self.kinds[number]..self.kinds[number + 1]
+
     ## The key of row `i`; `.None` for a kind that no pack holds.
     pub fn key(&self, i: usize) -> Key?:
         key_at(&self.bytes, HEADER + i * ROW)
@@ -200,11 +205,6 @@ impl Rows:
     ## When row `i` was last used ([`Location`]).
     pub fn used(&self, i: usize) -> u64:
         u64_at(&self.bytes, HEADER + i * ROW + 50)
-
-    ## The rows of `kind` in a record.
-    pub fn of_kind(&self, kind: Kind) -> Range[usize]:
-        number := usize(kind.number())
-        self.kinds[number]..self.kinds[number + 1]
 
     ## Where the entry of `key` lies. Cost: O(log(rows)) for a page, and for a record as
     ## [`among`].

@@ -247,7 +247,7 @@ impl PrivateCode {
         {
             let user = windows::user()?;
             let dir = store.root().join(FOLDER);
-            windows::private_dir(&dir, &user).then(|| PrivateCode { store, user })
+            windows::private_dir(&dir, &user).then_some(PrivateCode { store, user })
         }
         #[cfg(not(any(unix, windows)))]
         {
@@ -292,6 +292,7 @@ impl PrivateCode {
 /// cost: one unlock call per drop, beside the close it precedes.
 pub struct LockFile(File);
 
+#[cfg(not(windows))]
 #[expect(
     clippy::disallowed_methods,
     reason = "the one place that calls std's file locks"
@@ -311,6 +312,28 @@ impl LockFile {
     }
     pub fn unlock(&self) -> std::io::Result<()> {
         self.0.unlock()
+    }
+}
+
+/// Windows lets nobody read what another handle has locked, and a lock file says who has
+/// it. So the lock is of one byte past the end, which a lock of the whole file, as an
+/// older `hd` takes, still meets.
+#[cfg(windows)]
+impl LockFile {
+    pub fn lock(&self) -> std::io::Result<()> {
+        windows::lock_byte(&self.0, true, true).map_err(Into::into)
+    }
+    pub fn lock_shared(&self) -> std::io::Result<()> {
+        windows::lock_byte(&self.0, false, true).map_err(Into::into)
+    }
+    pub fn try_lock(&self) -> Result<(), std::fs::TryLockError> {
+        windows::lock_byte(&self.0, true, false)
+    }
+    pub fn try_lock_shared(&self) -> Result<(), std::fs::TryLockError> {
+        windows::lock_byte(&self.0, false, false)
+    }
+    pub fn unlock(&self) -> std::io::Result<()> {
+        windows::unlock_byte(&self.0)
     }
 }
 
@@ -335,6 +358,6 @@ impl std::ops::DerefMut for LockFile {
 
 impl Drop for LockFile {
     fn drop(&mut self) {
-        let _ = self.0.unlock();
+        let _ = self.unlock();
     }
 }
