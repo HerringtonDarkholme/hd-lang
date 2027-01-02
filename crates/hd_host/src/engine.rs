@@ -210,7 +210,6 @@ impl NativeEngine {
         setup: &HostSetup,
         io: HostIo,
         options: &crate::RunOptions<'_>,
-        #[cfg(feature = "compiler")] sampling: Option<crate::sampling::Collector>,
     ) -> Result<NativeInstance, StartError> {
         let mut host = host_of(setup, io, options.network);
         if options.engine.is_some_and(|engine| {
@@ -226,7 +225,7 @@ impl NativeEngine {
         }
         #[cfg(feature = "compiler")]
         {
-            host.sampling = sampling;
+            host.sampling = options.sample.cloned();
         }
         if !options.c.is_empty() {
             host.c_libraries = Arc::from(options.c);
@@ -558,7 +557,9 @@ pub(crate) fn new_store(
     }
     #[cfg(feature = "compiler")]
     if let Some(samples) = store.data().sampling.clone() {
-        crate::sampling::attach(engine, &mut store, samples).map_err(StartError::Engine)?;
+        samples
+            .attach(engine, &mut store)
+            .map_err(StartError::Engine)?;
         return Ok(store);
     }
     if store.data().has_wall_limit() || store.data().interrupt.is_some() {

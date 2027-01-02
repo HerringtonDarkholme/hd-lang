@@ -70,8 +70,9 @@ fn profiled!(at: &Place, file: string) -> void $ FsRead:
         .and_then(fn(text): text.as_text())
         .expect("a name")]
     # A dev build says `hot/main/fib#0`, a release `hot.main.fib`.
-    fib := named.iter().any(fn(name): name.replace("/", ".").starts_with("hot.main.fib"))
-    assert(fib, named.join("\n"))
+    for function in ["hot.main.main", "hot.main.fib"]:
+        found := named.iter().any(fn(name): name.replace("/", ".").starts_with(function))
+        assert(found, named.join("\n"))
 
 it("profiles a run that a time limit ends, compiled now or before"):
     at := place!(
@@ -80,7 +81,7 @@ it("profiles a run that a time limit ends, compiled now or before"):
             ("hd.toml", prints("hot")),
             (
                 "src/main.hd",
-                "fn fib(n: u64) -> u64:\n    if n < 2: 1 else: fib(n - 1) + fib(n - 2)\n\npub fn main() -> void:\n    let seen: u64 = 1\n    while seen != 0: seen = fib(seen % 9 + 9)\n",
+                "fn fib(n: u64) -> u64:\n    if n < 2: 1 else: fib(n - 1) + fib(n - 2)\n\npub fn main() -> void $ Console:\n    println(\"hot\")\n    let seen: u64 = 1\n    while seen != 0: seen = fib(seen % 9 + 9)\n",
             ),
         ],
     )

@@ -1,5 +1,3 @@
-#[cfg(feature = "compiler")]
-use std::path::Path;
 use std::time::Duration;
 
 use super::engine::EngineConfig;
@@ -101,10 +99,9 @@ pub struct RunOptions<'a> {
     /// bound after that cancel, abandons it; while Wasm runs it stops it
     /// (`cancel.rs`).
     pub cancel: Option<(&'a HostInterrupt, Duration)>,
-    /// Where to write the Firefox samples of a run. They name a function by its
-    /// place among those with a body, as `<wasm function N>`.
+    /// Where the samples of a run go.
     #[cfg(feature = "compiler")]
-    pub sample: Option<&'a Path>,
+    pub sample: Option<&'a crate::Samples>,
     /// The providers of `Http`, `HttpServer` and `Net`; all, unless the
     /// executable is one without them (`network.rs`).
     pub network: crate::Network,
@@ -287,21 +284,7 @@ fn run_image_here(
             }
         }
     };
-    #[cfg(feature = "compiler")]
-    let sampling = options
-        .sample
-        .map(|path| crate::sampling::Sampling::start(&engine, &module, &setup.program, path))
-        .transpose()?;
-    let started = engine.instantiate_run(
-        &module,
-        setup,
-        io,
-        options,
-        #[cfg(feature = "compiler")]
-        sampling
-            .as_ref()
-            .map(|sampling| std::sync::Arc::clone(&sampling.profiler)),
-    );
+    let started = engine.instantiate_run(&module, setup, io, options);
     let mut inst = started.map_err(|e| match e {
         StartError::Refused(m) | StartError::Engine(m) => m,
     })?;
@@ -318,10 +301,6 @@ fn run_image_here(
     if engine.engine.counts() {
         crate::engine::count_fuel(&mut inst.store);
         crate::workers::all_counted();
-    }
-    #[cfg(feature = "compiler")]
-    if let Some(sampling) = sampling {
-        sampling.finish()?;
     }
     if process_exit && !matches!(outcome, RunEnd::Panic { .. }) {
         inst.finish_for_exit();

@@ -86,6 +86,9 @@ pub fn start!(
         match node.ready!(&ready.module, ready.name, &limits, options.time_limit, &providers):
             .Ok(made) => site = .Some(made)
             .Err(why) => return reporter.fail(why)
+    for file in options.profile:
+        for why in unwritable!(Path(file)):
+            return reporter.fail("profile $file: $why")
     let durable: Durable? = match ready.durable:
         .None => .None
         .Some(run) =>
@@ -120,6 +123,16 @@ pub fn start!(
         .None =>
             exec!(&start).map(fn(_started): 0)
     ran.unwrap_or_else(fn(why): reporter.fail(why))
+
+# Why no file can be at `path`, which is written once the program has ended: that it
+# ran for nothing would come too late.
+fn unwritable!(path: Path) -> string? $ FsRead:
+    parent := path.parent().filter(fn(parent): *parent != Path("")).unwrap_or(Path("."))
+    match stat!(parent):
+        .Ok(.Some(entry)) =>
+            if entry.kind == .Directory: .None else: .Some("$parent is no directory")
+        .Ok(.None) => .Some("there is no directory $parent")
+        .Err(error) => .Some("$error")
 
 ## What the program may do. A path of `--cap` is relative to the directory that
 ## the program starts in, and one of a file of its own to that too.

@@ -2,7 +2,7 @@
 #![allow(unsafe_code)]
 
 use crate::code::{Module, module_at};
-use crate::store::Core;
+use crate::store::{Core, StoreContextMut};
 use crate::switch::Activation;
 
 /// The functions that ran when code stopped, the innermost first.
@@ -83,6 +83,14 @@ impl Stack {
         // SAFETY: the word is on the stack of code that does not run now. The
         // guard below is never read: a frame in it did not come to write.
         inside.then(|| unsafe { (at as *const usize).read() })
+    }
+}
+
+impl<T: 'static> StoreContextMut<'_, T> {
+    /// The functions that run now, whose code left to call the host.
+    #[must_use]
+    pub fn trace(&self) -> WasmBacktrace {
+        self.0.core.trace_call()
     }
 }
 

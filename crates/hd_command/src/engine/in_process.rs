@@ -35,7 +35,7 @@ pub(super) fn run(
     module: &crate::asked::build::Module,
     host: &HostSetup,
     c: &[crate::node::CLibrary],
-    sampling: Option<&std::path::Path>,
+    sampling: Option<&host::Samples>,
     durable: Option<&super::DurableEngine>,
 ) -> Result<RunEnd, String> {
     let image = module.image();

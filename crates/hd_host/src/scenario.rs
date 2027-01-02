@@ -97,7 +97,6 @@ fn drive(
                 cancel: Some((&interrupt, SCENARIO_CLEANUP)),
                 ..crate::RunOptions::default()
             },
-            None,
         )
     } else {
         engine.instantiate_with(&module, setup, io)

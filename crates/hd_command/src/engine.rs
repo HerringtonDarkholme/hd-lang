@@ -103,16 +103,13 @@ pub(crate) fn run(
     host: &HostSetup,
     site: Option<crate::node::Scratch>,
     c: &[crate::node::CLibrary],
-    sampling: Option<&Path>,
+    sampling: Option<&hd_host::Samples>,
     durable: Option<&DurableEngine>,
 ) -> Result<RunEnd, String> {
     match kind {
         EngineKind::Node => {
             if durable.is_some() {
                 return Err("a durable run needs the native engine; add `--engine native`".into());
-            }
-            if sampling.is_some() {
-                return Err("guest profiling requires `--engine native`".into());
             }
             if module.native.is_some() {
                 return Err("a .native module does not run on Node; build `--format wasm` for a portable module".into());

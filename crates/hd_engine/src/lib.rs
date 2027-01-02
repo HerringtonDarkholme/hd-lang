@@ -31,8 +31,6 @@ mod layout;
 mod linker;
 mod memory;
 pub mod os;
-#[cfg(feature = "compiler")]
-mod profile;
 mod rodata;
 mod store;
 mod switch;
@@ -54,8 +52,6 @@ pub use layout::{REQUEST, Request, beside};
 pub use linker::{DirectImport, InstancePre, Linker};
 pub use memory::{SharedMemory, WaitResult};
 pub use os::{os_notify, os_wait_u32};
-#[cfg(feature = "compiler")]
-pub use profile::GuestProfiler;
 pub use rodata::{Fixup, FixupTarget, MappedRodata, Rodata};
 pub use store::{
     AsContext, AsContextMut, Caller, Store, StoreContext, StoreContextMut, UpdateDeadline,

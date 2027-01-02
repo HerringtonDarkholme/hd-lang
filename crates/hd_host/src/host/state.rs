@@ -247,7 +247,7 @@ pub struct Host {
     /// `Workers` and `WorkerPort` (`std-remote.workers.host`).
     pub(crate) workers: crate::workers::State,
     #[cfg(feature = "compiler")]
-    pub(crate) sampling: Option<crate::sampling::Collector>,
+    pub(crate) sampling: Option<crate::Samples>,
 }
 
 /// The host of a step instance, before its thread builds it: the run's

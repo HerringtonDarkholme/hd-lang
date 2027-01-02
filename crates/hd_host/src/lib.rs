@@ -103,6 +103,8 @@ pub use run::{Captured, run_captured, run_captured_with_profile, run_wasm};
 pub use run::{RunOptions, run_native};
 pub use runtime::pool::pool_started;
 #[cfg(feature = "compiler")]
+pub use sampling::Samples;
+#[cfg(feature = "compiler")]
 pub use session::{NativeSession, Ran, SessionInfo, Stopper};
 #[cfg(feature = "compiler")]
 pub use stage::{Resident, SendBindings, Stage};

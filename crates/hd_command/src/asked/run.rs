@@ -30,8 +30,8 @@ struct Said {
 pub(crate) struct Next {
     pub(crate) host: HostSetup,
     pub(crate) engine: EngineKind,
-    /// Where `--profile` writes.
-    pub(crate) profile: Option<PathBuf>,
+    /// Where `--profile` writes, and the samples.
+    profile: Option<(String, hd_host::Samples)>,
     said: Said,
     pub(crate) module: Module,
     /// On Node, the directory that the program `hd` made for the run
@@ -98,7 +98,7 @@ pub(super) fn read_next(
     let limits = ProgramLimits {
         wall_ms: flag(r).then(|| r.u64()),
     };
-    let profile = text(r).map(PathBuf::from);
+    let profile = text(r).map(|path| (path.to_owned(), hd_host::Samples::default()));
     let site = text(r).map(PathBuf::from);
     let said = Said {
         json: flag(r),
@@ -195,7 +195,7 @@ impl Next {
             &self.host,
             self.site.take().map(crate::node::Scratch),
             &self.c,
-            self.profile.as_deref(),
+            self.profile.as_ref().map(|(_, samples)| samples),
             engine,
         )
     }
@@ -238,10 +238,11 @@ impl Next {
             Default::default()
         });
         put_sections(&mut out, &lines);
-        super::put_text(
-            &mut out,
-            profile.map(|path| path.to_string_lossy()).as_deref(),
-        );
+        super::put_text(&mut out, profile.map(|(path, _)| path.as_str()));
+        if let Some((_, samples)) = profile {
+            out.str(&self.host.program);
+            samples.write(&mut out);
+        }
         put_sections(&mut out, &names);
         *crate::lock(&ENDED) = out.bytes;
         crate::launcher::epilogue().unwrap_or_else(|why| {
