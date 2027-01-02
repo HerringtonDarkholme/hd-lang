@@ -1,0 +1,20 @@
+# @dump: low
+# @build: native release
+# expected: `seen` lives in a slot of the frame and is counted nowhere. The struct that
+# `filter` makes holds both closures, and its inlined `next` opens the second one to the
+# `cutoff` that it copied. What a closure opens to says all that it held, and this one
+# held no reference, so opening it lets `seen` go nowhere.
+use std.iter.{Iterable, Iterator}
+
+fn total(readings: &List[i64], rounds: i64) -> i64:
+    let seen: i64 = 0
+    let total: i64 = 0
+    for cutoff in 0..rounds:
+        total += readings.span().iter()
+            .map(fn(value: &i64) -> i64:
+                seen += 1
+                *value
+            )
+            .filter(fn(value: &i64) -> bool: value > cutoff)
+            .fold(0i64, fn(sum: i64, value: i64) -> i64: sum + value)
+    total + seen

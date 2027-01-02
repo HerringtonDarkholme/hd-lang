@@ -50,6 +50,7 @@ use pkg.tir.tag.{
     CALL_VALUE,
     CLOSURE,
     COERCE,
+    C_IDENTITY,
     DROP,
     GUARD,
     IF,
@@ -693,7 +694,7 @@ impl Reach:
         if call && self.passed(b, cx, i, ops):
             changed = true
         if !self.carries_origin(cx, b.ty[i]) || self.owns_referents(b, cx, i):
-            if !is_call_tag(tag) && tag != DROP && self.escapes(consumed):
+            if !is_call_tag(tag) && tag != DROP && !opens_plain(b, cx, i) && self.escapes(consumed):
                 changed = true
             return changed
         blocks.clear()
@@ -1013,6 +1014,12 @@ pub fn borrowed_trait_receiver(b: &Body, cx: *dyn OwnCx, i: usize, v: u32, k: u3
         .Some(.TraitMethod(_, method, _, _, _, _)) =>
             !cx.suspending(method) && cx.local_ref_param(method, 0, arg_count(b, i))
         _ => false
+
+# Whether `i`, whose value carries no origin, opens a closure to what it captured.
+# The type of a closure says nothing of its captures, and that of what it opens to
+# says all of them: here, that the closure held no reference.
+fn opens_plain(b: &Body, cx: *dyn OwnCx, i: usize) -> bool:
+    b.coercion(i) == C_IDENTITY && !is_const(b.a[i]) && cx.function_value(b.ty[usize(b.a[i])])
 
 # Whether an instruction of `tag` neither keeps an operand nor hands one on,
 # but in its value.
