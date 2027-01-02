@@ -4,7 +4,7 @@
 # Only std may read the heap's size, so the conformance runner adds this
 # file to std as `std.rt_tests.cycle_tests`, as it does count_tests.hd.
 use std.rt.alloc.{alloc, block_size, crowded, free_block, metadata}
-use std.rt.cycle.{adopt, collect, detach, due, keep, marked, opaque, pending, suspect}
+use std.rt.cycle.{adopt, collect, detach, due, keep, marked, opaque, pending, suspect, visit}
 use std.rt.memory.{load_u32, load_usize, pages, store_u32, store_usize, word}
 use std.rt.checked.{live, released}
 use std.testing.assert
@@ -176,7 +176,32 @@ fn transfer_candidates(width: usize) -> void:
     free_block(addresses)
     _ := adopt(saved)
 
+fn trace_pair(block: usize) -> void:
+    _ := visit(load_usize(block + 8))
+
 tests:
+    it("a pair that is held from outside keeps its counts, wherever its blocks start"):
+        # Blocks of 24 bytes start on 8 bytes on the system's memory.
+        a := alloc(24)
+        b := alloc(24)
+        for (held, other) in [(a, b), (b, a)]:
+            store_u32(held, 2)
+            store_u32(held + 4, 0x80000001)
+            store_usize(held + 8, other + 8)
+            store_u32(other, 1)
+            store_u32(other + 4, 0x80000001)
+            store_usize(other + 8, held + 8)
+            suspect(held)
+            collect(trace_pair, unexpected_release, unexpected_free)
+            assert(load_u32(held) == 2 && load_u32(other) == 1)
+            assert(pending() == 0)
+            # Without the count from outside, both are garbage.
+            store_u32(held, 1)
+            suspect(held)
+            transferred_freed = 0
+            collect(trace_pair, unexpected_release, free_transferred)
+            assert(transferred_freed == 2)
+
     it("candidate handoff visits 100 entries once per transfer at depth twenty"):
         transfer_candidates(100)
 

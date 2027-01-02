@@ -77,7 +77,6 @@ it("runs tests and durable steps", timeout=5minutes):
 # Each case runs in the same instance: a full stack leaves it able to run the next, and
 # what then says so writes over no frame.
 it("goes on after a stack that is full, and has its frames", timeout=5minutes):
-    native()
     at := place!("full", [("deep.hd", program!("native_engine/deep.hd"))])
     # cost: two runs.
     for how in [[], ["--release"]]:
