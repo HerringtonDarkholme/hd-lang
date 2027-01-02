@@ -27,6 +27,7 @@ use pkg.host_abi.sections.{
     spans,
     spans_after,
 }
+use pkg.host_abi.sections.C_FUNCTIONS
 use pkg.link.write.{STARTS, starts_of}
 use pkg.types.bytes_out.bytes_out
 use pkg.types.wire.{Reader, Writer, cursor, reader, writer}
@@ -329,7 +330,7 @@ pub fn put_said(w: &mut Writer, module: &BlobSlice) -> void:
 
 # What names a panic's frames, beside the module's imports and the places of
 # its functions' code.
-let LINES: List[string] = ["hd.lines", "hd.positions", STARTS]
+let LINES: List[string] = ["hd.lines", "hd.positions", STARTS, C_FUNCTIONS]
 
 ## The sections of `module`, and of those `beside` it, that
 ## [`pkg.diag.line_table.line_table`] reads, for

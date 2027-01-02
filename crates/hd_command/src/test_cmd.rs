@@ -46,6 +46,9 @@ pub(crate) struct RebuildSpec {
 /// doc test.
 pub(crate) struct Built {
     pub(crate) wasm: Option<Vec<u8>>,
+    /// The image that the program `hd` made of it.
+    #[cfg(feature = "native")]
+    pub(crate) native: Option<hd_run::artifact::Native>,
     /// Whether it holds integration tests or a doc test, which run with the
     /// package directory as their working directory and a closed standard
     /// input (`cli.test.env.cwd`, `cli.test.env.stdin`).
@@ -178,6 +181,8 @@ pub(crate) fn push_built(
         for (chunk_idx, (wasm, classes)) in modules.into_iter().enumerate() {
             pkg.built.push(Built {
                 wasm,
+                #[cfg(feature = "native")]
+                native: None,
                 here,
                 file: file.clone(),
                 classes: classes.into(),
@@ -199,15 +204,20 @@ pub(crate) fn push_built(
 pub(crate) fn handed(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let root = PathBuf::from(r.str());
     let built = (0..r.count())
-        .map(|_| Built {
-            wasm: flag(r).then(|| r.blob().to_vec()),
-            here: flag(r),
-            file: r.str().to_owned(),
-            classes: r.str().into(),
-            rebuild: None,
-            line_table: OnceLock::new(),
+        .map(|_| {
+            let form = r.u8();
+            Ok(Built {
+                wasm: (form == 1).then(|| r.blob().to_vec()),
+                #[cfg(feature = "native")]
+                native: (form == 2).then(|| asked::build::image(r)).transpose()?,
+                here: flag(r),
+                file: r.str().to_owned(),
+                classes: r.str().into(),
+                rebuild: None,
+                line_table: OnceLock::new(),
+            })
         })
-        .collect();
+        .collect::<Result<_, String>>()?;
     whole(r)?;
     *lock(&PACKAGE) = Some(Arc::new(Package {
         root,
@@ -282,6 +292,8 @@ fn read_built(bytes: &[u8]) -> Option<Vec<Built>> {
     for _ in 0..r.count() {
         built.push(Built {
             wasm: flag(&mut r).then(|| r.blob().to_vec()),
+            #[cfg(feature = "native")]
+            native: None,
             here: flag(&mut r),
             file: r.str().to_owned(),
             classes: r.str().into(),

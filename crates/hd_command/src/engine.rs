@@ -154,7 +154,7 @@ pub(crate) trait Session {
 
     fn run(
         &mut self,
-        wasm: &[u8],
+        module: hd_run::artifact::Image<'_>,
         sources: &[(u32, &str)],
         live: Option<u32>,
     ) -> Result<hd_host::Ran, String>;

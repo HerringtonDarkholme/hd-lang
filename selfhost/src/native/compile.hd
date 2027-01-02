@@ -22,7 +22,7 @@ use pkg.low.program.{CODES, CODE_ROW, program_at, with_names}
 use pkg.native.arch.Target
 use pkg.native.kept.{Before, Coded, Facts, codes, facts_of, no_facts, read_facts}
 use pkg.native.link.{Linking, linked}
-use pkg.native.module.{Shape, section, shape_of}
+use pkg.native.module.{Shape, section, shape_of, wants_place}
 use pkg.native.object.{Slice, object_at, whole}
 use pkg.native.pack.{Pack, no_pack}
 use pkg.native.qbe.{code_of, end_thread}
@@ -62,6 +62,8 @@ pub struct Asked:
     pub compatibility: u64
     ## At most so many compile.
     pub threads: usize
+    ## Where the globals of a module that shares another's memory are ([`wants_place`]).
+    pub place: i64? = .None
 
 ## What became of it.
 pub struct Made:
@@ -107,7 +109,7 @@ pub fn compiled(asked: Asked, pack: Pack?) -> Result[Made, string]:
                 old = last.facts
                 before = .Some(last.units)
     let (program, at) = program_in(&asked)?
-    shape := shape_of(program.get(), at)?
+    shape := shape_of(program.get(), at, asked.place)?
     let (from, to) = section(asked.module.get(), "name").unwrap_or((0, 0))
     rest := with_names(program.get(), at, asked.module.get(), from, to)
     job := Arc::new(job_of(&asked, &shape, program.get(), at))
@@ -133,7 +135,7 @@ fn relinked(
     places: List[u8],
     units: List[Unit],
 ) -> Result[Made, string]:
-    shape := shape_of(&rest, 0)?
+    shape := shape_of(&rest, 0, asked.place)?
     image := linked(&linking(asked, &shape, places, rest), &units)?
     .Ok(Made { image, last: .None, hits: units.len(), compiled: 0, translated: 0, units })
 
@@ -148,6 +150,11 @@ fn linking(asked: &Asked, shape: &Shape, places: List[u8], rest: List[u8]) -> Li
         places,
         rest,
     }
+
+## What `module`, which hd's link wrote, needs as its [`Asked.place`], if it needs one.
+pub fn place_wanted(module: &List[u8]) -> (bool, usize)?:
+    let (at, _) = section(module, PROGRAM)?
+    wants_place(module, at)
 
 # The program of a module, and where it starts.
 fn program_in(asked: &Asked) -> Result[(Arc[List[u8]], usize), string]:

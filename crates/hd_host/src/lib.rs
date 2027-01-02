@@ -78,7 +78,9 @@ mod workers;
 
 pub use cancel::HostInterrupt;
 #[cfg(feature = "compiler")]
-pub use code_cache::{CodeCache, CodeCacheStats, code_cache_stats, install_code_cache};
+pub use code_cache::{
+    CodeCache, CodeCacheStats, code_cache_stats, install_code_cache, owned as private_code,
+};
 pub use engine::{EngineConfig, Module, NativeEngine, thread_stack};
 pub(crate) use engine::{engine_config, new_store};
 pub use host::{GuestMemory, HostIo, Wrapped};
@@ -102,8 +104,11 @@ pub use test_engine::{
 
 #[cfg(feature = "compiler")]
 pub use hd_engine::{StageFiles, keep_stage, stage_image};
+#[cfg(feature = "compiler")]
+pub use hd_engine::{beside as place_beside, check as check_module, os::page_size};
 pub use precompiled::load as load_native;
 #[cfg(feature = "compiler")]
 pub use precompiled::{
-    kept_stage, precompile, precompile_key, precompile_reusing, precompile_stage, stage_key,
+    compatibility, kept_stage, precompile, precompile_key, precompile_reusing, precompile_stage,
+    stage_key,
 };

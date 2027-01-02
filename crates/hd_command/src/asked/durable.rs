@@ -8,7 +8,7 @@
 use hd_base::wire::Reader;
 use hd_run::durable::Pipe;
 
-use super::build::{Module, kept};
+use super::build::{Module, image, kept};
 use super::run::{libraries, read_next};
 use super::{flag, number, whole};
 use crate::repl::Desk;
@@ -16,9 +16,12 @@ use crate::repl::Desk;
 /// `durable`: runs the guest to its end, and gives its status
 /// (`selfhost/src/command/durable_run.hd`).
 pub(super) fn run(r: &mut Reader<'_>, desk: &Desk) -> Result<Vec<u8>, String> {
-    let setup = r.blob();
-    let module = if r.u8() == 0 {
+    let (setup, _) = (r.blob(), r.u8());
+    let form = r.u8();
+    let module = if form == 0 {
         kept().take(number(r))?
+    } else if form == 2 {
+        Module::native(image(r)?)
     } else {
         let linked = flag(r);
         let mut module = Module::wasm(r.blob().to_vec());

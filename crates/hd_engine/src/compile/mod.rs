@@ -224,6 +224,18 @@ mod builder {
         })
     }
 
+    /// Checks all of `wasm`, a module that hd's own link did not write, before hd
+    /// makes its code.
+    pub fn check(wasm: &[u8]) -> Result<()> {
+        let parts = parts(wasm)?;
+        pool()?.install(|| {
+            use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
+            parts
+                .into_par_iter()
+                .try_for_each(|part| part.validate(wasm))
+        })
+    }
+
     /// Checks the functions of `parts` and makes the program of `wasm` meanwhile.
     fn checked(
         pool: &rayon::ThreadPool,
@@ -666,7 +678,7 @@ mod builder {
     }
 }
 #[cfg(feature = "compiler")]
-pub use builder::{Code, Compiled, compile, of_words};
+pub use builder::{Code, Compiled, check, compile, of_words};
 
 #[cfg(all(test, feature = "compiler"))]
 mod tests {

@@ -166,6 +166,8 @@ pub(super) fn read_next(
 pub(super) fn dispatch_exec(r: &mut Reader<'_>) -> super::Dispatch {
     let asked = r.blob().to_vec();
     let module = super::number(r);
+    // Whether the program `hd` gives its code, and with checks of the time.
+    let _ = r.u8();
     let c = libraries(r);
     // The directory it starts in, when that is not the command's own.
     let start = text(r).map(str::to_owned);

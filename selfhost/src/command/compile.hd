@@ -1227,11 +1227,20 @@ pub fn setup_of(start: &Start) -> List[u8]:
     setup.u64(start.warnings)
     setup.bytes
 
+## What runs of a module in a job `exec` or `durable`: 0 Wasm on Node, 1 machine code in
+## this process, and 2 the same with checks of the time, which a run with a limit or a
+## profile needs.
+pub fn code_of(start: &Start) -> u8:
+    if start.engine == .Node:
+        return 0
+    if start.time_limit.is_some() || start.profile.is_some(): 2 else: 1
+
 ## Has `start` run as the last thing of this command, which must end now.
 pub fn exec!(start: &Start) -> Result[void, string] $ Launcher:
     let mut w = job("exec")
     w.blob(&setup_of(start))
     w.u64(start.module)
+    w.u8(code_of(start))
     put_libraries(&mut w, &start.libraries)
     put_text(&mut w, start.here)
     asked!(w, fn(_r): ())

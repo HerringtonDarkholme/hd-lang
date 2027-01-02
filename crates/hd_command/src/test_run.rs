@@ -69,6 +69,7 @@ fn start(
 /// `test run`: runs cases on the package's engine, which is in this process.
 pub(crate) fn here(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package()?;
+    skip_used(r);
     let run = in_process::Run::read(package, r)?;
     whole(r)?;
     start(move |tell| run.go(tell))
@@ -78,7 +79,10 @@ pub(crate) fn here(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// where the test programs go too.
 pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package()?;
-    let property = property(r)?;
+    skip_used(r);
+    let property = flag(r)
+        .then(|| Ok::<_, String>(module(r)?.wasm))
+        .transpose()?;
     let directory = PathBuf::from(r.str());
     let programs: Vec<_> = (0..r.count()).map(|_| r.u32() as usize).collect();
     whole(r)?;
@@ -139,7 +143,13 @@ fn program(package: &Package, at: usize) -> Result<&[u8], String> {
     wasm.ok_or_else(|| "internal: a test program was not built".to_owned())
 }
 
-/// The module of the property engine (`std.testing.engine`), if a property runs.
-fn property(r: &mut Reader<'_>) -> Result<Option<Vec<u8>>, String> {
-    flag(r).then(|| Ok(module(r)?.wasm)).transpose()
+/// The programs and the other modules that a run has, which it starts with: the program
+/// `hd` has given their code where it compiles (`selfhost/src/unified/inside.hd`).
+fn skip_used(r: &mut Reader<'_>) {
+    for _ in 0..r.count() {
+        let _ = r.u32();
+    }
+    for _ in 0..r.count() {
+        let _ = r.u64();
+    }
 }

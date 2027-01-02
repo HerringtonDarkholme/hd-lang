@@ -80,13 +80,14 @@ fn traced!(
     (ran, names!(trace))
 
 it("compiles one module on the threads that it was given", timeout=10minutes):
-    at := case!("wasm-run-built", "jobs")
-    at.own_objects!()
-    exits(&on!(&at, "native", ["build"]), 0)
     test := read_text!(checkout!().join("spec/conformance/cli/release-test-checked/main.hd"))
     # cost: three commands for each number of threads.
     for jobs in ["1", "2"]:
         compiled := "native compile jobs=$jobs"
+        # Each number has a cache of its own, in which nothing is compiled yet.
+        at := case!("wasm-run-built", "jobs-$jobs")
+        at.own_objects!()
+        exits(&on!(&at, "native", ["build"]), 0)
         for args in [["run"], ["build/debug/greeter.wasm"]]:
             let (ran, events) = traced!(&at, args, [("HD_JOBS", jobs)])
             assert_equal((ran.status, ran.stdout), (0, "hello\n"), ran.stderr)
@@ -101,7 +102,8 @@ it("compiles one module on the threads that it was given", timeout=10minutes):
 
 # The property engine's module (`std.testing.engine`) is built once per
 # toolchain, so a warm `hd test` loads its image and translates none of it: the
-# run's only compile is the test module's.
+# run's only compile is the test module's, if that is one: a compiler that is `hd`
+# itself loads that image too.
 it("loads the image of the property engine in a warm run", timeout=5minutes):
     at := alone!("a_warm_property_run_loads_the_engine_image")
     # A cache of its own, so the first run is cold.
@@ -114,7 +116,8 @@ it("loads the image of the property engine in a warm run", timeout=5minutes):
             events.filter(fn(event): event.starts_with(prefix)).len()
         (count("native compile"), count("native load image"))
     assert_equal(phases!(), (2, 0), "the test module and the engine compile")
-    assert_equal(phases!(), (1, 1), "a warm run's compiles and image loads")
+    let (compiles, loads) = phases!()
+    assert(compiles <= 1 && compiles + loads == 2, "a warm run's compiles and image loads")
 
 it("runs a native artifact without translating and reuses it", timeout=10minutes):
     at := case!("wasm-build-profile", "native")
@@ -499,6 +502,10 @@ it("answers each file call alike, whoever makes it", timeout=5minutes):
     unix("a program makes the file calls of Linux and macOS alone")
     at := alone!("files")
     exits(&both!(&at, ["main.hd"]), 0)
+
+it("keeps the bytes of a write until the system has them", timeout=5minutes):
+    ran := both!(&alone!("large_write"), ["--release", "main.hd"])
+    assert_equal((ran.status, ran.stdout), (0, "true\n40000000 true\n"))
 
 it("leaves the calls that a grant limits to the host", timeout=5minutes):
     unix("a program makes the file calls of Linux and macOS alone")
