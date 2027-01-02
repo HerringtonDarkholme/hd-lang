@@ -12,14 +12,16 @@
 #   hd-stages.manifest  text manifest of runtime/test `.wasm` digests, renamed
 #                       atomically last after every `.wasm` is in place
 # and for a line with src/bin/NAME_files.hd, NAME.files in place of the module:
-# what that program writes of the files after `of`, or of the module if the
-# line has none.
+# what that program writes of the files after `of`.
 #
 # The program `hd_native`, the compiler in one process for the system's memory,
 # is none that stage0 can build: it builds src/bin/bootstrap.hd from the line's
 # files, and that compiles the line's src/bin/hd_native.hd, as Go's toolchain1
 # builds its toolchain2. hd_native.wasm holds it in the low IR that this commit's
-# engine makes machine code of, and is the same for every machine.
+# engine makes machine code of, and is the same for every machine. The same run makes
+# src/bin/image_stage.hd, the program that makes the image of a module, and
+# src/bin/image_files.hd writes image.files of it: what crates/hd_engine has QBE make the
+# first machine code of, as it can run no other program to make it.
 #
 # Up to four stages build at once, and no more than HD_JOBS or the cores. Each
 # gets half of those as its threads: the end of a build runs on one. Unasked,
@@ -88,19 +90,31 @@ build() {
   echo "build-stages.sh: building $made" >&2
   if [[ "$name" == hd_native ]]; then
     module="$out/.$made"
-    local own=("$module" "$package" bin.hd_native "$root/lib/std" "$root/lib/rt_entry.hd")
+    local sources=("$package" "$root/lib/std" "$root/lib/rt_entry.hd") image="$out/.image"
+    local programs=(bin.hd_native "$module" bin.image_stage "$image.wasm")
+    # Before the files are there that stage0 refuses.
+    (cd "$package" && "$hd" build --release --engine node --format wasm src/bin/image_files.hd)
     if [[ -n "$given" ]]; then
       stand_aside "$package"
       export HD_JOBS="$cores"
       [[ -d "${given%/*}/lib/stages" ]] || export HD_STAGES="$out/given"
       (cd "$package" && HD_BOOTSTRAP=1 "$given" build --release --engine native --format native src/bin/bootstrap.hd)
-      "$given" --engine native "$built/bootstrap.native" -- "${own[@]}" "$cores"
+      "$given" --engine native "$built/bootstrap.native" -- "${sources[@]}" "$cores" "${programs[@]}"
+      unset HD_STAGES
     else
       # It needs more memory than 32 bits address.
       (cd "$package" && "$hd" build --release --engine native --target wasm64 --format wasm src/bin/bootstrap.hd)
       stand_aside "$package"
-      "$hd" --engine native "$built/bootstrap.wasm" -- "${own[@]}" 1
+      "$hd" --engine native "$built/bootstrap.wasm" -- "${sources[@]}" 1 "${programs[@]}"
     fi
+    "$hd" --engine native "$built/image_files.wasm" -- "$image.files" "$image.wasm"
+    # Most edits of the compiler change nothing that the engine's build reads.
+    if [[ -f "$out/image.files" ]] && cmp -s "$image.files" "$out/image.files"; then
+      rm -f "$image.files"
+    else
+      mv "$image.files" "$out/image.files"
+    fi
+    rm -f "$image.wasm"
   # V8's build: a module for `native` may use wide arithmetic, which V8 lacks.
   elif [[ ! -f "$package.texts" ]]; then
     (cd "$package" && "$hd" build --release --engine node --format wasm "$entry")
@@ -165,12 +179,13 @@ while read -r name inputs; do
   [[ -z "$texts" ]] || record "$root/" $texts >> "$record"
   for swap in $swaps; do printf '== %s\n' "$swap"; done >> "$record"
   if [[ "$mode" == check ]]; then
-    if [[ ! -f "$out/$made" || ! -f "$out/$name.inputs" ]] || ! cmp -s "$record" "$out/$name.inputs"; then
+    if [[ ! -f "$out/$made" || ! -f "$out/$name.inputs" ]] || [[ "$name" == hd_native && ! -f "$out/image.files" ]] || ! cmp -s "$record" "$out/$name.inputs"; then
       old_stages+="$made"$'\n'
     fi
     continue
   fi
-  if [[ -f "$out/$made" ]] && cmp -s "$record" "$out/$name.inputs"; then
+  if [[ -f "$out/$made" && ("$name" != hd_native || -f "$out/image.files") ]] &&
+    cmp -s "$record" "$out/$name.inputs"; then
     # Kept as it was, so its time does not change and cargo rebuilds nothing.
     mv "$record" "$out/.$name-last"
     continue

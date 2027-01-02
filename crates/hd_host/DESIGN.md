@@ -627,9 +627,10 @@ exit retains its meaning even when its code matches a host status.
   companion supplies typed provider traits and dispatch. Registration
   and the application grant are both required (`native.rs`, `host/package.rs`).
 - Portable-Wasm compiled modules are cached in process, keyed by their
-  bytes (`cache.rs`); their machine code persists function by function in
-  `clpack` entries (`code_cache.rs`). Release builds for `native` separately
-  publish reusable `.native` native artifacts. Their loader maps the open
+  bytes (`cache.rs`), and compiled whole. The program `hd` keeps machine code
+  function by function in `clpack` entries (`selfhost/src/native/pack.hd`),
+  which this crate reads and writes for it (`code_store.rs`). It
+  publishes reusable `.native` native artifacts. Their loader maps the open
   image through `Module::deserialize_open_file`, confining the unsafe
   contract to that artifact boundary. See
   [compile caches](../../docs/compiler/engines-and-test-runner.md#182-compile-caches).

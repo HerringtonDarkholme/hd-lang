@@ -1587,11 +1587,11 @@ impl NativeSession {
         }
         // Each extension names a unique epoch. Replay uses LinkedModule
         // directly, so the engine LRU would pin an extra generation after
-        // Store compaction. Keep the per-function code cache in both paths.
+        // Store compaction.
         if info.epoch != 0 {
-            crate::code_cache::compile(&shared.engine, None, wasm).map(Arc::new)
+            hd_engine::Module::new(&shared.engine, wasm).map(Arc::new)
         } else {
-            shared.cache.get_or_compile(&shared.engine, None, wasm)
+            shared.cache.get_or_compile(&shared.engine, wasm)
         }
         .map_err(|e| format!("{e:#}"))
     }

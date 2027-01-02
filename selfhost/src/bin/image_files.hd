@@ -1,13 +1,12 @@
-# Writes what makes the first machine code of the backend's stage
-# (`qbe_stage.hd`): the program of its own module, without the code, then what it
-# answers about that, each after its length in bytes, a little-endian `u32`. An
-# answer is words, most of which are small, so each has seven bits a byte. The
-# engine (`crates/hd_engine`) has QBE make its code of these, and so needs no
-# other engine to start.
+# Writes what makes the first machine code of `image_stage.hd`, which makes that of all
+# other modules: its program without the code, then what `pkg.qbe.jobs` answers about the
+# program, each after its length in bytes, a little-endian `u32`. An answer is words, most
+# of which are small, so each has seven bits a byte. The engine (`crates/hd_engine`) has QBE
+# make code of these, and so needs no other engine to start.
 #
-#     qbe-files OUT MODULE
+#     image-files OUT MODULE
 #
-# `scripts/build-stages.sh` runs it.
+# MODULE is what `bootstrap.hd` made of `image_stage.hd`. `scripts/build-stages.sh` runs it.
 #
 # Cost: one translation of the module.
 use std.cli.{Args, args}
@@ -17,7 +16,9 @@ use std.path.Path
 use std.process.ExitCode
 use pkg.low.program.without_code
 use pkg.low.stored.small
-use pkg.qbe.jobs.{bytes_of, open, program_of}
+use pkg.native.module.section
+use pkg.qbe.jobs.{bytes_of, open}
+use pkg.types.bytes_out.byte_slice
 
 # About how many bytes of functions one answer covers, as in the engine.
 let PART: usize = 24_576
@@ -25,26 +26,27 @@ let PART: usize = 24_576
 pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
     values := args()
     if values.len() != 2:
-        eprintln("usage: qbe-files OUT MODULE")
+        eprintln("usage: image-files OUT MODULE")
         return ExitCode(2)
     module := match read_bytes!(Path(values[1])):
         .Ok(module) => module
         .Err(error) =>
-            eprintln("qbe-files: ${values[1]}: $error")
+            eprintln("image-files: ${values[1]}: $error")
             return ExitCode(1)
     out := match files_of(&module):
         .Ok(out) => out
         .Err(error) =>
-            eprintln("qbe-files: ${values[1]}: $error")
+            eprintln("image-files: ${values[1]}: $error")
             return ExitCode(1)
     match write_bytes!(Path(values[0]), out):
         .Ok(_) => ExitCode(0)
         .Err(error) =>
-            eprintln("qbe-files: ${values[0]}: $error")
+            eprintln("image-files: ${values[0]}: $error")
             ExitCode(1)
 
 fn files_of(module: &List[u8]) -> Result[List[u8], string]:
-    made := program_of(module.clone())?
+    let (from, to) = section(module, "hd.program").ok_or("hd's link did not write it")?
+    made := byte_slice(module, from, to)
     # Code that never stops and counts nothing, and the part of the heap at its end.
     let mut job = List::filled(10, u8(0))
     job[0] = 0x6D

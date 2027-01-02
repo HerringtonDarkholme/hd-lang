@@ -83,28 +83,7 @@ impl TestEngine {
     /// preparing. Identical bytes return the shared compilation.
     pub fn compile(&self, wasm: &[u8]) -> Result<TestModule, String> {
         self.module(wasm, |inner| {
-            inner.cache.get_or_compile(&inner.engine, None, wasm)
-        })
-    }
-
-    /// Compile a test program whose pack can span source edits.
-    /// In-process module reuse still requires identical Wasm bytes.
-    pub fn compile_test(
-        &self,
-        wasm: &[u8],
-        program: hd_base::Hash128,
-    ) -> Result<TestModule, String> {
-        self.module(wasm, |inner| {
-            (inner.cache).get_or_compile(&inner.engine, Some(program), wasm)
-        })
-    }
-
-    /// [`TestEngine::compile`] for a module hd built itself, the property
-    /// engine (`std.testing.engine`): a warm run loads its whole image and
-    /// translates no function (`code_cache::compile_image`).
-    pub fn compile_image(&self, wasm: &[u8]) -> Result<TestModule, String> {
-        self.module(wasm, |inner| {
-            crate::code_cache::compile_image(&inner.engine, wasm).map(Arc::new)
+            inner.cache.get_or_compile(&inner.engine, wasm)
         })
     }
 
