@@ -1,0 +1,30 @@
+# a sum between a comparison and the choice it is for does not take the flags
+export function l $beside(l %a, l %b, l %c) {
+@start
+	%t =w cnel %a, %b
+	jnz %t, @sum, @end
+@sum
+	%s =l add %c, %a
+	%u =l xor %s, %b
+	jmp @end
+@end
+	%r =l phi @start %c, @sum %u
+	ret %r
+}
+
+# >>> driver
+# #include <assert.h>
+# extern unsigned long beside(unsigned long, unsigned long, unsigned long);
+# int main(void) {
+# 	assert(beside(5, 5, 7) == 7 && beside(5, 6, 7) == (12 ^ 6));
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# beside 0 ^(set|test)
+# <<<
+
+# >>> code arm64
+# beside 0 ^(cset|cmp .*#0x0)
+# <<<
