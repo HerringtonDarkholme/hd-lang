@@ -53,9 +53,6 @@ impl Suite for Fake:
     fn clock!(&self) -> f64:
         0.5
 
-    fn code_cache!(&self) -> string:
-        "code cache: none"
-
 # A build that checks, and has a module when its goal makes one: 1 for V8 and 2
 # for `native`.
 fn linked(build: Build) -> Result[Built, string]:

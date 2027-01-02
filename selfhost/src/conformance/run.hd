@@ -339,8 +339,6 @@ fn runtime!(
     report.notes.push(
         "conformance ${settings.engines.name()}, ${settings.pipeline()} pipeline: selected suite wall ${seconds:.3}s (including compilation; ${settings.jobs} workers), $differing output/status differences",
     )
-    if settings.engines != .Node:
-        report.notes.push($.use(Suite).code_cache!())
     for tier in ["lang", "std"]:
         let mut tally = Tally {}
         let mut all = Counts {}

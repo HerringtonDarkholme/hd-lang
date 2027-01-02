@@ -1,7 +1,10 @@
-//! Native code that the engines compiled, each piece in a file of its own
-//! under `<root>/clpack/` (`docs/compiler/cache.md` §5.6), the framing of such a
-//! file, and the workspace's file locks. It is no part of the packed store, which is
-//! hd's (`selfhost/src/cache/store.hd`): starting that needs native code first.
+//! The machine code that the program `hd` makes and keeps for its next command
+//! (`selfhost/src/native/pack.hd`), each program's in a file of its own under
+//! `<root>/clpack/` (`docs/compiler/cache.md` §5.6), and the workspace's file locks. It
+//! is no part of the packed store (`selfhost/src/cache/store.hd`), since the engine runs
+//! what it holds: a file is written owner-only and read only when the reader owns it
+//! alone. On Windows, that is the file's owner SID and DACL, in a directory checked the
+//! same way ([`windows`], #2569).
 //!
 //! cost: a hit opens one file, and a write makes one and renames it. Nothing
 //! here lists a directory; `hd cache gc` measures and removes the files
@@ -16,8 +19,13 @@ use std::time::{Duration, SystemTime};
 
 use hd_base::Hash128;
 
+#[cfg(any(windows, feature = "testing"))]
+pub mod acl;
+#[cfg(windows)]
+pub mod windows;
+
 /// The folder of the files below the cache's.
-pub(crate) const FOLDER: &str = "clpack";
+const FOLDER: &str = "clpack";
 
 /// An entry used again within this age keeps its mtime.
 const USE_MARK_AGE: Duration = Duration::from_hours(1);
@@ -50,7 +58,7 @@ impl LooseStore {
     }
 
     /// The store's directory. The Windows code cache checks its owner and
-    /// DACL (`hd_host::code_cache`, `cfg(windows)`).
+    /// DACL ([`windows`]).
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
@@ -213,92 +221,64 @@ fn mark_used(path: &Path) {
     }
 }
 
-/// A file's start: `HDCE`, what the file is as the cache numbers its kinds, the
-/// layout of what is in it, its key, the engine's, how long the rest is and a
-/// checksum of it, how many sections it has, and 0. A row for each section follows:
-/// its kind, 0, a number of its own, and where it is, where its length is before
-/// it. Each number is little-endian.
-const MAGIC: &[u8; 4] = b"HDCE";
-const CLPACK: u16 = 4;
-const HEADER_LEN: usize = 64;
-const SECTION_LEN: usize = 16;
-
-/// A section of a file: its kind, its own number, and its bytes.
-pub(crate) type Section<'a> = (u16, u32, &'a [u8]);
-
-fn checksum(bytes: &[u8]) -> u64 {
-    let h = hd_base::hash128(bytes).0;
-    u64::try_from(h & u128::from(u64::MAX)).expect("low half")
+/// The entries of a store that only the running user can write.
+pub struct PrivateCode {
+    store: LooseStore,
+    #[cfg(unix)]
+    owner: u32,
+    #[cfg(windows)]
+    user: Vec<u8>,
 }
 
-/// The file of `sections`. cost: a copy of the bytes and a hash of them.
-pub(crate) fn encode(
-    layout: u16,
-    key: Hash128,
-    engine: Hash128,
-    sections: &[Section<'_>],
-) -> Vec<u8> {
-    let table = sections.len() * SECTION_LEN;
-    let payload: usize = sections.iter().map(|s| 4 + s.2.len()).sum();
-    let word = |n: usize| u32::try_from(n).expect("under 4 GiB").to_le_bytes();
-    let mut body = Vec::with_capacity(table + payload);
-    let mut at = HEADER_LEN + table;
-    for &(kind, rows, bytes) in sections {
-        body.extend_from_slice(&kind.to_le_bytes());
-        body.extend_from_slice(&[0; 2]);
-        body.extend_from_slice(&rows.to_le_bytes());
-        body.extend_from_slice(&(at as u64).to_le_bytes());
-        at += 4 + bytes.len();
+impl PrivateCode {
+    /// Those of `store`: none where the system or the directory does not keep others
+    /// out.
+    ///
+    /// cost: on Windows, one directory open and ACL read.
+    #[must_use]
+    pub fn of(store: LooseStore) -> Option<PrivateCode> {
+        #[cfg(unix)]
+        {
+            let owner = rustix::process::geteuid().as_raw();
+            Some(PrivateCode { store, owner })
+        }
+        #[cfg(windows)]
+        {
+            let user = windows::user()?;
+            let dir = store.root().join(FOLDER);
+            windows::private_dir(&dir, &user).then(|| PrivateCode { store, user })
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            drop(store);
+            None
+        }
     }
-    for (_, _, bytes) in sections {
-        body.extend_from_slice(&word(bytes.len()));
-        body.extend_from_slice(bytes);
-    }
-    [
-        &MAGIC[..],
-        &CLPACK.to_le_bytes(),
-        &layout.to_le_bytes(),
-        &key.0.to_le_bytes(),
-        &engine.0.to_le_bytes(),
-        &(body.len() as u64).to_le_bytes(),
-        &checksum(&body).to_le_bytes(),
-        &word(sections.len()),
-        &[0; 4],
-        &body,
-    ]
-    .concat()
-}
 
-/// The sections of the file of `key`, if `bytes` are one as it was made.
-/// cost: one hash of the bytes.
-pub(crate) fn decode(bytes: &[u8], layout: u16, key: Hash128) -> Option<Vec<Section<'_>>> {
-    fn le<const N: usize>(bytes: &[u8], at: usize) -> Option<[u8; N]> {
-        bytes.get(at..)?.first_chunk().copied()
+    /// cost: one read of a file.
+    #[must_use]
+    pub fn read(&self, key: &Hash128) -> Option<Arc<[u8]>> {
+        #[cfg(unix)]
+        {
+            self.store.get_private(key, self.owner)
+        }
+        #[cfg(windows)]
+        {
+            let alone = |file: &File| windows::owned_alone(file, &self.user);
+            self.store.get_private(key, alone)
+        }
     }
-    let word = |at| le(bytes, at).map(|b| u32::from_le_bytes(b) as usize);
-    let (header, body) = bytes.split_at_checked(HEADER_LEN)?;
-    let start = [
-        &MAGIC[..],
-        &CLPACK.to_le_bytes(),
-        &layout.to_le_bytes(),
-        &key.0.to_le_bytes(),
-    ];
-    let sums = [
-        (body.len() as u64).to_le_bytes(),
-        checksum(body).to_le_bytes(),
-    ];
-    if !header.starts_with(&start.concat()) || header[40..56] != *sums.as_flattened() {
-        return None;
+
+    /// cost: one write of a file, and its rename.
+    pub fn write(&self, key: &Hash128, bytes: &[u8]) {
+        #[cfg(unix)]
+        self.store.put_private(key, bytes);
+        #[cfg(windows)]
+        {
+            let create = |tmp: &Path| windows::create_private(tmp, &self.user);
+            self.store.put_private(key, bytes, create);
+        }
     }
-    (0..word(56)?)
-        .map(|n| {
-            let row = HEADER_LEN + n * SECTION_LEN;
-            let at = usize::try_from(u64::from_le_bytes(le(bytes, row + 8)?)).ok()?;
-            let payload = bytes.get(at + 4..)?.get(..word(at)?)?;
-            let kind = u16::from_le_bytes(le(bytes, row)?);
-            Some((kind, u32::from_le_bytes(le(bytes, row + 4)?), payload))
-        })
-        .collect()
 }
 
 /// A locked file, and the workspace's only caller of std's file locks,

@@ -541,11 +541,6 @@ impl Inside:
         w.u64(at)
         if code == ON_NODE:
             w.u8(0)
-            w.u8(if module.linked: 1 else: 0)
-            w.hash(module.key)
-            w.u8(if module.program.is_some(): 1 else: 0)
-            for program in module.program:
-                w.hash(program)
             put_slice(&mut w, &module.wasm)
         else:
             w.u8(1)
@@ -586,7 +581,6 @@ impl Inside:
                     w.u8(2)
                     self.image!(module, code == TIMED, .Own)?.write(&mut w)
             w.u8(if built.here: 1 else: 0)
-            w.str(built.file)
             w.str(built.classes)
         _ := self.outer.compile!(w.bytes)?
         .Ok(())

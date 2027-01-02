@@ -10,15 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
 use hd_base::SliceSort as _;
-#[cfg(feature = "compiler")]
-use sha2::{Digest as _, Sha256};
 
-#[cfg(feature = "compiler")]
-use crate::CodeStore;
 use crate::compile::meta::{Extern, Import, Meta};
 use crate::compile::program::Program;
-#[cfg(feature = "compiler")]
-use crate::compile::units::Units;
 #[cfg(feature = "compiler")]
 use crate::compile::{self, Code, Compiled};
 use crate::compile::{FRAMED, INLINED, NO_LOC, SITE_WORDS};
@@ -343,28 +337,12 @@ impl Header {
 
 #[cfg(feature = "compiler")]
 impl Module {
-    /// Compiles `wasm`.
+    /// Compiles `wasm`, which it checks if hd's own link did not write it for this engine.
+    #[expect(unsafe_code, reason = "it runs the code of an image")]
     pub fn new(engine: &Engine, wasm: impl AsRef<[u8]>) -> Result<Module> {
-        Module::compile(engine, wasm.as_ref(), None)
-    }
-
-    /// Compiles `wasm`, but for the functions that `store` has.
-    pub fn with_store(engine: &Engine, wasm: &[u8], store: &mut dyn CodeStore) -> Result<Module> {
-        Module::compile(engine, wasm, Some(store))
-    }
-
-    fn compile(engine: &Engine, wasm: &[u8], store: Option<&mut dyn CodeStore>) -> Result<Module> {
-        let store = store.map(|store| Units {
-            store,
-            engine: engine.compatibility(),
-            // A module that one engine takes, another may refuse.
-            module: Sha256::new_with_prefix([engine.0.config.options.linked.into()])
-                .chain_update(wasm)
-                .finalize()
-                .into(),
-        });
-        let made = compile::compile(wasm, engine.0.config.options, store)?;
-        Module::of_code(engine, made)
+        let image = engine.precompile_module(wasm.as_ref())?;
+        // SAFETY: the image was made just now, for this engine.
+        unsafe { Module::deserialize(engine, &image) }
     }
 
     /// The module of the words that the translation made of `program`, and of
@@ -1051,48 +1029,24 @@ impl Drop for Inner {
 #[cfg(all(test, feature = "compiler"))]
 mod tests {
     use super::*;
-    use crate::Trap;
 
+    /// The one module that is not loaded of an image: that of the program that makes
+    /// the others', whose code can trap.
     #[test]
-    fn trap_table_persists_across_hdengin8_serialize_roundtrip() -> Result<()> {
+    fn an_image_has_the_traps_of_its_module() -> Result<()> {
         let engine = Engine::default();
-        let wasm = [
-            0x00, 0x61, 0x73, 0x6d, // \0asm
-            0x01, 0x00, 0x00, 0x00, // version 1
-            0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // type () -> ()
-            0x03, 0x02, 0x01, 0x00, // func 0: type 0
-            0x07, 0x05, 0x01, 0x01, b'f', 0x00, 0x00, // export "f"
-            0x0a, 0x04, 0x01, 0x02, 0x00, 0x0b, // code: end
-        ];
-        let mut compiled = compile::compile(&wasm, engine.0.config.options, None)?;
-        // Attach an unsorted trap table; `of_code` must sort and persist it.
-        compiled.code.traps = Box::from([
-            (12, Trap::NullReference as u8),
-            (4, Trap::IntegerDivisionByZero as u8),
-            (8, Trap::IntegerOverflow as u8),
-        ]);
-        let module = Module::of_code(&engine, compiled)?;
+        let (program, places, functions) = compile::own_words()?;
+        let places = places.into_iter().map(u32::cast_signed).collect();
+        let module = Module::of_words(&engine, program, places, &functions)?;
         let bytes = module.serialize()?;
-        assert_eq!(&bytes[0..8], b"hdengin8");
-
         // SAFETY: `bytes` was just produced by `Module::serialize` for `engine`.
         let loaded = unsafe { Module::deserialize(&engine, &bytes)? };
-        let base = loaded.0.code_base();
-        assert_eq!(loaded.0.traps().len(), 3);
-        assert_eq!(
-            loaded.0.trap_at(base + 4),
-            Some(Trap::IntegerDivisionByZero as u64)
-        );
-        assert_eq!(
-            loaded.0.trap_at(base + 8),
-            Some(Trap::IntegerOverflow as u64)
-        );
-        assert_eq!(
-            loaded.0.trap_at(base + 12),
-            Some(Trap::NullReference as u64)
-        );
-        assert_eq!(loaded.0.trap_at(base + 6), None);
-        assert_eq!(loaded.0.trap_at(base.wrapping_sub(4)), None);
+        let traps = module.0.traps();
+        let [at, code] = traps[0].map(u32::from_le_bytes);
+        assert!(traps.is_sorted_by_key(|&[at, _]| u32::from_le_bytes(at)));
+        assert_eq!(loaded.0.traps(), traps);
+        let at = loaded.0.code_base() + at as usize;
+        assert_eq!(loaded.0.trap_at(at), Some(code.into()));
         Ok(())
     }
 }

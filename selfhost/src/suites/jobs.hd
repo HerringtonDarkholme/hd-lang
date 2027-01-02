@@ -163,9 +163,6 @@ impl World:
                 eprintln(line)
                 given([])
             .Clock => given(json(elapsed(since).as_secs_f64()))
-            .CodeCache =>
-                let (reused, compiled) = self.engines.code
-                given("code cache: $reused functions reused, $compiled compiled".to_utf8())
 
 # What Node writes for `args`, with `files` of `bytes` in a folder of their own, which
 # `{}` stands for.

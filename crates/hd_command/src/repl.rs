@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
 use hd_base::wire::{Reader, Writer};
-use hd_run::{RunEnd, artifact::Image, journal::End};
+use hd_run::{RunEnd, artifact::Native, journal::End};
 
 use crate::asked;
 use crate::asked::talk::Talk;
@@ -146,7 +146,7 @@ fn guest(session: &mut dyn Session, job: &[u8]) -> Result<Option<Vec<u8>>, Strin
             let sources: Vec<(u32, &str)> = (0..r.count()).map(|_| (r.u32(), r.str())).collect();
             let native = asked::build::image(&mut r)?;
             asked::whole(&r)?;
-            run(session, Image::Native(&native), &sources, live, &mut out);
+            run(session, &native, &sources, live, &mut out);
         }
         "clear" => {
             asked::whole(&r)?;
@@ -161,16 +161,16 @@ fn guest(session: &mut dyn Session, job: &[u8]) -> Result<Option<Vec<u8>>, Strin
 
 const ON_NODE: &str = "internal: the session runs on Node";
 
-/// Replays `sources` in `module`, the program of the last input, and then runs
+/// Replays `sources` in `native`, the program of the last input, and then runs
 /// input `live`; into `out` what it did, and the state of the record.
 fn run(
     session: &mut dyn Session,
-    module: Image<'_>,
+    native: &Native,
     sources: &[(u32, &str)],
     live: Option<u32>,
     out: &mut Writer,
 ) {
-    match session.run(module, sources, live) {
+    match session.run(native, sources, live) {
         Ok(ran) => {
             out.u8(1);
             put_ran(out, ran);

@@ -16,7 +16,7 @@ use hd_run::artifact::Native;
 use hd_run::case::{CaseRun, Snapshot, TestCase};
 use hd_run::{Consent, Grants, HostSetup, Limit};
 
-use super::{CASE, Tell, program};
+use super::{CASE, Tell};
 use crate::asked::build::Module;
 use crate::asked::run::{consent, grants, libraries, limits};
 use crate::asked::{flag, put_text, put_texts, text_owned as text};
@@ -98,11 +98,9 @@ impl Run {
     /// keep cases that others could run (#2633). No case has a known duration
     /// to sort by.
     ///
-    /// cost: every test program is compiled once before any case runs, then
-    /// one instance for each case.
+    /// cost: one instance for each case.
     pub(super) fn go(mut self, tell: &Tell) -> Result<(), String> {
         let jobs = crate::default_jobs();
-        let _code = engine::code_cache();
         let config = EngineConfig {
             compilation_jobs: jobs,
             linked: true,
@@ -112,10 +110,7 @@ impl Run {
         let programs = self.prepared(&engine)?;
         // One instance of the property engine for each worker.
         let prepare = |module: &Module| {
-            let compiled = match &module.native {
-                Some(native) => loaded(&engine, native)?,
-                None => engine.compile_image(&module.wasm)?,
-            };
+            let compiled = loaded(&engine, module.native()?)?;
             engine.prepare(&compiled, TestHostKind::Unit)
         };
         let property = self.property.as_ref().map(prepare).transpose()?;
@@ -177,23 +172,13 @@ impl Run {
                 .get_mut(case.program)
                 .ok_or("internal: a case of no program")? = true;
         }
-        // Stable across body edits. A chunk move can change which pack
-        // we search, never which code is a function's.
-        let mut stable = hd_base::StableHasher::new("test-package");
-        stable.bytes(self.package.root().as_os_str().as_encoded_bytes());
-        let stable = stable.finish();
         let prepare = |(at, runs): (usize, bool)| {
             if !runs {
                 return Ok(None);
             }
-            let mut id = hd_base::StableHasher::new("test-chunk");
-            id.hash(stable);
-            id.str(&built[at].file);
-            id.u64(at as u64);
-            let compiled = match &built[at].native {
-                Some(native) => loaded(engine, native)?,
-                None => engine.compile_test(program(&self.package, at)?, id.finish())?,
-            };
+            let module = built[at].module.as_ref();
+            let module = module.ok_or("internal: a case of no program")?;
+            let compiled = loaded(engine, module.native()?)?;
             let kind = if built[at].here {
                 TestHostKind::Integration
             } else {
@@ -207,8 +192,7 @@ impl Run {
     /// The children that a case may start, each a process, and the files of those that
     /// run on this engine, for as long as the cases run.
     ///
-    /// cost: one compilation of each program, from the code cache where it has the
-    /// functions, and one file.
+    /// cost: one file for each program.
     fn children(&mut self) -> Result<(Vec<NamedProgram>, Option<engine::Packs>), String> {
         let mut children = Vec::new();
         let native = std::mem::take(&mut self.native);
@@ -219,7 +203,6 @@ impl Run {
                 packs => packs.insert(engine::Packs::new()?),
             };
             let (program, args) = packs.add(engine::Pack {
-                artifact: &self.package.root().join(&child.name),
                 name: child.name.clone(),
                 module: child.module,
                 grants: child.grants,

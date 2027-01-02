@@ -12,10 +12,8 @@
 //! on-demand user shares one module cache per configuration. A `TestEngine`
 //! has a cache of its own, which goes with it.
 //!
-//! These dev/test caches hold modules in process only. Their machine code
-//! persists function by function when `code_cache.rs` is installed. Native
-//! release artifacts use the separate `precompiled.rs` boundary and bypass
-//! both caches.
+//! These dev/test caches hold modules in process only. An image that the program `hd` made
+//! comes through `precompiled.rs`, and bypasses both.
 
 use hd_base::HashMap;
 #[cfg(feature = "compiler")]
@@ -60,12 +58,10 @@ struct CacheState {
 
 #[cfg(feature = "compiler")]
 impl ModuleCache {
-    /// The module of `wasm`, whose machine code from before its last edit
-    /// `program` finds (`code_cache.rs`).
+    /// The module of `wasm`.
     pub(crate) fn get_or_compile(
         &self,
         engine: &hd_engine::Engine,
-        program: Option<hd_base::Hash128>,
         wasm: &[u8],
     ) -> hd_engine::Result<Arc<hd_engine::Module>> {
         let modules = self
@@ -78,7 +74,7 @@ impl ModuleCache {
                 return Ok(hit);
             }
         }
-        let compiled = Arc::new(crate::code_cache::compile(engine, program, wasm)?);
+        let compiled = Arc::new(hd_engine::Module::new(engine, wasm)?);
         let mut state = modules.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(hit) = state.map.get(wasm).map(Arc::clone) {
             Self::touch(&mut state.order, wasm);

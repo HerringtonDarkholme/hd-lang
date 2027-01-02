@@ -66,11 +66,6 @@ impl<'a> Export<'a> {
     }
 
     #[must_use]
-    pub fn into_extern(self) -> Extern {
-        self.value
-    }
-
-    #[must_use]
     pub fn into_global(self) -> Option<Global> {
         self.value.into_global()
     }
@@ -417,11 +412,6 @@ impl Instance {
     pub fn get_memory(&self, store: impl AsContextMut, name: &str) -> Option<Memory> {
         self.get_export(store, name)?.into_memory()
     }
-
-    pub fn get_shared_memory(&self, store: impl AsContextMut, name: &str) -> Option<SharedMemory> {
-        self.get_export(store, name)?.into_shared_memory()
-    }
-
     pub fn get_global(&self, store: impl AsContextMut, name: &str) -> Option<Global> {
         self.get_export(store, name)?.into_global()
     }
