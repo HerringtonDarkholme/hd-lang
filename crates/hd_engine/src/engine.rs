@@ -41,18 +41,20 @@ impl Default for Config {
 impl Config {
     #[must_use]
     pub fn new() -> Config {
+        // The `hd` that `scripts/engine-profile.sh` builds records its own runs.
+        let records = option_env!("HD_ENGINE_RECORDS").map(PathBuf::from);
         Config {
             options: Options {
                 epochs: false,
                 counts: false,
-                records: false,
+                records: records.is_some(),
                 linked: false,
                 threads: usize::MAX,
             },
             stack: 512 << 10,
             frames: 20,
             profiler: None,
-            records: None,
+            records,
         }
     }
 

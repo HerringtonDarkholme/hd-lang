@@ -1,0 +1,51 @@
+# Writes how often the code of the program `hd` ran into it, by which its machine code is
+# laid out.
+#
+#     stage-counts RECORDS MODULE
+#
+# RECORDS is the folder where an engine that records has put a file for each module that
+# a process loaded (`crates/hd_engine/src/code.rs`). A file's name starts with how many
+# counts it has, and a `-`: that says which module it is of.
+#
+# `scripts/engine-profile.sh` runs it.
+#
+# Cost: one pass over the module's code, and over each record.
+use std.cli.{Args, args}
+use std.console.{eprintln, println}
+use std.fs.{FsRead, FsWrite, list_dir, read_bytes, write_atomic}
+use std.path.Path
+use std.process.ExitCode
+use pkg.qbe.counts.{add_record, sites_of, with_counts}
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite:
+    values := args()
+    if values.len() != 2:
+        eprintln("usage: stage-counts RECORDS MODULE")
+        return ExitCode(2)
+    match write!(Path(values[0]), Path(values[1])):
+        .Ok(said) =>
+            println(said)
+            ExitCode(0)
+        .Err(why) =>
+            eprintln("stage-counts: $why")
+            ExitCode(1)
+
+fn write!(records: Path, path: Path) -> Result[string, string] $ FsRead + FsWrite:
+    module := read_bytes!(path).map_err(fn(why): "$path: $why")?
+    sites := sites_of(&module).map_err(fn(why): "$path: $why")?
+    let mut counts = List::filled(sites, u64(0))
+    let runs: usize = 0
+    for entry in list_dir!(records).map_err(fn(why): "$records: $why")?:
+        if !entry.name.starts_with("$sites-"):
+            continue
+        record := read_bytes!(entry.path).map_err(fn(why): "${entry.path}: $why")?
+        if record.len() != 8 * sites:
+            return .Err("${entry.path} does not have $sites counts")
+        add_record(&mut counts, &record)
+        runs += 1
+    if runs == 0:
+        return .Err("$records has no record of $path, which has $sites counts")
+    counted := with_counts(&module, &counts).map_err(fn(why): "$path: $why")?
+    write_atomic!(path, counted).map_err(fn(why): "$path: $why")?
+    ran := counts.iter().filter(fn(count): *count > 0).count()
+    .Ok("$path: $ran of $sites parts ran, in $runs processes")

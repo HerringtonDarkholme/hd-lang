@@ -313,6 +313,21 @@ pub fn with_names(
         out.u8(0)
     out.done()
 
+## The program in `bytes` that starts at `at`, with `new` as its `part`.
+pub fn with_part(bytes: &List[u8], at: usize, part: usize, new: &List[u8]) -> List[u8]:
+    of := program_at(bytes, at)
+    let (place, size) = of.part(part)
+    let (last, last_size) = of.part(PARTS - 1)
+    end := last + up(last_size)
+    let mut out = bytes_out(end - at + new.len())
+    out.bytes(bytes, at, place)
+    out.set_u32(12 + 4 * part, u32(new.len()))
+    out.bytes(new, 0, new.len())
+    while out.written() & 3 != 0:
+        out.u8(0)
+    out.bytes(bytes, place + up(size), end)
+    out.done()
+
 impl Program:
     ## The first byte of `part` and how many it has.
     pub fn part(&self, part: usize) -> (usize, usize):
@@ -356,6 +371,16 @@ tests:
         read := program_at(&kept, 0)
         assert_equal(read.words(&kept, EXPORTS), [3, 3, FUNCTION, 7])
         assert_equal(read.part(CODE), (kept.len(), 0))
+        # With another part, as long as it may be.
+        for counts in [[], [9u8, 8, 7]]:
+            new := with_part(&all, 0, COUNTS, &counts)
+            read := program_at(&new, 0)
+            let (at, size) = read.part(COUNTS)
+            assert_equal(&new.slice(at, at + size), &counts)
+            assert_equal(read.words(&new, CODES), [0, 4, 9])
+            let (code, size) = read.part(CODE)
+            assert_equal(new.slice(code, code + size), "code".to_utf8())
+            assert_equal(&with_part(&new, 0, COUNTS, &[]), &all)
         # With the names that the file around it has.
         named := with_names(&all, 0, &"a name".to_utf8(), 2, 6)
         other := program_at(&named, 0)

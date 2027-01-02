@@ -1,0 +1,114 @@
+## Writes how often the code of a linked program ran into the program, in the part
+## that `pkg.qbe.module.Module.counts` is read from. By it the machine code is laid out,
+## so that what runs often lies together.
+##
+## Cost: one pass over the module's code, and one over each record.
+use pkg.low.program.{COUNTS, with_part}
+use pkg.low.stored.small
+use pkg.native.compile.PROGRAM
+use pkg.native.module.{section, sections}
+use pkg.qbe.module.read_module
+use pkg.qbe.uses.uses_of
+use pkg.qbe.wasm.bytes_of
+
+let NO_PROGRAM: string = "hd's link did not write it"
+
+## How many counts the code of `module` has.
+pub fn sites_of(module: &List[u8]) -> Result[usize, string]:
+    let (at, _) = section(module, PROGRAM).ok_or(NO_PROGRAM)?
+    let mut r = bytes_of(module.clone())
+    r.at = at
+    read := read_module(&mut r)
+    .Ok(uses_of(&read, &mut r).sites)
+
+## Adds the numbers of a record, eight bytes each and the lowest first, to
+## `counts`.
+pub fn add_record(counts: &mut List[u64], record: &List[u8]) -> void:
+    for k in 0..counts.len():
+        let value: u64 = 0
+        for n in 0..8:
+            value |= u64(record[8 * k + n]) << u32(8 * n)
+        counts[k] = counts[k].saturating_add(value)
+
+# The bytes of the part. Of each number the five highest bits stay, and a zero says
+# how many more follow.
+fn packed(counts: &List[u64]) -> List[u8]:
+    let mut out: List[u8] = []
+    let k: usize = 0
+    while k < counts.len():
+        let (value, shift) = (counts[k], 0u64)
+        k += 1
+        if value == 0:
+            first := k
+            while k < counts.len() && counts[k] == 0:
+                k += 1
+            small(&mut out, 0)
+            small(&mut out, u64(k - first))
+            continue
+        while value >= 32:
+            value >>= 1
+            shift += 1
+        small(&mut out, value | (shift << 5))
+    out
+
+## `module` with these counts, in place of those that it had.
+pub fn with_counts(module: &List[u8], counts: &List[u64]) -> Result[List[u8], string]:
+    let mut out = module.slice(0, 8)
+    for own in sections(module).ok_or("it is cut")?:
+        match own.after(module, PROGRAM):
+            .None => out.extend(module.slice(own.start, own.end))
+            .Some(at) =>
+                let mut body = module.slice(own.at, at)
+                body.extend(with_part(module, at, COUNTS, &packed(counts)))
+                out.push(own.id)
+                small(&mut out, u64(body.len()))
+                out.extend(body)
+    .Ok(out)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.low.program.{CODE, CODES, FUNCTIONS, NONE, SIGNATURES, making}
+    use pkg.low.func.Func
+    use pkg.low.stored.closed
+
+    # A module with one function, which has two blocks.
+    fn module() -> List[u8]:
+        let mut f = Func {}
+        _ := f.block()
+        f.jump(1)
+        _ := f.block()
+        _ := f.add(.Return, .None, &[])
+        code := closed(&f, 0)
+        let mut of = making()
+        of.row(SIGNATURES, &[0, 0, 0, 9])
+        of.row(FUNCTIONS, &[0])
+        of.row(CODES, &[0, u32(code.len()), 0, 0])
+        _ := of.bytes(CODE, &code, 0, code.len())
+        made := of.done()
+        let mut out: List[u8] = [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0, 0]
+        small(&mut out, u64(made.len() + 11))
+        small(&mut out, 10)
+        out.extend(PROGRAM.to_utf8())
+        out.extend(made)
+        out
+
+    fn read_back(module: &List[u8]) -> List[f64]:
+        let (at, _) = section(module, PROGRAM).unwrap()
+        let mut r = bytes_of(module.clone())
+        r.at = at
+        read_module(&mut r).counts
+
+    it("has a count for each block"):
+        assert_equal(sites_of(&module()), .Ok(2))
+
+    it("writes counts that the translation reads, in place of older ones"):
+        once := with_counts(&module(), &[31, 0, 0, 1000]).unwrap()
+        assert_equal(read_back(&once), [31.0, 0.0, 0.0, 992.0])
+        again := with_counts(&once, &[5, 5, 0, 5]).unwrap()
+        assert_equal(read_back(&again), [5.0, 5.0, 0.0, 5.0])
+        assert_equal(&again, &with_counts(&module(), &[5, 5, 0, 5]).unwrap())
+
+    it("adds up records"):
+        let mut counts: List[u64] = [1, 2]
+        add_record(&mut counts, &[3, 1, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0])
+        assert_equal(counts, [260, 6])

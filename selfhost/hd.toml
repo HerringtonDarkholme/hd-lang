@@ -52,6 +52,12 @@ module = "bin.image_files"
 name = "native-image"
 module = "bin.native_image"
 
+# Not a stage: writes how often the compiler's code ran into its module, for
+# `scripts/engine-profile.sh`.
+[[executable]]
+name = "stage-counts"
+module = "bin.stage_counts"
+
 # Not a stage: writes the Rust companions that the compiler's tests compile.
 [[executable]]
 name = "bindings-files"
