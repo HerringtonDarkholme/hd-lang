@@ -1,5 +1,5 @@
 //! Builds the vendored QBE as a library (`vendor/qbe/README.md`) for the
-//! systems that the engine runs on, and the calls of the system's TLS
+//! systems that the engine runs on, and the calls of Windows's TLS
 //! (`src/os/tls/tls.h`).
 
 use std::collections::BTreeSet;
@@ -23,24 +23,13 @@ fn main() {
         }
     };
 
-    // macOS has TLS by rustls (`src/os/tls/rustls.rs`), and a static executable of musl has
-    // none, as it can open no library.
-    let musl = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("musl");
-    let features = std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
-    let fixed = musl && features.split(',').any(|feature| feature == "crt-static");
-    let rustls = os == "macos" || std::env::var_os("CARGO_FEATURE_TLS_RUSTLS").is_some();
-    if !fixed && !rustls {
+    // The other systems have TLS by rustls (`src/os/tls/rustls.rs`).
+    if os == "windows" {
         // It opens the library itself at its first use, so nothing is linked here.
         let mut tls = cc::Build::new();
         tls.std("c11")
-            .define("_GNU_SOURCE", None)
             .opt_level(2)
-            .file(manifest.join(format!("src/os/tls/{os}.c")));
-        if musl {
-            // A distribution's GCC turns this on, and glibc's headers then call checked
-            // functions that musl has not.
-            tls.flag("-U_FORTIFY_SOURCE");
-        }
+            .file(manifest.join("src/os/tls/windows.c"));
         tls.compile("hd_tls");
     }
 
