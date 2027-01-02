@@ -49,7 +49,7 @@ typedef struct {
 
 static THREAD Arena arena;
 
-static THREAD Bucket itbl[IMask+1]; /* string interning table */
+static THREAD Bucket *itbl; /* string interning table, of IMask+1, once there is one */
 
 uint32_t
 hash(char *s)
@@ -157,17 +157,16 @@ utilreset()
 		free(c);
 	}
 	a->nspare = 0;
-	for (b=itbl; b<&itbl[IMask+1]; b++) {
+	for (b=itbl; b && b<&itbl[IMask+1]; b++) {
 		if (!b->nstr)
 			continue;
 		for (i=0; i<b->nstr; i++)
 			free(b->str[i]);
 		vfree(b->str);
 		vfree(b->align);
-		b->str = 0;
-		b->align = 0;
-		b->nstr = 0;
 	}
+	free(itbl);
+	itbl = 0;
 	free(insb);
 	insb = 0;
 	free(contbl);
@@ -286,6 +285,8 @@ intern(char *s)
 	uint32_t h;
 	uint i, n;
 
+	if (!itbl)
+		itbl = emalloc((IMask+1) * sizeof itbl[0]);
 	h = hash(s) & IMask;
 	b = &itbl[h];
 	n = b->nstr;
