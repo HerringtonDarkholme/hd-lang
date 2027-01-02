@@ -34,25 +34,18 @@ impl Drop for Children {
     /// Kills what the program left, and reaps it on a thread of its own, since
     /// a killed process may take its time.
     fn drop(&mut self) {
-        let left: Vec<_> = self
-            .0
-            .drain()
-            .filter_map(|(process, lease)| {
-                let process = rustix::process::Pid::from_raw(process)?;
-                let _ = rustix::process::kill_process_group(process, rustix::process::Signal::KILL);
-                Some((process, lease))
-            })
-            .collect();
-        if left.is_empty() {
+        if self.0.is_empty() {
             return;
         }
+        hd_run::groups::kill(|| self.0.keys().copied());
+        let left = std::mem::take(&mut self.0);
         // Where no thread starts, the system reaps them when this process ends.
         let reaper = std::thread::Builder::new().name("hd-reap".into());
         // cost: one thread for a program that leaves children.
         let _ = reaper.spawn(move || {
             for (process, lease) in left {
-                let _ =
-                    rustix::process::waitpid(Some(process), rustix::process::WaitOptions::empty());
+                let process = rustix::process::Pid::from_raw(process);
+                let _ = rustix::process::waitpid(process, rustix::process::WaitOptions::empty());
                 drop(lease);
             }
         });

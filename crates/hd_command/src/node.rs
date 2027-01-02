@@ -187,11 +187,8 @@ impl ChildGroups {
         let Ok(bytes) = std::fs::read(&self.0) else {
             return;
         };
-        for group in live_groups(&bytes) {
-            if let Some(group) = rustix::process::Pid::from_raw(group) {
-                let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
-            }
-        }
+        let groups = live_groups(&bytes);
+        hd_run::groups::kill(|| groups.iter().copied());
     }
 }
 

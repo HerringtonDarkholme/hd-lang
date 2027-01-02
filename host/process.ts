@@ -1,7 +1,7 @@
 // A child's I/O belongs to this worker, so a synchronous hd:rt.block can
 // keep polling sibling tasks. As with Net, control calls only start, probe,
 // commit or cancel an operation; completion never posts unsolicited replies.
-import { recordGroup } from "./child-groups.ts";
+import { killChildGroup, recordGroup } from "./child-groups.ts";
 import type { Readable } from "node:stream";
 import {
   closeFileRoutes,
@@ -275,7 +275,7 @@ function begin(
       return;
     }
     try {
-      process.kill(-child.pid, "SIGKILL");
+      killChildGroup(child);
     } catch (error) {
       if (systemError(error).code !== "ESRCH") {
         throw error;

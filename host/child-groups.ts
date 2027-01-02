@@ -35,3 +35,26 @@ export function recordGroup(path: string | null | undefined, child: ChildProcess
   write(fd, pid);
   child.once("exit", () => write(fd, -pid));
 }
+
+const killed = new WeakSet<ChildProcess>();
+
+/**
+ * Kills the group that `child` leads. On macOS that misses a process that one of the group
+ * is forking then. The child forks no more once it has ended, so what is left of its group
+ * gets another then. Linux starts such a fork again, which finds the signal.
+ */
+export function killChildGroup(child: ChildProcess): void {
+  const group = -child.pid!;
+  process.kill(group, "SIGKILL");
+  if (process.platform !== "darwin" || killed.has(child)) {
+    return;
+  }
+  killed.add(child);
+  child.once("exit", () => {
+    try {
+      process.kill(group, "SIGKILL");
+    } catch {
+      // Nobody was left.
+    }
+  });
+}

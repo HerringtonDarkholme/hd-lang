@@ -375,7 +375,13 @@ pub type Ending = (i32, i32?)
 
 ## Reaps the child `process` if it has ended, or with `waits` once it has. Its number may
 ## be another's then.
-pub fn reap(process: i32, waits: bool) -> Result[Ending?, i64]:
+##
+## A SIGKILL to a group on macOS misses a process that one of it is forking then. A child
+## that has ended forks no more, so the group of one that was `killed` gets another here,
+## while the number is still its own. Linux starts such a fork again, which finds the signal.
+pub fn reap(process: i32, waits: bool, killed: bool = false) -> Result[Ending?, i64]:
+    if killed && !on_linux():
+        signal_group(process, KILL)
     room := Buffer::[u32].new(1)
     at := room.at(0).address
     while true:

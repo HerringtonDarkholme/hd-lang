@@ -96,14 +96,35 @@ pub fn register(pgid: i32) -> Result<Lease, String> {
     }
 }
 
-/// Sends SIGKILL to every recorded group. Async-signal-safe: atomic loads
-/// and `kill(2)` only.
+/// Sends SIGKILL to every recorded group. Async-signal-safe: atomic loads,
+/// `kill(2)` and `nanosleep(2)` only.
 pub(crate) fn kill_all() {
-    for slot in slots() {
-        let pgid = slot.pgid.load(Ordering::SeqCst);
-        if let Some(group) = rustix::process::Pid::from_raw(pgid) {
-            let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+    kill(|| slots().map(|slot| slot.pgid.load(Ordering::SeqCst)));
+}
+
+/// How often macOS is asked whether a killed group is gone, and how long
+/// between: 100 ms at most, for a process may be stuck in the kernel.
+const ROUNDS: u32 = if cfg!(target_os = "macos") { 500 } else { 1 };
+const ROUND: std::time::Duration = std::time::Duration::from_micros(200);
+
+/// Kills the process groups that `groups` gives, 0 aside. A SIGKILL to a
+/// group on macOS misses a process that one of its members is forking then,
+/// so it is sent until nobody is left to get it: `kill(2)` fails once all
+/// are dead. Linux starts such a fork again, which finds the signal.
+///
+/// cost: a system call for each group and round; two rounds are usual on
+/// macOS, and one elsewhere.
+pub fn kill<I: Iterator<Item = i32>>(groups: impl Fn() -> I) {
+    for round in 1..=ROUNDS {
+        let mut left = false;
+        for group in groups().filter_map(rustix::process::Pid::from_raw) {
+            left |=
+                rustix::process::kill_process_group(group, rustix::process::Signal::KILL).is_ok();
         }
+        if !left || round == ROUNDS {
+            return;
+        }
+        std::thread::sleep(ROUND);
     }
 }
 
@@ -145,5 +166,30 @@ mod tests {
             drop(again);
         }
         assert!(live().iter().all(|&pgid| pgid < base));
+    }
+
+    /// Who a member of the group forks while it is killed is killed too: the
+    /// shell starts its `sleep` at about that time, which would hold the pipe.
+    #[cfg(unix)]
+    #[test]
+    fn a_kill_leaves_nobody_that_was_being_forked() {
+        use std::io::Read;
+        use std::os::unix::process::CommandExt;
+        for _ in 0..200 {
+            // cost: one shell for each round.
+            let mut shell = std::process::Command::new("sh");
+            shell.args(["-c", "echo; sleep 20; :"]);
+            shell.stdout(std::process::Stdio::piped()).process_group(0);
+            // cost: one shell at a time, of a few milliseconds each.
+            let mut child = shell.spawn().expect("a shell");
+            let mut out = child.stdout.take().expect("its output");
+            out.read_exact(&mut [0]).expect("its line");
+            let group = i32::try_from(child.id()).expect("a process ID");
+            super::kill(|| std::iter::once(group));
+            let killed = std::time::Instant::now();
+            out.read_to_end(&mut Vec::new()).expect("its end");
+            assert!(killed.elapsed().as_secs() < 10, "a `sleep` was left");
+            child.wait().expect("its status");
+        }
     }
 }

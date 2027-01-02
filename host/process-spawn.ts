@@ -13,7 +13,7 @@
 // attached to end (std-process.child.wait), so a full untaken pipe cannot
 // stall the child. cost: one control call per spawn, kill, take or
 // release, and one operation per pipe chunk or wait.
-import { recordGroup } from "./child-groups.ts";
+import { killChildGroup, recordGroup } from "./child-groups.ts";
 import { pipeResolver, routedStdio } from "./process-routing.ts";
 import type { RoutedStdio } from "./process-routing.ts";
 import { Socket } from "node:net";
@@ -250,6 +250,8 @@ const signalGroup = (spawned: Spawned, signal: NodeJS.Signals): void => {
   try {
     if (process.platform === "win32") {
       child.kill("SIGKILL");
+    } else if (signal === "SIGKILL") {
+      killChildGroup(child);
     } else {
       process.kill(-child.pid, signal);
     }
