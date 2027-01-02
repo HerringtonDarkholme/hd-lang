@@ -47,7 +47,7 @@ impl Rodata {
     /// (`Protect::ReadOnly`).
     pub fn instantiate(&self, resolve_func: impl Fn(u32) -> Result<u64>) -> Result<MappedRodata> {
         let (shape, fixups) = self.shape()?;
-        shape.instantiate(&self.bytes, fixups, resolve_func)
+        shape.instantiate(&self.bytes, fixups.iter().copied(), resolve_func)
     }
 
     /// The shape of data that is its bytes alone.
@@ -85,12 +85,12 @@ impl Shape {
     pub fn instantiate(
         &self,
         bytes: &[u8],
-        fixups: &[Fixup],
+        fixups: impl IntoIterator<Item = Fixup>,
         resolve_func: impl Fn(u32) -> Result<u64>,
     ) -> Result<MappedRodata> {
         let (len, writable) = (self.size as usize, self.writable as usize);
         if len == 0 {
-            if !fixups.is_empty() || writable != 0 {
+            if fixups.into_iter().next().is_some() || writable != 0 {
                 return Err(Error::msg("rodata fixup offset out of bounds"));
             }
             return Ok(MappedRodata::default());
@@ -115,7 +115,7 @@ impl Shape {
             bytes = rest;
         }
         let base_addr = base as u64;
-        for &Fixup { offset, target } in fixups {
+        for Fixup { offset, target } in fixups {
             let start = offset as usize;
             let end = start
                 .checked_add(size_of::<u64>())
@@ -212,7 +212,7 @@ mod tests {
                 target: FixupTarget::Func(5),
             },
         ];
-        let map = data.instantiate(b"abcde", &fixups, |func| Ok(u64::from(func) << 8))?;
+        let map = data.instantiate(b"abcde", fixups, |func| Ok(u64::from(func) << 8))?;
         let base = map.base() as u64;
         let mut want = vec![0; WRITABLE as usize + 32];
         want[8..11].copy_from_slice(b"abc");
@@ -231,7 +231,7 @@ mod tests {
     #[test]
     fn data_whose_parts_do_not_fit_is_refused() {
         let refused = |shape: &Shape, bytes: &[u8]| {
-            let map = shape.instantiate(bytes, &[], |_| Ok(0));
+            let map = shape.instantiate(bytes, [], |_| Ok(0));
             map.err().expect("refused").to_string()
         };
         let part = "rodata part out of bounds";

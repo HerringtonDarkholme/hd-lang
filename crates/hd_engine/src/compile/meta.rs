@@ -26,7 +26,13 @@ pub enum Step {
     I64Mul,
 }
 
-pub type Constant = Box<[Step]>;
+/// The first value of a global or the place of a segment: the steps to it.
+///
+/// A module has thousands, nearly all of one step, so that one is in place.
+pub enum Constant {
+    One(Step),
+    Steps(Box<[Step]>),
+}
 
 pub struct Import {
     pub module: String,
@@ -55,6 +61,19 @@ pub struct Data {
     /// The memory and where in it, or none for a segment that waits.
     pub active: Option<(u32, Constant)>,
     pub bytes: Range<usize>,
+}
+
+/// The load-time fixups of the static data of `program`, for the system's memory.
+pub fn fixups(program: Program<'_>) -> Result<impl Iterator<Item = Fixup>> {
+    let rows = program.rows(program::DATA)?;
+    Ok(rows.filter_map(|[kind, offset, to]| {
+        let target = match kind {
+            0 => FixupTarget::Rodata(to),
+            1 => FixupTarget::Func(to),
+            _ => return None,
+        };
+        Some(Fixup { offset, target })
+    }))
 }
 
 /// A program without its code.
@@ -113,11 +132,12 @@ fn value(ty: u8) -> Result<ValType> {
 
 /// The steps of a value. The upper half of `head` is its operation.
 fn constant(head: u32, first: u32, second: u32, steps: &[[u32; 3]]) -> Result<Constant> {
-    let one = [[head >> 16, first, second]];
-    let steps = match head >> 16 {
-        STEPPED => part(steps, first, second)?,
-        _ => &one,
-    };
+    let op = head >> 16;
+    if op != STEPPED {
+        let long = u64::from(first) | u64::from(second) << 32;
+        return step(op, first, long).map(Constant::One);
+    }
+    let steps = part(steps, first, second)?;
     let mut out = Vec::with_capacity(steps.len());
     let mut steps = steps.iter();
     while let Some([op, a, b]) = steps.next().copied() {
@@ -130,7 +150,7 @@ fn constant(head: u32, first: u32, second: u32, steps: &[[u32; 3]]) -> Result<Co
             step(op, a, long)?
         });
     }
-    Ok(out.into())
+    Ok(Constant::Steps(out.into()))
 }
 
 fn step(op: u32, a: u32, long: u64) -> Result<Step> {
@@ -275,16 +295,21 @@ impl Meta {
         if imported.filter(|(own, (func, _))| own == func).count() != m.imported_funcs as usize {
             return Err(cut());
         }
-        let items = program.rows(program::ITEMS)?;
-        let items = items.map(|[func, number]| (func != u32::MAX).then_some((func, number)));
-        let items = items.collect::<Vec<_>>();
         for [head, table, first, second, item, of] in program.rows(program::ELEMENTS)? {
+            let items = program.rows(program::ITEMS)?;
+            let (item, of) = (item as usize, of as usize);
+            if item.checked_add(of).is_none_or(|end| end > items.len()) {
+                return Err(cut());
+            }
+            let items = items.skip(item).take(of);
             m.elements.push(Element {
                 active: match head & 1 {
                     0 => None,
                     _ => Some((table, constant(head, first, second, &steps)?)),
                 },
-                items: part(&items, item, of)?.to_vec(),
+                items: items
+                    .map(|[func, number]| (func != u32::MAX).then_some((func, number)))
+                    .collect(),
             });
         }
         if tables.iter().any(|row| row[0] & TYPED != 0) {
@@ -293,23 +318,17 @@ impl Meta {
             })?);
         }
         if m.native_mem {
-            let (mut fixups, mut parts) = (Vec::new(), Vec::new());
+            let mut parts = Vec::new();
             for [kind, a, b] in program.rows(program::DATA)? {
                 match kind {
-                    0 => fixups.push(Fixup {
-                        offset: a,
-                        target: FixupTarget::Rodata(b),
-                    }),
-                    1 => fixups.push(Fixup {
-                        offset: a,
-                        target: FixupTarget::Func(b),
-                    }),
+                    // A start takes them from the image ([`fixups`]): one of
+                    // a megabyte has thousands.
+                    0 | 1 => {}
                     2 => (m.rodata.writable, m.rodata.size) = (a, b),
                     3 => parts.push((a, b)),
                     _ => return Err(cut()),
                 }
             }
-            m.rodata_fixups = fixups.into_boxed_slice();
             m.rodata.parts = parts.into_boxed_slice();
         } else {
             let bytes = program.place(program::BYTES)?;
@@ -358,10 +377,10 @@ impl Meta {
             [] => &[][..],
             [
                 Element {
-                    active: Some((0, at)),
+                    active: Some((0, Constant::One(Step::I32(0)))),
                     items,
                 },
-            ] if matches!(at[..], [Step::I32(0)]) => items,
+            ] => items,
             _ => return None,
         };
         let outside = |place: &Extern| matches!(place, Extern::Table(_));
