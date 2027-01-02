@@ -216,8 +216,9 @@ starts it as `hd run` starts a program, on `native` in this process, on every
 build. That is `selfhost/src/bin/hd_native.hd`, which has the compiler in itself
 and keeps its heap in the system's memory (`StageDir::command`). Its module holds
 it in the low-level IR, and the engine's code of it is an image like a stage's.
-`selfhost/src/bin/hd.hd`, which asks the stages to compile, runs for `HD_WORK`,
-which counts the stages' work, and in a published hd-lang, whose packages have no
+It counts its work for `HD_WORK` (`pkg.unified.trace`), and then its image counts
+the instructions that it runs. `selfhost/src/bin/hd.hd`, which asks the stages to
+compile, runs in a published hd-lang, whose packages have no
 room for the larger one while they hold the stages too
 (`tools/src/publish_crates.hd`, `STAGED`). Its files,
 processes, clock and terminal are std's traits. What std has no name for is the

@@ -150,8 +150,8 @@ Tools and front ends:
   the tests share one driver.
 - **`unsafe_code` is denied** workspace-wide. It is allowed per item only
   where code touches memory or the OS directly:
-  in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the counting
-  allocator (`work.rs`), the load average and the run on `native`; in
+  in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the
+  allocator's settings (`work.rs`), the load average and the run on `native`; in
   `hd_stages`, the Node process's owner (`node/job.rs`); in
   `hd_stages_native`, mapping a stage's image and lending a job's answers; and in `hd_host`, running
   compiled code, host replies, the native C providers and the code cache.

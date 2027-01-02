@@ -25,7 +25,7 @@ give it. `hd_host::EngineConfig` holds these settings.
 | compiler | QBE, a function at a time |
 | memory | direct 64-bit OS virtual memory (aligned OS segments and a 3-level radix directory) on `native`, or Wasm linear memory on `wasm32`/`wasm64`; reference counts and the cycle collector of docs/compiler/wasm.md §23 |
 | `epochs` | on for tests, the REPL, `--time-limit` and `--profile`; off for a plain run |
-| `metered` | off; on for the compiler's stages under `HD_WORK` |
+| `metered` | off; on for the program `hd` under `HD_WORK` |
 | `max_wasm_stack` | 16 MiB, on a thread with 8 MiB more native stack |
 | `compilation_jobs` | caller-selected, within `--jobs` |
 

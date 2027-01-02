@@ -117,6 +117,8 @@ pub let COMP_TRACE: u8 = 1 << 4
 ## hd's own build script runs the compiler (`HD_BOOTSTRAP`), as rustc's does with
 ## `RUSTC_BOOTSTRAP`.
 pub let COMP_BOOTSTRAP: u8 = 1 << 5
+## It counts its work, for `HD_WORK`.
+pub let COMP_COUNT: u8 = 1 << 6
 
 ## One package's host provider entry in `open_packages_wire`.
 pub struct HostProvWire:

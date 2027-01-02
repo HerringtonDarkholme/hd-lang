@@ -431,9 +431,8 @@ the scale check and the tests of `HD_WORK`, and by the Windows and macOS jobs.
   an edit elsewhere leaves it alone. To try one locally, run that command and
   copy `target/profile/stages.profdata` to a folder `profile` of
   `crates/hd_native`.
-- **A work report** (`HD_WORK`) counts the instructions of the modules, so it
-  runs them on `hd_engine`. So does every other stage, such as the formatter: it is
-  small, and its command compiles it once.
+- **A work report** (`HD_WORK`) counts the instructions that the program `hd`
+  runs, so it has an image of its own, whose code counts them.
 
 So the first check of a small program by a new `hd` has no module to compile.
 

@@ -54,10 +54,10 @@ pub let KIND_DEEP: u8 = 14
 pub let KIND_COLLECTED: u8 = 15
 
 ## `hd_base::work::Counter::ALL` discriminants (`RT_WORK_ADD`).
-pub let WORK_UNITS_EMITTED: u8 = 6
-pub let WORK_UNITS_REUSED: u8 = 7
-pub let WORK_LINKED_FUNCTIONS: u8 = 8
-pub let WORK_STAGE_UNITS: u8 = 13
+pub let WORK_UNITS_EMITTED: u8 = 3
+pub let WORK_UNITS_REUSED: u8 = 4
+pub let WORK_LINKED_FUNCTIONS: u8 = 5
+pub let WORK_STAGE_UNITS: u8 = 10
 
 ## Back-half build goal tags (`JOB_COORDINATOR_BUILD`).
 pub let GOAL_FIXTURE: u8 = 0

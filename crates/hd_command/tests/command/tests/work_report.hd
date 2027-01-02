@@ -1,10 +1,9 @@
 ## `HD_WORK=FILE` (#1880): `hd` writes its work counters to FILE as one JSON
 ## object; a serial run of the same input repeats every count, and a report it
 ## cannot write leaves the command's status alone. `HD_TRACE=FILE` writes the
-## events of its run. Equal runs may differ by a few allocations on Windows, so the tests
-## that compare counts exactly are not for it: what they count is the same work there.
+## events of its run.
 use pkg.report.{counted, counter, events, name}
-use pkg.{Place, checkout, exits, manifest, place, prints, program, unix}
+use pkg.{Place, checkout, exits, manifest, place, prints, program}
 use std.encoding.json.Json
 use std.fs.{FsRead, FsWrite, copy_dir_all, create_dir_all, read_text, remove_dir_all}
 use std.host.Env
@@ -34,6 +33,14 @@ fn report!(
     exits(&ran, 0)
     work
 
+# That the two reports count the same work. The instructions of two runs differ by
+# a few that go to the digits of a time or of a process's number.
+fn same(one: string, other: string, why: string = "") -> void:
+    let (mine, its) = (counter(one, "stage_fuel"), counter(other, "stage_fuel"))
+    assert(mine.abs_diff(its) * 1000 <= its, "$why: $mine instructions, $its before")
+    less := fn(work: string, fuel: u64): work.replace("\"stage_fuel\":$fuel", "")
+    assert_equal(less(one, mine), less(other, its), why)
+
 # `n` library modules of one function each, which adds `more`.
 fn modules(n: usize, more: string = "") -> List[(string, string)]:
     [for k in 0..n => ("src/m$k.hd", "pub fn f$k(x: i32) -> i32:\n    x + 1\n$more")]
@@ -47,7 +54,6 @@ fn save!(shop: &Place) -> void $ FsRead + FsWrite:
         shop.write!([(path, shop.read!(path))])
 
 it("reports every counter and repeats the counts of a serial run", timeout=5minutes):
-    unix("equal runs differ by a few allocations")
     shop := shop!("report")
     # The first run fills the cache. Each compared run follows a save of the
     # same text, so both start from the same cache.
@@ -59,19 +65,15 @@ it("reports every counter and repeats the counts of a serial run", timeout=5minu
     _ := report!(&shop)
     save!(&shop)
     first := report!(&shop)
-    for counted in ["allocs", "alloc_bytes", "hashes", "entry_lookups"]:
-        _ := counter(first, counted)
-    assert(counter(first, "allocs") > 0, first)
+    _ := counter(first, "entry_lookups")
+    assert(counter(first, "stage_fuel") > 0, first)
     save!(&shop)
-    assert_equal(report!(&shop), first)
+    same(report!(&shop), first)
 
 # #1969: the scale check runs each shape in a fresh directory with a copy of
-# one warm cache. Two such runs of one program count the same work, allocations
-# included: the cache store's own work, whose pack names follow the clock and
-# the process id, is not counted. A counted stage hashes with one seed, so its
-# instructions are compared too.
+# one warm cache. Two such runs of one program count the same work. What is
+# counted hashes with one seed, so the instructions are compared too.
 it("counts the same work from copies of one warm cache", timeout=5minutes):
-    unix("equal runs differ by a few allocations")
     warm := shop!("warm")
     _ := report!(&warm)
     nested := "${"(".repeat(40)}1${")".repeat(40)}"
@@ -87,7 +89,7 @@ it("counts the same work from copies of one warm cache", timeout=5minutes):
         # way, and on a slow machine the copy takes longer than that.
         copy.write!([("hd.toml", prints("shop")), ("src/main.hd", main)])
         reports.push(report!(&copy))
-        assert_equal(&reports[k], &reports[0], "run $k")
+        same(reports[k], reports[0], "run $k")
         # cost: one copy of the cache, removed each time.
         for made in [&copy.root, &copy.cache]:
             remove_dir_all!(made.clone()).unwrap()
@@ -116,43 +118,46 @@ it("looks up no more entries after an edit of a larger package", timeout=5minute
 
 # #1801 draft 44: a file saved with the same bytes less than 2 s before a check
 # had no stamp, so the run lost the whole-package fast path and looked up every
-# module's entry: about 75,000 map lookups more than a settled run, at 4 modules
-# as at 16. Its content stamp now keeps the fast path: the run does a settled
-# run's lookups plus the one file's read and the stamp table's write.
+# module's entry. Its content stamp now keeps the fast path: the run does a settled
+# run's work plus the one file's read and the stamp table's write, which is as
+# much at 16 modules as at 4, but for the table's rows.
 it("reads one file more after a save of the same bytes", timeout=5minutes):
     shops := [shop!("save-4", modules(4)), shop!("save-16", modules(16))]
     for shop in &shops:
         _ := report!(shop)
     # Past the settle window (2 s, `selfhost/src/disk/stamp.hd`), every file has a stamp.
     sleep!(2_200ms)
+    let mut more: List[u64] = []
     for shop in &shops:
         _ := report!(shop)
-        settled := counter(report!(shop), "hashes")
+        settled := counter(report!(shop), "stage_fuel")
         shop.write!([("src/m0.hd", shop.read!("src/m0.hd"))])
-        saved := counter(report!(shop), "hashes")
-        assert(saved <= settled + 100, "settled $settled, saved $saved")
+        saved := report!(shop)
+        assert_equal(counter(saved, "entry_lookups"), 0, saved)
+        more.push(counter(saved, "stage_fuel").saturating_sub(settled))
+    assert(more[1] * 2 <= more[0] * 3, "more for a save: ${debug(&more)}")
 
 # #1801 draft 13: `hd doc std.NAME` built the whole package before it answered
 # from std's text. It now checks the package as `hd check` does
-# (`cli.doc.check`), so in a warm package it replays the stored report: its map
-# lookups exceed a warm `hd check`'s by std's page alone, at 4 modules as at 16.
+# (`cli.doc.check`), so in a warm package it replays the stored report: its work
+# exceeds a warm `hd check`'s by std's page alone, at 4 modules as at 16.
 it("documents a std name for a warm check and the page", timeout=5minutes):
+    let mut more: List[u64] = []
     for n in [4, 16]:
         shop := shop!("doc-$n", modules(n))
         _ := report!(&shop)
-        checked := counter(report!(&shop), "hashes")
+        checked := counter(report!(&shop), "stage_fuel")
         let (ran, work) = counted!(&shop, ["doc", "std.collections.list.List"])
         exits(&ran, 0)
         assert(ran.stdout.contains("List"), ran.stdout)
-        documented := counter(work, "hashes")
-        assert(documented < checked + 1000, "$n modules: check $checked, doc $documented")
+        more.push(counter(work, "stage_fuel").saturating_sub(checked))
+    assert(more[1] * 10 <= more[0] * 11, "more for the page: ${debug(&more)}")
 
 # #1801 draft 76: every run listed a path dependency's `tests` and `tasks` too,
 # a `stat` and a row each, though a dependent reaches only its library. A warm
-# check of the dependent now allocates as much with 300 test files in the
+# check of the dependent now does as much with 300 test files in the
 # dependency as with none.
 it("does not list a dependency's tests", timeout=5minutes):
-    unix("equal runs differ by a few allocations")
     files := [
         ("hd.toml", prints("shop") + "\n[dependencies]\ndep = { path = \"dep\" }\n"),
         ("src/main.hd", program!("work_report/main.hd")),
@@ -162,21 +167,20 @@ it("does not list a dependency's tests", timeout=5minutes):
     shop := shop!("dependent", files.clone())
     create_dir_all!(shop.root.join("dep/tests")).unwrap()
     # Each run follows a save of every listed file with the same text, so both
-    # phases see them just saved (within the settle window), whatever the load: a
-    # phase that found them settled made 6 fewer allocations.
-    allocs := fn!() -> u64:
+    # phases see them just saved (within the settle window), whatever the load.
+    work := fn!() -> string:
         shop.write!(files.clone())
         _ := report!(&shop)
         shop.write!(files.clone())
-        counter(report!(&shop), "allocs")
+        report!(&shop)
     # Not compared: the run after a cold one that outlasts the settle window takes
     # back what that one kept of the files as settled.
-    _ := allocs!()
-    none := allocs!()
+    _ := work!()
+    none := work!()
     shop.write!(
         [for k in 0..300 => ("dep/tests/t$k.hd", "use dep.dep.{one}\n\nfn t$k() -> i32: one()\n")],
     )
-    assert_equal(allocs!(), none)
+    same(work!(), none)
 
 # #1801: a plain `hd check` discovered the package's modules three times on an
 # edit (for the left-out test files' layout errors, for the stored report's
@@ -281,9 +285,9 @@ fn nested!(n: usize, name: string) -> u64 $ Env + FsRead + FsWrite + Process + T
 # still stop at the types in the instance key. Measure the actual compiler with
 # the fixed program cost subtracted, as in metrics scale.
 it("does linear work on the fingerprints of nested types", timeout=5minutes):
-    fixed := nested!(0, "hashes")
-    small := nested!(16, "hashes") - fixed
-    large := nested!(64, "hashes") - fixed
+    fixed := nested!(0, "stage_fuel")
+    small := nested!(16, "stage_fuel") - fixed
+    large := nested!(64, "stage_fuel") - fixed
     assert(large * 2 <= small * 9, "16 levels: $small, 64 levels: $large")
 
 # No walk enters a body whose types nest past the depth limit of 32. The nest

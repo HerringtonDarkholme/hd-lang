@@ -313,27 +313,21 @@ fn cache_cap() -> String {
 /// walk (`cli.cache.obj.evict`, #1932). Beside other runs it claims what it
 /// misses, which it publishes as it is put. A
 /// command that compiles rejects an invalid cap before it gets here.
-/// Opening it is the store's work, not the program's, so it is not
-/// counted (`hd_base::work::uncounted`): the run record's name hashes the
-/// working directory and the executable's path, whose reading allocates
-/// by the place, and two copies of one cache must count the same work.
 pub(crate) fn disk_store() -> packed::Store {
-    hd_base::work::uncounted(|| {
-        // A path that is no text names no compiler: its builds' entries stay
-        // until the cap takes them.
-        let program = std::env::current_exe().ok();
-        let program = program.as_deref().and_then(Path::to_str);
-        packed::Store::new(packed::Settings {
-            root: cache_dir(),
-            cap: cache_cap(),
-            record: Some(run_record_name()),
-            maker: program.map(|path| (path.to_owned(), hd_driver::build_identity())),
-            files: open_packs(),
-            start: selfhost::start_cache,
-            valid: stdlib::inputs_valid,
-            warn: |root, why| warn_cache_write(root, &why),
-            collect: spawn_collection,
-        })
+    // A path that is no text names no compiler: its builds' entries stay
+    // until the cap takes them.
+    let program = std::env::current_exe().ok();
+    let program = program.as_deref().and_then(Path::to_str);
+    packed::Store::new(packed::Settings {
+        root: cache_dir(),
+        cap: cache_cap(),
+        record: Some(run_record_name()),
+        maker: program.map(|path| (path.to_owned(), hd_driver::build_identity())),
+        files: open_packs(),
+        start: selfhost::start_cache,
+        valid: stdlib::inputs_valid,
+        warn: |root, why| warn_cache_write(root, &why),
+        collect: spawn_collection,
     })
 }
 
@@ -358,8 +352,6 @@ fn run_record_name() -> hd_base::Hash128 {
 }
 
 /// The native code that the native engine compiled, in the same directory.
-/// The scale check runs only `check` and `build`, which go through
-/// [`disk_store`], so none of its work is counted.
 pub(crate) fn native_code() -> hd_cache::LooseStore {
     hd_cache::LooseStore::new(cache_dir())
         .on_write_failure(|root, error| warn_cache_write(root, error))

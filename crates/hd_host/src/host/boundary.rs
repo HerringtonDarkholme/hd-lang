@@ -169,7 +169,7 @@ where
                             return Ok(());
                         }
                         #[cfg(feature = "compiler")]
-                        crate::stage::count_fuel(&mut caller);
+                        crate::engine::count_fuel(&mut caller);
                         park().await;
                     }
                 })

@@ -273,23 +273,9 @@ fn apart() -> bool {
     APART.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The program `hd` that this run is: under `HD_WORK` the one that asks the
-/// stages to compile, whose work is what that counts.
-///
-/// # Errors
-/// Under `HD_WORK`, when there are no modules to make counting images of.
+/// The program `hd` that this run is.
 pub(crate) fn command_program() -> Result<Program, String> {
-    let dir = stages()?;
-    if !hd_base::work::on() {
-        return Ok(dir.command());
-    }
-    if dir.path(Program::Hd).is_file() {
-        return Ok(Program::Hd);
-    }
-    Err(format!(
-        "HD_WORK counts the work of the compiler's modules, which {} does not hold; set HD_STAGES to a directory that does, such as a checkout's `target/stages` (bash scripts/build-stages.sh)",
-        dir.root().display()
-    ))
+    Ok(stages()?.command())
 }
 
 /// The file of the program `hd`'s image, which its first use makes.

@@ -31,7 +31,7 @@ use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
 use pkg.unified.desk.{Ask, Desk, Keep, Miss}
 use pkg.unified.package_sources.read
-use pkg.unified.trace.{PHASE, READ, Trace, begin, micros}
+use pkg.unified.trace.{PHASE, READ, Trace, WORK_ENTRY_LOOKUPS, begin, micros}
 
 # This many bytes that wait go to the disk.
 let MUCH: usize = 16_777_216
@@ -112,7 +112,7 @@ impl Clerk:
             desk := self.desk.clone()
             for trace in self.trace.as_ref():
                 trace.get().tell(micros(self.clock.monotonic()))
-            waits := self.away == 0 && self.trace.is_none()
+            waits := self.away == 0 && !self.trace.as_ref().is_some_and(fn(t): t.get().times())
             next := if waits: desk.get().wait() else: desk.get().look()
             match next:
                 .Do(ask) =>
@@ -132,6 +132,7 @@ impl Clerk:
             .Find(ticket, keys, miss, owner) =>
                 found := self.find!(&keys, miss, owner)
                 for trace in self.trace.as_ref():
+                    trace.get().count(WORK_ENTRY_LOOKUPS, u64(found.len()))
                     for slice in &found:
                         size := slice.as_ref().map(fn(s): s.len).unwrap_or(0)
                         begin(trace, "entry $size").end(trace, READ, 0)

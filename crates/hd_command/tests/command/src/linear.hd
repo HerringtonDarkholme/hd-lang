@@ -10,6 +10,11 @@ use std.host.Env
 use std.process.Process
 use std.testing.{TestRunner, assert, assert_equal}
 
+# One part in so many of a run's work is not the program's: the heap's walks for a
+# page, which one run has more of than the next, and what the runs before left in
+# the cache to pack.
+let NOISE: u64 = 64
+
 # Four times the size may take this many times the work: linear, with the work
 # of the program it grows from apart.
 let LINEAR: u64 = 5
@@ -109,7 +114,7 @@ pub fn linear!(shapes: List[Shape]) -> void $ Env + FsRead + FsWrite + Process +
             base := fuel!(&at, shape, from, release)
             small := fuel!(&at, shape, from + n, release).saturating_sub(base)
             large := fuel!(&at, shape, from + 4 * n, release).saturating_sub(base)
-            if small == 0 || large > shape.most * small:
+            if large > shape.most * small.max(base / NOISE):
                 failed.push(
                     "${shape.name} (release $release): $base at $from, $small for $n more, $large for ${4 * n}",
                 )

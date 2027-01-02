@@ -743,52 +743,37 @@ enum Found {
     Kept,
 }
 
-/// The stage's work is kept out of the counters
-/// ([`hd_base::work::uncounted`]). It is not a function of the program: packs
-/// are named by the clock and a random number, so a shape counted a few dozen
-/// allocations more in one run than the next (#1969). What a command does with
-/// the bytes, decoding and checking, stays counted.
 impl CacheStore for Store {
     fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        hd_base::work::uncounted(|| {
-            looked_up(
-                self.read((kind, *key), false)
-                    .and_then(|stored| self.whole(stored)),
-            )
-        })
+        looked_up(
+            self.read((kind, *key), false)
+                .and_then(|stored| self.whole(stored)),
+        )
     }
     fn get_claimed(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        hd_base::work::uncounted(|| {
-            looked_up(
-                self.read((kind, *key), true)
-                    .and_then(|stored| self.whole(stored)),
-            )
-        })
+        looked_up(
+            self.read((kind, *key), true)
+                .and_then(|stored| self.whole(stored)),
+        )
     }
     fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
-        hd_base::work::uncounted(|| self.keep_whole((kind, *key), bytes));
+        self.keep_whole((kind, *key), bytes);
     }
     fn touch(&self, kind: EntryKind, key: &Hash128) {
-        hd_base::work::uncounted(|| {
-            let mut used = locked(&self.used);
-            used.push((kind, *key));
-            if used.len() == USES {
-                let told = std::mem::take(&mut *used);
-                drop(used);
-                self.tell_uses(&told);
-            }
-        });
+        let mut used = locked(&self.used);
+        used.push((kind, *key));
+        if used.len() == USES {
+            let told = std::mem::take(&mut *used);
+            drop(used);
+            self.tell_uses(&told);
+        }
     }
     fn abandon(&self, kind: EntryKind, key: &Hash128) {
-        hd_base::work::uncounted(|| {
-            self.job(Job::Abandon, &about((kind, *key)).bytes, |_, _| ());
-        });
+        self.job(Job::Abandon, &about((kind, *key)).bytes, |_, _| ());
     }
     fn claims(&self, kind: EntryKind, key: &Hash128) -> bool {
-        hd_base::work::uncounted(|| {
-            let held = |r: &mut Reader<'_>, _: &Machine| r.u8() == 1;
-            self.job(Job::Held, &about((kind, *key)).bytes, held) == Some(true)
-        })
+        let held = |r: &mut Reader<'_>, _: &Machine| r.u8() == 1;
+        self.job(Job::Held, &about((kind, *key)).bytes, held) == Some(true)
     }
     fn runs(&self, toolchains: &[Hash128]) {
         add_new(&mut locked(&self.runs), toolchains);
@@ -815,6 +800,6 @@ fn looked_up(found: Option<Arc<[u8]>>) -> Option<Arc<[u8]>> {
 impl Drop for Store {
     fn drop(&mut self) {
         let _span = hd_base::trace::span("phase", || "settle".to_owned());
-        hd_base::work::uncounted(|| self.finish());
+        self.finish();
     }
 }

@@ -1560,7 +1560,7 @@ Each spec section maps to one checker module:
 | determinism (`HD_CONFORMANCE_DETERMINISM`) | equal output across thread counts and orders |
 | TIR verifier | `pkg.check.give` verifies every body that the stage gives when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (docs/compiler/tir.md, invariants) |
 
-`HD_WORK=1` prints the fuel that each stage spent, and
+`HD_WORK=FILE` writes the instructions that `hd` ran to a file, and
 the scale check (`tools/src/metrics_scale_checks.hd`) holds each program
 shape to a cost that grows as its size does.
 

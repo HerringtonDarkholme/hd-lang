@@ -312,6 +312,10 @@ fn run_image_here(
     if options.engine.is_some() {
         inst.end_durable(&outcome)?;
     }
+    if engine.engine.counts() {
+        crate::engine::count_fuel(&mut inst.store);
+        crate::workers::all_counted();
+    }
     #[cfg(feature = "compiler")]
     if let Some(sampling) = sampling {
         sampling.finish()?;

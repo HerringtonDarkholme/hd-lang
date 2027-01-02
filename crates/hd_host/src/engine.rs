@@ -507,6 +507,17 @@ pub(crate) fn link_heap(
 /// them: a plain release image's.
 pub(crate) const NO_EPOCHS: &str = "this native image was built without the checks that `--time-limit` and `--profile` need; run it with `hd run --release` from its package, which builds one with them, or from a `--format wasm` build";
 
+/// Counts the instructions that a metered store's code ran since the last count.
+/// cost: one sum over its instances, for a run under `HD_WORK` alone.
+pub(crate) fn count_fuel(mut store: impl hd_engine::AsContextMut<Data = Host>) {
+    let mut store = store.as_context_mut();
+    // An engine that does not meter has none to give.
+    if let Ok(left) = store.get_fuel() {
+        let before = std::mem::replace(&mut store.data_mut().fuel, left);
+        hd_base::work::add(hd_base::work::Counter::StageFuel, before - left);
+    }
+}
+
 /// A store of `host` on `engine`, whose code has epoch checks when
 /// `epochs` ([`EngineConfig::epochs`]); refused when the host needs them
 /// (sampling, a deadline, an interrupt) and the code has none.
@@ -533,6 +544,10 @@ pub(crate) fn new_store(
     let mut store = Store::try_new(engine, host).map_err(|error| {
         StartError::Engine(format!("cannot create the engine's store: {error:#}"))
     })?;
+    if engine.counts() {
+        let counted = store.set_fuel(u64::MAX);
+        counted.map_err(|e| StartError::Engine(format!("{e:#}")))?;
+    }
     if !epochs {
         // Nothing outside stops Wasm that computes: no deadline, sampling
         // or interrupt is set (above).

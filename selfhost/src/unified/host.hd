@@ -72,13 +72,21 @@ use pkg.unified.cache.{Cache, KINDS}
 use pkg.unified.kv.Claim
 use pkg.unified.sources.Sources
 use pkg.unified.stages.{LocalStages, SLOTS, new_local_stages}
-use pkg.unified.trace.{Begun, PHASE, TASK, Trace, begin}
+use pkg.unified.trace.{
+    Begun,
+    PHASE,
+    TASK,
+    Trace,
+    WORK_KINDS,
+    WORK_STAGE_CALLS,
+    WORK_STAGE_COPIED_BYTES,
+    WORK_STAGE_COPIES,
+    WORK_STAGE_OPT_JOBS,
+    begin,
+}
 
 let MAX_STAGE_DEPTH: u8 = 3
 let MAX_RUN_DEPTH: usize = 8
-
-# How many numbers `RT_WORK_ADD` may name.
-let WORK_KINDS: usize = 32
 
 ## Why a run stopped: the stage that says so, and what happened.
 @derive(Clone)
@@ -251,6 +259,11 @@ impl Thread:
         self.frames.push(Frame { run: job.run.clone(), coord: job.coord, depth: job.depth, traced })
         let .Some(stages) = self.stages else:
             return .None
+        for trace in shared.get().trace.as_ref():
+            if job.slot == SLOT_OPT || job.slot == SLOT_CODE:
+                trace.get().count(WORK_STAGE_CALLS, 1)
+            if job.slot == SLOT_OPT:
+                trace.get().count(WORK_STAGE_OPT_JOBS, 1)
         answer := stages.call(job.slot, payload)
         let .Some(frame) = self.frames.pop() else:
             return .None
@@ -279,7 +292,11 @@ impl Thread:
 
     fn answer(*mut self, request: &List[u8]) -> List[u8]:
         match self.serve(request):
-            .Ok(bytes) => bytes
+            .Ok(bytes) =>
+                for trace in self.shared.get().trace.as_ref():
+                    trace.get().count(WORK_STAGE_COPIES, 1)
+                    trace.get().count(WORK_STAGE_COPIED_BYTES, u64(request.len() + bytes.len()))
+                bytes
             .Err(why) =>
                 self.shared.get().record_stop("", "a stage sent $why")
                 []
@@ -543,6 +560,8 @@ impl Thread:
             if !r.ok() || !r.at_end() || kind >= WORK_KINDS:
                 return .Err("a malformed RT_WORK_ADD request")
             _ := shared.get().work[kind].fetch_add(n, .Relaxed)
+            for trace in shared.get().trace.as_ref():
+                trace.get().count(u8(kind), n)
             return .Ok([])
         if sub == RT_TASK_BEGIN:
             if !frame.coord:

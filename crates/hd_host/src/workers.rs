@@ -10,7 +10,8 @@
 //! and one of the reply each way.
 
 use std::sync::atomic::{AtomicBool, AtomicU32};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
+use std::time::Duration;
 
 use hd_engine::{Caller, Val};
 use tokio::sync::oneshot;
@@ -324,6 +325,37 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: hd_engine::SharedMemory, block: 
     started.is_ok() && rx.recv() == Ok(true)
 }
 
+/// How many threads of a metered program have yet to count what they ran.
+static COUNTING: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
+
+/// One of [`COUNTING`], until its drop.
+struct Counted;
+
+impl Counted {
+    fn new() -> Self {
+        *COUNTING.0.lock().unwrap_or_else(PoisonError::into_inner) += 1;
+        Self
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        *COUNTING.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
+        COUNTING.1.notify_all();
+    }
+}
+
+/// Waits until the threads of a metered program have counted what they ran,
+/// which they do just after the program sees their end. A thread that the
+/// program did not wait for is not worth more than a second.
+pub(crate) fn all_counted() {
+    let counting = COUNTING.0.lock().unwrap_or_else(PoisonError::into_inner);
+    // ruled out: a thread that still runs has no count to give.
+    let _ = COUNTING
+        .1
+        .wait_timeout_while(counting, Duration::from_secs(1), |n| *n > 0);
+}
+
 /// Starts a native-pointer thread of a program (`module.rt.thread.spawn`)
 /// sharing the process's 64-bit virtual address space with **zero**
 /// `SharedMemory` and no `hd:rt` `heap` import.
@@ -341,6 +373,7 @@ pub(crate) fn start_native_thread(
     block: usize,
 ) -> bool {
     let (tx, rx) = mpsc::channel();
+    let counted = spawn.engine.counts().then(Counted::new);
     let child_spawn = spawn.clone();
     let (engine, module, package) = (
         Arc::clone(&spawn.engine),
@@ -356,6 +389,7 @@ pub(crate) fn start_native_thread(
         .stack_size(crate::engine::thread_stack(&spawn.config))
         // cost: one OS thread per program thread_spawn call
         .spawn(move || {
+            let _counted = counted;
             let mut host = Host::new(
                 HostIo::process(),
                 Vec::new(),
@@ -436,6 +470,9 @@ pub(crate) fn start_native_thread(
                 // The state word is the fifth of the block
                 // (`thread_start` in `selfhost/src/emit/rt/entry.hd`).
                 let _ = hd_engine::os_notify((block + 4 * size_of::<u64>()) as *const AtomicU32);
+            }
+            if engine.counts() {
+                crate::engine::count_fuel(&mut store);
             }
         });
     started.is_ok() && rx.recv() == Ok(true)

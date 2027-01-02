@@ -141,14 +141,16 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
 
 /// Compiles the image of hd's own program, which an ordinary run loads. hd's
 /// own link wrote the module `wasm` (`EngineConfig::linked`), so it may be one
-/// for the system's memory, whose functions are not in Wasm.
+/// for the system's memory, whose functions are not in Wasm. Its code counts the
+/// instructions it runs when `metered` (`EngineConfig::metered`).
 #[cfg(feature = "compiler")]
-pub fn precompile_program(wasm: &[u8], jobs: usize) -> Result<Vec<u8>, String> {
+pub fn precompile_program(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u8>, String> {
     let config = EngineConfig {
         compilation_jobs: jobs,
         epochs: false,
         profiler: None,
         linked: true,
+        metered,
         ..EngineConfig::default()
     };
     precompile_on(&engine_of(config)?, wasm)

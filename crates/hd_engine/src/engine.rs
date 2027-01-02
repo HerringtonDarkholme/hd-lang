@@ -191,6 +191,13 @@ impl Engine {
         self.0.config.options.threads
     }
 
+    /// Whether its code counts the instructions that it runs
+    /// ([`Config::consume_fuel`]).
+    #[must_use]
+    pub fn counts(&self) -> bool {
+        self.0.config.options.counts
+    }
+
     pub fn increment_epoch(&self) {
         self.0.epoch.fetch_add(1, Ordering::Relaxed);
     }

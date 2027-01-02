@@ -85,10 +85,6 @@ fn body(f: &mut Func, code: &Code) -> Result[void, string]:
     match code.names:
         .Some(names) =>
             direct(f, names)?
-            # Its last results are as good as an instruction.
-            if counts && !f.dead:
-                f.passed += 1
-                f.count()
             f.next = f.ran
             _ := f.end()
             return .Ok(())

@@ -1,13 +1,15 @@
 ## What a command did and when, for the file that `HD_TRACE` names
 ## (`crates/hd_base/src/trace.rs`): a span for each task and each phase that the
-## stages tell of, by the thread that it ran on.
+## stages tell of, by the thread that it ran on. And how much work of each kind,
+## for the file that `HD_WORK` names (`crates/hd_base/src/work.rs`).
 ##
 ## The threads of a run have no clock. The command's first thread, which has one,
 ## puts the time here with each request for the cache that it serves, and each
 ## millisecond between them ([`Trace.tell`]). So a short span may have no length.
 ##
-## Cost: without `HD_TRACE` there is no trace, and a look for it is a branch. With
-## it, a locked push for each span.
+## Cost: without either there is no trace, and a look for it is a branch. With
+## `HD_TRACE`, a locked push for each span; with `HD_WORK`, an atomic add for what
+## is counted, and no look at a clock, so that equal runs do equal work.
 use std.mem.take
 use std.time.Instant
 use pkg.types.wire.{Writer, writer}
@@ -18,6 +20,17 @@ pub let PHASE: u8 = 0
 pub let TASK: u8 = 1
 pub let MADE: u8 = 2
 pub let READ: u8 = 3
+
+# How many kinds of work `RT_WORK_ADD` may name (`hd_base::work::Counter::ALL`).
+pub let WORK_KINDS: usize = 32
+# Those that no stage tells of: the entries that a run asks the disk for, and what
+# the threads call the stages for.
+pub let WORK_ENTRY_LOOKUPS: u8 = 0
+pub let WORK_STAGE_CALLS: u8 = 8
+pub let WORK_STAGE_OPT_JOBS: u8 = 9
+# The requests of the stages, and the bytes of these and of their answers.
+pub let WORK_STAGE_COPIES: u8 = 12
+pub let WORK_STAGE_COPIED_BYTES: u8 = 13
 
 ## The time of a clock, as a trace has it.
 pub fn micros(now: Instant) -> u64:
@@ -33,13 +46,30 @@ struct Span:
     name: List[u8]
 
 pub struct Trace:
+    # Whether it has spans.
+    times: bool
     now: Atomic[u64]
     threads: Atomic[u32]
     spans: Mutex[List[Span]]
+    work: List[Atomic[u64]]
 
 impl Trace:
-    pub fn new() -> Trace:
-        Trace { now: Atomic::new(0u64), threads: Atomic::new(0u32), spans: Mutex::new([]) }
+    pub fn new(times: bool = true) -> Trace:
+        Trace {
+            times,
+            now: Atomic::new(0u64),
+            threads: Atomic::new(0u32),
+            spans: Mutex::new([]),
+            work: [for _ in 0..WORK_KINDS => Atomic::new(0u64)],
+        }
+
+    ## Whether it notes when things happen, and so has to hear the time.
+    pub fn times(&self) -> bool:
+        self.times
+
+    ## Counts `n` more of the work `kind`.
+    pub fn count(&self, kind: u8, n: u64) -> void:
+        _ := self.work[usize(kind)].fetch_add(n, .Relaxed)
 
     ## Says what the time is, in microseconds.
     pub fn tell(&self, now: u64) -> void:
@@ -54,6 +84,8 @@ impl Trace:
 
     ## Notes a span that began at `start` and ends now.
     pub fn end(&self, cat: u8, thread: u32, start: u64, name: string) -> void:
+        if !self.times:
+            return
         end := self.now()
         name := name.to_utf8()
         self.spans.lock(fn(spans):
@@ -61,8 +93,9 @@ impl Trace:
             ()
         )
 
-    ## The spans so far as the job `"trace"` of the program that runs this one
-    ## takes them, in the order of their ends. They are gone from here.
+    ## The spans so far and then the work of each kind, as the job `"trace"` of the
+    ## program that runs this one takes them, in the order of their ends. They are
+    ## gone from here.
     pub fn take(&self, now: u64) -> List[u8]:
         spans := self.spans.lock(fn(spans): take(spans))
         let mut w: Writer = writer()
@@ -76,6 +109,9 @@ impl Trace:
             w.u64(span.end)
             w.len(span.name.len())
             w.raw(&span.name)
+        w.len(self.work.len())
+        for n in &self.work:
+            w.u64(n.swap(0, .Relaxed))
         w.bytes
 
 ## A span that has begun, if there is a trace.
@@ -109,5 +145,19 @@ tests:
         let mut read = fn(): (r.u8(), r.u32(), r.u64(), r.u64(), r.str())
         assert_equal(read(), (TASK, 3, 7, 7, "inner"))
         assert_equal(read(), (PHASE, 3, 5, 9, "outer"))
+        assert_equal([for _ in 0..r.count() => r.u64()].len(), WORK_KINDS)
         assert(r.ok() && r.at_end())
         assert_equal(reader(trace.get().take(12)).str(), "trace")
+
+    it("counts work, and for that alone has no span"):
+        trace := Arc::new(Trace::new(times=false))
+        begin(&trace, "a phase").end(&trace, PHASE, 1)
+        trace.get().count(WORK_STAGE_CALLS, 2)
+        trace.get().count(WORK_STAGE_CALLS, 3)
+        taken := fn() -> (usize, List[u64]):
+            let mut r = reader(trace.get().take(1))
+            _ := (r.str(), r.u64())
+            (r.count(), [for _ in 0..r.count() => r.u64()])
+        let (spans, work) = taken()
+        assert_equal((spans, work[usize(WORK_STAGE_CALLS)]), (0, 5))
+        assert(taken()._1.iter().all(fn(n): *n == 0))

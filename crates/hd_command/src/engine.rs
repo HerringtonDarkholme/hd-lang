@@ -192,15 +192,15 @@ pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>,
 }
 
 /// The image of the program `hd`, of key `key`, which the ordinary runner
-/// maps ([`stage_image`] is a stage's).
+/// maps ([`stage_image`] is a stage's): under `HD_WORK`, one that counts.
 pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    hd_host::precompile_program(wasm, crate::default_jobs())
+    hd_host::precompile_program(wasm, crate::default_jobs(), hd_base::work::on())
         .and_then(|native| hd_run::artifact::encode(native, wasm, key))
 }
 
 /// The key of the native compiler that makes [`program_image`].
 pub(crate) fn program_key() -> Result<hd_base::Hash128, String> {
-    stages::stage_key(false)
+    stages::stage_key(hd_base::work::on())
 }
 
 /// Whether `path`, which its key names, is the whole image of `key`. On Node a

@@ -165,8 +165,12 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
         "trace" => {
             let now = r.u64();
             let events: Vec<_> = (0..r.count()).map(|_| traced(&mut r)).collect();
+            let work: Vec<u64> = (0..r.count()).map(|_| r.u64()).collect();
             Dispatch::Now(whole(&r).map(|()| {
                 hd_base::trace::adopt(now, events);
+                for (&counter, n) in hd_base::work::Counter::ALL.iter().zip(work) {
+                    hd_base::work::add(counter, n);
+                }
                 Vec::new()
             }))
         }
@@ -340,7 +344,8 @@ fn compiled(kind: &str, mut r: Reader<'_>, desk: &Desk) -> Result<Vec<u8>, Strin
                 | (u8::from(cfg!(debug_assertions)) << 3)
                 | (u8::from(hd_base::trace::on()) << 4)
                 // `COMP_BOOTSTRAP` of `pkg.driver.request`: hd's own build.
-                | (u8::from(std::env::var_os("HD_BOOTSTRAP").is_some()) << 5);
+                | (u8::from(std::env::var_os("HD_BOOTSTRAP").is_some()) << 5)
+                | (u8::from(hd_base::work::on()) << 6);
             out.u8(flags);
             Ok(out.bytes)
         }),
@@ -760,7 +765,7 @@ fn deep(
             .stack_size(hd_driver::sched::pool::WORKER_STACK)
             .spawn_scoped(scope, || job(Reader::new(holds)))
             .map_err(|e| e.to_string())?;
-        let answer = hd_base::work::uncounted(|| ran.join());
+        let answer = ran.join();
         answer.map_err(|_| "the compiler failed".to_owned())?
     })
 }
