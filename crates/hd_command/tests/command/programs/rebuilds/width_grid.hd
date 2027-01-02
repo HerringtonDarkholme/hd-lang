@@ -1,0 +1,6 @@
+# A signature that no target of 32-bit `usize`s has.
+pub struct Grid[N < const usize]:
+    pub cells: i32
+
+pub fn cells(grid: &Grid[5000000000]) -> i32:
+    grid.cells

@@ -8023,6 +8023,11 @@ impl Ck:
             if any:
                 self.b.body.fallback.push((word(i), read))
 
+    ## The width of `usize` decides something of the body
+    ## ([`pkg.resolve.world.Answers.by_width`]).
+    pub fn width_decides(&mut self) -> void:
+        self.m.u.r.world.by_width[self.m.path] = true
+
     # Reports each literal that its type does not hold: one out of the
     # type's range (`types.literal.int-range`, `types.literal.float-finite`)
     # and a negated one of an unsigned type
@@ -8057,7 +8062,10 @@ impl Ck:
                     self.b.body.consts[at] = (open, value.to_bits())
                 if !value.is_finite():
                     out_of_range(self, &x, t)
-            else if x.over || (x.negated && is_unsigned(u8(t))) || !fits(t, bits, x.below, wide):
+                continue
+            if t == u32(USIZE) && bits >> 32 != 0:
+                self.width_decides()
+            if x.over || (x.negated && is_unsigned(u8(t))) || !fits(t, bits, x.below, wide):
                 out_of_range(self, &x, t)
         .Ok(())
 
