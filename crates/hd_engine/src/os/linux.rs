@@ -49,7 +49,12 @@ unsafe impl Sync for Map {}
 
 /// The next place below [`HEAP_START`] to ask the system for, `length` bytes long, or
 /// null if there can be none. The first is random, as the system's own places are, so
-/// that no address of the code is known: one of 2^23, where the system has 2^28.
+/// that no address of the code is known.
+///
+/// This randomizes less than the system does: an image starts at one of 2^23 places,
+/// the pages of 32 GiB, where Linux has 2^28 for a mapping on x86-64. Who has to
+/// guess an address of the code needs 1/32 of the tries. It is the price of one
+/// comparison with [`HEAP_START`] in place of two and a load for each count.
 fn low_place(length: usize) -> *mut c_void {
     /// Above what the system keeps free for mappings with 32-bit addresses, and a
     /// program that is not position-independent.
