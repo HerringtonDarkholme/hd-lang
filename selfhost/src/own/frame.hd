@@ -27,8 +27,9 @@
 ## 3. **Escapes.** A candidate keeps its cell when a value with its origin
 ##    is stored where no local of the body holds it, returned, awaited,
 ##    captured, read by a cleanup suite (which runs after a jump dropped
-##    what it leaves), or consumed by an instruction other than a call
-##    whose value holds no reference.
+##    what it leaves), or consumed by an instruction whose value holds no
+##    reference, other than a call and the opening of a closure to what it
+##    captured, whose type names every reference the closure held.
 ##
 ## Their `Ref`s get `REF_FRAME`, and move never takes their count.
 ##
