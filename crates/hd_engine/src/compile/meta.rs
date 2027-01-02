@@ -89,9 +89,7 @@ pub struct Meta {
     pub start: Option<u32>,
     /// Whether this program uses direct 64-bit native OS pointers (`hdp2`).
     pub native_mem: bool,
-    /// Load-time 64-bit pointer fixups inside `.rodata` (`hdp2`).
-    pub rodata_fixups: Box<[Fixup]>,
-    /// How the static data lies in memory (`hdp2`).
+    /// How the static data lies, and the addresses in it (`hdp2`).
     pub rodata: Shape,
 }
 
@@ -293,7 +291,7 @@ impl Meta {
             })?);
         }
         if m.native_mem {
-            let (mut fixups, mut parts) = (Vec::new(), Vec::new());
+            let (mut fixups, mut parts, mut all) = (Vec::new(), Vec::new(), (0, 0));
             for [kind, a, b] in program.rows(program::DATA)? {
                 match kind {
                     0 => fixups.push(Fixup {
@@ -304,13 +302,12 @@ impl Meta {
                         offset: a,
                         target: FixupTarget::Func(b),
                     }),
-                    2 => (m.rodata.writable, m.rodata.size) = (a, b),
+                    2 => all = (a, b),
                     3 => parts.push((a, b)),
                     _ => return Err(cut()),
                 }
             }
-            m.rodata_fixups = fixups.into_boxed_slice();
-            m.rodata.parts = parts.into_boxed_slice();
+            m.rodata = Shape::new(all.0, all.1, parts, fixups)?;
         } else {
             let bytes = program.place(program::BYTES)?;
             for [head, memory, first, second, at, size] in program.rows(program::DATA)? {

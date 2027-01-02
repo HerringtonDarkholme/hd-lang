@@ -512,6 +512,10 @@ impl['a] Numbered for Kept['a]:
     fn os_memory(&self) -> bool:
         self.base.os_memory
 
+    # ruled out: no program with the system's memory is patched.
+    fn is_written(&self, _address: u32) -> bool:
+        false
+
     fn function(&self, id: u32) -> u32:
         self.base.index[id]
 

@@ -108,6 +108,26 @@ pub enum Protect {
     ReadExec,
 }
 
+impl Map {
+    /// Has `change` write `length` bytes at `from`, and leaves their pages to read
+    /// alone. No other thread has the mapping yet.
+    pub fn patch(
+        &self,
+        from: usize,
+        length: usize,
+        change: impl FnOnce(&mut [u8]) -> Result<()>,
+    ) -> Result<()> {
+        self.protect(from, length, Protect::ReadWrite)?;
+        let done = self.written(|| {
+            // SAFETY: `protect` takes no range past the mapping, and who made this one
+            // has it alone.
+            change(unsafe { std::slice::from_raw_parts_mut(self.first().add(from), length) })
+        });
+        self.protect(from, length, Protect::ReadOnly)?;
+        done
+    }
+}
+
 /// Waits while `*addr == expected`, in the kernel's own table of addresses: what
 /// std's `os_notify` wakes (`lib/std/rt/sys.hd`), so the two must ask the system
 /// alike. It may end for nothing.

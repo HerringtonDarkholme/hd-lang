@@ -118,7 +118,7 @@ fn find_runtime_stub(offline: bool) -> PathBuf {
 
 fn dummy_native_image() -> Vec<u8> {
     let wasm = b"\0asm\x01\0\0\0";
-    artifact::encode(b"hdengin8dummy-code-body".to_vec(), wasm, Hash128(42))
+    artifact::encode(b"hdengin9dummy-code-body".to_vec(), wasm, Hash128(42))
         .expect("encode dummy HDNATIV2")
 }
 
@@ -216,8 +216,8 @@ fn engine_version_mismatch_is_refused_with_clear_message() {
         "pub fn main() -> void $ Console:\n    println(\"hi\")\n",
         false,
     );
-    // Flip a byte inside the `hdengin8` compatibility hash (bytes 8..24 of Header).
-    assert_eq!(&native_bytes[0..8], b"hdengin8");
+    // Flip a byte inside the `hdengin9` compatibility hash (bytes 8..24 of Header).
+    assert_eq!(&native_bytes[0..8], b"hdengin9");
     native_bytes[12] ^= 0x5A;
 
     let stub = b"\x7fELFstub";

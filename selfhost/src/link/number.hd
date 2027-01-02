@@ -413,6 +413,11 @@ pub fn settle(l: &mut Linker, options: &Options) -> Result[Settled, string]:
     match &options.epoch:
         .Some(epoch) if epoch.previous.is_some() =>
             keep = .Some(l.data.reached(&own_data(l, &defined, &objects, &globals, own)))
+        # The file has the constant data as it lies, so what nothing names has no place.
+        .None if l.p.os_memory && !spaced =>
+            let mut roots = own_data(l, &defined, &objects, &globals, own)
+            roots.extend(l.data_roots.clone())
+            keep = .Some(l.data.reached(&roots))
         _ => pass
     let mut layout = if spaced:
         spread_out(l, &mut w, &objects_named)
@@ -547,7 +552,7 @@ fn starts_of(
             .HeapFloor =>
                 start.changes = false
                 start.bits = if l.p.os_memory:
-                    u64(STATIC_BASE) + u64(layout.bytes.len())
+                    constant_end(layout)
                 else if later:
                     1
                 else:
@@ -573,6 +578,11 @@ fn starts_of(
             _ => pass
         out.push(start)
     .Ok(out)
+
+# Where the static data ends that never changes, of a program with the system's memory. What
+# the program writes is elsewhere.
+fn constant_end(layout: &Layout) -> u64:
+    if layout.rw_offset != 0: u64(layout.rw_offset) else: u64(STATIC_BASE) + u64(layout.bytes.len())
 
 # What the module exports, and what it adds to its session.
 fn exported(

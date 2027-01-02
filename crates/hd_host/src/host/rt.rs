@@ -91,7 +91,7 @@ pub(super) fn rt(
                     crate::workers::start_native_thread(
                         spawn,
                         std::sync::Arc::clone(&host.workers.threaded),
-                        host.workers.rodata.clone(),
+                        host.workers.statics.clone(),
                         block,
                     )
                 })

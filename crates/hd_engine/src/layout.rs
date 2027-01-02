@@ -42,7 +42,7 @@ pub const RAN: i64 = STORE + 32;
 /// Host reply buffer pointer and byte length (zero-copy native host calls).
 pub const REPLY_PTR: i64 = STORE + 40;
 pub const REPLY_LEN: i64 = STORE + 48;
-/// Base address of an instance's read-only `.rodata` mapping.
+/// What code adds the offset of writable static data to (`Statics::base`).
 pub const RODATA_BASE: i64 = STORE + 56;
 /// The addresses of C's `memmove` and `memset`, which code calls on its own
 /// stack.

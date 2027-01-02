@@ -14,7 +14,7 @@
 //! vmctx + 32    RAN          (u64, fuel counter)
 //! vmctx + 40    REPLY_PTR    (*mut u8, host reply buffer)
 //! vmctx + 48    REPLY_LEN    (u64, host reply byte length)
-//! vmctx + 56    RODATA_BASE  (*const u8, read-only .rodata base)
+//! vmctx + 56    RODATA_BASE  (what the writable static data counts from)
 //! vmctx + 64    COPY         (memmove wrapper)
 //! vmctx + 72    FILL         (memset wrapper)
 //! vmctx + 80    INSTANCE_ID  (u64, instance index in store)
@@ -28,8 +28,8 @@
 //!
 //! A module that imports another's table, as each later input of a REPL session
 //! does, shares that one's context, so that a call between the two is one of
-//! the module's own. Its part holds its instance's number, its records and its
-//! `.rodata` base, then its slots, at an offset that its code holds
+//! the module's own. Its part holds its instance's number, its records and where
+//! its static data is, then its slots, at an offset that its code holds
 //! (`layout::end`). Only a module whose table others can have gets a context with
 //! the addresses for that, of which just the parts in use have memory.
 //!
@@ -95,7 +95,7 @@ const _: () = {
 pub struct VmCtxLayout {
     /// Where the module's part starts in another's context, or 0 in its own.
     pub from: usize,
-    /// The places of the instance's number, its records and its `.rodata`.
+    /// The places of the instance's number, its records and its static data.
     pub instance: usize,
     pub records: usize,
     pub rodata: usize,
@@ -451,18 +451,18 @@ mod tests {
         assert!(store.0.core.vmctxs[0].len() < 64 << 10);
 
         let vmctx_ptr = instance.vmctx_ptr(&store).expect("native vmctx");
-        let rodata_base = instance.rodata_base(&store).expect("native rodata");
         assert!(!vmctx_ptr.is_null());
-        assert!(!rodata_base.is_null());
-        assert_eq!(store.0.core.vmctxs[0].get(RODATA_BASE), rodata_base as u64);
+        let statics = instance.statics(&store).expect("native statics");
+        assert!(!statics.is_written());
+        assert_eq!(store.0.core.vmctxs[0].get(RODATA_BASE), statics.base());
 
-        // Verify both Rodata and Func 64-bit fixups were patched accurately.
-        // SAFETY: `rodata_base` is a live read-only 32-byte mapping.
-        let patched_rodata_ptr = unsafe { rodata_base.add(16).cast::<u64>().read_unaligned() };
-        // SAFETY: `rodata_base` is a live read-only 32-byte mapping.
-        let patched_func_ptr = unsafe { rodata_base.add(24).cast::<u64>().read_unaligned() };
-        assert_eq!(patched_rodata_ptr, rodata_base as u64);
-        assert_eq!(patched_func_ptr, module.0.function(0) as u64);
+        // SAFETY: the data is mapped to read, with 32 bytes, at a multiple of 16.
+        let data = unsafe { *(statics.address(0) as *const [u64; 4]) };
+        let first = u64::from_le_bytes(*b"hdnative");
+        assert_eq!(
+            data,
+            [first, 0, statics.base(), module.0.function(0) as u64]
+        );
         Ok(())
     }
 }

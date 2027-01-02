@@ -58,8 +58,8 @@ struct Literal:
 ## The static data that a link has so far.
 pub struct Data:
     pub memory64: bool = false
-    ## Direct 64-bit native OS-pointer layout: partition immutable data + vtables
-    ## before a 64 KiB-aligned writable tail (`Slot`/`Room`) for ELF-style RELRO.
+    ## Whether the program has the system's memory: what it writes comes last, for
+    ## only that is in a mapping of each instance's own.
     pub os_memory: bool = false
     data: List[Datum] = []
     ## The rank of the code whose requests come now.
@@ -114,9 +114,9 @@ pub struct Layout:
     pub pointers: List[u32] = []
     ## The address of the gap that [`Data.lay_out`] was asked for.
     pub gap: u32 = STATIC_BASE
-    ## Byte offset from 0 (including `STATIC_BASE`) where writable static data
-    ## (`Slot`/`Room`) begins in `os_memory` mode, 64 KiB-aligned; 0 when the
-    ## entire static region is read-only.
+    ## Where what the program writes starts, counted as addresses are, in a program
+    ## with the system's memory, or 0 if it writes none. No address of what comes
+    ## before is this one: a byte is between, as an address may be one past a symbol.
     pub rw_offset: u32 = 0
     ## The address of each table that [`Data.spread_out`] was given.
     pub tables: List[u32] = []
@@ -127,7 +127,7 @@ pub struct Layout:
 pub fn no_data(memory64: bool = false, os_memory: bool = false) -> Data:
     Data { memory64, os_memory }
 
-fn is_writable(d: &Datum) -> bool:
+fn is_slot(d: &Datum) -> bool:
     d.slot.is_some() || d.of._1 != 0
 
 fn zero(data: u32) -> DataAddr:
@@ -317,6 +317,37 @@ impl Data:
         d := self.data.get_ref(usize(at.data))?
         if d.slot.is_some() || at.offset != 0: .None else: .Some(d.bytes.clone())
 
+    # Which symbols come with those that the program writes: these, and what holds the
+    # address of one, for each instance has others.
+    #
+    # Cost: a step for each symbol and each address word.
+    fn written(&self) -> List[bool]:
+        let mut written = [for d in &self.data => is_slot(d)]
+        # The symbols that hold an address of each: those of `k` are
+        # `holders[from[k]..from[k + 1]]`.
+        let mut from: List[usize] = List::filled(self.data.len() + 1, 0)
+        for d in &self.data:
+            for (_, target) in &d.pointers:
+                if target.data != ABSOLUTE:
+                    from[target.data] += 1
+        for k in 1..from.len():
+            from[k] += from[k - 1]
+        let mut holders: List[usize] = List::filled(from[self.data.len()], 0)
+        for k in 0..self.data.len():
+            for (_, target) in &self.data[k].pointers:
+                if target.data != ABSOLUTE:
+                    from[target.data] -= 1
+                    holders[from[target.data]] = k
+        let mut work = [for k in 0..written.len() if written[k] => k]
+        while true:
+            let .Some(k) = work.pop() else:
+                break
+            for holder in holders.slice(from[k], from[k + 1]):
+                if !written[holder]:
+                    written[holder] = true
+                    work.push(holder)
+        written
+
     ## Places every symbol, by rank, then by alignment, largest first, so
     ## padding falls only where it drops, then by first request: an edit's data
     ## moves only data of its rank and alignment that was asked for after it.
@@ -335,7 +366,8 @@ impl Data:
         )
         gap_align := self.ptr_bytes()
         if self.os_memory:
-            let (rw, ro) = order.partition(fn(k): is_writable(&self.data[*k]))
+            written := self.written()
+            let (rw, ro) = order.partition(fn(k): written[*k])
             let gone = gap == 0
             for k in &ro:
                 d := &self.data[*k]
@@ -346,11 +378,7 @@ impl Data:
             if !gone:
                 out.gap = out.zeros(gap, gap_align)
             if !rw.is_empty():
-                cur := STATIC_BASE + u32(out.bytes.len())
-                aligned := (cur + 65535) & ~65535
-                if aligned > cur:
-                    _ := out.zeros(aligned - cur, 1)
-                out.rw_offset = aligned
+                out.start_written()
                 for k in &rw:
                     out.at[*k] = out.put(&self.data[*k])
             self.point(&order, &mut out)
@@ -372,10 +400,11 @@ impl Data:
     pub fn spread_out(&self, tables: List[Thing]) -> Layout:
         n := self.data.len()
         if self.os_memory:
+            written := self.written()
             let mut ro_ids: List[usize] = []
             let mut rw_ids: List[usize] = []
             for k in 0..n:
-                if is_writable(&self.data[k]):
+                if written[k]:
                     rw_ids.push(k)
                 else:
                     ro_ids.push(k)
@@ -400,11 +429,7 @@ impl Data:
             out.reserve(places.end)
             out.tables = [for k in ro_count..things.len() => STATIC_BASE + places.at[k]]
             if !rw_ids.is_empty():
-                cur := STATIC_BASE + u32(out.bytes.len())
-                aligned := (cur + 65535) & ~65535
-                if aligned > cur:
-                    _ := out.zeros(aligned - cur, 1)
-                out.rw_offset = aligned
+                out.start_written()
                 for id in &rw_ids:
                     order.push(*id)
                     out.at[*id] = out.put(&self.data[*id])
@@ -539,6 +564,15 @@ impl Layout:
                     self.chunks.push(Chunk { from, to: self.bytes.len() })
                 at
 
+    # Says that what the program writes comes next.
+    fn start_written(&mut self) -> void:
+        _ := self.zeros(1, 1)
+        self.rw_offset = self.zeros(0, 16)
+
+    ## Whether each instance has its own of what is at `address`.
+    pub fn is_written(&self, address: u32) -> bool:
+        self.rw_offset != 0 && address >= self.rw_offset
+
     # Appends zeros up to offset `end`.
     fn reserve(&mut self, end: u32) -> void:
         if usize(end) > self.bytes.len():
@@ -646,34 +680,27 @@ impl Layout:
             whole.push((0, self.bytes.len()))
         if encoded(&kept) < encoded(&whole): kept else: whole
 
-## The parts of `ranges` of `bytes` without their zeros, for memory that starts
-## as zeros: a symbol's own, a slot's, and the padding before the writable data. A
-## run of zeros that takes no more than `row` bytes, the cost of one more part,
+## The parts of `bytes` from `from` on without their zeros, for memory that starts as
+## zeros. A run of zeros that takes no more than `row` bytes, the cost of one more part,
 ## stays. Binaryen's memory packing cuts a segment so, and an ELF segment whose
 ## `p_filesz` is less than its `p_memsz` leaves out the zeros at its end.
 ##
 ## Cost: a step for each byte.
-pub fn without_zeros(
-    bytes: &List[u8],
-    ranges: &List[(usize, usize)],
-    row: usize,
-) -> List[(usize, usize)]:
+pub fn without_zeros(bytes: &List[u8], from: usize, row: usize) -> List[(usize, usize)]:
     let mut out: List[(usize, usize)] = []
-    for (from, to) in ranges:
-        # Where the part that is open starts, and the end of its last byte that
-        # is not a zero.
-        let start = from
-        let end = from
-        for k in from..to:
-            if bytes[k] == 0:
-                continue
-            if k - end > row || end == start:
-                if end > start:
-                    out.push((start, end))
-                start = k
-            end = k + 1
-        if end > start:
-            out.push((start, end))
+    # Where the part that is open starts, and the end of its last byte that is not a zero.
+    let start = from
+    let end = from
+    for k in from..bytes.len():
+        if bytes[k] == 0:
+            continue
+        if k - end > row || end == start:
+            if end > start:
+                out.push((start, end))
+            start = k
+        end = k + 1
+    if end > start:
+        out.push((start, end))
     out
 
 # The bytes of a data section of active segments `ranges`.
@@ -787,11 +814,35 @@ tests:
 
     it("leaves out the zeros that take more than a row"):
         bytes := [0u8, 0, 1, 0, 0, 2, 0, 0, 0, 3, 0]
-        whole := [(0usize, bytes.len())]
-        assert_equal(without_zeros(&bytes, &whole, 2), [(2, 6), (9, 10)])
-        assert_equal(without_zeros(&bytes, &whole, 3), [(2, 10)])
-        assert_equal(without_zeros(&bytes, &[(0, 4), (4, 9)], 2), [(2, 3), (5, 6)])
-        assert_equal(without_zeros(&bytes, &[(0, 2), (3, 3)], 2), [])
+        assert_equal(without_zeros(&bytes, 0, 2), [(2, 6), (9, 10)])
+        assert_equal(without_zeros(&bytes, 0, 3), [(2, 10)])
+        assert_equal(without_zeros(&bytes, 3, 2), [(5, 6), (9, 10)])
+        assert_equal(without_zeros(&bytes, 10, 2), [])
+
+    it("places what the program writes last, with what holds an address of it"):
+        let mut d = Data { memory64: true, os_memory: true }
+        slot := d.slot(8, 8)
+        text := d.bytes([1, 2, 3], 1)
+        # A record of the slot, one of that, and one of the text.
+        first := d.record(List::filled(8, 0), 8, [(0, zero(slot))])
+        second := d.record(List::filled(8, 0), 8, [(0, zero(first))])
+        other := d.record(List::filled(8, 0), 8, [(0, zero(text))])
+        for l in [d.lay_out(0), d.spread_out([])]:
+            for (data, own) in [
+                (slot, true),
+                (text, false),
+                (first, true),
+                (second, true),
+                (other, false),
+            ]:
+                assert_equal(l.is_written(l.resolve(&zero(data))), own)
+            assert_equal(l.rw_offset % 16, 0)
+            # No address of what comes before is one of it.
+            assert(!l.is_written(l.resolve(&zero(other)) + 8))
+            assert(!l.is_written(l.resolve(&zero(text)) + 3))
+        let mut constant = Data { memory64: true, os_memory: true }
+        _ := constant.bytes([1], 1)
+        assert(!constant.lay_out(0).is_written(1 << 20))
 
     it("leaves a hole only where it saves bytes"):
         let mut d = Data {}

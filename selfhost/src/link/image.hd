@@ -8,7 +8,7 @@
 ## Cost: linear in the program, mostly in block copies.
 use pkg.emit.code.{F32, F64, I32, I64, V128}
 use pkg.emit.encode.class
-use pkg.link.data.{Layout, STATIC_BASE, without_zeros}
+use pkg.link.data.{STATIC_BASE, without_zeros}
 use pkg.link.number.{Settled, Start}
 use pkg.link.write.{Numbered, Outside, What}
 use pkg.low.program.{
@@ -87,6 +87,10 @@ fn low(bits: u64) -> u32:
 fn high(bits: u64) -> u32:
     u32(bits >> 32)
 
+# The row of the place `at` in the static data.
+fn place[N < Numbered](at: u32, by: &N) -> List[u32]:
+    if by.os_memory(): [RODATA, at, if by.is_written(at): 1 else: 0] else: [NUMBER, at, 0]
+
 # The row of what the relocation `r` names.
 fn name[N < Numbered](r: &Reloc, by: &mut N) -> List[u32]:
     match r.ins:
@@ -94,12 +98,10 @@ fn name[N < Numbered](r: &Reloc, by: &mut N) -> List[u32]:
         .CallCount(count, _) => [FUNCTION, by.function(count.to), 0]
         .GlobalGet(g) => [HELD, by.global(g), 0]
         .GlobalSet(g) => [GLOBAL, by.global(g), 0]
-        .Static(at) =>
-            if by.os_memory(): [RODATA, by.address(&at), 0] else: [NUMBER, by.address(&at), 0]
+        .Static(at) => place(by.address(&at), by)
         .Static64(at) => [NUMBER, by.address(&at._0), by.address(&at._1)]
         .CallIndirect(signature, _) => [SIGNATURE, by.ty(signature), 0]
-        .VTable(k) =>
-            if by.os_memory(): [RODATA, by.vtable(k), 0] else: [NUMBER, by.vtable(k), 0]
+        .VTable(k) => place(by.vtable(k), by)
         .Op(_) => [NUMBER, low(word(&r.ins)), high(word(&r.ins))]
         i => [NUMBER, by.slot(&i).wrapping_add(r.plus), 0]
 
@@ -271,33 +273,27 @@ impl Bodies:
             out.data(&s.layout.bytes, &s.segments, data, threads, memory64)
         .Ok(out.to.done())
 
-    # Writes the data of a program with the system's memory. Code names it by its
-    # offset from one address, and the writable part starts at a multiple of the
-    # largest page that a system has, so the file leaves out the zeros between, as an
-    # ELF file does whose segments stand apart in memory alone.
+    # Writes the data of a program with the system's memory: what never changes, which
+    # stays in the file's mapping, as it is, and of what the program writes, the parts
+    # that are not zeros. Offsets count from [`STATIC_BASE`] bytes before it, so that
+    # none is 0.
     fn rodata(&mut self, s: &Settled) -> void:
         bytes := &s.layout.bytes
         if bytes.is_empty():
             return
-        parts := without_zeros(bytes, &s.segments, 4 * DATA_ROW)
         size := STATIC_BASE + u32(bytes.len())
-        self.to.row(DATA, &[RODATA_SHAPE, s.layout.rw_offset, size])
-        for (from, to) in &parts:
+        written := if s.layout.rw_offset == 0: size else: s.layout.rw_offset
+        constant := usize(written - STATIC_BASE)
+        self.to.row(DATA, &[RODATA_SHAPE, written, size])
+        _ := self.to.bytes(BYTES, &List::filled(usize(STATIC_BASE), 0u8), 0, usize(STATIC_BASE))
+        _ := self.to.bytes(BYTES, bytes, 0, constant)
+        for (from, to) in without_zeros(bytes, constant, 4 * DATA_ROW):
             self.to.row(DATA, &[RODATA_PART, STATIC_BASE + u32(from), u32(to - from)])
             _ := self.to.bytes(BYTES, bytes, from, to)
-        # Both are in order. An address in a symbol that the file has not stays out.
-        let next: usize = 0
-        for w in &s.layout.pointers:
-            while next < s.segments.len() && s.segments[next]._1 <= usize(*w):
-                next += 1
-            if next < s.segments.len() && s.segments[next]._0 <= usize(*w):
-                self.address(&s.layout, *w)
-        for w in &s.words:
-            self.address(&s.layout, *w)
-
-    # Says that the word `at` of the data is an address of the data.
-    fn address(&mut self, layout: &Layout, at: u32) -> void:
-        self.to.row(DATA, &[FIXUP_RODATA, STATIC_BASE + at, u32(layout.read_ptr(at))])
+        for words in [&s.layout.pointers, &s.words]:
+            for at in words:
+                to := u32(s.layout.read_ptr(*at))
+                self.to.row(DATA, &[FIXUP_RODATA, STATIC_BASE + *at, to])
 
     # Adds the static data in `segments` of `bytes`, as [`data_rows`] says.
     fn data(

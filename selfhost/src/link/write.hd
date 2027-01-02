@@ -634,6 +634,8 @@ impl Code:
 pub trait Numbered:
     fn memory64(&self) -> bool
     fn os_memory(&self) -> bool
+    ## Whether each instance has its own of the static data at `address`.
+    fn is_written(&self, address: u32) -> bool
     fn function(&self, id: u32) -> u32
     fn global(&self, id: u32) -> u32
     fn ty(&mut self, signature: u32) -> u32
@@ -679,6 +681,9 @@ impl['a] Numbered for Written['a]:
 
     fn os_memory(&self) -> bool:
         self.l.p.os_memory
+
+    fn is_written(&self, address: u32) -> bool:
+        self.s.layout.is_written(address)
 
     fn function(&self, id: u32) -> u32:
         self.s.numbers.index[id]

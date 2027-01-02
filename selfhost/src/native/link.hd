@@ -11,6 +11,7 @@
 ## before the copy, so the image is written once, at its place.
 use std.cmp.max
 use pkg.hash.le.{u32_at, u64_at}
+use pkg.low.program.{BYTES, program_at}
 use pkg.native.arch.{Target, relocate, trap_at}
 use pkg.native.object.{
     COLD,
@@ -25,11 +26,12 @@ use pkg.native.object.{
     object_at,
 }
 use pkg.native.unit.Unit
+use pkg.qbe.il.DATA
 use pkg.qbe.layout.{INLINED, REQUESTS, TRAP_LOC}
 use pkg.types.bytes_out.{BytesOut, bytes_out}
 
-# The bytes `hdengin8`.
-let MAGIC: u64 = 0x386E69676E656468
+# The bytes `hdengin9`.
+let MAGIC: u64 = 0x396E69676E656468
 let HEADER: usize = 14 * 8
 # As the engine's constant of this name, which says why it is no system's page.
 let CODE_ALIGN: usize = 4096
@@ -171,8 +173,10 @@ pub fn linked(of: &Linking, units: &List[Unit]) -> Result[List[u8], string]:
     start := out.written()
     copied(&mut out, units, &objects, &places, of.target)
     let mut image = out.done()
+    # Where the static data is from the code on, which comes after `rest`.
+    data := i64(program_at(&of.rest, 0).part(BYTES)._0) - i64(of.rest.len())
     for k in 0..units.len():
-        filled(&mut image, start, of.target, &units[k], &objects[k], &places, k, &symbols)?
+        filled(&mut image, start, of.target, &units[k], &objects[k], &places, k, &symbols, data)?
     for (at, trap) in &tables.traps:
         trap_at(of.target, &mut image, start + usize(at), trap)
     .Ok(image)
@@ -249,6 +253,7 @@ fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> 
         + tables.sites.written()
         + 8 * (tables.frames.len() + tables.traps.len())
     )
+    # The code's distance from what `rest` has is the same whatever the tables are.
     start := up(HEADER + numbers + of.rest.len(), CODE_ALIGN)
     let mut out = bytes_out(start + places.end)
     for word in [
@@ -286,8 +291,8 @@ fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> 
         for (a, b) in table:
             out.u32(a)
             out.u32(b)
+    padded(&mut out, start - of.rest.len(), 0)
     out.bytes(&of.rest, 0, of.rest.len())
-    padded(&mut out, start, 0)
     out
 
 fn padded(out: &mut BytesOut, to: usize, with: u8) -> void:
@@ -328,6 +333,7 @@ fn filled(
     places: &Places,
     k: usize,
     symbols: &List[u32],
+    data: i64,
 ) -> Result[void, string]:
     bytes := unit.code.bytes.get()
     let (text, cold) = (usize(places.texts[k]), usize(places.colds[k]))
@@ -337,20 +343,23 @@ fn filled(
         if usize(of >> 1) >= object.symbols.count:
             return .Err(UNKNOWN)
         symbol := object.symbols.at + SYMBOL * usize(of >> 1)
-        let (kind, offset) = (u32_at(bytes, symbol + 4), usize(u32_at(bytes, symbol + 8)))
+        let (kind, offset) = (u32_at(bytes, symbol + 4), i64(u32_at(bytes, symbol + 8)))
         to := if kind & 1 != 0:
-            number := usize(unit.symbol(u32_at(bytes, symbol)).ok_or(UNKNOWN)?)
-            there := symbols.get(number).unwrap_or(NOWHERE)
-            if there == NOWHERE:
-                return .Err(UNKNOWN)
-            usize(there)
+            number := unit.symbol(u32_at(bytes, symbol)).ok_or(UNKNOWN)?
+            if number & DATA != 0:
+                data + i64(number & ~DATA)
+            else:
+                there := symbols.get(usize(number)).unwrap_or(NOWHERE)
+                if there == NOWHERE:
+                    return .Err(UNKNOWN)
+                i64(there)
         else if kind >> 1 == RODATA:
-            usize(places.rodata[k]) + offset
+            i64(places.rodata[k]) + offset
         else if kind >> 1 == COLD:
-            cold + offset
+            i64(cold) + offset
         else:
-            text + offset
+            i64(text) + offset
         at := (if of & 1 != 0: cold else: text) + usize(u32_at(bytes, field + 4))
         plus := i64(u64_at(bytes, field + 12))
-        relocate(target, image, start, at, i64(to) + plus, u32_at(bytes, field + 8))?
+        relocate(target, image, start, at, to + plus, u32_at(bytes, field + 8))?
     .Ok(())

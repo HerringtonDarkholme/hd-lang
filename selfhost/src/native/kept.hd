@@ -16,6 +16,7 @@ use pkg.hash.le.u32_at
 use pkg.low.program.{CODE, CODES, CODE_ROW, NONE, REFERS, REFER_ROW, program_at}
 use pkg.native.object.{Slice, whole}
 use pkg.native.unit.{KEY_SIZE, Key, NO_KEY, SITE, hash_of, key_at, moved}
+use pkg.qbe.il.DATA as STATIC
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 
 # The bits of a function's word that say how its callers take it, which are zeros
@@ -146,7 +147,8 @@ impl Facts:
     # callers see another function there. A function keeps its symbol, and a request of the
     # engine comes after all functions and entries, which only the code between has.
     fn symbol(&self, now: &Facts, old: u32) -> u32?:
-        if old < self.imported:
+        # What the function names is as it was.
+        if old < self.imported || old & STATIC != 0:
             return .Some(old)
         k := usize(old - self.imported)
         count := self.functions.len()

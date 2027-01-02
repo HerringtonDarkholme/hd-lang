@@ -9,7 +9,7 @@ use crate::code::Module;
 use crate::layout;
 use crate::memory::Heap;
 use crate::os::{Map, Segments, copy_fn, fill_fn, page_size, prepare_traps};
-use crate::rodata::MappedRodata;
+use crate::rodata::Statics;
 use crate::switch::{Activation, call_host, call_host_native};
 use crate::types::{GlobalType, TableType};
 use crate::vmctx::{self, VmCtx};
@@ -61,9 +61,8 @@ pub(crate) struct Core {
     stack: Option<Map>,
     /// Compact VM contexts for native-pointer instances (no `Heap`/`BELOW`).
     pub vmctxs: Vec<VmCtx>,
-    /// Optional shared `.rodata` mapping passed from a parent instance to a
-    /// spawned thread's store so all threads share one writable static tail.
-    pub shared_rodata: Option<Arc<MappedRodata>>,
+    /// The static data of the instance that started this thread, which they share.
+    pub shared_statics: Option<Arc<Statics>>,
     /// The memory that the program has from the system.
     pub segments: Arc<Segments>,
     /// Last, as the code of the instances and what they hold are in them.
@@ -89,9 +88,9 @@ pub(crate) struct InstanceData {
     pub module: Module,
     /// Where the instance keeps its context slots (`r15`/`x28`).
     pub backing: ContextBacking,
-    /// Read-only `.rodata` mapping (with optional RW static tail) for
-    /// native-pointer instances (`None` for linear-memory Wasm instances).
-    pub rodata: Option<Arc<MappedRodata>>,
+    /// The static data of a native-pointer instance (`None` for a linear-memory
+    /// Wasm instance).
+    pub statics: Option<Arc<Statics>>,
     pub memories: Vec<u32>,
     pub tables: Vec<u32>,
     pub globals: Vec<GlobalData>,
@@ -226,7 +225,7 @@ impl Core {
             fuel: 0,
             stack: None,
             vmctxs: Vec::new(),
-            shared_rodata: None,
+            shared_statics: None,
             segments: Arc::default(),
             heaps: Vec::new(),
         }
@@ -478,12 +477,12 @@ impl<T: 'static> Store<T> {
         self.as_context().get_fuel()
     }
 
-    /// Shares an existing `.rodata` mapping (including its writable static
-    /// tail) and the memory that the program has from the system with native-pointer instances created in this store, so spawned
-    /// program threads see the same static variables as the parent thread.
-    pub fn set_shared_rodata(&mut self, rodata: Arc<MappedRodata>) {
-        self.0.core.segments = Arc::clone(&rodata.segments);
-        self.0.core.shared_rodata = Some(rodata);
+    /// Has the native-pointer instances of this store share static data and the
+    /// memory that the program has from the system, so that a thread of the program
+    /// sees the variables of the one that started it.
+    pub fn set_shared_statics(&mut self, statics: Arc<Statics>) {
+        self.0.core.segments = Arc::clone(&statics.segments);
+        self.0.core.shared_statics = Some(statics);
     }
 }
 

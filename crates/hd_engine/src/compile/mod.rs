@@ -22,6 +22,11 @@ pub const INLINED: u32 = 0x1000_0000;
 /// Words per inlined-site row in an image's `SITES` table.
 pub const SITE_WORDS: usize = 4;
 
+/// The bit of a symbol's number that is the offset of static data that never changes
+/// (`selfhost/src/qbe/il.hd`).
+#[cfg(feature = "compiler")]
+pub const DATA: u32 = 1 << 31;
+
 #[cfg(feature = "compiler")]
 use std::ops::Range;
 #[cfg(feature = "compiler")]
@@ -179,7 +184,6 @@ mod builder {
     pub struct Compiled {
         /// Its program without the code.
         pub rest: Vec<u8>,
-        pub meta: Meta,
         pub layout: Layout,
         pub code: Code,
     }
@@ -215,10 +219,9 @@ mod builder {
         }
         let layout = Layout::new(&meta, made.places, end)
             .ok_or_else(|| bad("the translation left a place out"))?;
-        let code = link(&meta, &made.units)?;
+        let code = link(&meta, Program::of(&made.rest)?, &made.units)?;
         Ok(Compiled {
             rest: made.rest,
-            meta,
             layout,
             code,
         })
@@ -458,8 +461,9 @@ mod builder {
         made.as_ref().map_err(crate::Error::msg)
     }
 
-    /// Compiles the words of a module's glue and functions, which came with it.
-    pub fn of_words(meta: &Meta, parts: &[Vec<u32>]) -> Result<Code> {
+    /// Compiles the words of a module's glue and functions, which came with it;
+    /// `rest` is its program.
+    pub fn of_words(meta: &Meta, rest: &[u8], parts: &[Vec<u32>]) -> Result<Code> {
         // Threads of their own: those of the pool may wait for the outcome.
         let units = std::thread::scope(|scope| {
             let threads = parts
@@ -477,7 +481,11 @@ mod builder {
                 .map(join)
                 .collect::<Result<Vec<Vec<Unit>>>>()
         });
-        link(meta, &units?.into_iter().flatten().collect::<Vec<_>>())
+        link(
+            meta,
+            Program::of(rest)?,
+            &units?.into_iter().flatten().collect::<Vec<_>>(),
+        )
     }
 
     /// Marker `Odbgloc` base emitted by `selfhost/src/qbe/func.hd` right before
@@ -526,12 +534,13 @@ mod builder {
 
     /// Puts the functions after one another: all code, then all that seldom runs,
     /// so that code which runs shares its pages and cache lines with no other, then
-    /// all constants.
-    fn link(meta: &Meta, units: &[Unit]) -> Result<Code> {
+    /// all constants. The static data of `rest` comes before it in an image.
+    fn link(meta: &Meta, rest: Program<'_>, units: &[Unit]) -> Result<Code> {
         let mut code = Code::default();
         // By symbol (`selfhost/src/qbe/il.hd`): the functions, the entries, of which
         // the imports have none, then the requests.
         let functions = meta.functions as usize;
+        let data = rest.before_end(program::BYTES)?;
         let mut places = vec![NOWHERE; functions + meta.known.len() + EVERY_REQUEST.len()];
         let add = |code: &mut Code, bytes: &[u8], to: u32| {
             let at = align(&mut code.image, crate::arch::CODE_PAD, to)?;
@@ -628,25 +637,30 @@ mod builder {
             for relocation in &object.relocations {
                 let symbol = &object.symbols[relocation.symbol as usize];
                 let to = if symbol.global {
-                    (place.symbols.get(symbol.id as usize))
-                        .and_then(|symbol| places.get(*symbol as usize))
-                        .filter(|place| **place != NOWHERE)
-                        .copied()
-                        .ok_or_else(unknown)?
+                    let number = *(place.symbols.get(symbol.id as usize)).ok_or_else(unknown)?;
+                    if number & DATA != 0 {
+                        data + i64::from(number & !DATA)
+                    } else {
+                        let place = places.get(number as usize).copied();
+                        place
+                            .filter(|at| *at != NOWHERE)
+                            .ok_or_else(unknown)?
+                            .into()
+                    }
                 } else {
-                    symbol.offset
-                        + match symbol.section {
+                    i64::from(symbol.offset)
+                        + i64::from(match symbol.section {
                             qbe::RODATA => rodata,
                             qbe::COLD => colds[k],
                             _ => texts[k],
-                        }
+                        })
                 };
                 let from = if relocation.cold { &colds } else { &texts };
                 let at = (from[k] + relocation.offset) as usize;
                 crate::arch::apply_relocation(
                     &mut code.image,
                     at,
-                    to as usize,
+                    to,
                     relocation.add,
                     relocation.kind,
                 )?;

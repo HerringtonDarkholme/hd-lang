@@ -56,7 +56,7 @@ pub use memory::{SharedMemory, WaitResult};
 pub use os::{os_notify, os_wait_u32};
 #[cfg(feature = "compiler")]
 pub use profile::GuestProfiler;
-pub use rodata::{Fixup, FixupTarget, MappedRodata, Rodata};
+pub use rodata::{Fixup, FixupTarget, Rodata, Statics};
 pub use store::{
     AsContext, AsContextMut, Caller, Store, StoreContext, StoreContextMut, UpdateDeadline,
 };

@@ -113,8 +113,16 @@ impl<'a> Program<'a> {
         self.part(NAMES)
     }
 
+    /// How far a part's start is from the end of all, as a negative number: the code
+    /// of an image comes there, and names the static data so.
+    #[cfg(feature = "compiler")]
+    pub fn before_end(self, part: usize) -> Result<i64> {
+        Ok(i64::try_from(self.place(part)?.start)? - i64::try_from(self.0.len())?)
+    }
+
     /// The program without what only the translation reads, which its last
-    /// parts are, and with `names`.
+    /// parts are, and with `names`. Its [`BYTES`] are a multiple of 16 before its end,
+    /// as the static data in them is where the code starts at one.
     pub fn without_code(self, names: &[u8]) -> Result<Vec<u8>> {
         let kept = self.place(NAMES)?.start;
         let mut out = self.0.get(..kept).ok_or_else(cut)?.to_vec();
@@ -122,7 +130,8 @@ impl<'a> Program<'a> {
         sizes.fill(0);
         sizes[..4].copy_from_slice(&u32::try_from(names.len())?.to_le_bytes());
         out.extend(names);
-        out.resize(out.len().next_multiple_of(4), 0);
+        let bytes = self.place(BYTES)?.start;
+        out.resize(bytes + (out.len() - bytes).next_multiple_of(16), 0);
         Ok(out)
     }
 }
@@ -149,7 +158,7 @@ mod tests {
         let of = Program::of(&whole).unwrap();
         assert_eq!(of.place(CODES).unwrap(), HEAD + 12..HEAD + 24);
         let kept = of.without_code(b"names").unwrap();
-        assert_eq!(kept.len(), HEAD + 12 + 8);
+        assert_eq!(kept.len(), HEAD + 4 + 16);
         let kept = Program::of(&kept).unwrap();
         assert_eq!(kept.names().unwrap(), b"names");
         assert_eq!(kept.rows::<3>(CODES).unwrap().len(), 0);

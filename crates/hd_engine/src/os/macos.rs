@@ -108,6 +108,20 @@ impl Map {
         Ok(())
     }
 
+    /// Runs `write`, which writes pages that were opened for that: a `MAP_JIT`
+    /// mapping lets a thread write while it says so, and run no code there then.
+    pub fn written<R>(&self, write: impl FnOnce() -> R) -> R {
+        if !self.jit {
+            return write();
+        }
+        // SAFETY: this thread runs none of the process's compiled code in between.
+        unsafe { pthread_jit_write_protect_np(0) };
+        let done = write();
+        // SAFETY: as above.
+        unsafe { pthread_jit_write_protect_np(1) };
+        done
+    }
+
     /// Maps `bytes` into a fresh `MAP_JIT` mapping ready to be made executable.
     pub fn from_bytes(bytes: &[u8]) -> Result<Map> {
         let length = bytes.len().max(1).next_multiple_of(page_size());
@@ -123,13 +137,10 @@ impl Map {
             length,
             jit: true,
         };
-        // SAFETY: disable thread W^X write-protect solely for the copy into this
-        // fresh MAP_JIT region, then re-enable immediately.
-        unsafe {
-            pthread_jit_write_protect_np(0);
+        // SAFETY: the mapping is as long as `bytes`, and nothing else has it.
+        map.written(|| unsafe {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), map.first, bytes.len());
-            pthread_jit_write_protect_np(1);
-        }
+        });
         Ok(map)
     }
 

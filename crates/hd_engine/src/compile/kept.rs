@@ -16,6 +16,7 @@
 
 use sha2::{Digest as _, Sha256};
 
+use super::DATA;
 use super::program::{CODE, CODES, Program, REFERS, cut};
 use super::units::{Key, Place, first, hash_of};
 use crate::Result;
@@ -157,6 +158,8 @@ impl Facts {
             // all functions and entries, which only the code between has.
             let symbols = place.symbols.iter().map(|&symbol| match own(symbol) {
                 None => Some(symbol),
+                // What the function names is as it was.
+                _ if symbol & DATA != 0 => Some(symbol),
                 Some(k) if symbol < of_old => seen(k).then_some(symbol),
                 _ => (symbol - of_old)
                     .checked_sub(self.known)

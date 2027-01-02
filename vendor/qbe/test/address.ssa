@@ -1,0 +1,112 @@
+# The address of a symbol, where an instruction takes it in a register.
+data $words = { l 11, l 22, l 33, l 44, b 55 }
+data $more = { l 66 }
+
+# one address for all runs of the loop, over a call that is rare
+export function w $fill(l %p, w %n, l %f) {
+@start
+@loop
+	%i =w phi @start 0, @next %i1
+	%q =l phi @start %p, @next %q1
+	%x =l loadl %q
+	storel $words, %q
+	%z =w ceql %x, 99
+	jnz %z, @rare, @next
+@rare
+	call %f()
+	jmp @next
+@next
+	storel $words, %p
+	%q1 =l add %q, 8
+	%i1 =w add %i, 1
+	%c =w cultw %i1, %n
+	jnz %c, @loop, @end
+@end
+	ret %i1
+}
+
+# both of a choice, and a call that is rare
+export function w $choose(l %p, w %n, l %f) {
+@start
+@loop
+	%i =w phi @start 0, @next %i1
+	%q =l phi @start %p, @next %q1
+	%x =l loadl %q
+	%t =w cnel %x, 1
+	jnz %t, @a, @b
+@a
+	jmp @join
+@b
+	jmp @join
+@join
+	%s =l phi @a $words, @b $more
+	storel %s, %q
+	%z =w ceql %x, 99
+	jnz %z, @rare, @next
+@rare
+	call %f()
+	jmp @next
+@next
+	%q1 =l add %q, 8
+	%i1 =w add %i, 1
+	%c =w cultw %i1, %n
+	jnz %c, @loop, @end
+@end
+	ret %i1
+}
+
+# the parts of a copy are read at the address itself
+export function $parts(l %p) {
+@start
+	blit $words, %p, 33
+	ret
+}
+
+# one use, which needs no register of its own
+export function l $one(l %i) {
+@start
+	%o =l mul %i, 8
+	%a =l add $words, %o
+	%x =l loadl %a
+	ret %x
+}
+
+# >>> driver
+# #include <assert.h>
+# extern unsigned fill(unsigned long *, unsigned, void (*)(void));
+# extern unsigned choose(unsigned long *, unsigned, void (*)(void));
+# extern void parts(unsigned char *);
+# extern unsigned long one(unsigned long);
+# static int calls;
+# static void rare(void) { calls++; }
+# int main(void) {
+# 	unsigned long p[6] = {1, 2, 99, 1, 99, 7};
+# 	unsigned char s[34] = {[33] = 9};
+# 	int k;
+# 	assert(choose(p, 6, rare) == 6 && calls == 2);
+# 	assert(*(unsigned long *)p[0] == 66 && *(unsigned long *)p[1] == 11);
+# 	for (k=0; k<6; k++)
+# 		assert(p[k] == p[k % 3 != 0]);
+# 	assert(fill(p, 5, rare) == 5 && calls == 2);
+# 	for (k=0; k<5; k++)
+# 		assert(p[k] == p[0] && *(unsigned long *)p[k] == 11);
+# 	parts(s);
+# 	assert(((unsigned long *)s)[1] == 22 && ((unsigned long *)s)[3] == 44);
+# 	assert(s[32] == 55 && s[33] == 9);
+# 	assert(one(2) == 33);
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# fill 1 ^lea .*\(%rip\)
+# choose 2 ^lea .*\(%rip\)
+# parts 5 \(%rip\)
+# parts 0 ^(lea|add)
+# <<<
+
+# >>> code arm64
+# fill 1 ^adrp
+# choose 2 ^adrp
+# parts 1 ^adrp
+# <<<

@@ -1059,8 +1059,38 @@ isfixed(Fn *fn, Ins *i)
 		&& (h = fn->tmp[a->arg[0].val].def) && h->op == Oheap;
 }
 
+/* Is i the copy of an address, which takes a register and one instruction? */
+static int
+isaddrcopy(Fn *fn, Ins *i)
+{
+	return i->op == Ocopy && i->cls == Kl && rtype(i->to) == RTmp
+		&& rtype(i->arg[0]) == RCon && fn->con[i->arg[0].val].type == CAddr;
+}
+
+/* Is r the address of a symbol of this program? */
+static int
+isaddr(Fn *fn, Ref r)
+{
+	return rtype(r) == RCon && fn->con[r.val].type == CAddr
+		&& fn->con[r.val].sym.type == SGlo;
+}
+
+/* Does operand n of i take a register if it is the address of a symbol, though a
+ * value in one would be at hand?  amd64 reads and writes at the address itself, and
+ * puts it in an argument's register as fast as another register. */
+static int
+addrreg(Fn *fn, Ins *i, int n)
+{
+	if (!isaddr(fn, i->arg[n]) || i->op == Ocopy || i->op == Ocall || ispar(i->op))
+		return 0;
+	return T.arm64 || (!isarg(i->op) && i->op != Oretval
+		&& i->op != Oblit0 && !(isload(i->op) || isvload(i->op))
+		&& !(n == 1 && (isstore(i->op) || isvstore(i->op))));
+}
+
 typedef struct {
-	Ins add, load; /* load.op is Onop for a sum of a field and a constant */
+	Ins add, load; /* load.op is Onop for a sum of a field and a constant, and
+			  Ocopy for the address of a symbol */
 	uint of;       /* the field of that sum, or 0 */
 	Ref near;      /* the value that is at hand */
 	uint span;     /* in this stretch of code without a call */
@@ -1077,6 +1107,15 @@ addnear(Ins **pi, uint *pn, Ins *i, Ref to, Ref arg, uint of, Fn *fn)
 	(*pi)[*pn-1].arg[0] = arg;
 }
 
+static uint
+nearcon(Fixed **pfix, uint *pn, Ref r)
+{
+	vgrow(pfix, ++*pn);
+	(*pfix)[*pn-1] = (Fixed){.load = {.op = Ocopy, .cls = Kl, .arg = {r}},
+		.near = R};
+	return *pn;
+}
+
 /* the value of fix[t-1] at the end of the instructions so far */
 static Ref
 near(Fixed *fix, uint t, uint span, Ins **pi, uint *pn, Fn *fn)
@@ -1088,7 +1127,12 @@ near(Fixed *fix, uint t, uint span, Ins **pi, uint *pn, Fn *fn)
 	if (f->span != span) {
 		f->span = span;
 		r = newtmp("same", f->load.cls, fn);
-		if (f->of)
+		if (f->load.op == Ocopy) {
+			/* the first stands for all in sameof */
+			if (!f->of)
+				f->of = r.val;
+			addnear(pi, pn, &f->load, r, f->load.arg[0], f->of, fn);
+		} else if (f->of)
 			/* fix[f->of-1] is a field, which has no other below it */
 			addnear(pi, pn, &f->add, r, near(fix, f->of, span, pi, pn, fn), 0, fn);
 		else {
@@ -1109,7 +1153,8 @@ near(Fixed *fix, uint t, uint span, Ins **pi, uint *pn, Fn *fn)
  * licm_hoist_loads() takes one out of a loop that has a register for it.
  * LLVM's register allocator does so with an invariant load that it can make
  * again (isReallyTriviallyReMaterializable).  The same is so of the sum of such
- * a field and a constant, which is the address of static data.
+ * a field and a constant, which is the address of static data, and of the address
+ * of a symbol, where an instruction takes that in a register.
  *
  * Breaks use and def.  Returns 0 if there is none.  O(I) */
 static int
@@ -1119,8 +1164,8 @@ samenear(Fn *fn)
 	Ins *i, *i0, *i1, *ni, last;
 	Phi *p;
 	Fixed *fix;
-	Ref *pr;
-	uint *of, *from, n, m, nfix, nins, span, t, old, a;
+	Ref *pr, r;
+	uint *of, *ofcon, *from, n, m, nfix, nins, span, t, old, a;
 	int64_t k;
 	int call;
 
@@ -1128,18 +1173,40 @@ samenear(Fn *fn)
 	nfix = 0;
 	fix = 0;
 	of = 0;
-	for (b=fn->start; b; b=b->link)
+	ofcon = 0;
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++) {
+				if (!isaddr(fn, p->arg[a]))
+					continue;
+				if (!of) {
+					of = alloc(old * sizeof of[0]);
+					ofcon = alloc(fn->ncon * sizeof ofcon[0]);
+					fix = vnew(0, sizeof fix[0], PFn);
+				}
+				if (!ofcon[p->arg[a].val])
+					ofcon[p->arg[a].val] = nearcon(&fix, &nfix, p->arg[a]);
+			}
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
-			if (!isfixed(fn, i))
+			if (!isfixed(fn, i) && !addrreg(fn, i, 0) && !addrreg(fn, i, 1))
 				continue;
 			if (!of) {
 				of = alloc(old * sizeof of[0]);
+				ofcon = alloc(fn->ncon * sizeof ofcon[0]);
 				fix = vnew(0, sizeof fix[0], PFn);
 			}
+			for (a=0; a<2; a++) {
+				if (!addrreg(fn, i, a) || ofcon[i->arg[a].val])
+					continue;
+				ofcon[i->arg[a].val] = nearcon(&fix, &nfix, i->arg[a]);
+			}
+			if (!isfixed(fn, i))
+				continue;
 			vgrow(&fix, ++nfix);
 			fix[nfix-1] = (Fixed){*fn->tmp[i->arg[0].val].def, *i, 0, R, 0};
 			of[i->to.val] = nfix;
 		}
+	}
 	if (!of)
 		return 0;
 	for (b=fn->start; b; b=b->link)
@@ -1175,7 +1242,9 @@ samenear(Fn *fn)
 			}
 			/* before all of a call and its arguments */
 			for (i=i0;;) {
-				t = rtype(*pr) == RTmp && pr->val < old ? of[pr->val] : 0;
+				t = rtype(*pr) == RTmp && pr->val < old ? of[pr->val]
+					: i < i1 && addrreg(fn, i, pr - i->arg)
+					? ofcon[pr->val] : 0;
 				if (t)
 					*pr = near(fix, t, span, &ni, &nins, fn);
 				if (i == i1)
@@ -1208,9 +1277,12 @@ samenear(Fn *fn)
 			from[s->id] = n+1;
 			for (p=s->phi; p; p=p->link)
 				for (a=0; a<p->narg; a++) {
-					if (p->blk[a] != b || rtype(p->arg[a]) != RTmp
-					|| p->arg[a].val >= old
-					|| !(t = of[p->arg[a].val]))
+					if (p->blk[a] != b)
+						continue;
+					r = p->arg[a];
+					t = rtype(r) == RTmp && r.val < old ? of[r.val]
+						: isaddr(fn, r) ? ofcon[r.val] : 0;
+					if (!t)
 						continue;
 					p->arg[a] = near(fix, t, span, &ni, &nins, fn);
 				}
@@ -1221,6 +1293,45 @@ samenear(Fn *fn)
 	}
 	vfree(ni);
 	return 1;
+}
+
+/* Gives an instruction the address of a symbol itself again that was for it alone:
+ * isel then puts it where it is best.  Requires use.  O(I) */
+static void
+addrback(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *u;
+	Phi *p;
+	Tmp *t;
+	uint n;
+
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (!isaddrcopy(fn, i) || i->to.val >= nsameof)
+				continue;
+			t = &fn->tmp[i->to.val];
+			if (t->nuse != 1)
+				continue;
+			if (t->use[0].type == UPhi) {
+				p = t->use[0].u.phi;
+				for (n=0; n<p->narg; n++)
+					if (req(p->arg[n], i->to))
+						break;
+				if (n == p->narg || p->blk[n] != b)
+					continue;
+				p->arg[n] = i->arg[0];
+			} else if (t->use[0].type == UIns && t->use[0].bid == b->id) {
+				u = t->use[0].u.ins;
+				for (n=0; n<2; n++)
+					if (req(u->arg[n], i->to))
+						u->arg[n] = i->arg[0];
+			} else
+				continue;
+			*i = (Ins){.op = Onop};
+			t->nuse = 0;
+			t->def = 0;
+		}
 }
 
 static inline int
@@ -1332,6 +1443,7 @@ licm_hoist_loads(Fn *fn)
 	uchar *was_hoisted;
 	LoopMem *lmem;
 	int (*live_in)[2], (*diff)[2], (*limit)[2], (*hoisted_reg)[2];
+	int heldlimit;
 	uint (*hoisted_cnt)[2], (*max_cnt)[2];
 	uint h, n, p, bid, nloops, max_depth, logd, nhoisted, irred_budget;
 	int cfg_changed;
@@ -1685,7 +1797,8 @@ licm_hoist_loads(Fn *fn)
 			if (i->op == Onop || i->op == Odbgloc)
 				continue;
 
-			if (!pinned_fn(fn, i) && !isload(i->op)) {
+			int is_addr = isaddrcopy(fn, i);
+			if (!pinned_fn(fn, i) && !isload(i->op) && !is_addr) {
 				if (rtype(i->to) == RTmp && !isreg(i->to)
 				&& lhdr[bid] != NOBID
 				&& !isreg(i->arg[0]) && !isreg(i->arg[1])) {
@@ -1751,17 +1864,17 @@ licm_hoist_loads(Fn *fn)
 				continue;
 			}
 
-			if (isload(i->op) && rtype(i->to) == RTmp && !isreg(i->to)
+			if ((isload(i->op) || is_addr) && rtype(i->to) == RTmp && !isreg(i->to)
 			&& lhdr[bid] != NOBID && !isreg(i->arg[0])
 			&& (rtype(i->arg[0]) == RTmp
 			    || (rtype(i->arg[0]) == RCon && fn->con[i->arg[0].val].type != CUndef))) {
-				int no_trap = licm_cannot_trap(fn, i);
+				int no_trap = is_addr || licm_cannot_trap(fn, i);
 				uint a_bid = rtype(i->arg[0]) == RTmp ? eff_bid[i->arg[0].val] : 0;
 				uint best_h = NOBID;
 				int k = KBASE(i->cls);
 				int net = 1;
 				uint *held = (uint)i->to.val < nsameof
-					&& i->imm & LoadSame ? &field[sameof[i->to.val]] : 0;
+					&& (is_addr || i->imm & LoadSame) ? &field[sameof[i->to.val]] : 0;
 				if (k == 0 && rtype(i->arg[0]) == RTmp
 				&& fn->tmp[i->arg[0].val].nuse == 1
 				&& !(T.hreg && fn->tmp[i->arg[0].val].def
@@ -1783,7 +1896,7 @@ licm_hoist_loads(Fn *fn)
 					&& (cur_guar == NOBID
 					    || !licm_in_loop(lpre_ord, lpost_ord, cur_guar, h)))
 						break;
-					if (licm_may_write(fn, &lmem[li], i))
+					if (!is_addr && licm_may_write(fn, &lmem[li], i))
 						break;
 					/* a register for all of the loop must save
 					 * enough reads */
@@ -1798,7 +1911,12 @@ licm_hoist_loads(Fn *fn)
 					}
 					if (hoisted_cnt[li][k] >= max_cnt[li][k])
 						break;
-					if (net > 0 && live_in[li][k] + hoisted_reg[li][k] >= limit[li][k])
+					/* what one instruction makes again may have
+					 * the register that the others leave */
+					heldlimit = lmem[li].calls ? limit[li][k]
+						: T.ngpr - T.nrglob - 2;
+					if (net > 0 && live_in[li][k] + hoisted_reg[li][k]
+					>= (held ? heldlimit : limit[li][k]))
 						break;
 					/* Avoid splitting an empty outer-loop header coalesced with
 					 * this inner loop header: placing hoisted loads there forces
@@ -2045,8 +2163,9 @@ gcm(Fn *fn)
 	}
 	for (Blk *b = fn->start; b; b = b->link)
 		n |= groupconverts(b);
-	if (n)
+	if (n || nsameof)
 		filluse(fn);
+	addrback(fn);
 
 	if (debug['G']) {
 		fprintf(stderr, "\n> After GCM:\n");

@@ -60,8 +60,11 @@ enum Name:
     ## So many bytes past what such a variable holds: a reference to a piece of
     ## the static data of a session's input, whose place is found when it runs.
     Past(place: i64, shared: bool, bytes: u32)
-    ## Byte offset inside the instance's `.rodata` mapping (native OS-memory).
-    Rodata(offset: u32)
+    ## The address of static data that never changes, by its offset.
+    Static(offset: u32)
+    ## The address of static data of the instance's own: so many bytes past what its
+    ## context says.
+    Written(offset: u32)
 
 # A function's body and what its code has of it.
 struct Body['a]:
@@ -272,7 +275,7 @@ fn read_names(f: &mut Func, rows: (usize, usize)) -> List[Name]:
         else if kind == NUMBER:
             .Number(a | (b << 32))
         else if kind == RODATA:
-            .Rodata(u32(a))
+            if b == 0: .Static(u32(a)) else: .Written(u32(a))
         else:
             place := env.layout.globals[n]
             shared := n < env.module.imported_globals
@@ -453,9 +456,10 @@ impl['a] Body['a]:
             .Named =>
                 match self.names[usize(imm)]:
                     .Number(bits) => .Const(i64(bits))
-                    .Rodata(offset) =>
+                    .Static(offset) => .Static(offset)
+                    .Written(offset) =>
                         base := f.fixed(f.env.layout.rodata)
-                        if offset == 0: base else: f.two(given, ops.ADD, base, .Const(i64(offset)))
+                        f.two(given, ops.ADD, base, .Const(i64(offset)))
                     .Global(place, shared, more) =>
                         at := self.variable(f, place, shared)
                         f.load(given, ops.LOAD, at, more)

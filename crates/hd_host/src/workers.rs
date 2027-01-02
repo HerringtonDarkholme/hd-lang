@@ -65,9 +65,8 @@ pub(crate) struct State {
     /// The heap a program that starts threads shares with them
     /// (`module.rt.thread.heap`); unused (`None`) in native-pointer mode.
     pub(crate) heap: Option<hd_engine::SharedMemory>,
-    /// Shared `.rodata` mapping (including its writable static tail) shared
-    /// across all threads of a native-pointer instance.
-    pub(crate) rodata: Option<Arc<hd_engine::MappedRodata>>,
+    /// The static data of a native-pointer instance, which its threads share.
+    pub(crate) statics: Option<Arc<hd_engine::Statics>>,
     /// Shared across native-pointer threads sharing the process address space;
     /// set once `thread_spawn` starts a native OS thread so host reads/writes
     /// switch to relaxed `AtomicU8` accesses.
@@ -369,7 +368,7 @@ pub(crate) fn all_counted() {
 pub(crate) fn start_native_thread(
     spawn: &Spawn,
     threaded: Arc<AtomicBool>,
-    rodata: Option<Arc<hd_engine::MappedRodata>>,
+    statics: Option<Arc<hd_engine::Statics>>,
     block: usize,
 ) -> bool {
     let (tx, rx) = mpsc::channel();
@@ -399,13 +398,13 @@ pub(crate) fn start_native_thread(
                 network,
             );
             host.workers.spawn = Some(child_spawn);
-            host.workers.rodata.clone_from(&rodata);
+            host.workers.statics.clone_from(&statics);
             host.workers.threaded = threaded;
             let run = crate::engine::new_store(&engine, host, epochs)
                 .map_err(|e| format!("{e:?}"))
                 .and_then(|mut store| {
-                    if let Some(rodata) = rodata {
-                        store.set_shared_rodata(rodata);
+                    if let Some(statics) = statics {
+                        store.set_shared_statics(statics);
                     }
                     let mut linker = hd_engine::Linker::new(&engine);
                     #[cfg(feature = "compiler")]
