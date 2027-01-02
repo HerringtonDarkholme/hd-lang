@@ -494,12 +494,7 @@ impl Job:
     # numbers in the code of one that is not optimized are spaced
     # (`pkg.link.spread`), and a tool, an audit and a session ask for more.
     fn keeps(&self) -> bool:
-        (
-            self.on(STORES)
-            && !self.settings.os_memory
-            && !self.has(F_EMIT_OPTIMIZED)
-            && !self.on(OPEN | TOOLS | AUDITS | INPUT)
-        )
+        self.on(STORES) && !self.has(F_EMIT_OPTIMIZED) && !self.on(OPEN | TOOLS | AUDITS | INPUT)
 
     # Where the store keeps what an earlier link of the program made that is
     # `of`.
