@@ -392,6 +392,7 @@ pub struct InitStepRow:
 pub struct ProgramTable:
     pub checked: bool
     pub report: bool
+    pub os_memory: bool
     pub single_file: bool
     pub release_profile: bool
     pub render_tir: bool
@@ -416,6 +417,7 @@ pub struct ProgramTable:
 struct ProgramMeta:
     checked: bool
     report: bool
+    os_memory: bool
     single_file: bool
     release_profile: bool
     render_tir: bool
@@ -434,6 +436,7 @@ fn encode_program_meta(p: &ProgramTable) -> List[u8]:
         | (if p.render_tir: 16u8 else: 0u8)
         | (if p.optimized: 32u8 else: 0u8)
         | (if p.package_is_std: 64u8 else: 0u8)
+        | (if p.os_memory: 128u8 else: 0u8)
     )
     w.u8(flags)
     w.u64(p.build_id)
@@ -460,6 +463,7 @@ fn decode_program_meta(bytes: List[u8]) -> ProgramMeta?:
             render_tir: flags & 16 != 0,
             optimized: flags & 32 != 0,
             package_is_std: flags & 64 != 0,
+            os_memory: flags & 128 != 0,
             build_id,
             scenario_hold_hash,
         },
@@ -507,6 +511,7 @@ fn decode_mod_meta(bytes: &List[u8]) -> ModMeta?:
 pub fn build_program_table(
     checked: bool,
     report: bool,
+    os_memory: bool,
     single_file: bool,
     release_profile: bool,
     render_tir: bool,
@@ -581,6 +586,7 @@ pub fn build_program_table(
     ProgramTable {
         checked,
         report,
+        os_memory,
         single_file,
         release_profile,
         render_tir,
@@ -610,6 +616,7 @@ pub fn encode_program_table(p: &ProgramTable) -> List[u8]:
         | (if p.render_tir: 16u8 else: 0u8)
         | (if p.optimized: 32u8 else: 0u8)
         | (if p.package_is_std: 64u8 else: 0u8)
+        | (if p.os_memory: 128u8 else: 0u8)
     )
     w.u8(flags)
     w.u64(p.build_id)
@@ -724,6 +731,7 @@ fn decode_program_table_in(bytes: &List[u8]) -> ProgramTable?:
         build_program_table(
             flags & 1 != 0,
             flags & 2 != 0,
+            flags & 128 != 0,
             flags & 4 != 0,
             flags & 8 != 0,
             flags & 16 != 0,
@@ -989,6 +997,7 @@ impl BackHost:
                 m := ProgramMeta {
                     checked: p.checked,
                     report: p.report,
+                    os_memory: p.os_memory,
                     single_file: p.single_file,
                     release_profile: p.release_profile,
                     render_tir: p.render_tir,
@@ -2729,6 +2738,7 @@ impl BackHost:
             ProgramMeta {
                 checked: p.checked,
                 report: p.report,
+                os_memory: p.os_memory,
                 single_file: p.single_file,
                 release_profile: p.release_profile,
                 render_tir: p.render_tir,
@@ -3232,6 +3242,7 @@ impl BackHost:
                 w.u32(0)
                 w.u8(if p.checked: 1 else: 0)
                 w.u8(if p.report: 1 else: 0)
+                w.u8(if p.os_memory: 1 else: 0)
                 w.len(p.roots.len())
                 for (root, ident) in &p.roots:
                     w.str(root)

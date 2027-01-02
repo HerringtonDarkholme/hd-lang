@@ -11,6 +11,7 @@ use crate::memory::Heap;
 use crate::os::{Map, Segments, copy_fn, fill_fn, page_size, prepare_traps};
 use crate::rodata::MappedRodata;
 use crate::switch::{Activation, call_host, call_host_native};
+use crate::trap::ROOM;
 use crate::types::{GlobalType, TableType};
 use crate::vmctx::{self, VmCtx};
 use crate::{Engine, Func, Result, Trap};
@@ -200,27 +201,7 @@ impl Core {
             instances: Vec::new(),
             tables: Vec::new(),
             globals: Vec::new(),
-            activation: Box::new(Activation {
-                host: 0,
-                code: 0,
-                number: 0,
-                buffer: std::ptr::null_mut(),
-                low: 0,
-                high: 0,
-                trap: 0,
-                pc: 0,
-                stack: 0,
-                fp: 0,
-                lr: 0,
-                host_stack_base: 0,
-                host_stack_limit: 0,
-                host_dealloc_stack: 0,
-                code_base: 0,
-                code_len: 0,
-                traps_ptr: std::ptr::null(),
-                traps_len: 0,
-                native_mem: 0,
-            }),
+            activation: Box::new(Activation::NEW),
             top: 0,
             deadline: 0,
             fuel: 0,
@@ -236,11 +217,12 @@ impl Core {
     pub fn prepare(&mut self) -> Result<()> {
         prepare_traps();
         if self.stack.is_none() {
-            let size = self.engine.0.config.stack.next_multiple_of(page_size());
+            let size = (self.engine.0.config.stack + ROOM).next_multiple_of(page_size());
             let map = Map::reserve(GUARD + size)?;
-            crate::os::prepare_stack(&map, GUARD, size)?;
+            // The system may give more than that: Windows, a multiple of 64 KiB.
+            crate::os::prepare_stack(&map, GUARD, map.length() - GUARD)?;
             self.activation.low = map.first() as usize;
-            self.activation.high = self.activation.low + map.length();
+            self.activation.high = self.activation.low + map.length() - ROOM;
             self.top = self.activation.high;
             self.stack = Some(map);
         }

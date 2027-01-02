@@ -841,6 +841,7 @@ fn encode_build_request(
 
     w.u8(if gates.checked: 1 else: 0)
     w.u8(if req.has(F_REPORT): 1 else: 0)
+    w.u8(if req.has(F_OS_MEMORY): 1 else: 0)
     w.u8(if req.has(F_SINGLE_FILE): 1 else: 0)
     w.u8(if gates.release: 1 else: 0)
     w.u8(if req.has(F_RENDER_TIR): 1 else: 0)
