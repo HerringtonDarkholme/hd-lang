@@ -119,11 +119,19 @@ pub let HELD: u32 = 6
 ## resolved at runtime as `RODATA_BASE + offset`).
 pub let RODATA: u32 = 7
 
-## Native OS-memory `DATA` part row kinds (3 words: `[kind, a, b]`):
-## 64-bit pointer fixups in `.rodata`, plus optional writable-tail boundary.
+## The kinds of a row of `DATA` in native OS-memory mode, whose two words after
+## the kind say:
+## - where in the data a 64-bit address of the data is, and which;
+## - the same of a function's, by its number;
+## - where the writable data starts, or 0, and how many bytes all of it takes;
+## - where the next bytes of [`BYTES`] are, and how many. The data is zeros but
+##   for these and the addresses.
 pub let FIXUP_RODATA: u32 = 0
 pub let FIXUP_FUNC: u32 = 1
-pub let RODATA_RW_OFFSET: u32 = 2
+pub let RODATA_SHAPE: u32 = 2
+pub let RODATA_PART: u32 = 3
+## The words of such a row.
+pub let DATA_ROW: usize = 3
 
 ## The flags of a table and a memory: it has a most, threads share it, and its
 ## addresses have 64 bits.

@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use super::program::{self, C_MODULE, Program, cut};
-use crate::rodata::{Fixup, FixupTarget};
+use crate::rodata::{Fixup, FixupTarget, Shape};
 use crate::types::{ExternType, FuncType, GlobalType, MemoryType, TableType, ValType};
 use crate::{Error, Result};
 
@@ -91,9 +91,8 @@ pub struct Meta {
     pub native_mem: bool,
     /// Load-time 64-bit pointer fixups inside `.rodata` (`hdp2`).
     pub rodata_fixups: Box<[Fixup]>,
-    /// Byte offset where writable static slots begin inside `.rodata`, or 0 if
-    /// all `.rodata` pages are read-only (`hdp2`).
-    pub rodata_rw_offset: usize,
+    /// How the static data lies in memory (`hdp2`).
+    pub rodata: Shape,
 }
 
 pub fn bad(error: impl std::fmt::Display) -> Error {
@@ -294,7 +293,7 @@ impl Meta {
             })?);
         }
         if m.native_mem {
-            let mut fixups = Vec::new();
+            let (mut fixups, mut parts) = (Vec::new(), Vec::new());
             for [kind, a, b] in program.rows(program::DATA)? {
                 match kind {
                     0 => fixups.push(Fixup {
@@ -305,11 +304,13 @@ impl Meta {
                         offset: a,
                         target: FixupTarget::Func(b),
                     }),
-                    2 => m.rodata_rw_offset = a as usize,
+                    2 => (m.rodata.writable, m.rodata.size) = (a, b),
+                    3 => parts.push((a, b)),
                     _ => return Err(cut()),
                 }
             }
             m.rodata_fixups = fixups.into_boxed_slice();
+            m.rodata.parts = parts.into_boxed_slice();
         } else {
             let bytes = program.place(program::BYTES)?;
             for [head, memory, first, second, at, size] in program.rows(program::DATA)? {
