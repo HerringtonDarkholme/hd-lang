@@ -5,7 +5,8 @@
 ## waits on the host, computes, or waits for a child process, which dies with
 ## it (`cli.cancel.kill.children`). On the Node engine `hd` passes the signal
 ## on to the program's process and then ends by it (`cli.cancel.forward`).
-use pkg.{Ended, Place, place, program, unix}
+use pkg.{Ended, Place, exits, place, program, tested, unix}
+use pkg.session.engines
 use std.encoding.json.decode
 use std.fs.{FsRead, FsWrite}
 use std.host.{Env, Sys}
@@ -102,6 +103,26 @@ it("ends by an interrupt on `native`", timeout=5minutes):
 
 it("ends by a termination on `native`", timeout=5minutes):
     ends!("native", "TERM")
+
+# A Ctrl-C reaches the group that has the terminal. On Node that is the program's process
+# alone, without `hd` (`cli.cancel.forward`).
+it("hears Ctrl-C in a terminal", timeout=3minutes):
+    unix("the script opens a Unix terminal")
+    at := place!(
+        "terminal",
+        [
+            ("main.hd", program!("signals/program.hd")),
+            ("script.py", program!("signals/terminal.py")),
+        ],
+    )
+    main := at.root.join("main.hd").to_string()
+    # The script waits some seconds: a cold compile is no part of that.
+    exits(&at.hd!(["check", "main.hd"]), 0)
+    # cost: two runs on each engine.
+    for engine in engines():
+        for (waits, status) in [("Interrupt", "0"), ("Hangup", "-2")]:
+            args := ["script.py", tested!(), main, engine, waits, status]
+            exits(&at.through!("python3", args).run!().unwrap(), 0)
 
 # `hd test` binds a granted `Signals` on every engine (#2611). A real signal
 # that a test's `signal` task sends to its own host completes only the live

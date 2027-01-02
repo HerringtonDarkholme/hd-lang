@@ -1,0 +1,335 @@
+## The process of Node that runs a program or the cases of `hd test`, on Linux and macOS,
+## where this program starts it. On Windows the launcher does, whose Job ends Node with its
+## owner (`crates/hd_command/src/node/windows.rs`).
+##
+## Node ends when this process does, however that ends. Linux sends it `SIGKILL` then, which
+## only the child can ask for: this program starts itself as `hd --owned`, which asks and
+## becomes Node (`crates/hd_command/src/node/owned.rs`). On macOS Node watches a pipe whose other
+## end this process alone has (`host/node-lifetime.ts`). Node leads a group of its own, and
+## the host of this program kills that group if nothing waits for it any more.
+##
+## The signals that this process hears come through a pipe of the launcher's. Each goes into
+## a file that Node reads, and `SIGUSR2` says that there is one more (`host/signals.ts`): a
+## signal alone would not say which one a terminal sent twice.
+##
+## Prior art: `PR_SET_PDEATHSIG` as systemd and Chromium's zygote use it, behind a start that
+## copies no memory; and a shell's job control for the terminal.
+##
+## Cost: one process, and this thread, which waits in `poll` for it, its files and the signals:
+## nothing else of this program goes on meanwhile. On Linux also the start of `hd --owned`,
+## 1 ms.
+use std.mem.replace
+use std.rt
+use std.rt.{AsSpan, keep_alive}
+use std.rt.memory.{Buffer, load_u32, load_u64, store_u32, store_u64}
+use std.rt.process.Terminal
+use std.rt.sys
+
+@extern("c")
+fn poll(files: usize, n: usize, milliseconds: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn getrlimit(what: i32, to: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn setrlimit(what: i32, from: usize) -> i32:
+    panic("extern")
+
+@extern("c")
+fn kill(process: i32, signal: i32) -> i32:
+    panic("extern")
+
+@extern("c")
+fn raise(signal: i32) -> i32:
+    panic("extern")
+
+## The signals by the numbers that the launcher and the host have for them: `SIGINT`,
+## `SIGTERM` and `SIGHUP`.
+let KINDS: List[i32] = [2, 15, 1]
+
+fn on_linux() -> bool:
+    sys.platform() == sys.LINUX
+
+# `SIGUSR2`.
+fn wakes() -> i32:
+    if on_linux(): 12 else: 31
+
+## Whether this program starts Node itself.
+pub fn is_ours() -> bool:
+    sys.platform() != sys.WINDOWS
+
+## Whether a child's first thread has a stack of `bytes`, for which this raises the limit that
+## it inherits if it may.
+pub fn has_stack(bytes: u64) -> bool:
+    room := Buffer::[u64].new(2)
+    at := room.at(0).address
+    # `RLIMIT_STACK`: the limit, and the most that it may be.
+    let enough = false
+    if getrlimit(3, at) == 0:
+        enough = load_u64(at) >= bytes
+        if !enough && load_u64(at + 8) >= bytes:
+            store_u64(at, bytes)
+            enough = setrlimit(3, at) == 0
+    keep_alive(&room)
+    enough
+
+## A process of Node, until [`ended`]. Each open file is -1 if there is none.
+pub struct Child:
+    # Its number, which is its group's too.
+    number: i32
+    # What may be read once it has ended, or none where the system says that of no process:
+    # then this looks now and again.
+    ends: i32
+    # Its output and its error output, if they are not this process's, and what came of the
+    # second.
+    output: i32 = -1
+    errors: i32 = -1
+    wrote: List[u8] = []
+    # Where the signals come from, and the file that they go to.
+    signals: i32
+    queue: i32
+    last: i32? = .None
+    broken: string? = .None
+    # macOS's end of the pipe that it watches, which is open as long as it runs.
+    owner: i32 = -1
+    terminal: Terminal? = .None
+
+## How a child ended.
+pub struct Ending:
+    ## Its status, unless a signal ended it.
+    pub code: i32?
+    ## That signal, and for the one that says that there are others, the last of those.
+    pub signal: i32?
+    ## What it wrote to its error output, if nobody else got that.
+    pub errors: string
+    ## Why it did not get a signal.
+    pub broken: string?
+
+## Starts Node with `words`, in `directory` if that is not empty: an error, and whether it is
+## that there is no Node. The signals come from the open file `signals`, which is the child's
+## now, and go to the file `queue`. With `captured` it has no input, its output is
+## for [`output`], and it keeps away from the terminal; else it has this process's streams
+## and the terminal.
+pub fn start(
+    words: &List[string],
+    directory: string,
+    signals: i32,
+    queue: string,
+    captured: bool,
+) -> Result[*mut Child, (string, bool)]:
+    let mut opened = Opened { files: [signals] }
+    got := started(words, directory, queue, captured, &mut opened)
+    for file in opened.files:
+        rt.close_file(file)
+    got.map_err(fn(error): (system_text(error), error == -rt.ENOENT))
+
+# Files that this process closes once the child has them, or if it does not start.
+struct Opened:
+    files: List[i32]
+
+impl Opened:
+    fn add(&mut self, got: i64) -> Result[i32, i64]:
+        if got < 0:
+            return .Err(got)
+        self.files.push(i32(got))
+        .Ok(i32(got))
+
+    # A new pipe: the end to read and the end to write.
+    fn pipe(&mut self) -> Result[(i32, i32), i64]:
+        ends := rt.new_pipe()?
+        self.files.extend([ends._0, ends._1])
+        .Ok(ends)
+
+fn started(
+    words: &List[string],
+    directory: string,
+    queue: string,
+    captured: bool,
+    opened: &mut Opened,
+) -> Result[*mut Child, i64]:
+    signals := opened.files[0]
+    queue := opened.add(
+        rt.open_file(
+            &rt.Place::at(rt.c_path(queue)),
+            &rt.Opening { write: true, create: true, truncate: true },
+        ),
+    )?
+    at := directory.to_utf8()
+    node := rt.child_find("node", &at, &rt.child_variable("PATH").unwrap_or([]))?.ok_or(-rt.ENOENT)?
+    let mut files = (0i32, 1i32, 2i32)
+    let (output, errors) = (-1i32, -1i32)
+    if captured:
+        null := rt.open_file(&rt.Place::at(rt.c_path("/dev/null")), &rt.Opening { read: true })
+        input := opened.add(null)?
+        (output, files._1) = opened.pipe()?
+        (errors, files._2) = opened.pipe()?
+        files._0 = input
+        # What is left at the child's end, which another process may hold open.
+        rt.unwaiting(errors)
+    let mut arguments = rt.Words::new()
+    let (owner, also) = (-1i32, Option::[i32].None)
+    if on_linux():
+        for word in ["hd", "--owned", "${rt.process_id()}"]:
+            arguments.add(word)
+    arguments.add_bytes(&node)
+    for word in words:
+        arguments.add(*word)
+    if !on_linux():
+        let (reads, writes) = opened.pipe()?
+        also = .Some(reads)
+        owner = writes
+        arguments.add("--hd-node-owner-fd=$reads")
+    started := rt.child_start(
+        &rt.Starting {
+            path: if on_linux(): rt.c_path("/proc/self/exe") else: rt.c_bytes(&node),
+            arguments,
+            directory: if directory == "": .None else: .Some(rt.c_bytes(&at)),
+            files,
+            also,
+        }
+    )
+    if started < 0:
+        return .Err(started)
+    number := i32(started)
+    sys.host_child(number, true)
+    ends := rt.child_watch(number)
+    # A Linux before 5.3 has no such file, and a sandbox may refuse it.
+    if ends < 0 && ends != -rt.ENOSYS && ends != -rt.EPERM:
+        rt.signal_group(number, rt.KILL)
+        _ := rt.child_reap(number, true)
+        sys.host_child(number, false)
+        return .Err(ends)
+    child := box(
+        Child {
+            number,
+            ends: if ends < 0: -1 else: i32(ends),
+            output,
+            errors,
+            signals,
+            queue,
+            owner,
+        }
+    )
+    mine := [output, errors, signals, queue, owner]
+    opened.files.retain(fn(file): !mine.contains(file))
+    if !captured:
+        child.terminal = .Some(rt.give_terminal(number))
+    .Ok(child)
+
+fn close(file: &mut i32) -> void:
+    if *file >= 0:
+        rt.close_file(*file)
+    *file = -1
+
+impl Child:
+    # Waits until there is something of the child's output, or with `end` until it has ended,
+    # and whether it is so. Meanwhile it takes the child's errors and hands signals on.
+    fn hears(&mut self, end: bool) -> bool:
+        wanted := if end: self.ends else: self.output
+        files := [wanted, self.errors, self.signals]
+        # Each `struct pollfd` has a file, where a number below zero is none, and in two bytes
+        # each what is asked and what is so.
+        room := Buffer::[u64].new(files.len())
+        at := room.at(0).address
+        for (k, file) in files.iter().enumerate():
+            store_u32(at + 8 * k, if *file < 0: 0xFFFF_FFFF else: u32(*file))
+            # `POLLIN`.
+            store_u32(at + 8 * k + 4, 1)
+        got := poll(at, files.len(), if end && self.ends < 0: 5 else: -1)
+        is_so := fn(k: usize) -> bool: got > 0 && load_u32(at + 8 * k + 4) >> 16 != 0
+        if is_so(1):
+            self.take_errors()
+        if is_so(2):
+            match rt.read_list(self.signals, rt.READ_MOST, 0):
+                .Ok(kinds) if !kinds.is_empty() => self.pass_on(kinds)
+                _ => close(&mut self.signals)
+        came := is_so(0)
+        keep_alive(&room)
+        came
+
+    # What there is of its errors now.
+    fn take_errors(&mut self) -> void:
+        while self.errors >= 0:
+            got := rt.read_more(self.errors, &mut self.wrote)
+            if got == -rt.would_block():
+                return
+            if got <= 0:
+                close(&mut self.errors)
+
+    # Hands signals on. They are in the queue before Node is told.
+    fn pass_on(&mut self, kinds: List[u8]) -> void:
+        for kind in kinds.last():
+            self.last = .Some(KINDS[usize(kind)])
+        got := rt.file_write_all(self.queue, kinds.span_base().address, kinds.len())
+        keep_alive(&kinds)
+        if got == 0:
+            _ := kill(self.number, wakes())
+        else:
+            self.broken = .Some("signal relay: ${system_text(got)}")
+            stop(self)
+
+# The text of a failed call, as Rust's `io::Error` has it.
+fn system_text(error: i64) -> string:
+    "${string::from_utf8_lossy(rt.error_text(-error))} (os error ${-error})"
+
+## What the child writes to its output next, or nothing at the end of that.
+pub fn output(child: *mut Child) -> Result[List[u8], string]:
+    while child.output >= 0:
+        if child.hears(false):
+            match rt.read_list(child.output, rt.READ_MOST, 0):
+                .Ok(bytes) if !bytes.is_empty() => return .Ok(bytes)
+                .Ok(_) => close(&mut child.output)
+                .Err(why) => return .Err(system_text(why))
+    .Ok([])
+
+## Waits until the child has ended, and reaps it.
+pub fn ended(child: *mut Child) -> Result[Ending, string]:
+    let end: rt.Ending? = .None
+    while end.is_none():
+        # macOS may say that it ended a little before it can be reaped: that wait is for the
+        # kernel alone.
+        came := child.hears(true)
+        end = rt.child_reap(child.number, came).map_err(system_text)?
+    # Its number may be another's from now on.
+    sys.host_child(child.number, false)
+    child.take_errors()
+    for file in [
+        &mut child.ends,
+        &mut child.output,
+        &mut child.errors,
+        &mut child.signals,
+        &mut child.queue,
+        &mut child.owner,
+    ]:
+        close(file)
+    for terminal in child.terminal.as_mut():
+        terminal.take_back()
+    # ruled out: the loop ends with one.
+    let (status, signal) = end.unwrap()
+    .Ok(
+        Ending {
+            code: if signal.is_none(): .Some(status) else: .None,
+            signal: if signal == .Some(wakes()): child.last.or(signal) else: signal,
+            errors: string::from_utf8_lossy(replace(&mut child.wrote, [])),
+            broken: child.broken,
+        }
+    )
+
+## Ends the child, which [`ended`] then sees.
+pub fn stop(child: &Child) -> void:
+    rt.signal_group(child.number, rt.KILL)
+
+## Kills the process groups `groups`.
+pub fn kill_groups(groups: &List[i32]) -> void:
+    for group in groups:
+        rt.signal_group(*group, rt.KILL)
+
+## Whether `signal` is one of those that are handed on.
+pub fn is_handed(signal: i32) -> bool:
+    KINDS.contains(&signal)
+
+## Has this process end by `signal`, as it does by one that nothing waits for.
+pub fn end_by(signal: i32) -> void:
+    _ := raise(signal)

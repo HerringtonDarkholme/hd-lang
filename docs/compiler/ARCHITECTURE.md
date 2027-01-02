@@ -144,7 +144,7 @@ Tools and front ends:
   where code touches memory or the OS directly:
   in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the
   allocator's settings (`work.rs`), the load average, the Node process's owner
-  (`node/job.rs`) and the run on `native`; and in `hd_host`, running
+  on Windows (`node/windows.rs`) and the run on `native`; and in `hd_host`, running
   compiled code, host replies, the native C providers and the code cache.
 
 ## Cross-Cutting Design Docs

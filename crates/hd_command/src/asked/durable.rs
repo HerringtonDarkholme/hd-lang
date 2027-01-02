@@ -8,7 +8,7 @@
 use hd_base::wire::Reader;
 use hd_run::durable::Pipe;
 
-use super::build::{Module, image, kept};
+use super::build::{image, kept};
 use super::run::{libraries, read_next};
 use super::{flag, number, whole};
 use crate::repl::Desk;
@@ -20,7 +20,7 @@ pub(super) fn run(r: &mut Reader<'_>, desk: &Desk) -> Result<Vec<u8>, String> {
     let module = if r.u8() == 0 {
         kept().take(number(r))?
     } else {
-        Module::Native(image(r)?)
+        image(r)?
     };
     let c = libraries(r);
     let start = r.str();
@@ -28,7 +28,7 @@ pub(super) fn run(r: &mut Reader<'_>, desk: &Desk) -> Result<Vec<u8>, String> {
     whole(r)?;
     std::env::set_current_dir(start)
         .map_err(|e| format!("its working directory `{start}`: {e}"))?;
-    let next = read_next(&mut Reader::new(setup), module, c)?;
+    let next = read_next(&mut Reader::new(setup), module, c);
     let mut pipe = Pipe::new(Box::new(desk.talk.stage()));
     pipe.set_replaying(replaying);
     Ok(vec![next.run_durable(&pipe.into_shared(), resumed)?])

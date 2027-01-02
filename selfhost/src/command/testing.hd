@@ -575,6 +575,12 @@ pub fn taken(kind: string, r: &mut Reader) -> List[u8]?:
             w.u8(1)
             w.str("26.0.0")
             w.len(0)
+            # Where V8's code of the host is kept.
+            w.u8(1)
+            w.str("/cache/native/node")
+            w.len(1)
+            w.str("run.js")
+            w.str("run")
             .Some(w.bytes)
         _ => .None
 
@@ -685,6 +691,14 @@ impl Compiler:
                         put_sections(&mut w, sections)
                         w.u64(7)
                 " $path${(if image: " image" else: "")}"
+            "node run" =>
+                # It ended by itself, with the status 0 and no trap.
+                w.u8(0)
+                w.u8(0)
+                w.len(0)
+                w.blob(&[])
+                site := r.str()
+                " $site(${names(&mut r).join(",")})${shown(text(&mut r), "here")}"
             "durable" =>
                 self.said.push("$kind${durable(&mut r)}")
                 return self.guest.clone().map(fn(status): [status])
@@ -871,11 +885,10 @@ fn libraries(r: &mut Reader) -> string:
 fn started(setup: &mut Reader) -> (string, string):
     name := setup.str()
     args := [for _ in 0..setup.count() => setup.str()]
-    how := engine(setup)
     lim := limits(setup)
     limit := if setup.u8() == 1: " limit=${setup.u64()}" else: ""
-    ends := "${shown(text(setup), "profile")}${shown(text(setup), "site")}${flag(setup, "json")} ${setup.u64()}/${setup.u64()}"
-    ("$name(${args.join(",")})$how", "$lim$limit$ends")
+    ends := "${shown(text(setup), "profile")}${flag(setup, "json")} ${setup.u64()}/${setup.u64()}"
+    ("$name(${args.join(",")})", "$lim$limit$ends")
 
 ## The guest of a durable run.
 fn durable(r: &mut Reader) -> string:

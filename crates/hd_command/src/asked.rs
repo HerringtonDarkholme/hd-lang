@@ -146,6 +146,9 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
             }))
         }
         "paths" => Dispatch::Now(build::paths(&mut r)),
+        "node" => Dispatch::Now(crate::node::files(&r)),
+        #[cfg(unix)]
+        "signals" => Dispatch::Now(crate::node::signals(&mut r)),
         "exec" => run::dispatch_exec(&mut r),
         "serving" => {
             let (work, talk) = (r.rest().to_vec(), Arc::clone(&desk.talk));
@@ -167,7 +170,7 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
 }
 
 /// The answer to a job that waits for something: it runs a program, writes a file,
-/// copies large doc assets, starts Node, or `fsync`s a directory.
+/// copies large doc assets, or `fsync`s a directory.
 fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
     let r = &mut Reader::new(job);
     match r.str() {
@@ -210,7 +213,10 @@ fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
                 Ok(place.to_le_bytes().to_vec())
             })
         }
-        "node" => crate::node::site(r),
+        #[cfg(windows)]
+        "node run" => crate::node::windows::run(r),
+        #[cfg(windows)]
+        "node test" => test_run::on_node(r),
         "sync-dir" => {
             let path = r.str().to_owned();
             whole(r).and_then(|()| {
@@ -220,7 +226,6 @@ fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             })
         }
         "test run" => test_run::here(r),
-        "test node" => test_run::on_node(r),
         "session" => {
             let (engine, terminal) = (build::engine(r)?, flag(r));
             whole(r).and_then(|()| desk.open(engine, terminal))
@@ -279,11 +284,6 @@ pub(crate) fn whole(r: &Reader<'_>) -> Result<(), String> {
     Err("a malformed job for the compiler".to_owned())
 }
 
-/// The module that a job names, which nothing names after it.
-pub(crate) fn module(r: &mut Reader<'_>) -> Result<build::Module, String> {
-    build::kept().take(number(r))
-}
-
 /// The number of a kept handle.
 pub(crate) fn number(r: &mut Reader<'_>) -> usize {
     usize::try_from(r.u64()).unwrap_or(usize::MAX)
@@ -305,12 +305,5 @@ pub(crate) fn put_text(out: &mut Writer, text: Option<&str>) {
     out.u8(text.is_some().into());
     if let Some(text) = text {
         out.str(text);
-    }
-}
-
-pub(crate) fn put_texts<T: AsRef<str>>(out: &mut Writer, texts: &[T]) {
-    out.len_of(texts);
-    for text in texts {
-        out.str(text.as_ref());
     }
 }
