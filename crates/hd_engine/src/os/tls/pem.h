@@ -1,5 +1,5 @@
-/* PEM and the DER within, as far as Windows and macOS need it: neither reads each kind
- * of private key that PEM has, and neither says that a certificate is malformed. */
+/* PEM and the DER within, for Windows, which does not read each kind of private key that
+ * PEM has, nor says that a certificate is malformed. */
 #ifndef HD_TLS_PEM_H
 #define HD_TLS_PEM_H
 

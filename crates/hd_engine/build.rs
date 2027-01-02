@@ -23,18 +23,21 @@ fn main() {
         }
     };
 
-    // It opens the library itself at its first use, so nothing is linked here.
-    let mut tls = cc::Build::new();
-    tls.std("c11")
-        .define("_GNU_SOURCE", None)
-        .opt_level(2)
-        .file(manifest.join(format!("src/os/tls/{os}.c")));
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("musl") {
-        // A distribution's GCC turns this on, and glibc's headers then call checked
-        // functions that musl has not.
-        tls.flag("-U_FORTIFY_SOURCE");
+    // macOS has TLS by rustls (`src/os/tls/rustls.rs`).
+    if os != "macos" && std::env::var_os("CARGO_FEATURE_TLS_RUSTLS").is_none() {
+        // It opens the library itself at its first use, so nothing is linked here.
+        let mut tls = cc::Build::new();
+        tls.std("c11")
+            .define("_GNU_SOURCE", None)
+            .opt_level(2)
+            .file(manifest.join(format!("src/os/tls/{os}.c")));
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("musl") {
+            // A distribution's GCC turns this on, and glibc's headers then call checked
+            // functions that musl has not.
+            tls.flag("-U_FORTIFY_SOURCE");
+        }
+        tls.compile("hd_tls");
     }
-    tls.compile("hd_tls");
 
     // A published package holds QBE's sources and the program that makes images
     // (`tools/src/publish_crates.hd`); a checkout has them outside of

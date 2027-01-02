@@ -5,7 +5,6 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use hd_base::Hash128;
 use hd_run::artifact::Native;
 use hd_testkit::builds::{Wanted, build};
 
@@ -27,15 +26,8 @@ fn image() -> Result<Native, String> {
             positions: true,
             ..Wanted::default()
         };
-        let mut wasm = build(&[], &wanted).module();
-        hd_run::cut_section(&mut wasm, "hd.inlined");
-        hd_run::cut_section(&mut wasm, "hd.names");
-        let machine = hd_host::precompile_program(&wasm, 2, false)
-            .expect("the program compiles to machine code");
-        let image = hd_run::artifact::encode(machine, &wasm, Hash128(1)).expect("an image");
-        let at = std::env::temp_dir().join(format!("hd-serving-{}.native", std::process::id()));
-        std::fs::write(&at, image).expect("writes the image");
-        at
+        let kept = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+        hd_host::testing::serving::image(build(&[], &wanted).module(), kept).expect("an image")
     });
     Native::open(made)
 }

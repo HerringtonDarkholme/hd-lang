@@ -52,23 +52,18 @@ pub(crate) struct Shape {
     size: u32,
     /// Where each part of the writable data starts, and its length.
     parts: Box<[(u32, u32)]>,
-    /// The fixups of the constant part, and of the writable one.
-    once: Box<[Fixup]>,
-    each: Box<[Fixup]>,
 }
 
 /// How many bytes an address is.
 const ADDRESS: u32 = size_of::<u64>() as u32;
 
+fn wrong<T>(what: &str) -> Result<T> {
+    Err(Error::msg(format!("static data {what} out of bounds")))
+}
+
 impl Shape {
     /// Refuses what no image of hd's link has.
-    pub fn new(
-        writable: u32,
-        size: u32,
-        parts: Vec<(u32, u32)>,
-        fixups: Vec<Fixup>,
-    ) -> Result<Shape> {
-        let wrong = |what: &str| Err(Error::msg(format!("static data {what} out of bounds")));
+    pub fn new(writable: u32, size: u32, parts: Vec<(u32, u32)>) -> Result<Shape> {
         if writable > size || (writable < size && !writable.is_multiple_of(16)) {
             return wrong("with a writable part");
         }
@@ -78,34 +73,40 @@ impl Shape {
         if !parts.iter().all(within) {
             return wrong("part");
         }
-        let (once, each): (Vec<_>, Vec<_>) =
-            (fixups.into_iter()).partition(|fixup| fixup.offset < writable);
-        // What is of no instance names nothing of one.
-        let fits = |fixups: &[Fixup], end: u32| {
-            fixups.iter().all(|fixup| {
-                let known = match fixup.target {
-                    FixupTarget::Rodata(to) => to < end || to == end && end == size,
-                    FixupTarget::Func(_) => true,
-                };
-                known && (fixup.offset.checked_add(ADDRESS)).is_some_and(|at| at <= end)
-            })
-        };
-        if !fits(&once, writable) || !fits(&each, size) {
-            return wrong("fixup");
-        }
         Ok(Shape {
             writable,
             size,
             parts: parts.into(),
-            once: once.into(),
-            each: each.into(),
+        })
+    }
+
+    /// Those of `fixups` that are in the constant part, or else the others. Each is
+    /// checked as it is used, and none is listed: an image of a megabyte has thousands.
+    fn fixups(
+        &self,
+        fixups: impl Iterator<Item = Fixup>,
+        is_constant: bool,
+    ) -> impl Iterator<Item = Result<Fixup>> {
+        let Shape { writable, size, .. } = *self;
+        // What is of no instance names nothing of one.
+        let end = if is_constant { writable } else { size };
+        (fixups.filter(move |fixup| (fixup.offset < writable) == is_constant)).map(move |fixup| {
+            let known = match fixup.target {
+                FixupTarget::Rodata(to) => to < end || to == end && end == size,
+                FixupTarget::Func(_) => true,
+            };
+            if known && (fixup.offset.checked_add(ADDRESS)).is_some_and(|at| at <= end) {
+                Ok(fixup)
+            } else {
+                wrong("fixup")
+            }
         })
     }
 
     /// The shape of `data`.
     pub fn of(data: &Rodata) -> Result<Shape> {
         let size = u32::try_from(data.bytes.len())?;
-        Shape::new(size, size, Vec::new(), data.fixups.to_vec())
+        Shape::new(size, size, Vec::new())
     }
 
     /// How many bytes never change, which are the first.
@@ -124,9 +125,11 @@ impl Shape {
         &self,
         data: &mut [u8],
         base: u64,
+        fixups: impl Iterator<Item = Fixup>,
         function: impl Fn(u32) -> Result<u64>,
     ) -> Result<()> {
-        for &Fixup { offset, target } in &self.once {
+        for fixup in self.fixups(fixups, true) {
+            let Fixup { offset, target } = fixup?;
             let address = match target {
                 FixupTarget::Rodata(to) => base + u64::from(to),
                 FixupTarget::Func(number) => function(number)?,
@@ -139,11 +142,13 @@ impl Shape {
     /// Takes the addresses out of `data` again, for an image that is the same in each
     /// process.
     #[cfg(feature = "compiler")]
-    pub fn unsettle(&self, data: &mut [u8]) {
-        for &Fixup { offset, target } in &self.once {
+    pub fn unsettle(&self, data: &mut [u8], fixups: impl Iterator<Item = Fixup>) -> Result<()> {
+        for fixup in self.fixups(fixups, true) {
+            let Fixup { offset, target } = fixup?;
             let (FixupTarget::Rodata(number) | FixupTarget::Func(number)) = target;
             data[offset as usize..][..8].copy_from_slice(&u64::from(number).to_le_bytes());
         }
+        Ok(())
     }
 
     /// The data of a new instance of a module whose image has `bytes`, the first of
@@ -155,6 +160,7 @@ impl Shape {
         &self,
         bytes: &[u8],
         constant: u64,
+        fixups: impl Iterator<Item = Fixup>,
         function: impl Fn(u32) -> Result<u64>,
     ) -> Result<Statics> {
         let mut data = Statics {
@@ -181,7 +187,8 @@ impl Shape {
             let part = part.ok_or_else(crate::compile::program::cut)?;
             to[at(offset)..][..part.len()].copy_from_slice(part);
         }
-        for &Fixup { offset, target } in &self.each {
+        for fixup in self.fixups(fixups, false) {
+            let Fixup { offset, target } = fixup?;
             let address = match target {
                 FixupTarget::Rodata(to) => data.address(to),
                 FixupTarget::Func(number) => function(number)?,
@@ -251,7 +258,7 @@ mod tests {
 
     #[test]
     fn an_instance_has_only_what_the_program_writes() -> Result<()> {
-        let fixups = vec![
+        let fixups = [
             fixup(8, FixupTarget::Rodata(3)),
             fixup(16, FixupTarget::Func(7)),
             fixup(64, FixupTarget::Rodata(4)),
@@ -259,18 +266,18 @@ mod tests {
             fixup(80, FixupTarget::Func(5)),
             fixup(88, FixupTarget::Rodata(96)),
         ];
-        let shape = Shape::new(32, 96, vec![(32, 1), (40, 3)], fixups)?;
+        let shape = Shape::new(32, 96, vec![(32, 1), (40, 3)])?;
         assert_eq!((shape.constant(), shape.stored()), (32, 36));
         let mut image = [1; 36];
         image[32..].copy_from_slice(b"abcd");
         let at = image.as_ptr() as u64;
-        shape.settle(&mut image[..32], at, function)?;
+        shape.settle(&mut image[..32], at, fixups.into_iter(), function)?;
         let mut constant = [1; 32];
         constant[8..16].copy_from_slice(&(at + 3).to_le_bytes());
         constant[16..24].copy_from_slice(&0x700_u64.to_le_bytes());
         assert_eq!(image[..32], constant);
 
-        let data = shape.instantiate(&image, at, function)?;
+        let data = shape.instantiate(&image, at, fixups.into_iter(), function)?;
         assert!(data.is_written());
         assert_eq!(data.address(31), at + 31);
         let first = data.address(32);
@@ -293,7 +300,8 @@ mod tests {
             bytes: Box::from([0; 16]),
             fixups: Box::from([fixup(8, FixupTarget::Rodata(16))]),
         };
-        let data = Shape::of(&data)?.instantiate(&data.bytes, 1 << 20, function)?;
+        let fixups = data.fixups.iter().copied();
+        let data = Shape::of(&data)?.instantiate(&data.bytes, 1 << 20, fixups, function)?;
         assert!(!data.is_written());
         assert_eq!((data.base(), data.address(16)), (1 << 20, (1 << 20) + 16));
         Ok(())
@@ -301,24 +309,29 @@ mod tests {
 
     #[test]
     fn data_that_does_not_fit_is_refused() {
-        let refused = |writable, size, part, fixups| {
-            let shape = Shape::new(writable, size, Vec::from_iter(part), fixups);
+        let refused = |writable, size, part| {
+            let shape = Shape::new(writable, size, Vec::from_iter(part));
             shape.expect_err("refused").to_string()
         };
         let what = |what: &str| format!("static data {what} out of bounds");
         let writable = what("with a writable part");
-        assert_eq!(refused(32, 16, None, vec![]), writable);
-        assert_eq!(refused(24, 64, None, vec![]), writable);
+        assert_eq!(refused(32, 16, None), writable);
+        assert_eq!(refused(24, 64, None), writable);
         let part = what("part");
-        assert_eq!(refused(16, 64, Some((8, 8)), vec![]), part);
-        assert_eq!(refused(16, 64, Some((60, 5)), vec![]), part);
-        assert_eq!(refused(16, 64, Some((32, u32::MAX)), vec![]), part);
+        assert_eq!(refused(16, 64, Some((8, 8))), part);
+        assert_eq!(refused(16, 64, Some((60, 5))), part);
+        assert_eq!(refused(16, 64, Some((32, u32::MAX))), part);
         // A constant names nothing that an instance has.
         for (offset, to) in [(0, 16), (12, 0), (16, 65), (57, 0), (u32::MAX, 0)] {
-            let fixups = vec![fixup(offset, FixupTarget::Rodata(to))];
-            assert_eq!(refused(16, 64, None, fixups), what("fixup"));
+            let fixups = || [fixup(offset, FixupTarget::Rodata(to))].into_iter();
+            let shape = Shape::new(16, 64, vec![]).expect("it fits");
+            let settled = shape.settle(&mut [0; 16], 0, fixups(), function);
+            let made = shape.instantiate(&[0; 16], 0, fixups(), function);
+            let error = settled.and(made.map(drop)).expect_err("refused");
+            assert_eq!(error.to_string(), what("fixup"));
         }
-        let missing = Shape::new(16, 64, vec![(16, 8)], vec![]).expect("it fits");
-        assert!(missing.instantiate(&[0; 23], 0, function).is_err());
+        let missing = Shape::new(16, 64, vec![(16, 8)]).expect("it fits");
+        let made = missing.instantiate(&[0; 23], 0, std::iter::empty(), function);
+        assert!(made.is_err());
     }
 }

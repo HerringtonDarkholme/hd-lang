@@ -105,6 +105,7 @@ struct Target {
 	uint obj:1; /* writes machine code */
 	uint canfsel:1;
 	uint arm64:1;
+	uint halfv:1; /* a callee keeps half of a vector in rclob */
 	bits jtblclob; /* scratch regs clobbered by jtbl */
 	int njtblclob;
 };

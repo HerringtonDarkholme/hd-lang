@@ -19,6 +19,10 @@ let RUNTIME: string = "tests/std_rt"
 # Those that ask the checked runtime what is allocated.
 let CHECKED: List[string] = ["rt_tests/room_tests.hd", "rt_tests/loop_exit_tests.hd"]
 
+# Those that never run checked: each of its tests gives all of the program's memory back to
+# the system, and with it the freed blocks that the checked runtime still watches.
+let UNCHECKED: List[string] = ["rt_tests/os_alloc_tests.hd"]
+
 # Those that also run checked in a run that is not, for what a test of owned
 # values must cover.
 let CHECKED_TOO: List[string] = [
@@ -54,7 +58,8 @@ pub fn modules!(settings: &Settings) -> Result[List[Module], string] $ Suite:
     chosen := chosen(paths, "std", settings)?
     let mut found: List[Module] = []
     for path in &chosen:
-        found.push(Module { path: *path, checked: settings.checked || CHECKED.contains(path) })
+        checked := settings.checked && !UNCHECKED.contains(path) || CHECKED.contains(path)
+        found.push(Module { path: *path, checked })
     if !settings.checked:
         for path in &chosen:
             if CHECKED_TOO.contains(path):

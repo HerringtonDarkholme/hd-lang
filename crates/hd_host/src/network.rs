@@ -1,8 +1,9 @@
 //! The providers that reach the network, `Http`, `HttpServer` and `Net`, as
 //! a value that an executable's `main` passes to each run.
 //!
-//! On Linux and macOS they are hd's (`lib/std`), by the system's own TLS library, and
-//! this only says whether a program uses them: a static executable opens no library.
+//! On Linux and macOS they are hd's (`lib/std`), over five functions for TLS
+//! (`hd_engine::os::tls`), and this only says whether a program uses them: a static
+//! executable opens no library, and on macOS those functions are rustls, which is large.
 //!
 //! On Windows they are Rust's and hold more than half of the runtime's machine code: TLS, its
 //! certificates and curves, an HTTP client and an HTTP server. Nothing else
@@ -16,15 +17,18 @@ use hd_engine::{Caller, Val};
 use crate::abi::{HostMethod, Trait};
 use crate::host::{Host, Ret, Stop};
 
+/// What serves the calls of the three, and what gives programs the functions for TLS.
+type Providers = (Call, fn());
+
 type Call = fn(&'static HostMethod, bool, &mut Caller<'_, Host>, &[Val]) -> hd_engine::Result<Ret>;
 
 /// Whether a run has the network's providers, and where they are.
 #[derive(Clone, Copy)]
-pub struct Network(Option<Call>);
+pub struct Network(Option<Providers>);
 
 impl Network {
     /// The providers of `Http`, `HttpServer` and `Net`.
-    pub const ALL: Self = Self(Some(route));
+    pub const ALL: Self = Self(Some((route, hd_engine::os::tls::offer)));
     /// None of them: for a program that imports none ([`Network::is_used`]).
     pub const NONE: Self = Self(None);
 
@@ -52,6 +56,13 @@ impl Network {
             && !imports.iter().any(asks)
     }
 
+    /// Gives the program of a run the functions for TLS.
+    pub(crate) fn offer(self) {
+        if let Some((_, offer)) = self.0 {
+            offer();
+        }
+    }
+
     /// A call of one of the three, which a program without them never makes:
     /// `hd build` gave it this runtime for its imports.
     pub(crate) fn call(
@@ -61,7 +72,7 @@ impl Network {
         caller: &mut Caller<'_, Host>,
         params: &[Val],
     ) -> hd_engine::Result<Ret> {
-        let call = self.0.ok_or_else(|| {
+        let (call, _) = self.0.ok_or_else(|| {
             Stop::Internal(format!(
                 "this executable's runtime has no network, which `{}` `{}` needs",
                 method.trait_.module(),

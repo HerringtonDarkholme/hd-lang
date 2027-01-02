@@ -20,6 +20,7 @@ use std.rt.file.{
     EINTR,
     ENOENT,
     ENOTDIR,
+    ESRCH,
     Opening,
     Place,
     REGULAR,
@@ -43,6 +44,7 @@ use std.rt.memory.{
     store_u8,
     store_usize,
 }
+use std.rt.stream.new_pipe
 use std.rt.sys.{LINUX, last_error, platform, process_id}
 
 @extern("c")
@@ -319,7 +321,10 @@ pub fn start(s: &Starting) -> i64:
 # --- Ending ---
 
 ## Opens a file that may be read once the child `process` has ended, or gives the error.
-## The child must not have been reaped. On macOS `-ESRCH` says that it ends just now.
+## The child must not have been reaped, and then it may be for a moment: macOS tells of the
+## end before it is complete.
+##
+## Prior art: libuv's `uv_spawn`, where an `ESRCH` is a child that has ended.
 pub fn watch(process: i32) -> i64:
     if on_linux():
         # The number is the same on every machine.
@@ -339,10 +344,17 @@ pub fn watch(process: i32) -> i64:
     got := kevent(queue, at, 1, 0, 0, 0)
     error := -i64(last_error())
     keep_alive(&change)
-    if got < 0:
-        close_file(queue)
+    if got >= 0:
+        return i64(queue)
+    close_file(queue)
+    if error != -ESRCH:
         return error
-    i64(queue)
+    # It ended already. What a pipe has that nobody writes to is its end, at once.
+    match new_pipe():
+        .Ok((reads, writes)) =>
+            close_file(writes)
+            i64(reads)
+        .Err(error) => error
 
 # Whether the system can say that a process ended, or nothing before the first asks.
 let watches: bool? = .None

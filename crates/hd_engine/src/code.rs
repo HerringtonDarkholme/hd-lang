@@ -18,7 +18,7 @@ use crate::compile::{self, Code, Compiled};
 use crate::compile::{FRAMED, INLINED, NO_LOC, SITE_WORDS};
 use crate::layout::{Layout, is_beside, is_given};
 use crate::os::Map;
-use crate::rodata::{Rodata, Shape, Statics};
+use crate::rodata::{Fixup, Rodata, Shape, Statics};
 use crate::types::{ExportType, ExternType, FuncType, GlobalType, ImportType, TableType, Val};
 use crate::vmctx::VmCtxLayout;
 use crate::{Engine, Error, Result};
@@ -543,6 +543,7 @@ impl Module {
         }
         meta.start = spec.start;
         meta.rodata = Shape::of(&spec.rodata)?;
+        meta.rodata_fixups = spec.rodata.fixups.clone();
 
         let vmctx_layout = VmCtxLayout::new(
             meta.globals.len(),
@@ -615,8 +616,9 @@ impl Module {
         let constant = inner.meta.rodata.constant();
         if constant > 0 {
             let function = |number| inner.function_addr(number);
+            let fixups = inner.fixups()?;
             inner.map.patch(inner.rodata.start, constant, |data| {
-                (inner.meta.rodata).settle(data, inner.constants(), function)
+                (inner.meta.rodata).settle(data, inner.constants(), fixups, function)
             })?;
         }
         inner
@@ -646,7 +648,7 @@ impl Module {
         // SAFETY: the mapping holds as many bytes, to read.
         let bytes = unsafe { std::slice::from_raw_parts(inner.map.first(), inner.end) };
         let mut out = bytes.to_vec();
-        (inner.meta.rodata).unsettle(&mut out[inner.rodata.clone()]);
+        (inner.meta.rodata).unsettle(&mut out[inner.rodata.clone()], inner.fixups()?)?;
         Ok(out)
     }
 
@@ -849,10 +851,20 @@ impl Inner {
         self.map.first() as u64 + self.rodata.start as u64
     }
 
+    /// The fixups of the static data, as the mapping has them.
+    fn fixups(&self) -> Result<impl Iterator<Item = Fixup>> {
+        let own = self.meta.rodata_fixups.iter().copied();
+        // A module that its parts made has no linked program.
+        let linked = Program::of(self.rest()).ok();
+        let linked = linked.map(crate::compile::meta::fixups).transpose()?;
+        Ok(own.chain(linked.into_iter().flatten()))
+    }
+
     /// The static data of a new instance.
     pub fn statics(&self) -> Result<Statics> {
+        let (bytes, constants) = (self.bytes(&self.rodata), self.constants());
         let function = |number| self.function_addr(number);
-        (self.meta.rodata).instantiate(self.bytes(&self.rodata), self.constants(), function)
+        (self.meta.rodata).instantiate(bytes, constants, self.fixups()?, function)
     }
 
     /// The bytes of a data segment.

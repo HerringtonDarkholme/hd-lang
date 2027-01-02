@@ -5,10 +5,13 @@
 //! A program comes as `host/conformance-worker.ts` takes one: the length of a
 //! header in four bytes, the highest first, the header, which is JSON, and the
 //! module; and its answer goes back the same way. `HD_TEST_ENGINE` names the
-//! module of the property engine (`std.testing.engine`).
+//! module of the property engine (`std.testing.engine`), and `HD_TEST_EXECUTABLE` the
+//! suites' program, which writes the one that makes host calls for a case.
 
 use std::cell::RefCell;
 use std::io::{self, Read, Write};
+#[cfg(unix)]
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::OnceLock;
 
@@ -64,10 +67,42 @@ fn main() -> io::Result<()> {
         println!("usage: suite-engine, started by scripts/hd-suites.sh");
         return Ok(());
     }
+    #[cfg(unix)]
+    hd_host::served::offer(serving);
     // The guest's stack is this thread's.
     let stack = hd_host::thread_stack(&EngineConfig::default());
-    let serving = std::thread::Builder::new().stack_size(stack).spawn(serve)?;
-    serving.join().expect("a program does not stop the engine")
+    let runs = std::thread::Builder::new().stack_size(stack).spawn(serve)?;
+    runs.join().expect("a program does not stop the engine")
+}
+
+/// The image of the program that makes the host calls of a case built for memory of its own,
+/// once a case needed it.
+#[cfg(unix)]
+static SERVING: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+
+/// It, of the module that the suites' program writes (`suites serving`).
+#[cfg(unix)]
+fn serving() -> Result<hd_run::artifact::Native, String> {
+    let made = SERVING.get_or_init(|| {
+        let suites = std::env::var_os("HD_TEST_EXECUTABLE").ok_or("no HD_TEST_EXECUTABLE")?;
+        let property = std::env::var_os("HD_TEST_ENGINE").ok_or("no HD_TEST_ENGINE")?;
+        let kept = Path::new(&property).parent().unwrap_or(Path::new("."));
+        let at = kept.join(format!("serving-{}.wasm", std::process::id()));
+        let why = |e: io::Error| format!("the program that serves: {e}");
+        let made = std::process::Command::new(suites)
+            .arg("serving")
+            .arg(&at)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(why)?;
+        if !made.status.success() {
+            return Err(String::from_utf8_lossy(&made.stderr).trim().to_owned());
+        }
+        let wasm = std::fs::read(&at).map_err(why)?;
+        let _ = std::fs::remove_file(&at);
+        hd_host::testing::serving::image(wasm, kept)
+    });
+    hd_run::artifact::Native::open(made.as_ref().map_err(Clone::clone)?)
 }
 
 fn serve() -> io::Result<()> {

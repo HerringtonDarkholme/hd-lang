@@ -2,7 +2,7 @@
 # each inline Drop hook before releasing fields, including on cancellation.
 use std.rt.Drop
 use std.encoding.{Serialize, Serializer}
-use std.task.block_on
+use std.task.{block_on, race}
 
 pub struct Counter:
     pub drops: usize
@@ -97,3 +97,9 @@ pub fn main!() -> void $ Child:
         panic("synchronous host result")
     if counter.drops != 176:
         panic("synchronous host hook count ${counter.drops}")
+    # The first call has started and waits when the second ends the race.
+    won := race!(child.child(payload(counter, ["one"])), child.child(payload(counter, ["ready"])))
+    if won != 7:
+        panic("raced host result")
+    if counter.drops != 238:
+        panic("raced host hook count ${counter.drops}")

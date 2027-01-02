@@ -1,6 +1,7 @@
 /* TLS over a connected socket, by the system's own library: what std calls as
  * `@extern("c")` (lib/std/rt/sys.hd). One file here implements it for each system:
- * OpenSSL on Linux, Secure Transport on macOS, Schannel on Windows. Everything
+ * OpenSSL on Linux, Schannel on Windows, and rustls.rs on macOS, whose own library
+ * for this, Secure Transport, has no TLS 1.3. Everything
  * above it (sockets, waiting, HTTP) is hd.
  *
  * - The socket stays the caller's: it is non-blocking, no function here waits for

@@ -227,6 +227,7 @@ impl NativeEngine {
         {
             host.sampling = sampling;
         }
+        host.workers.ends_with_thread = options.ends_with_thread;
         if !options.c.is_empty() {
             host.c_libraries = Arc::from(options.c);
         }

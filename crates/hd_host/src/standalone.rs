@@ -494,6 +494,7 @@ fn run(
         engine: None,
         bindings: None,
         of_hd: false,
+        ends_with_thread: None,
         #[cfg(unix)]
         serving: None,
     };

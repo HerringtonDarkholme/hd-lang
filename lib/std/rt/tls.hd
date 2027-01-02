@@ -1,13 +1,14 @@
-# std.rt.tls: TLS over a connected socket, by the system's own library: OpenSSL on
-# Linux, Security.framework on macOS, Schannel on Windows. A runtime module, so only
-# std may use it (spec/lang/10-modules.md#r-module.rt.std-only).
+# std.rt.tls: TLS over a connected socket, by the system's own library on Linux, OpenSSL,
+# and on Windows, Schannel, and by rustls on macOS, whose own library has no TLS 1.3 for a
+# socket. A runtime module, so only std may use it
+# (spec/lang/10-modules.md#r-module.rt.std-only).
 #
-# The five functions are the engine's, in C (`crates/hd_engine/src/os/tls/tls.h`),
+# The five functions are the engine's (`crates/hd_engine/src/os/tls/tls.h`),
 # and this is all that hd sees of them. None waits: the caller owns the socket, which
 # is non-blocking, and waits for it when one says [`WANT_READ`] or [`WANT_WRITE`]. A
 # certificate is always checked, and nothing here turns that off.
 #
-# Prior art: curl's `vtls`, one shape over each system's library.
+# Prior art: curl's `vtls`, one shape over each library.
 use std.num.Signed
 use std.rt.bytes.bytes_len
 use std.rt.memory.string_bytes

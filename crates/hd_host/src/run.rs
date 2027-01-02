@@ -123,6 +123,12 @@ pub struct RunOptions<'a> {
     /// ([`crate::precompile_stage`]): `HD_PROFILE` asks about the user's
     /// program, so this one runs without that profiler.
     pub of_hd: bool,
+    /// The status that the process ends with as soon as a thread of the program
+    /// stops before its closure returns. Without one the others go on, and the
+    /// program learns of it where it waits for that thread's end
+    /// (`std-thread.scope.stopped`): one that waits for what the thread was to do
+    /// instead waits for ever.
+    pub ends_with_thread: Option<u8>,
     /// The calls of another instance, if this run serves them (`served.rs`).
     #[cfg(unix)]
     pub serving: Option<&'a std::sync::Arc<crate::served::Shared>>,

@@ -9,13 +9,15 @@
 #     suites count-audit [PROGRAM...]           the count sites that a run goes through
 #     suites serve THREADS                      does the jobs of the process that
 #                                               started it
+#     suites serving FILE                       writes the module of the program that
+#                                               makes host calls for another
 #
 # It runs in the checkout. The tests whose names have one of `NAME` run, or all,
 # except the one that `--skip NAME` names.
 # `docs/compiler/testing-the-compiler.md` names the variables that they read.
 use pkg.suites.counts.{audit, modules, reasons}
 use pkg.suites.crew.crew
-use pkg.suites.jobs.{Place, serve}
+use pkg.suites.jobs.{Place, serve, write_serving}
 use pkg.suites.run.{run, tests_of}
 use std.cli.{Args, args}
 use std.console.{Console, ConsoleInput, eprintln, println}
@@ -44,6 +46,9 @@ pub fn main!(
     command := if words.is_empty(): "" else: words.remove(0)
     if command == "serve":
         serve!(Place { root, native }, exe, words[0].parse::[usize]().unwrap())
+        return ExitCode(0)
+    if command == "serving":
+        write_serving!(root, Path(words[0]))
         return ExitCode(0)
     let counting: bool? = match command:
         "reasons" => .Some(reasons!(crew(exe, root, threads(8)), words.get(0)))

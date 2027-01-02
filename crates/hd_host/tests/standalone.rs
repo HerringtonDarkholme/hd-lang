@@ -293,15 +293,15 @@ fn standalone_exe_without_the_network_runs_the_same() {
     standalone_exe_runs(&find_runtime_stub(true));
 }
 
-/// Only Windows has the network's providers in Rust, and only `Network::ALL` names
-/// them, so no other stub may hold them. TLS is the largest part.
+/// Windows has the network's providers in Rust, and macOS its TLS. Only `Network::ALL`
+/// names them, so no other stub may hold them.
 #[test]
 fn a_runtime_without_the_network_has_no_tls() {
     let has_tls = |offline| {
         let stub = std::fs::read(find_runtime_stub(offline)).expect("read stub");
         stub.windows(6).any(|at| at == b"tls13 ")
     };
-    assert_eq!(has_tls(false), cfg!(windows));
+    assert_eq!(has_tls(false), cfg!(any(windows, target_os = "macos")));
     assert!(!has_tls(true), "something names `Network::ALL`");
 }
 

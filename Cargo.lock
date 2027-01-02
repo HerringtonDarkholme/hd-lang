@@ -581,6 +581,7 @@ dependencies = [
  "tempfile",
  "wasm-encoder 0.261.0",
  "wasmparser 0.261.0",
+ "webpki-roots",
  "windows-sys 0.61.2",
 ]
 
