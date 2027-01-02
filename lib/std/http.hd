@@ -71,6 +71,8 @@ use std.format.DebugWriter
 use std.encoding.json.{JsonError, JsonWriteError, decode, encode, to_json}
 use std.encoding.{Deserialize, Serialize}
 use std.encoding.base64.Base64
+# Runs the codec of a value that crosses `WireServer` and has private fields.
+use std.host as boundary_codec
 
 ## An HTTP status: a standard one such as `Ok` or `NotFound`, or another
 ## numeric code.

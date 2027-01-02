@@ -339,6 +339,17 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         let (module, name) = split(wire_path(*path))
         if project.module(module).is_some():
             project.declared.get_or_insert(module, []).push(name)
+    # Two forms call std without a `use` of what they call, in the few programs that
+    # have them: a value that crosses a package's host trait may have a `Serialize` of
+    # its own, which `std.host` runs (`host_encode`), and a closure that a function
+    # takes as `Wire` is one that `std.remote` can send (`fn.crossing.lift`).
+    let mut runtime = known.runtime.clone()
+    if project.host.any(fn(h):
+        project.module(h._0).is_some_and(fn(m): !table.of_std(table.modules[m].package))
+    ):
+        runtime.extend(project.module("std.host"))
+    if names_wire(&project, opened):
+        runtime.extend(project.module("std.remote"))
     tested := goal == .Tests || goal == .CheckTests
     root := known.keys.package
     given := Given {
@@ -374,7 +385,7 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         units: project.units.clone(),
         order: opened.graph.order.clone(),
         language: known.language.clone(),
-        runtime: known.runtime.clone(),
+        runtime,
         entry: entry.unwrap_or(NONE),
         input: opened.session.module.unwrap_or(NONE),
         library,
@@ -382,6 +393,17 @@ pub fn begun(bytes: List[u8], at: usize, opened: &Opened) -> (Project, Given)?:
         kept,
     }
     .Some((project, given))
+
+# Whether a module outside std may name `Wire`: no other takes a closure as one.
+# Cost: linear in the modules' uses.
+fn names_wire(project: &Project, opened: &Opened) -> bool:
+    let .Some(meta) = project.module("std.meta") else:
+        return false
+    opened.linked.any(fn(m):
+        m.spelled.iter()
+            .chain(&m.test_spelled)
+            .any(fn(s): s.module == meta && (s.whole || s.names.contains(&"Wire")))
+    )
 
 # The packages that `package` requires, those of its test code last.
 fn required(package: &Placing) -> List[usize]:

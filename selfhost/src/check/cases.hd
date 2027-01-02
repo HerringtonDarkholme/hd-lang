@@ -473,7 +473,7 @@ fn call_body(ck: &mut Ck, e: usize) -> Result[(u32, u32), Declined]:
     let (v, t) = call_value(ck, f, &[], e)?
     ck.calls_case = .None
     ret := ck.normal(t)
-    bound := ck.names.pool.bare_trait(ck.names.item("std.process", "Termination"))
+    bound := ck.names.pool.bare_trait(ck.names.item("std.exit_internal", "Termination"))
     ck.owe_one(ret, bound, .Used, e)
     .Ok((v, ret))
 

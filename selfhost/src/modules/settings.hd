@@ -156,42 +156,49 @@ pub fn keys(t: &Table, s: &Settings) -> Keys:
         out.boundaries[m] = read.finish()
     out
 
-# The std modules that declare what the compiler names, in its stages
-# (`pkg.resolve.names`, `pkg.program.facts`), with the modules around them:
-# prerequisites of every program. `std.simd` (`types.simd.known`),
-# `std.durable` (`annot.step.recognized`) and `std.sync` are not among them, as
-# no language rule needs one in every program: one that uses none of them never
-# builds it, and the names in it then match nothing.
-let ITEM_MODULES: List[string] = [
+# The std modules whose functions the compiler calls for the language's own forms,
+# with no `use` of them: operators, literals, loops, facts, a `main` that waits.
+# Every program reads their bodies.
+let FORM_MODULES: List[string] = [
     "std.cmp",
     "std.collections",
     "std.collections.list",
     "std.collections.map",
     "std.convert",
     "std.core",
-    "std.encoding",
-    "std.encoding.serde",
     "std.error",
+    "std.exit_internal",
     "std.format",
     "std.hash",
-    "std.host",
     "std.iter",
     "std.meta",
     "std.num",
     "std.ops",
-    "std.process",
-    "std.remote",
     "std.rt",
     "std.rt.alloc",
-    "std.rt.checked",
     "std.rt.cycle",
     "std.rt.entry",
     "std.rt.hash",
     "std.rt.hint",
     "std.rt.memory",
     "std.task",
-    "std.testing",
     "std.text",
+]
+
+# The other std modules that declare what the compiler names, in its stages
+# (`pkg.resolve.names`, `pkg.program.facts`): with those above, and the modules
+# around them, prerequisites of every program. Code reaches an item of these only
+# by a `use`, so a program without one reads their interfaces alone. `std.simd`
+# (`types.simd.known`), `std.durable` (`annot.step.recognized`) and `std.sync` are
+# not among them, as no language rule needs one in every program: one that uses
+# none of them never builds it, and the names in it then match nothing.
+let ITEM_MODULES: List[string] = [
+    "std.encoding",
+    "std.encoding.serde",
+    "std.host",
+    "std.remote",
+    "std.rt.checked",
+    "std.testing",
 ]
 
 # The modules with the inherent implementations of the built-in types.
@@ -200,11 +207,22 @@ let BUILTIN_HOMES: List[string] = ["std.num", "std.core", "std.text", "std.optio
 ## The modules that every check reads: those, and the prelude's. They are no
 ## `use` edges, so they make no module cycle.
 pub fn language_modules(t: &Table) -> List[usize]:
-    let mut paths = [for (module, _) in &PRELUDE => module]
+    let mut paths = form_paths()
     paths.extend(ITEM_MODULES.clone())
+    placed(t, &paths)
+
+# The modules whose bodies every program reads: a name of the prelude, a method of
+# a built-in type and a form of the language need no `use`.
+fn form_paths() -> List[string]:
+    let mut paths = [for (module, _) in &PRELUDE => module]
+    paths.extend(FORM_MODULES.clone())
     paths.extend(BUILTIN_HOMES.clone())
+    paths
+
+# The modules at `paths` that there are, each once.
+fn placed(t: &Table, paths: &List[string]) -> List[usize]:
     let mut out: List[usize] = []
-    for path in &paths:
+    for path in paths:
         for m in t.module(*path):
             out.push(m)
     out.sort()
@@ -217,26 +235,27 @@ let CHECKED_MODULE: string = "std.rt.checked"
 # the report links.
 let REPORT_MODULE: string = "std.rt.checked_report"
 
-## The modules that the compiler calls into after an entry or a test case,
-## whatever the program uses (`module.rt.modules`): that of the result functions,
-## `std.rt` and its children, whose functions emitted code calls, and the checked
-## runtime of a `checked` build, with its `report`'s.
+## The modules that the compiler calls into whatever the program uses: those of
+## the language's forms, and after an entry or a test case (`module.rt.modules`)
+## that of the result functions, `std.rt` and its children, whose functions
+## emitted code calls, and the checked runtime of a `checked` build, with its
+## `report`'s. The bodies of another module of std are checked for a program that
+## reaches it by `use`.
 pub fn runtime_modules(t: &Table, checked: bool, report: bool) -> List[usize]:
-    let mut paths = [ENTRY_MODULE, "std.rt.alloc"]
+    let mut paths = form_paths()
     if checked:
         paths.push(CHECKED_MODULE)
         if report:
             paths.push(REPORT_MODULE)
     paths.push(RUNTIME_MODULE)
-    let mut out: List[usize] = []
-    for path in &paths:
-        for m in t.module(*path):
-            out.push(m)
+    let mut out = placed(t, &paths)
     apart := [ENTRY_MODULE, CHECKED_MODULE, REPORT_MODULE]
     for (m, module) in t.modules.iter().enumerate():
         for child in module.path.strip_prefix("$RUNTIME_MODULE."):
             if !child.contains(".") && module.role != .Test && !apart.contains(&module.path):
                 out.push(m)
+    out.sort()
+    out.dedup()
     out
 
 ## The path of module `m` as its declarations print (`trait.typeid.name.*`): a

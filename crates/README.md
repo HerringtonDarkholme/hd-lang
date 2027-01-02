@@ -116,6 +116,12 @@ so it needs a C compiler.
 3. The rest of `hd_engine` is what running needs: memories, tables, traps,
    calls both ways, epochs, counts of what ran, stack traces and profiles.
 
+A release's machine code is laid out by counts of the compiler's own runs.
+`scripts/engine-profile.sh`, after `scripts/build-stages.sh` and before the
+`dist` build, builds an `hd` that records (`HD_ENGINE_RECORDS`), runs it over
+small packages, and writes the counts into `target/stages/hd_native.wasm`.
+Without it the same `hd` is correct and slower.
+
 ## Publishing
 
 The version-cut command, binary workflow, draft validation and recovery

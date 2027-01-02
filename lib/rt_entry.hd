@@ -1,6 +1,6 @@
 # std.rt.entry: the entry and test-case result functions.
 use std.format.{Display}
-use std.process.Termination
+use std.exit_internal.Termination
 use std.error.{Error, report_of}
 
 fn entry_status[T < Termination](result: T) -> u8:

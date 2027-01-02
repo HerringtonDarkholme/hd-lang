@@ -108,9 +108,10 @@ let STD: List[(string, string)] = [
     # `Suspend` is the compiler's own.
     ("std.task", "pub struct Home: pass\n"),
     (
-        "std.process",
-        "use std.error.Error\n\npub type ExitCode(u8)\n\npub trait Host\n\npub trait Process\n\npub trait Termination:\n    fn report(self) -> ExitCode\n\nimpl Termination for void:\n    fn report(self) -> ExitCode: ExitCode(0)\n\nimpl Termination for ExitCode:\n    fn report(self) -> ExitCode: self\n\nimpl[T < Termination, E < Error] Termination for Result[T, E]:\n    fn report(self) -> ExitCode: ExitCode(0)\n",
+        "std.exit_internal",
+        "use std.error.Error\n\npub type ExitCode(u8)\n\npub trait Termination:\n    fn report(self) -> ExitCode\n\nimpl Termination for void:\n    fn report(self) -> ExitCode: ExitCode(0)\n\nimpl Termination for ExitCode:\n    fn report(self) -> ExitCode: self\n\nimpl[T < Termination, E < Error] Termination for Result[T, E]:\n    fn report(self) -> ExitCode: ExitCode(0)\n",
     ),
+    ("std.process", "pub trait Host\n\npub trait Process\n"),
     (
         "std.durable",
         "use std.meta.Wire\n\npub struct Step: pass\n\npub fn step() -> Step: Step {}\n\npub fn step_do![T < Wire, \$ R](name: string, body: fn!() -> T + Wire \$ R) -> T \$ R:\n    body!()\n",
@@ -527,11 +528,11 @@ pub fn named_module(source: string) -> (UnitIn, UnitOut, *Module, List[Checked])
     (unit, built, m, checked)
 
 # What test cases read of std.
-let TESTING: string = "use std.process.Termination\nuse std.time.Duration\n\npub trait TestRunner:\n    fn row(&mut self, count: usize) -> usize\n    fn report_timeout(&mut self, millis: i64) -> void\n\npub fn assert(condition: bool, reason: string = \"\") -> void: pass\n\npub fn it_each[A, T < Termination, \$ R](\n    name: string,\n    rows: A,\n    ignore: string? = .None,\n    timeout: Duration? = .None,\n    body: fn!(A) -> T \$ R,\n) -> void \$ R:\n    panic(\"\")\n\nfn each_case![A, T, \$ R](\n    _name: string,\n    rows: A,\n    _ignore: string?,\n    _timeout: Duration?,\n    body: fn!(A) -> T \$ R,\n) -> T \$ R + TestRunner:\n    body!(rows)\n\nfn case_timeout(limit: Duration) -> void \$ TestRunner:\n    \$.use(TestRunner).report_timeout(limit.millis)\n"
+let TESTING: string = "use std.exit_internal.Termination\nuse std.time.Duration\n\npub trait TestRunner:\n    fn row(&mut self, count: usize) -> usize\n    fn report_timeout(&mut self, millis: i64) -> void\n\npub fn assert(condition: bool, reason: string = \"\") -> void: pass\n\npub fn it_each[A, T < Termination, \$ R](\n    name: string,\n    rows: A,\n    ignore: string? = .None,\n    timeout: Duration? = .None,\n    body: fn!(A) -> T \$ R,\n) -> void \$ R:\n    panic(\"\")\n\nfn each_case![A, T, \$ R](\n    _name: string,\n    rows: A,\n    _ignore: string?,\n    _timeout: Duration?,\n    body: fn!(A) -> T \$ R,\n) -> T \$ R + TestRunner:\n    body!(rows)\n\nfn case_timeout(limit: Duration) -> void \$ TestRunner:\n    \$.use(TestRunner).report_timeout(limit.millis)\n"
 
 let CORE: string = "pub enum Option[T]:\n    None\n    Some(value: T)\n"
 
-let PROCESS: string = "pub trait Termination:\n    fn status(&self) -> i32\n\nimpl Termination for void:\n    fn status(&self) -> i32: 0\n"
+let EXIT: string = "pub trait Termination:\n    fn status(&self) -> i32\n\nimpl Termination for void:\n    fn status(&self) -> i32: 0\n"
 
 let TIME: string = "pub struct Duration:\n    pub millis: i64\n\npub fn milliseconds(count: i64) -> Duration:\n    Duration { millis: count }\n"
 
@@ -543,7 +544,7 @@ pub fn checked_cases(source: string) -> (*mut Cases, List[Checked]):
         [
             ("std.core", CORE),
             ("std.testing", TESTING),
-            ("std.process", PROCESS),
+            ("std.exit_internal", EXIT),
             ("std.time", TIME),
         ],
         source,

@@ -48,11 +48,12 @@
 # provider. `hd test` binds a host `Process` for an integration test, whose
 # programs are the package's executables
 # (spec/cli/command-line.md#r-cli.test.process).
+pub use std.exit_internal.{ExitCode, Termination}
+
 use std.encoding.Serialize
 use std.fs.File
 use std.fs_grant_internal.{OsGrant, os_grant}
 use std.format.DebugWriter
-use std.error.Error
 use std.io.{Cursor, IoError, Read, Write}
 use std.path.Path
 use std.pipe_internal.{Pipe, drain, feed, receive}
@@ -87,49 +88,6 @@ use std.rt.{
     working_directory,
 }
 use std.task.join
-
-## The exit status a `main` returns: a small number the process ends with.
-##
-## By convention `0` means success and any other value means failure. Return it
-## from `main` to choose the status. Returning `void` exits with `0`, and
-## returning an error from a `Result` exits with a failure status.
-##
-## # Examples
-##
-## ```hd
-## use std.process.{ExitCode, Termination}
-##
-## fn check(ok: bool) -> ExitCode:
-##     if ok: ExitCode(0) else: ExitCode(2)
-##
-## assert_equal(check(true), ExitCode(0))
-## assert_equal(check(false), ExitCode(2))
-## ```
-@derive(Eq)
-pub type ExitCode(u8)
-
-## What a `main` may return: `void`, an [`ExitCode`], or a `Result` whose error is reported.
-##
-## You rarely name it. Write `fn main() -> Result[void, MyError]` and the
-## error is printed and the program exits with a failure status.
-##
-##
-pub trait Termination:
-    fn report(self) -> ExitCode
-
-impl Termination for ExitCode:
-    fn report(self) -> ExitCode:
-        self
-
-impl Termination for void:
-    fn report(self) -> ExitCode:
-        ExitCode(0)
-
-impl[T < Termination, E < Error] Termination for Result[T, E]:
-    fn report(self) -> ExitCode:
-        match self:
-            .Ok(value) => value.report()
-            .Err(_) => ExitCode(1)
 
 # The host capability to start a program (spec/lang/10-modules.md#processes).
 ## What a finished program left behind: its output text, its exit status and
@@ -2228,11 +2186,6 @@ impl Process for ScriptedProcess:
             .None => .Err(.NotFound(program))
 
 # The text of each variant (r-std-process.error.display.other and its rows).
-
-# Keep handwritten Debug: keep the ExitCode wrapper; derived Debug delegates to u8.
-impl Debug for ExitCode:
-    fn debug(&self, out: *mut DebugWriter) -> void:
-        out.debug_tuple("ExitCode").field(u8(*self)).finish()
 
 # Keep handwritten Debug: show seen requests and omit queued results.
 impl Debug for ScriptedProcess:

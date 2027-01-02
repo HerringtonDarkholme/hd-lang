@@ -63,7 +63,7 @@ pub fn entry_point(h: &mut Heads, src: &Src, node: usize, it: &Item, host: &Set[
     if h.names.pool.has_poison(sig.ret):
         return
     # `module.entry.result-termination`
-    termination := h.names.pool.bare_trait(h.names.item("std.process", "Termination"))
+    termination := h.names.pool.bare_trait(h.names.item("std.exit_internal", "Termination"))
     if fails(h, sig.ret, termination, 1):
         why := "${h.show(sig.ret)} does not implement `Termination`, so the entry point `$name` cannot return it"
         to := src.type_child(node).map(fn(t): src.span(t)).unwrap_or(at)
@@ -120,7 +120,7 @@ tests:
         )
 
     it("its result implements Termination (module.entry.result-termination)"):
-        head := "use std.process.ExitCode\nuse std.error.Error\n\npub struct Mine: pass\n\n"
+        head := "use std.exit_internal.ExitCode\nuse std.error.Error\n\npub struct Mine: pass\n\n"
         why := fn(t: string) -> string:
             "unsatisfied-trait-bound 6 $t does not implement `Termination`, so the entry point `main` cannot return it"
         judge(

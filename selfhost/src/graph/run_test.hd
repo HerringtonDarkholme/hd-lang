@@ -11,6 +11,7 @@ use pkg.graph.given.{
     Module,
     NONE,
     Package,
+    PROGRAM,
     READ,
     SUPPLIED_STD,
     TESTS,
@@ -21,6 +22,7 @@ use pkg.graph.program.{Building, program_key}
 use pkg.graph.rows.Bytes
 use pkg.modules.spelled.Spelled
 use pkg.graph.together.{CHECKED, CROSSING, ERRORS, PART, PLACES, REPORTS, STATEMENTS}
+use pkg.graph.reach.scope
 use pkg.graph.run.{Do, Ended, Store, new_run}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.resolve.digest.{Digest, read_digest}
@@ -316,6 +318,21 @@ fn source(uses: List[usize]) -> Source:
 # Std, and 1 <- 2 <- 3 <- 4.
 fn chain() -> List[Source]:
     [Source { uses: [] }, source([]), source([1]), source([2]), source([3])]
+
+it("a program checks the bodies of std that it or the compiler reaches"):
+    # The program 4 uses 2 of std's 0 to 3: it reads the interface of 1, and
+    # nothing that it reaches calls a function of 1 or 3.
+    let mut g = given(&[Source { uses: [] }, source([]), source([]), source([1]), source([2])])
+    for m in 0..4usize:
+        g.modules[m].package = 1
+        g.units[m].package = 1
+    g.flags = PROGRAM | SUPPLIED_STD
+    g.entry = 4
+    g.language = [0, 1]
+    g.runtime = [0]
+    about := scope(&g, &[for _ in &g.units => false])
+    assert_equal(about.units, [true, true, true, false, true])
+    assert_equal(about.checked, [true, false, true, false, true])
 
 it("a cold run does each job once, in any order, and a warm one none"):
     jobs := [

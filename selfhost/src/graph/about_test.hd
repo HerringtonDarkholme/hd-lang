@@ -43,7 +43,10 @@ fn files() -> List[Files]:
             requires: [1],
         },
         Files { name: "kit", texts: [("src/lib.hd", "use std.core.Eq\n")] },
-        Files { name: "std", texts: [("core.hd", ""), ("rt/hash.hd", ""), ("rt/mod.hd", "")] },
+        Files {
+            name: "std",
+            texts: [("core.hd", ""), ("host.hd", ""), ("rt/hash.hd", ""), ("rt/mod.hd", "")],
+        },
     ]
 
 # A run over them of the goal `what`, which names `modules`. With `library`, a C
@@ -155,7 +158,8 @@ it("the modules have the units, the uses and the names that the run opened with"
     assert_equal(given.packages[0].requires.clone(), [1])
     assert(given.language.contains(&project.module("std.core").expect("std's root")))
     runtime := [for m in &given.runtime => project.modules[*m].path]
-    assert_equal(runtime, ["std.rt", "std.rt.hash"])
+    # `kit` has a host trait, whose values `std.host` may write.
+    assert_equal(runtime, ["std.core", "std.rt.hash", "std.rt", "std.host"])
     # The other instances read the same.
     bytes := write_project(&project)
     again := read_project(bytes.clone()).expect("the project reads")

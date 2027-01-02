@@ -19,7 +19,7 @@ front half does. Its jobs, as a trace and the task counts name them:
 | `Parse` | `parse M KEY` | file, for `hd check` |
 | `UnitIface` | `iface U` | unit that the run builds an interface of |
 | `HeaderCheck` | `uses U`, `paths U` | unit whose interface the run does not build |
-| `ModulePrep` | `check M ...` | module that the run checks |
+| `ModulePrep` | `check M ...` | module that the run checks: in a build, those of the root package, and of a dependency or std those that a `use` leads to or the compiler calls into (`selfhost/src/graph/reach.hd`) |
 | `Together` | the jobs of `selfhost/src/check/together.hd` | question about several modules |
 
 - **What there is to do is found on the way.** The loop is told of each job

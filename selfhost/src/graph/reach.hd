@@ -104,7 +104,9 @@ pub fn scope(g: &Given, kept: &List[bool]) -> Scope:
         modules[m] = modules[m] && units[module.unit] && module.has(READ)
     # The bodies of a dependency are checked when a unit of the root reaches
     # them. `hd check` needs those of a fetched one, whose `dbg` it reports.
-    let mut starts = fixed
+    # Std is a dependency like any other, but for the modules that the compiler
+    # calls into: a module of `g.language` alone is there for its interface.
+    let mut starts = units_of(g, &g.runtime)
     if program && g.entry != NONE:
         starts.push(g.modules[g.entry].unit)
     for m in 0..n:
