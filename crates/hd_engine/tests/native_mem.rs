@@ -20,6 +20,7 @@ use hd_engine::{
     NativeModuleSpec, Rodata, Store, Trap, TrapTable, Val, ValType, WaitResult, os_alloc, os_free,
     os_notify, os_wait_u32,
 };
+use hd_testkit::stages::{self, Wanted};
 
 // ---------------------------------------------------------------------------
 // 1. `os_alloc` / `os_free`
@@ -713,35 +714,15 @@ struct NativeCapture {
     panicked: bool,
 }
 
-fn compile_hd_native(
-    source: &str,
-    build_profile: hd_driver::BuildProfile,
-    level: hd_driver::OptLevel,
-) -> Vec<u8> {
-    let mut sources = hd_project::MemorySources::default();
-    sources.insert("main.hd", source);
-    let store = hd_testkit::warm_std_store();
-    let host = hd_testkit::serial_host(&sources, &store);
-    let out = hd_driver::build_packages(
-        &host,
-        "native_e2e",
-        &hd_driver::Packages {
-            wasm_target: hd_driver::WasmTarget::Native,
-            target: hd_driver::EngineTarget::Native,
-            build_profile,
-            level,
-            ..hd_driver::Packages::default()
-        },
-        &hd_driver::Goal::Program {
-            entry: "main".into(),
-        },
-    );
-    assert!(
-        !out.diags.has_errors(),
-        "hd compilation failed:\n{}",
-        out.render()
-    );
-    out.wasm.expect("native hdp2 module bytes")
+/// The module of the program `source` for OS memory, built as `build` says.
+fn compile_hd_native(source: &str, build: &str) -> Vec<u8> {
+    stages::module(&Wanted {
+        files: &[("main.hd", source)],
+        build,
+        positions: true,
+        wasm_target: "native",
+        ..Wanted::default()
+    })
 }
 
 fn run_compiled_native(
@@ -945,19 +926,13 @@ pub fn main() -> void $ Console:
     config.linked(true);
     let engine = Engine::new(&config).expect("linked native engine");
 
-    for (profile, level) in [
-        (hd_driver::BuildProfile::Checked, hd_driver::OptLevel::Dev),
-        (
-            hd_driver::BuildProfile::Release,
-            hd_driver::OptLevel::Optimized,
-        ),
-    ] {
-        let wasm = compile_hd_native(source, profile, level);
+    for build in ["checked", "release"] {
+        let wasm = compile_hd_native(source, build);
         let module = Module::new(&engine, &wasm).expect("compile hdp2 to native machine code");
         let (cap, res) = run_compiled_native(&engine, &module);
         res.unwrap_or_else(|err| {
             panic!(
-                "live native run ({profile:?}) failed: {err}\nstderr: {}",
+                "live native run ({build}) failed: {err}\nstderr: {}",
                 String::from_utf8_lossy(&cap.stderr)
             )
         });
@@ -969,7 +944,7 @@ pub fn main() -> void $ Console:
         assert_eq!(
             stdout,
             "v=15 sum=2001000 huge=199999 score=132 slot=5050 names=rex,nyx, tags=dog:rex;cat:nyx;\n",
-            "profile {profile:?}"
+            "{build}"
         );
 
         // Verify `hdengin8` serialize -> deserialize round-trip preserves
@@ -993,11 +968,7 @@ pub fn main() -> void $ Console:
     let mut config = hd_engine::Config::new();
     config.linked(true);
     let engine = Engine::new(&config).expect("linked native engine");
-    let wasm = compile_hd_native(
-        source,
-        hd_driver::BuildProfile::Checked,
-        hd_driver::OptLevel::Dev,
-    );
+    let wasm = compile_hd_native(source, "checked");
     let module = Module::new(&engine, &wasm).expect("compile panic hdp2");
     let (cap, res) = run_compiled_native(&engine, &module);
     let err = res.expect_err("panic must trap");

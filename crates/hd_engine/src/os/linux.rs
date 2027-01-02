@@ -191,7 +191,10 @@ pub fn os_alloc(bytes: usize, align: usize) -> *mut u8 {
         return null_mut();
     }
     let prot = ProtFlags::READ | ProtFlags::WRITE;
-    let flags = MapFlags::PRIVATE | MapFlags::NORESERVE;
+    // Without `NORESERVE`, as glibc's malloc: the kernel then refuses a request
+    // for more than the machine has, which panics `heap-exhausted`, and does not
+    // kill the process once the pages are written.
+    let flags = MapFlags::PRIVATE;
     if align == page {
         // SAFETY: fresh private anonymous mapping at a kernel-chosen address.
         return unsafe { mmap_anonymous(null_mut(), bytes, prot, flags) }
