@@ -3781,12 +3781,14 @@ impl[W < FsWrite] FsWrite for OsWriter[W]:
         )
         if got < 0:
             return .Err(os_failed(got, path, "open"))
-        status := file.status_of(i32(got)).map_err(fn(error): os_failed(error, path, "fstat"))?
+        # Its drop closes the file, if the status fails.
+        opened := file.Held::new(i32(got))
+        status := file.status_of(opened.number).map_err(fn(error): os_failed(error, path, "fstat"))?
         # The open file outlives this call.
         .Ok(
             box(
                 OsFile {
-                    file: file.Held::new(i32(got)),
+                    file: opened,
                     path,
                     kind: status.kind(),
                     readable: options.read_access,
