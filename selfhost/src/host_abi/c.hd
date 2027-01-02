@@ -17,6 +17,9 @@ use std.text.StringBuilder
 use pkg.hash.xxh3.xxh3_128
 use pkg.host_abi.bytes.{Reader, Writer}
 
+## The module's section with its tables.
+pub let SECTION: string = "hd.c"
+
 ## The section encoding's version.
 let SECTION_VERSION: u32 = 1
 

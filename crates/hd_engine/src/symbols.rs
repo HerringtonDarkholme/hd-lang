@@ -14,6 +14,7 @@ use hd_base::HashMap;
 use wasmparser::{BinaryReader, Name, NameSectionReader};
 
 use crate::code::Inner;
+use crate::compile::NOWHERE;
 use crate::compile::program::Program;
 use crate::engine::Profiler;
 use crate::{Error, Result};
@@ -46,8 +47,9 @@ fn symbols(module: &Inner) -> Result<Vec<Symbol<'_>>> {
     };
     let mut starts: Vec<(u32, String)> = Vec::new();
     let of = |at: &[u8; 4]| u32::from_le_bytes(*at);
-    let entries = module.entries().iter();
-    starts.extend(entries.map(|at| (of(at), "wasm entry".to_owned())));
+    let entries = module.entries().iter().map(of);
+    let entries = entries.filter(|at| *at != NOWHERE);
+    starts.extend(entries.map(|at| (at, "wasm entry".to_owned())));
     starts.extend(
         (0..)
             .zip(module.funcs())

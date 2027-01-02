@@ -29,8 +29,8 @@ use pkg.native.unit.Unit
 use pkg.qbe.layout.{INLINED, REQUESTS, TRAP_LOC}
 use pkg.types.bytes_out.{BytesOut, bytes_out}
 
-# The bytes `hdengin8`.
-let MAGIC: u64 = 0x386E69676E656468
+# The bytes `hdengin9`.
+let MAGIC: u64 = 0x396E69676E656468
 let HEADER: usize = 14 * 8
 # As the engine's constant of this name, which says why it is no system's page.
 let CODE_ALIGN: usize = 4096
@@ -54,10 +54,8 @@ pub struct Linking:
     ## Stands for the engine and its options, which the engine that loads the image
     ## compares with its own.
     pub compatibility: u64
-    ## How many functions the module has, how many of them are imports, and how many the
-    ## outside knows.
+    ## How many functions the module has, and how many of them the outside knows.
     pub functions: usize
-    pub imported: usize
     pub known: usize
     ## Where the instance's part of the heap ends, and its places, each a word.
     pub end: i64
@@ -160,8 +158,8 @@ pub fn linked(of: &Linking, units: &List[Unit]) -> Result[List[u8], string]:
         locate(&units[k], objects[k].locations, places.texts[k], inlined[k], &mut tables)
     for k in 0..units.len():
         locate(&units[k], objects[k].cold_locations, places.colds[k], inlined[k], &mut tables)
-    # By symbol (`pkg.qbe.il`): the functions, the entries, of which the imports have none, then
-    # the requests.
+    # By symbol (`pkg.qbe.il`): the functions, the entries, of which an import has none but
+    # where it is a C library's method, then the requests.
     let mut symbols = List::filled(of.functions + of.known + REQUESTS.len(), NOWHERE)
     for k in 0..units.len():
         add_sites(&units[k], &objects[k], inlined[k], &mut tables)
@@ -241,10 +239,9 @@ fn define(
 
 # The image up to the code.
 fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> BytesOut:
-    entries := of.known - of.imported
     numbers := (
         of.places.len()
-        + 4 * (of.functions + entries)
+        + 4 * (of.functions + of.known)
         + tables.colds.written()
         + tables.locations.written()
         + tables.sites.written()
@@ -259,7 +256,7 @@ fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> 
         u64(of.rest.len()),
         u64(of.places.len() / 4),
         u64(of.functions),
-        u64(entries),
+        u64(of.known),
         u64(tables.colds.written() / 8),
         u64(tables.locations.written() / 8),
         u64(tables.sites.written() / 16),
@@ -280,7 +277,7 @@ fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> 
             functions[k] = next
         next = functions[k]
     out.words(&functions, 0, of.functions)
-    out.words(symbols, of.functions + of.imported, of.functions + of.known)
+    out.words(symbols, of.functions, of.functions + of.known)
     for table in [&tables.colds, &tables.locations, &tables.sites]:
         out.bytes(table.raw_bytes(), 0, table.written())
     for table in [&tables.frames, &tables.traps]:

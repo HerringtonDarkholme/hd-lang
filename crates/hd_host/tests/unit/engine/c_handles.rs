@@ -9,7 +9,6 @@
 //! `c_handles/cursor.rs`, built by `rustc` inside the test.
 
 use hd_host::internals::Shared;
-use hd_host::internals::native::c_trampoline::{CType, Sig, compiles, refuse};
 use hd_host::native::c::Library;
 use hd_host::{EngineConfig, HostIo};
 use hd_host_abi::c::{Method as CMethod, Ret, Table};
@@ -252,8 +251,13 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
         program: "c-handles".into(),
     };
     let wasm = module(init);
+    // The command gives a handle trait the library of the trait that returns it.
+    let cursor = Library {
+        module: CURSOR.into(),
+        ..library.clone()
+    };
     let options = hd_host::RunOptions {
-        c: std::slice::from_ref(library),
+        c: &[library.clone(), cursor],
         ..Default::default()
     };
     let outcome =
@@ -262,8 +266,7 @@ fn run(library: &Library, init: &[I<'_>]) -> (Outcome, String) {
 }
 
 /// `open` twice issues 1 and 2; `next` on each reaches its own object;
-/// releasing both runs `destroy` twice. A signature's trampoline compiles
-/// once per process.
+/// releasing both runs `destroy` twice.
 #[test]
 fn a_returned_c_handle_is_called_and_destroyed_at_its_release() {
     let (file, library) = library("round-trip");
@@ -288,20 +291,6 @@ fn a_returned_c_handle_is_called_and_destroyed_at_its_release() {
     );
     assert_eq!(outcome, Outcome::Exit(0), "{error}");
     assert_eq!(file.counts(), (2, 2), "two calls, two destroys");
-    // Every run binds `next`, `int32_t (*)(void *)`, and `open` and
-    // `destroy` share no signature with it: its trampoline compiled once
-    // in this process, however many instances bound it.
-    let next = Sig {
-        params: vec![CType::Ptr],
-        result: Some(CType::I32),
-    };
-    let (again, _) = run(&library, &[I::Call(0), I::Drop]);
-    assert_eq!(again, Outcome::Exit(0));
-    assert_eq!(
-        compiles(&next),
-        1,
-        "one compile for every slot of the signature"
-    );
 }
 
 /// A library's own thread may run its code after the instance closed: a
@@ -372,157 +361,4 @@ fn a_forged_or_stale_c_handle_calls_no_slot() {
     assert_eq!(file.counts().1, 0, "no `next` slot ran");
     // Each released cursor was destroyed once.
     assert_eq!(file.counts().0, 2);
-}
-
-/// A module of `contract` and `tables` whose `hd.init` traps, so a guest
-/// that started would end in a trap, not the refusal.
-fn guarded(contract: &Contract, tables: &[Table]) -> Vec<u8> {
-    let mut types = TypeSection::new();
-    types.ty().function([], []);
-    types.ty().function([ValType::I32], [ValType::I32]);
-    let mut functions = FunctionSection::new();
-    functions.function(0).function(1);
-    let mut memory = MemorySection::new();
-    memory.memory(MemoryType {
-        minimum: 1,
-        maximum: None,
-        memory64: false,
-        shared: false,
-        page_size_log2: None,
-    });
-    let mut exports = ExportSection::new();
-    exports.export("hd.x", ExportKind::Memory, 0);
-    exports.export("hd.heap", ExportKind::Memory, 0);
-    exports.export("hd.init", ExportKind::Func, 0);
-    exports.export("hd.poll", ExportKind::Func, 1);
-    let mut init = Function::new([]);
-    init.instruction(&I::Unreachable).instruction(&I::End);
-    let mut poll = Function::new([]);
-    poll.instruction(&I::I32Const(0)).instruction(&I::End);
-    let mut code = CodeSection::new();
-    code.function(&init).function(&poll);
-    let mut wasm = Wasm::new();
-    wasm.section(&types)
-        .section(&functions)
-        .section(&memory)
-        .section(&exports)
-        .section(&code);
-    wasm.section(&wasm_encoder::CustomSection {
-        name: hd_host_abi::schema::SECTION.into(),
-        data: contract.encode().into(),
-    });
-    wasm.section(&wasm_encoder::CustomSection {
-        name: hd_host_abi::c::SECTION.into(),
-        data: hd_host_abi::c::encode(tables).into(),
-    });
-    wasm.finish()
-}
-
-/// The refusal of `wasm` with `libraries` bound and both roots consented,
-/// and what the guest wrote to standard output.
-#[allow(unsafe_code)]
-fn refused(wasm: &[u8], libraries: &[Library]) -> (String, Vec<u8>) {
-    let out = Shared::default();
-    let io = HostIo {
-        out: Box::new(out.clone()),
-        err: Box::new(Shared::default()),
-        input: None,
-        process: false,
-    };
-    let setup = HostSetup {
-        grants: Grants::with_consent(
-            [
-                ("dep.sdk.store.Store".to_owned(), true),
-                ("dep.sdk.shelf.Store".to_owned(), true),
-            ]
-            .into_iter()
-            .collect(),
-        ),
-        limits: Limits::default(),
-        args: vec![],
-        program: "c-handles".into(),
-    };
-    let options = hd_host::RunOptions {
-        c: libraries,
-        ..Default::default()
-    };
-    let ran = hd_host::run_wasm(EngineConfig::default(), wasm, &setup, io, &options);
-    let Err(message) = ran else {
-        panic!("not refused: {ran:?}");
-    };
-    (message, out.take())
-}
-
-/// `cli.host.c.unseen-conflict`: a conflict no one check saw refuses the
-/// run before the guest starts and before any `create` runs. Two root
-/// traits of two libraries return one handle trait
-/// (`cli.host.c.handle-library`), and a handle trait takes its library's
-/// entry name of a root trait (`cli.host.c.handle-entry`).
-#[test]
-fn a_conflict_no_check_saw_refuses_the_run_before_any_create() {
-    let mut two = tables();
-    let shelf = "hd:pkg:shelf";
-    // A second root, `shelf.Store`, of another library file, also returns
-    // `Cursor`.
-    two.push(Table {
-        module: shelf.into(),
-        ..two[0].clone()
-    });
-    let mut roots = contract();
-    roots.interfaces.push(Interface {
-        identity: identity("shelf.Store"),
-        module: shelf.into(),
-        selectors: vec!["dep.sdk.shelf.Store".into()],
-        ..roots.interfaces[0].clone()
-    });
-    let (store_file, store) = library_for("conflict-store", STORE, &two);
-    let (shelf_file, shelf_library) = library_for("conflict-shelf", shelf, &two);
-    let (message, out) = refused(&guarded(&roots, &two), &[store, shelf_library]);
-    assert!(
-        message.contains("returned by C providers of two libraries"),
-        "{message}"
-    );
-    assert!(message.contains("store.Cursor"), "{message}");
-    assert!(out.is_empty(), "the guest wrote {out:?}");
-    assert_eq!((store_file.created(), shelf_file.created()), (0, 0));
-
-    // `Cursor`'s table named `Store`: the root's entry symbol.
-    let mut tables = tables();
-    tables[1].trait_name = "Store".into();
-    tables[0].methods[0].result = Ret::Handle("Store".into());
-    let (file, library) = library_for("conflict-entry", STORE, &tables);
-    let (message, out) = refused(&guarded(&contract(), &tables), &[library]);
-    assert!(
-        message.contains("would both take the entry symbol `hd_store_Store`"),
-        "{message}"
-    );
-    assert!(out.is_empty(), "the guest wrote {out:?}");
-    assert_eq!(file.created(), 0);
-}
-
-/// A slot whose trampoline cannot be compiled, as on a processor
-/// that has none, refuses the run in preflight: before the guest starts
-/// and before any `create` runs (`cli.host.c.create`). The failure is the
-/// test build's, forced for one signature that no other test binds.
-#[test]
-fn a_trampoline_that_cannot_compile_refuses_the_run_before_any_create() {
-    use hd_host_abi::c::{Num, Param};
-    let mut tables = tables();
-    tables[1].methods[0].params = vec![
-        ("a".into(), Param::Num(Num::I16)),
-        ("b".into(), Param::Num(Num::F32)),
-    ];
-    refuse(Sig {
-        params: vec![CType::Ptr, CType::I16, CType::F32],
-        result: Some(CType::I32),
-    });
-    let (file, library) = library_for("trampoline-refused", STORE, &tables);
-    let (message, out) = refused(&guarded(&contract(), &tables), &[library]);
-    assert!(
-        message.contains("a compile failure the test asked for"),
-        "{message}"
-    );
-    assert!(message.contains("store.Cursor"), "{message}");
-    assert!(out.is_empty(), "the guest wrote {out:?}");
-    assert_eq!(file.created(), 0);
 }

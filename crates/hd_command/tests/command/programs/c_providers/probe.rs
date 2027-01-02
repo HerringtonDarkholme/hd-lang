@@ -15,6 +15,10 @@ pub struct Probe {
     flag: unsafe extern "C" fn(*mut c_void, bool) -> bool,
     narrow: unsafe extern "C" fn(*mut c_void) -> i8,
     wide: unsafe extern "C" fn(*mut c_void) -> u64,
+    low8: unsafe extern "C" fn(*mut c_void, u32) -> u8,
+    low16: unsafe extern "C" fn(*mut c_void, u32) -> u16,
+    signed16: unsafe extern "C" fn(*mut c_void, u32) -> i16,
+    signed32: unsafe extern "C" fn(*mut c_void, u64) -> i32,
     text: unsafe extern "C" fn(*mut c_void, *const u8, usize) -> usize,
     sum: unsafe extern "C" fn(*mut c_void, *const u8, usize) -> u32,
     fill: unsafe extern "C" fn(*mut c_void, *mut i32, usize, *mut u64, *const f64),
@@ -41,6 +45,10 @@ unsafe extern "C" fn half(_: *mut c_void, x: f32) -> f32 { x / 2.0 }
 unsafe extern "C" fn flag(_: *mut c_void, on: bool) -> bool { !on }
 unsafe extern "C" fn narrow(_: *mut c_void) -> i8 { -7 }
 unsafe extern "C" fn wide(_: *mut c_void) -> u64 { u64::MAX - 1 }
+unsafe extern "C" fn low8(_: *mut c_void, x: u32) -> u8 { x as u8 }
+unsafe extern "C" fn low16(_: *mut c_void, x: u32) -> u16 { x as u16 }
+unsafe extern "C" fn signed16(_: *mut c_void, x: u32) -> i16 { x as i16 }
+unsafe extern "C" fn signed32(_: *mut c_void, x: u64) -> i32 { x as i32 }
 unsafe extern "C" fn text(_: *mut c_void, s: *const u8, len: usize) -> usize {
     let bytes = unsafe { std::slice::from_raw_parts(s, len) };
     std::str::from_utf8(bytes).map_or(0, |t| t.chars().count() * 100 + len)
@@ -81,7 +89,7 @@ unsafe extern "C" fn many(_: *mut c_void, a0: i8, a1: u16, a2: i32, a3: i64, a4:
 static TABLE: Probe = Probe {
     abi_version: __ABI__,
     contract_hash: __HASH__,
-    create, destroy, ints, floats, half, flag, narrow, wide, text, sum, fill, count, sizes, many,
+    create, destroy, ints, floats, half, flag, narrow, wide, low8, low16, signed16, signed32, text, sum, fill, count, sizes, many,
 };
 
 #[unsafe(export_name = "__ENTRY__")]

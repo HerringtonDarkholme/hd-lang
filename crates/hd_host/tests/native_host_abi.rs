@@ -4,7 +4,6 @@
 //! native-pointer capture/replay.
 #![allow(unsafe_code)]
 
-use std::ffi::c_void;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
@@ -22,7 +21,6 @@ use hd_host::internals::host::{
     write_native_bytes,
 };
 use hd_host::internals::native::SuspensionExt as _;
-use hd_host::internals::native::c_trampoline::{CType, Sig, Trampoline};
 use hd_host::internals::session::SessionInfo;
 use hd_host::internals::workers::{WATCH_NOTIFIES, watch_native};
 use hd_host::internals::{NativeInstanceExt as _, Shared};
@@ -409,22 +407,9 @@ fn minimal_linear_wasm() -> Vec<u8> {
     wasm.finish()
 }
 
-extern "C" fn add_len_c(this: *mut c_void, slot: *mut u64, data: *const u8, len: usize) -> u64 {
-    assert!(this.is_null());
-    // SAFETY: `slot` and `data..data + len` are live test stack values.
-    unsafe {
-        let sum: u64 = std::slice::from_raw_parts(data, len)
-            .iter()
-            .map(|&b| u64::from(b))
-            .sum();
-        *slot += len as u64;
-        sum
-    }
-}
-
 /// 2. `host/package.rs` `borrow_native` (direct 64-bit `&T`, `&mut T`, `&[u8]`,
 ///    `&mut [u8]`, null rejection, alignment rejection, `&mut` overlap
-///    rejection) and `place_c_ptr_native` + live C `Trampoline` call.
+///    rejection) and `place_c_ptr_native`.
 #[test]
 fn native_package_borrow_and_c_direct_64bit_pointers() {
     let fixed = |at: usize, bytes: usize, mutable: bool| Region {
@@ -560,8 +545,7 @@ fn native_package_borrow_and_c_direct_64bit_pointers() {
     assert_eq!(many[0], 64);
     assert_eq!(many[63], 1);
 
-    // G. `define_c` 64-bit direct pointer translation (`place_c_ptr_native`) +
-    //    live C `Trampoline` call with direct 64-bit pointers (no `c_heap`, no `base + at`).
+    // G. `define_c` 64-bit direct pointers (`place_c_ptr_native`): no `c_heap`, no `base + at`.
     let mut target: u64 = 40;
     let target_ptr = std::ptr::from_mut(&mut target) as usize as u64;
     let text_bytes = b"hd-native-c";
@@ -579,26 +563,6 @@ fn native_package_borrow_and_c_direct_64bit_pointers() {
     assert!(place_c_ptr_native(target_ptr + 2, 8, 8).is_err());
     // Reject address-space overflow:
     assert!(place_c_ptr_native(u64::MAX - 3, 8, 1).is_err());
-
-    let sig = Sig {
-        params: vec![CType::Ptr, CType::Ptr, CType::Ptr, CType::Ptr],
-        result: Some(CType::U64),
-    };
-    let trampoline = Trampoline::of(&sig).expect("trampoline");
-    let c_slot_ptr = place_c_ptr_native(target_ptr, 8, 8).unwrap();
-    let c_str_ptr = place_c_ptr_native(text_ptr, text_bytes.len() as u64, 1).unwrap();
-    // SAFETY: `add_len_c` matches `sig`, and both pointers are live and validated.
-    let checksum = unsafe {
-        trampoline.call(
-            add_len_c as *const c_void,
-            &[0, c_slot_ptr, c_str_ptr, text_bytes.len() as u64],
-        )
-    };
-    assert_eq!(target, 40 + text_bytes.len() as u64);
-    assert_eq!(
-        checksum,
-        text_bytes.iter().map(|&b| u64::from(b)).sum::<u64>()
-    );
 }
 
 /// 3. Native worker `watch_native` using `hd_engine::os_wait_u32` /

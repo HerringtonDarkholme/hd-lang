@@ -18,6 +18,7 @@ use std.ops.Fn
 use std.sync.{Arc, Atomic}
 use std.thread.{Handle, Scope, scope}
 use pkg.hash.le.{u32_at, u64_at}
+use pkg.host_abi.c.SECTION
 use pkg.low.program.{CODES, CODE_ROW, program_at, with_names}
 use pkg.native.arch.Target
 use pkg.native.kept.{Before, Coded, Facts, codes, facts_of, no_facts, read_facts}
@@ -82,6 +83,8 @@ pub struct Made:
 # What the threads share.
 struct Work:
     job: Arc[List[u8]]
+    # The module, whose section `hd.c` the code between the functions and the host needs.
+    module: Arc[List[u8]]
     # The first function of each part, and how many it has.
     parts: List[(u32, u32)]
     # How many are taken, with the code that is of no part, the first.
@@ -146,7 +149,6 @@ fn linking(asked: &Asked, shape: &Shape, places: List[u8], rest: List[u8]) -> Li
         target: asked.target,
         compatibility: asked.compatibility,
         functions: shape.functions,
-        imported: shape.imported,
         known: shape.known,
         end: shape.end,
         places,
@@ -222,7 +224,7 @@ fn translated(
         let work: Arc[Work]? = .None
         if before.is_none():
             parts := cut(job.get(), imported, fn(k: usize): false)
-            work = .Some(work_of(&job, parts, &pack, engine))
+            work = .Some(work_of(asked, &job, parts, &pack, engine))
         for work in work.as_ref():
             start(s, work, threads, &mut others)
         let mut first = open(job.get().clone())
@@ -252,7 +254,7 @@ fn translated(
                     imported,
                     fn(k: usize): facts.is_moved(k) || k < still.len() && still[k].is_some()
                 )
-                work := work_of(&job, parts, &pack, engine)
+                work := work_of(asked, &job, parts, &pack, engine)
                 start(s, &work, threads, &mut others)
                 work
         let mut ended = [run(all.get(), .Some(first))]
@@ -267,12 +269,22 @@ fn translated(
     )
 
 fn work_of(
+    asked: &Asked,
     job: &Arc[List[u8]],
     parts: List[(u32, u32)],
     pack: &Arc[Pack],
     engine: u64?,
 ) -> Arc[Work]:
-    Arc::new(Work { job: job.clone(), parts, taken: Atomic::new(0), pack: pack.clone(), engine })
+    Arc::new(
+        Work {
+            job: job.clone(),
+            module: asked.module.clone(),
+            parts,
+            taken: Atomic::new(0),
+            pack: pack.clone(),
+            engine,
+        },
+    )
 
 # Lets `threads` threads with this one, which goes on, take the parts.
 fn start(s: &mut Scope, work: &Arc[Work], threads: usize, others: &mut List[Handle[Parts]]) -> void:
@@ -314,7 +326,11 @@ fn run(work: &Work, mut first: Open?) -> Parts:
 # The job of a part, 0 the code that is of no function.
 fn asked_of(work: &Work, part: usize) -> List[u8]:
     if part == 0:
-        return [0x67]
+        module := work.module.get()
+        let mut job: List[u8] = [0x67]
+        for (at, end) in section(module, SECTION):
+            job.extend(module.slice(at, end))
+        return job
     let (first, count) = work.parts[part - 1]
     let mut job = bytes_out(9)
     job.u8(0x66)

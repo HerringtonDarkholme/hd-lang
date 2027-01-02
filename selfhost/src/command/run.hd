@@ -95,7 +95,7 @@ pub fn start!(
                     match here():
                         .Ok(dir) => "$dir"
                         .Err(why) => return reporter.fail(why)
-            bound := [for i in &contract.interfaces if providers.libraries.iter()
+            bound := [for i in &contract.interfaces if !i.handle && providers.libraries.iter()
                 .any(fn(l): l.module == i.module) =>
             i.identity.text()]
             .Some(Durable { ...run, providers: bound, cwd })
