@@ -26,38 +26,29 @@ package edits and compares each warm `hd check` with a clean check over
 a cache containing std alone. It also checks a second checkout path.
 `same_size_edit.hd` covers an edit through `hd build`.
 
-A test of `hd_driver` or `hd_host` picks its store by what it checks:
-
-| The test checks | Store |
-| --- | --- |
-| what an edit reuses or makes again, or the program's own cold work | `hd_testkit::warm_std_store()`, empty over std's interfaces and checked bodies |
-| std's own checks, a claim or the order a build runs in | `MemoryStore::default()`, empty |
-
-The std under the first is built once a test binary, whose first
-process keeps it in `target/tests-kept`: on macOS, CI runs each test of the
-host crates in a process of its own. It holds no owned
-body, unit, loan facts or link, so each test still makes those itself. A
-test in `hd_testkit/src/stdlib.rs` compares it with what an empty store
-gets, entry by entry.
-
-A run of the stage cases or of conformance that names its cases
-(`HD_STAGE_ONLY`, `HD_CONFORMANCE_ONLY`) keeps what it compiled there too, in
-the store that `hd` has (`hd_cache::packed`). A key holds the compiler, its
-stages and std, and each engine has a folder, so a changed one finds nothing.
-No link of a program is kept. A run of a whole suite and every run on CI start
-empty (`hd_testkit/src/suite.rs`).
+The checks of whole runs (§8.3) each name the store they start from: an empty
+one, or one that holds std's interfaces and checked bodies alone
+(`selfhost/src/suites`), for what an edit reuses and for a program's own cold
+work. The suites of cases keep the parts of std that they compiled for the
+next case of their process, in memory; no link of a program is kept, and every
+run starts empty.
 
 ### 8.3 Differential And Conformance Testing
 
-- **Portable conformance suite.** `crates/hd_driver/tests/conformance.rs`
-  runs every indexed case through the compiler. Every case must pass
-  except a row of the root `KNOWN_FAILURES.tsv` (`path`, `issue`,
-  `engine`, `reason`); a listed case that passes fails too, so the list
-  is the exact spec sync. The runner is hd (`selfhost/src/conformance`):
-  it chooses the cases, reads their headers, judges what they do, compares
-  the engines and reports. It builds each program through the driver, as
-  `hd` does. The Rust test is its host, which reads the repository's files,
-  drives the stages and runs a built program.
+- **The suites' program.** `selfhost/src/bin/suites.hd` links the suites below
+  with the compiler (`pkg.unified`), so each case compiles in the process that
+  judges it, from sources and a store in memory. The process splits the cases
+  over copies of itself (`HD_TEST_JOBS`), since a case may stop the process it
+  compiles in. `bash scripts/hd-suites.sh COMMAND` builds and runs it. A built
+  Wasm program runs on Node, and on `native` in the engine's process
+  (`crates/hd_host/src/bin/suite_engine.rs`).
+- **Portable conformance suite.** `hd-suites.sh conformance`
+  (`selfhost/src/conformance`) runs every indexed case through the compiler.
+  Every case must pass except a row of the root `KNOWN_FAILURES.tsv` (`path`,
+  `issue`, `engine`, `reason`); a listed case that passes fails too, so the
+  list is the exact spec sync. The runner chooses the cases, reads their
+  headers, judges what they do, compares the engines and reports. It also
+  checks the examples of the specification and the docs, and runs std's tests.
 - **CLI tier against the binary.** The CLI cases
   (`spec/conformance/cli-cases.tsv`) run by
   `bash scripts/hd-tools.sh cli-conformance` against the built `hd` binary,
@@ -67,8 +58,8 @@ empty (`hd_testkit/src/suite.rs`).
   declarations that the skim finds with the full parse's.
 - **Checks of whole runs.** `selfhost/src/checks` holds what no stage knows
   alone, such as how much of a build a later one takes from the store. Each
-  check runs the real driver, as `crates/hd_driver/tests/all/checks.rs` starts
-  it. `HD_CHECK_ONLY=TEXT` runs the checks whose names have that text.
+  check makes real runs of the compiler (`hd-suites.sh checks`).
+  `HD_CHECK_ONLY=TEXT` runs the checks whose names have that text.
 - **Parser fuzzing.** `selfhost/tests/syntax.hd` parses random text with a
   fixed seed and budget. `tools/tasks/fuzz-programs.hd` runs generated programs
   through a selected `hd` binary.
@@ -76,9 +67,9 @@ empty (`hd_testkit/src/suite.rs`).
 ### 8.4 Stage Fixtures
 
 A stage case is a plain hd file at `tests/cases/<topic>/<name>.hd` in
-its stage crate. Generated output lives separately at
+`crates/hd_driver`. Generated output lives separately at
 `tests/baselines/<topic>/<name>.<view>`. The runner
-(`selfhost/src/cases`, which `hd_testkit::stages` starts) discovers
+(`selfhost/src/cases`, run by `hd-suites.sh cases`) discovers
 cases recursively; adding a file needs no registration. Under
 `crates/hd_driver/tests/`, syntax cases live in `syntax/`, most WAT cases in
 `wasm/`, and checker, layout and count cases in `cases/`.
@@ -186,8 +177,8 @@ it **never rewrites source cases**. There is no local/reference split or
 accept-copy step. For example:
 
 ```sh
-HD_BLESS=1 cargo test -p hd_driver --test stages
-cargo test -p hd_driver --test stages
+HD_BLESS=1 bash scripts/hd-suites.sh cases
+bash scripts/hd-suites.sh cases
 ```
 
 Execution assertions stay in conformance; stage dumps do not replace a

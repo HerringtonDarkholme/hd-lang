@@ -1,5 +1,5 @@
-## Does on the first thread what the compiler's threads ask of the cache on the
-## disk ([`Desk`]), since only that thread holds the capabilities.
+## Does on the first thread what the compiler's threads ask of the disk
+## ([`Desk`]), since only that thread holds the capabilities.
 ##
 ## One task takes a request and does it. When the request waits for another
 ## command, the task does, and an idle one takes the next: so a request that
@@ -30,6 +30,7 @@ use pkg.cache.run.{Owner, Run}
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
 use pkg.unified.desk.{Ask, Desk, Keep, Miss}
+use pkg.unified.package_sources.read
 use pkg.unified.trace.{PHASE, READ, Trace, begin, micros}
 
 # This many bytes that wait go to the disk.
@@ -135,6 +136,9 @@ impl Clerk:
                         size := slice.as_ref().map(fn(s): s.len).unwrap_or(0)
                         begin(trace, "entry $size").end(trace, READ, 0)
                 self.desk.get().answer(ticket, found)
+            .Read(ticket, wanted) =>
+                read!(wanted)
+                self.desk.get().answer(ticket, [])
             .Keep(keep) => self.keep!(keep)
             .Abandon(key) => self.run.abandon!(key)
             .Lost(parts) => self.lost.extend(parts)
@@ -275,7 +279,7 @@ tests:
     use pkg.cache.run.start
     use pkg.cache.testing.{fresh, world}
     use pkg.hash.xxh3.{Hash128, xxh3_128}
-    use pkg.types.wire.writer
+    use pkg.types.wire.{reader, writer}
     use std.task.join
     use std.testing.{assert, assert_equal}
     use std.thread.background
@@ -291,11 +295,13 @@ tests:
             w.hash(xxh3_128(&of.bytes))
         BlobSlice::from_list(w.bytes)
 
-    # How many of three entries a command found, whose thread puts the others.
-    fn command!() -> usize $ Disk:
+    # How many of three entries a command found, whose thread puts the others, and
+    # how many bytes its trace has of each that it looked for.
+    fn command!() -> (usize, List[string]) $ Disk:
         desk := Arc::new(Desk::new())
         cache := Arc::new(Cache::on_disk(desk.clone(), hash(77), false))
         run := start(fresh(), true)
+        trace := Arc::new(Trace::new())
         let (theirs, ends) = (cache.clone(), desk.clone())
         let (made, _) = join!(
             background(fn() -> usize:
@@ -303,11 +309,13 @@ tests:
                 ends.get().close()
                 hits
             ),
-            serve(desk, cache, run, 2),
+            serve(desk, cache, run, 2, trace=.Some(trace.clone())),
         )
         _ := run.finish!(1_000_000_000)
         assert(run.failed.is_none())
-        made
+        let mut r = reader(trace.get().take(0))
+        assert_equal((r.str(), r.u64()), ("trace", 0))
+        (made, [for _ in 0..r.count() => (r.u8(), r.u32(), r.u64(), r.u64(), r.str())._4])
 
     fn ask(cache: &Cache) -> usize:
         keys := [for (n, kind) in [Kind.Check, .Linked, .Depfiles].into_iter().enumerate() => Key {
@@ -329,4 +337,8 @@ tests:
     it("what one command puts the next one reads, whatever its form"):
         w := world()
         for round in 0..3:
-            assert_equal(w.run!(fn!() -> usize: command!()), if round == 0: 0usize else: 3)
+            let (hits, looked) = w.run!(fn!() -> (usize, List[string]): command!())
+            assert_equal(hits, if round == 0: 0usize else: 3)
+            missed := looked.iter().filter(fn(l): *l == "entry 0").count()
+            assert_equal(missed, if round == 0: 3usize else: 0)
+            assert(looked.len() >= 3 && looked.iter().all(fn(l): l.starts_with("entry ")))

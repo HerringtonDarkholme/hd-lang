@@ -32,7 +32,8 @@ use pkg.unified.{Asked, Std}
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.host.Shared
 use pkg.unified.images.Image
-use pkg.unified.sources.{SourceFile, SourceSet, listed_set, overlay, source_file}
+use pkg.unified.package_sources.text_of
+use pkg.unified.sources.{SourceFile, SourceSet, listed_set, source_file}
 use std.fs.{FsWrite, write_bytes}
 use std.mem.take
 use std.path.Path
@@ -67,8 +68,8 @@ pub struct ReplDesk:
     # What the inputs that joined left.
     deltas: List[BlobSlice] = []
     built: Built? = .None
-    # Each module of the last `ask`, and its text there.
-    modules: List[(string, Arc[List[u8]])] = []
+    # Each module of the last `ask`, and its file there.
+    modules: List[(string, SourceFile)] = []
 
 ## Starts a session, of which the job `session` tells, over the `sets` of the
 ## command.
@@ -108,17 +109,11 @@ fn loaded(
     .Ok((package, deps))
 
 fn library(set: &SourceSet) -> Arc[SourceSet]:
-    files := [for f in &set.files if role_of(f.name()) == Role.Lib => f.clone()]
-    let mut library = listed_set(files, set.identity)
-    library.beside = set.beside.clone()
-    Arc::new(library)
+    Arc::new(set.kept(fn(path): role_of(path) == Role.Lib))
 
 # `base` with `files` over it, which to a run is the same set.
 fn with_files(base: &SourceSet, files: List[SourceFile]) -> Arc[SourceSet]:
-    let mut set = overlay(base, files)
-    set.identity = base.identity
-    set.beside = base.beside.clone()
-    Arc::new(set)
+    Arc::new(base.edited(files))
 
 impl ReplDesk:
     ## The answer to a job `repl` that runs no input.
@@ -151,8 +146,8 @@ impl ReplDesk:
                 let mut w = writer()
                 found := self.modules.iter().find(fn(m): m._0 == module)
                 w.u8(if found.is_some(): 1 else: 0)
-                for (_, text) in found:
-                    w.blob(text.get())
+                for (_, file) in found:
+                    w.blob(text_of!(file).get())
                 .Ok(w.bytes)
             "close" =>
                 whole(r)?
@@ -188,7 +183,8 @@ impl ReplDesk:
         w.len(shown.len())
         for (n, file) in &shown:
             w.u32(n)
-            w.blob(file.text.get())
+            # ruled out: an input is no file on the disk.
+            w.blob(file.held().unwrap().get())
         image!(built.program.clone())?.write(&mut w)
         .Ok(w.bytes)
 
@@ -270,7 +266,7 @@ impl ReplDesk:
         self.modules = []
         for (m, name) in names.iter().enumerate():
             for file in sources.module(u32(m)):
-                self.modules.push((*name, file.text.clone()))
+                self.modules.push((*name, file.clone()))
         .Ok(reply)
 
     fn write!(&self, path: string) -> Result[void, string] $ FsWrite:

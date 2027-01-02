@@ -7,7 +7,7 @@ mod hd_source;
 
 use hd_host::{EngineConfig, io_started, run_captured};
 use hd_run::{Grants, HostSetup, Limits};
-use hd_testkit::stages::program_wasm;
+use hd_testkit::builds::program_wasm;
 
 #[test]
 fn hello_starts_no_io_runtime() {

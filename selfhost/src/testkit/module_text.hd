@@ -1,0 +1,400 @@
+## The text of a Wasm module that the compiler writes: each function type, import,
+## table, memory and global as a line, then each body, one instruction a line, as
+## the WebAssembly specification spells it.
+##
+## Modeled on `offsets_and_lines` of the `wasmprinter` crate, which the `wat` views
+## were blessed from, less its comments: a label's number, a float in decimal. It
+## reads the features of Wasm that the compiler emits, and says which instruction
+## it does not know.
+##
+## Cost: one pass over the bytes before `end`.
+use pkg.testkit.module_ops.{
+    UNKNOWN,
+    PLAIN,
+    INDEX,
+    BLOCK,
+    LABELS,
+    INDIRECT,
+    RESULTS,
+    SPACE,
+    SIGNED,
+    FLOAT32,
+    FLOAT64,
+    HEAP,
+    VECTOR,
+    LANES,
+    LANE,
+    PAIR,
+    SEGMENT,
+    MEM0,
+    LANE0,
+    BULK,
+    CORE,
+    VECTORS,
+    ATOMICS,
+}
+use pkg.types.wire.{Reader, reader}
+use std.meta.inline
+use std.text.StringBuilder
+
+## The lines of the sections in the first `end` bytes of `wasm`, each with the byte
+## that it starts at, in the order of the bytes.
+pub fn printed(wasm: List[u8], end: usize) -> Result[List[(u64, string)], string]:
+    let mut printer = Printer { r: reader(wasm) }
+    printer.r.skip(8)
+    while printer.r.ok() && printer.r.pos() < end:
+        id := printer.r.u8()
+        size := usize(printer.r.small())
+        after := printer.r.pos() + size
+        printer.section(id)?
+        printer.r.seek(after)
+    if printer.r.ok(): .Ok(printer.lines) else: .Err("the module ends in a section")
+
+struct Printer:
+    r: Reader
+    lines: List[(u64, string)] = []
+    # The type of each function: the imports, then those with a body.
+    functions: List[u64] = []
+    # How many of each there are so far, the imports first.
+    types: usize = 0
+    tables: usize = 0
+    memories: usize = 0
+    globals: usize = 0
+    # The function of the next body.
+    body: usize = 0
+    # Each function type's signature: ` (param i32) (result i32)`.
+    signatures: List[string] = []
+
+impl Printer:
+    fn section(&mut self, id: u8) -> Result[void, string]:
+        if id == 0 || id > 6 && id != 10:
+            return .Ok(())
+        count := self.r.small()
+        if id == 3:
+            self.body = self.functions.len()
+        for _ in 0..count:
+            if !self.r.ok():
+                break
+            at := u64(self.r.pos())
+            match id:
+                1 => self.lines.push((at, self.function_type()?))
+                2 => self.lines.push((at, self.import()?))
+                3 => self.functions.push(self.r.small())
+                4 => self.lines.push((at, "(${self.table()?})"))
+                5 => self.lines.push((at, "(${self.memory()})"))
+                6 =>
+                    what := self.global()?
+                    self.lines.push((at, "($what ${self.constant()?})"))
+                _ => self.function()?
+        .Ok(())
+
+    fn function_type(&mut self) -> Result[string, string]:
+        if self.r.u8() != 0x60:
+            return .Err("type ${self.types} is no function type")
+        params := self.value_types()?
+        results := self.value_types()?
+        let signature = ""
+        if params != "":
+            signature = " (param$params)"
+        if results != "":
+            signature = "$signature (result$results)"
+        self.signatures.push(signature)
+        self.types += 1
+        .Ok("(type (;${self.types - 1};) (func$signature))")
+
+    fn value_types(&mut self) -> Result[string, string]:
+        out := StringBuilder::new()
+        for _ in 0..self.r.small():
+            if !self.r.ok():
+                break
+            out.push(" ${value_type(self.r.u8())?}")
+        .Ok(out.build())
+
+    fn import(&mut self) -> Result[string, string]:
+        module := self.r.small()
+        from := quoted(self.r.raw(usize(module)))
+        name := self.r.small()
+        named := quoted(self.r.raw(usize(name)))
+        what := match self.r.u8():
+            0 =>
+                of := self.r.small()
+                self.functions.push(of)
+                "func (;${self.functions.len() - 1};) (type $of)${self.signature(of)?}"
+            1 => self.table()?
+            2 => self.memory()
+            3 => self.global()?
+            kind => return .Err("import $from $named is of the kind $kind")
+        .Ok("(import $from $named ($what))")
+
+    fn signature(&self, of: u64) -> Result[string, string]:
+        self.signatures.get(usize(of)).ok_or("there is no type $of")
+
+    fn table(&mut self) -> Result[string, string]:
+        holds := value_type(self.r.u8())?
+        self.tables += 1
+        .Ok("table (;${self.tables - 1};) ${self.limits()} $holds")
+
+    fn memory(&mut self) -> string:
+        self.memories += 1
+        "memory (;${self.memories - 1};) ${self.limits()}"
+
+    # The least and the most pages or slots: `i64 1 2 shared`.
+    fn limits(&mut self) -> string:
+        flags := self.r.u8()
+        wide := if flags & 4 != 0: "i64 " else: ""
+        least := self.r.small()
+        most := if flags & 1 != 0: " ${self.r.small()}" else: ""
+        "$wide$least$most${(if flags & 2 != 0: " shared" else: "")}"
+
+    fn global(&mut self) -> Result[string, string]:
+        holds := value_type(self.r.u8())?
+        self.globals += 1
+        shown := if self.r.u8() == 1: "(mut $holds)" else: holds
+        .Ok("global (;${self.globals - 1};) $shown")
+
+    # The instructions up to an `end`, on one line.
+    fn constant(&mut self) -> Result[string, string]:
+        let mut out: List[string] = []
+        while self.r.ok():
+            line := self.instruction()?
+            if line == "end":
+                break
+            out.push(line)
+        .Ok(out.join(" "))
+
+    fn function(&mut self) -> Result[void, string]:
+        size := usize(self.r.small())
+        start := self.r.pos()
+        of := self.functions.get(self.body).ok_or("a body has no function")?
+        self.lines.push((u64(start), "(func (;${self.body};) (type $of)${self.signature(of)?}"))
+        self.body += 1
+        self.locals()?
+        while self.r.ok() && self.r.pos() < start + size:
+            at := u64(self.r.pos())
+            line := self.instruction()?
+            self.lines.push((at, line))
+        .Ok(())
+
+    fn locals(&mut self) -> Result[void, string]:
+        out := StringBuilder::new()
+        let from: u64? = .None
+        for _ in 0..self.r.small():
+            if !self.r.ok():
+                break
+            at := u64(self.r.pos())
+            count := self.r.small()
+            holds := " ${value_type(self.r.u8())?}"
+            if count > 0:
+                from = from.or(.Some(at))
+                out.push(holds.repeat(usize(count)))
+        for at in from:
+            self.lines.push((at, "(local${out.build()})"))
+        .Ok(())
+
+    fn instruction(&mut self) -> Result[string, string]:
+        prefix := self.r.u8()
+        let (code, rows) = match prefix:
+            0xFC => (self.r.small(), &BULK)
+            0xFD => (self.r.small(), &VECTORS)
+            0xFE => (self.r.small(), &ATOMICS)
+            _ => (u64(prefix), &CORE)
+        let (name, follows) = rows.get(usize(code)).unwrap_or(("", UNKNOWN))
+        if follows == PLAIN:
+            return .Ok(name)
+        if follows == UNKNOWN:
+            return .Err("the printer does not know the instruction $code after ${prefix}")
+        .Ok("$name${self.operands(follows)?}")
+
+    fn operands(&mut self, follows: u8) -> Result[string, string]:
+        if follows >= LANE0:
+            access := self.access(follows - LANE0)
+            return .Ok("$access ${self.r.u8()}")
+        if follows >= MEM0:
+            return .Ok(self.access(follows - MEM0))
+        if follows == INDEX:
+            return .Ok(" ${self.r.small()}")
+        if follows == SIGNED:
+            return .Ok(" ${self.signed()}")
+        if follows == BLOCK:
+            return self.block()
+        if follows == INDIRECT:
+            of := self.r.small()
+            return .Ok("${unless_0(self.r.small())} (type $of)")
+        if follows == SPACE:
+            return .Ok(unless_0(self.r.small()))
+        if follows == PAIR:
+            to := self.r.small()
+            from := self.r.small()
+            return .Ok(if to == 0 && from == 0: "" else: " $to $from")
+        if follows == SEGMENT:
+            segment := self.r.small()
+            return .Ok("${unless_0(self.r.small())} $segment")
+        if follows == LABELS:
+            # The labels, then the default.
+            out := StringBuilder::new()
+            for _ in 0..=self.r.small():
+                if !self.r.ok():
+                    break
+                out.push(" ${self.r.small()}")
+            return .Ok(out.build())
+        if follows == RESULTS:
+            return .Ok(" (result${self.value_types()?})")
+        if follows == FLOAT32:
+            return .Ok(" ${float(u64(self.r.u32()), 23, 8)}")
+        if follows == FLOAT64:
+            return .Ok(" ${float(self.r.u64(), 52, 11)}")
+        if follows == HEAP:
+            return .Ok(if self.r.u8() == 0x6F: " extern" else: " func")
+        if follows == VECTOR:
+            let words: List[string] = [for _ in 0..4 => padded(self.r.u32())]
+            return .Ok(" i32x4 ${words.join(" ")}")
+        if follows == LANES:
+            let lanes: List[string] = [for _ in 0..16 => "${self.r.u8()}"]
+            return .Ok(" ${lanes.join(" ")}")
+        if follows == LANE:
+            return .Ok(" ${self.r.u8()}")
+        # A fence has one byte, its kind.
+        _ := self.r.u8()
+        .Ok("")
+
+    # ` 1 offset=8 align=1`: the memory where it is not 0, the offset where it is
+    # not 0, and the alignment where it is not that of an access of `1 << natural`
+    # bytes.
+    fn access(&mut self, natural: u8) -> string:
+        flags := self.r.small()
+        memory := if flags & 64 != 0: self.r.small() else: 0
+        align := flags & 63
+        offset := self.r.small()
+        at := if offset == 0: "" else: " offset=$offset"
+        aligned := if align == u64(natural): "" else: " align=${1u64 << u32(align)}"
+        "${unless_0(memory)}$at$aligned"
+
+    fn block(&mut self) -> Result[string, string]:
+        from := self.r.pos()
+        kind := self.r.u8()
+        if kind == 0x40:
+            return .Ok("")
+        if kind & 0xC0 == 0x40:
+            return .Ok(" (result ${value_type(kind)?})")
+        self.r.seek(from)
+        .Ok(" (type ${self.signed()})")
+
+    fn signed(&mut self) -> i64:
+        let value: i64 = 0
+        let shift: u32 = 0
+        while shift < 64:
+            byte := self.r.u8()
+            value |= i64(byte & 0x7F) << shift
+            shift += 7
+            if byte < 0x80:
+                if byte & 0x40 != 0 && shift < 64:
+                    value |= -1i64 << shift
+                break
+        value
+
+@inline(.Always)
+fn unless_0(at: u64) -> string:
+    if at == 0: "" else: " $at"
+
+fn value_type(byte: u8) -> Result[string, string]:
+    match byte:
+        0x7F => .Ok("i32")
+        0x7E => .Ok("i64")
+        0x7D => .Ok("f32")
+        0x7C => .Ok("f64")
+        0x7B => .Ok("v128")
+        0x70 => .Ok("funcref")
+        0x6F => .Ok("externref")
+        _ => .Err("the printer does not know the type $byte")
+
+# `bytes`, text, as a WAT string.
+fn quoted(bytes: List[u8]) -> string:
+    out := StringBuilder::new()
+    out.push("\"")
+    for c in string::from_utf8_lossy(bytes).chars():
+        code := c.to_u32()
+        if code >= 0x20 && code < 0x7F && c != '"' && c != '\\':
+            out.push("$c")
+        else:
+            out.push("\\u{${code.to_radix(16)}}")
+    out.push("\"")
+    out.build()
+
+# A word of a vector: `0x0000000a`.
+fn padded(word: u32) -> string:
+    digits := word.to_radix(16)
+    "0x${"0".repeat(8 - digits.len())}$digits"
+
+# The float of `bits`, whose low `fraction_bits` are its fraction, in hexadecimal:
+# `-0x1.8p+1`, `inf`, `nan`, `nan:0x1`.
+fn float(bits: u64, fraction_bits: u32, exponent_bits: u32) -> string:
+    sign := if (bits >> (fraction_bits + exponent_bits)) & 1 != 0: "-" else: ""
+    most := (1u64 << exponent_bits) - 1
+    stored := (bits >> fraction_bits) & most
+    let fraction = bits & ((1u64 << fraction_bits) - 1)
+    if stored == most:
+        if fraction == 0:
+            return "${sign}inf"
+        quiet := fraction == 1u64 << (fraction_bits - 1)
+        return if quiet: "${sign}nan" else: "${sign}nan:0x${fraction.to_radix(16)}"
+    if stored == 0 && fraction == 0:
+        return "${sign}0x0p+0"
+    let exponent = i64(stored) - i64(most >> 1)
+    point := if fraction == 0: "" else: "."
+    fraction <<= 64 - fraction_bits
+    if stored == 0:
+        # A subnormal: its first set bit becomes the one before the point, which
+        # stays when nothing is left after it.
+        zeros := fraction.leading_zeros()
+        fraction = if zeros == 63: 0 else: fraction << (zeros + 1)
+        exponent -= i64(zeros)
+    "${sign}0x1$point${hexadecimal(fraction)}" + "p${(if exponent < 0: "" else: "+")}$exponent"
+
+# The digits of `fraction`, the highest first, without the zeros at the end.
+fn hexadecimal(fraction: u64) -> string:
+    digits := fraction.to_radix(16)
+    "${"0".repeat(16 - digits.len())}$digits".trim_end_matches("0")
+
+tests:
+    # A module of one function with the locals and the instructions of `code`.
+    fn lines(code: List[u8]) -> List[string]:
+        let mut wasm = [for _ in 0..8 => 0u8]
+        wasm.extend([1, 7, 1, 0x60, 2, 0x7F, 0x7E, 1, 0x7F, 3, 2, 1, 0])
+        wasm.extend([10, u8(code.len() + 2), 1, u8(code.len())])
+        wasm.extend(code)
+        end := wasm.len()
+        [for (_, line) in printed(wasm, end).unwrap() => line]
+
+    it("prints a signature, the locals and each instruction"):
+        assert_equal(
+            lines([2, 1, 0x7F, 2, 0x7C, 0x41, 0x7F, 0x28, 0, 4, 0x3A, 0x40, 1, 0, 0x0B]),
+            [
+                "(type (;0;) (func (param i32 i64) (result i32)))",
+                "(func (;0;) (type 0) (param i32 i64) (result i32)",
+                "(local i32 f64 f64)",
+                "i32.const -1",
+                "i32.load offset=4 align=1",
+                "i32.store8 1",
+                "end",
+            ],
+        )
+
+    it("names the instruction that it does not know"):
+        let mut wasm = [for _ in 0..8 => 0u8]
+        wasm.extend([1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10, 5, 1, 3, 0, 6, 0x0B])
+        end := wasm.len()
+        assert_equal(
+            printed(wasm, end).err(),
+            .Some("the printer does not know the instruction 6 after 6"),
+        )
+
+    it("prints a float in hexadecimal"):
+        shown := fn(f: f64) -> string: float(f.to_bits(), 52, 11)
+        assert_equal(shown(0.0), "0x0p+0")
+        assert_equal(shown(-1.5), "-0x1.8p+0")
+        assert_equal(shown(0.1), "0x1.999999999999ap-4")
+        assert_equal(shown(1e300), "0x1.7e43c8800759cp+996")
+        assert_equal(float(1, 52, 11), "0x1.p-1074")
+        assert_equal(float(0x7F800000, 23, 8), "inf")
+        assert_equal(float(0xFFC00000, 23, 8), "-nan")
+        assert_equal(float(0x7F800001, 23, 8), "nan:0x1")

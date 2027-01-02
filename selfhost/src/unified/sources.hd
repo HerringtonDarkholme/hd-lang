@@ -1,11 +1,15 @@
 ## The sources of a run's packages, which its threads share: `OP_SRC_*` of
 ## [`pkg.driver.protocol`].
 ##
+## A text is there from the start, or it is read from the disk when a stage first
+## asks for it ([`Later`]). The threads of a run hold no capability, so they ask
+## at the [`Desk`] for what a request lacks, all of it at once.
+##
 ## Cost: a file is found by its place in its set, or by its path in a binary
-## search. Its text goes into the run's blobs once, uncopied.
+## search. A text that is there takes no lock, and goes into the run's blobs
+## once, uncopied.
 use std.fs.{EntryKind, FsRead, list_dir, read_text}
 use std.path.Path
-use pkg.unified.sync.{Arc, Mutex}
 use pkg.driver.protocol.{
     RUN_SET_MEM,
     RUN_SET_PARENT,
@@ -16,75 +20,160 @@ use pkg.driver.protocol.{
 }
 use pkg.hash.stable.stable
 use pkg.hash.xxh3.Hash128
-use pkg.syntax.std_manifest.content_stamp
+use pkg.syntax.std_manifest.bytes_stamp
 use pkg.types.wire.{Reader, writer}
 use pkg.unified.blobs.{BlobArena, BlobSlice}
+use pkg.unified.desk.Desk
+use pkg.unified.later.{Later, Wanted, Whose, Wrong, as_text}
+use pkg.unified.sync.{Arc, Mutex, OnceLock}
+use pkg.unified.trace.{READ, Trace, begin}
 
 ## The path of `std.rt.entry`, which the compiler supplies.
 pub let RT_ENTRY_PATH: string = "rt/entry/mod.hd"
 
-@derive(Clone)
+enum Text:
+    Here(Arc[List[u8]])
+    There(Arc[Later], usize)
+
 pub struct SourceFile:
     path: List[u8]
-    pub text: Arc[List[u8]]
+    text: Text
     pub stamp: Hash128
     ## What the parser found of it before, if that is known.
-    pub skim: List[u8]? = .None
+    pub skim: BlobSlice? = .None
 
 impl SourceFile:
     pub fn name(&self) -> string:
         string::from_utf8_lossy(self.path.clone())
 
-## As [`source_file`], for what a disk holds.
-pub fn source_bytes(path: string, text: List[u8]) -> SourceFile:
-    source_file(path, string::from_utf8_lossy(text))
+    ## Its text, unless nobody has read it.
+    pub fn held(&self) -> Arc[List[u8]]?:
+        match &self.text:
+            .Here(text) => .Some(text.clone())
+            .There(of, at) => of.get().text(at)
+
+    ## What to read so that [`SourceFile.held`] has its text.
+    pub fn wanted(&self) -> Wanted?:
+        match &self.text:
+            .There(of, at) if of.get().text(at).is_none() =>
+                .Some(Wanted { of: of.clone(), places: [at] })
+            _ => .None
 
 pub fn source_file(path: string, text: string) -> SourceFile:
-    SourceFile { path: path.to_utf8(), text: Arc::new(text.to_utf8()), stamp: content_stamp(text) }
+    held_file(path, text.to_utf8())
 
-## The files of a package, in the order that a request names them in.
-@derive(Clone)
+## The file at `path` that holds `bytes`.
+pub fn held_file(path: string, bytes: List[u8]) -> SourceFile:
+    stamp := bytes_stamp(&bytes)
+    SourceFile { path: path.to_utf8(), text: .Here(Arc::new(as_text(bytes))), stamp }
+
+## The file `at` of `of`, listed at `path`, whose text has the hash `stamp`.
+pub fn later_file(
+    path: string,
+    stamp: Hash128,
+    of: &Arc[Later],
+    at: usize,
+    skim: BlobSlice? = .None,
+) -> SourceFile:
+    SourceFile { path: path.to_utf8(), text: .There(of.clone(), at), stamp, skim }
+
+## The files of a package.
 pub struct SourceSet:
+    ## In the order that a request of the driver lists them, whose numbers are
+    ## places here.
     pub files: List[SourceFile] = []
     pub identity: Hash128? = .None
-    ## What a run may ask for by its path and no list names: `hd.toml`.
-    pub beside: List[SourceFile] = []
-    # The places in `files`, in the order of the paths.
+    ## Files that are no sources, but that a stage may ask for by their paths, as
+    ## `hd.toml`: in the order of those.
+    aside: List[SourceFile] = []
+    # The places of `files` in the order of their paths, unless they are in it.
     by_path: List[u32] = []
 
 impl SourceSet:
+    ## What those of its files that are on the disk are read from, if there are
+    ## any.
+    pub fn later(&self) -> Arc[Later]?:
+        for files in [&self.files, &self.aside]:
+            for file in files:
+                match &file.text:
+                    .There(of, _) => return .Some(of.clone())
+                    .Here(_) => pass
+        .None
+
     pub fn find(&self, path: string) -> (&SourceFile)?:
-        self.files.get_ref(self.place(&path.to_utf8())?)
+        want := path.to_utf8()
+        for at in self.place(&want):
+            return self.files.get_ref(at)
+        beside := self.aside.partition_point(fn(f): f.path < want)
+        self.aside.get_ref(beside).filter(fn(f): f.path == want)
 
-    # Where the file of `path` is among `files`.
+    # Where the file at `path` is among `files`.
     fn place(&self, path: &List[u8]) -> usize?:
-        at := self.by_path.partition_point(fn(k): self.files[usize(*k)].path < *path)
-        k := usize(self.by_path.get(at)?)
-        if self.files[k].path == *path: .Some(k) else: .None
+        files := &self.files
+        let at = files.len()
+        if self.by_path.is_empty():
+            at = files.partition_point(fn(f): f.path < *path)
+        else:
+            n := self.by_path.partition_point(fn(n): files[usize(*n)].path < *path)
+            at = self.by_path.get(n).map(fn(n): usize(n)).unwrap_or(at)
+        if at < files.len() && files[at].path == *path: .Some(at) else: .None
 
-## The set of `files` in their order, which have a path each.
-##
-## Cost: a sort of their places.
-pub fn listed_set(files: List[SourceFile], identity: Hash128? = .None) -> SourceSet:
-    let mut set = SourceSet { files, identity }
-    let mut by_path: List[u32] = [for k in 0..set.files.len() => u32(k)]
-    by_path.sort_by(fn(a, b): set.files[usize(*a)].path.cmp(&set.files[usize(*b)].path))
-    set.by_path = by_path
-    set
+    ## The sources that `keep` takes, by their paths.
+    pub fn kept(&self, keep: fn(string) -> bool) -> SourceSet:
+        listed_set(
+            [for f in &self.files if keep(f.name()) => f.clone()],
+            self.identity,
+            self.aside.clone(),
+        )
 
-## The set of `files` in the order of their paths. Of two that have one path, the
+    ## It with `files` over it, as an editor has them open ([`overlay`]). A file
+    ## that is no source is aside.
+    pub fn edited(&self, files: List[SourceFile]) -> SourceSet:
+        let mut sources: List[SourceFile] = []
+        let mut aside = self.aside.clone()
+        for file in files:
+            if is_source(file.name()):
+                sources.push(file)
+            else:
+                aside.push(file)
+        SourceSet { ...overlay(self, sources), identity: self.identity, aside: by_paths(aside) }
+
+# Whether a file that an editor or the REPL has open is a source of its package,
+# as `DriverProgram.filtered_root` of [`pkg.command.compile`] says of it too.
+fn is_source(path: string) -> bool:
+    path.ends_with(".hd") || path.starts_with("repl#")
+
+## The set of `files`, in their order, each path once, with `aside` beside them, of
+## which a later one counts.
+pub fn listed_set(
+    files: List[SourceFile],
+    identity: Hash128? = .None,
+    aside: List[SourceFile] = [],
+) -> SourceSet:
+    let mut by_path: List[u32] = []
+    sorted := (1..files.len()).into_iter().all(fn(n): files[*n - 1].path < files[*n].path)
+    if !sorted:
+        by_path = [for n in 0..files.len() => u32(n)]
+        of := &files
+        by_path.sort_by(fn(a, b): of[usize(*a)].path.cmp(&of[usize(*b)].path))
+    SourceSet { files, identity, aside: by_paths(aside), by_path }
+
+## The set of `files`, in the order of their paths. Of two that have one path, the
 ## later counts.
-pub fn source_set(mut files: List[SourceFile], identity: Hash128? = .None) -> SourceSet:
+pub fn source_set(files: List[SourceFile], identity: Hash128? = .None) -> SourceSet:
+    SourceSet { files: by_paths(files), identity }
+
+fn by_paths(mut files: List[SourceFile]) -> List[SourceFile]:
     files.sort_by(fn(a, b): a.path.cmp(&b.path))
     let mut out: List[SourceFile] = List::with_capacity(files.len())
     for file in files:
         if out.last_ref().is_some_and(fn(last): last.path == file.path):
             _ := out.pop()
         out.push(file)
-    listed_set(out, identity)
+    out
 
-## `base` with `files` over it: each in the place of the one of its path. Others
-## go among them, and all are then in the order of their paths, as
+## `base` with `files` over it, a set of no name. Each has the place of the one of
+## its path. If there is none, all files are then in the order of their paths, as
 ## `filtered_root` of [`pkg.command.compile`] has them.
 pub fn overlay(base: &SourceSet, files: List[SourceFile]) -> SourceSet:
     let mut all = base.files.clone()
@@ -94,9 +183,9 @@ pub fn overlay(base: &SourceSet, files: List[SourceFile]) -> SourceSet:
             .Some(at) => all[at] = file
             .None => more.push(file)
     if more.is_empty():
-        return listed_set(all)
+        return listed_set(all, .None, base.aside.clone())
     all.extend(more)
-    source_set(all)
+    SourceSet { ...source_set(all), aside: base.aside.clone() }
 
 ## The `.hd` files under `root`.
 pub fn load_dir_sources!(root: Path) -> Result[SourceSet, string] $ FsRead:
@@ -137,18 +226,84 @@ struct Bound:
 pub struct Sources:
     sets: List[Arc[SourceSet]]
     bound: Mutex[Bound]
+    # Where to ask for texts that nobody has read; none if all are there.
+    desk: Arc[Desk]?
+    # That of the outermost run.
+    wrong: Arc[OnceLock[Wrong]]
+    # Notes each text of a package on disk that a stage asks for.
+    trace: Arc[Trace]?
 
 impl Sources:
-    pub fn new(sets: List[Arc[SourceSet]]) -> Sources:
-        Sources { sets, bound: Mutex::new(Bound {}) }
+    pub fn new(
+        sets: List[Arc[SourceSet]],
+        desk: Arc[Desk]? = .None,
+        trace: Arc[Trace]? = .None,
+    ) -> Sources:
+        wrong := Arc::new(OnceLock::new())
+        Sources { sets, bound: Mutex::new(Bound {}), desk, wrong, trace }
+
+    ## What was wrong with the first text that was, among those that the stages
+    ## of the run and of those inside it asked for: then nothing that it makes
+    ## counts.
+    pub fn wrong(&self) -> Wrong?:
+        self.wrong.get().get().map(fn(wrong): wrong.clone())
 
     fn set(&self, id: u32) -> Result[Arc[SourceSet], string]:
         self.sets.get(usize(id)).ok_or("an unknown source set id $id")
+
+    # Each of the modules `of`, and its set.
+    fn modules(&self, of: &List[u32]) -> List[(usize, &SourceFile)?]:
+        asked := of.clone()
+        places := self.bound.lock(fn(bound): [for m in &asked => bound.modules.get(usize(*m))])
+        let mut out: List[(usize, &SourceFile)?] = List::with_capacity(places.len())
+        for place in places:
+            let found: (usize, &SourceFile)? = .None
+            for (p, at) in place:
+                for set in self.sets.get_ref(p):
+                    for file in set.get().files.get_ref(at):
+                        found = .Some((p, file))
+            out.push(found)
+        out
 
     ## The file of the run's module `m`, if it has one.
     pub fn module(&self, m: u32) -> (&SourceFile)?:
         let (p, at) = self.bound.lock(fn(bound): bound.modules.get(usize(m)))?
         self.sets.get_ref(p)?.get().files.get_ref(at)
+
+    ## The files of each set whose texts the run's blobs hold.
+    pub fn taken(&self) -> List[List[string]]:
+        let mut out: List[List[string]] = [for _ in 0..self.sets.len() => []]
+        read := self.bound.lock(
+            fn(bound):
+                [for (at, blob) in bound.modules.iter().zip(&bound.blobs) if *blob != 0 => *at]
+        )
+        for (set, at) in read:
+            out[set].push(self.sets[set].get().files[at].name())
+        out
+
+    # The text of `file`, which `fetch` has read if nobody did.
+    fn text(
+        &self,
+        file: &SourceFile,
+        fetch: fn(List[Wanted]) -> void,
+    ) -> Result[Arc[List[u8]], string]:
+        let held = file.held()
+        if held.is_none():
+            fetch(lacking([(0, file)]))
+            held = file.held()
+        let .Some(text) = held else:
+            return .Err("a request for a source that nobody read: ${file.name()}")
+        match &file.text:
+            .There(of, _) =>
+                # No stage gets it, so none makes anything of it.
+                for wrong in of.get().wrong():
+                    _ := self.wrong.get().set(wrong.clone())
+                    return .Err("a request for a source that is wrong: ${wrong.why()}")
+                if of.get().whose == Whose.Package:
+                    for trace in self.trace.as_ref():
+                        begin(trace, "source ${file.name()}").end(trace, READ, 0)
+            .Here(_) => pass
+        .Ok(text)
 
     ## The sources of a run inside this one, from the sets of `OP_RUN_BEGIN`.
     pub fn child(&self, r: &mut Reader) -> Result[Sources, string]:
@@ -169,7 +324,9 @@ impl Sources:
                 sets.push(Arc::new(overlay(base.get(), files)))
             else:
                 return .Err("an unknown OP_RUN_BEGIN set kind $kind")
-        .Ok(Sources::new(sets))
+        let mut inner = Sources::new(sets, desk=self.desk.clone(), trace=self.trace.clone())
+        inner.wrong = self.wrong.clone()
+        .Ok(inner)
 
     pub fn op_bind(&self, r: &mut Reader) -> Result[List[u8], string]:
         modules := [for _ in 0..r.count() => (usize(r.u32()), usize(r.u32()))]
@@ -201,37 +358,52 @@ impl Sources:
             w.blob(&f.path)
         .Ok(w.bytes)
 
+    ## Serves `OP_SRC_READ`. It fails for a text that is not what its set says,
+    ## and [`Sources.wrong`] says why.
     pub fn op_read(&self, blobs: &BlobArena, r: &mut Reader) -> Result[List[u8], string]:
+        desk := self.desk.clone()
+        self.read(blobs, r, fn(wanted):
+            for desk in desk.as_ref():
+                desk.get().read(wanted.clone())
+        )
+
+    ## As [`Sources.op_read`], where `fetch` has the texts read that the request
+    ## lacks, and comes back once they are there.
+    pub fn read(
+        &self,
+        blobs: &BlobArena,
+        r: &mut Reader,
+        fetch: fn(List[Wanted]) -> void,
+    ) -> Result[List[u8], string]:
         mode := r.u8()
         malformed := "a malformed OP_SRC_READ request"
         if mode == SRC_MOD_BYTES:
             m := r.u32()
             if !r.ok() || !r.at_end():
                 return .Err(malformed)
-            return .Ok(
-                match self.module(m):
-                    .Some(f) => f.text.get().clone()
-                    .None => []
-            )
+            let .Some(f) = self.module(m) else:
+                return .Ok([])
+            return .Ok(self.text(f, fetch)?.get().clone())
         if mode == SRC_MOD_BLOB_AND_BYTES:
             m := r.u32()
             if !r.ok() || !r.at_end():
                 return .Err(malformed)
             let .Some(f) = self.module(m) else:
                 return .Ok([0u8, 0, 0, 0])
+            text := self.text(f, fetch)?
             let id = self.bound.lock(fn(bound): bound.blobs[usize(m)])
             if id == 0:
                 # Of two threads that are here at once, the first's number counts.
-                next := blobs.push(BlobSlice::whole(f.text.clone()))
+                next := blobs.push(BlobSlice::whole(text.clone()))
                 id = self.bound.lock(fn(bound):
                     if bound.blobs[usize(m)] == 0:
                         bound.blobs[usize(m)] = next
                     bound.blobs[usize(m)]
                 )
             let mut w = writer()
-            w.bytes.reserve(4 + f.text.get().len())
+            w.bytes.reserve(4 + text.get().len())
             w.u32(id)
-            w.raw(f.text.get())
+            w.raw(text.get())
             return .Ok(w.bytes)
         if mode == SRC_SET_PATH:
             id := r.u32()
@@ -240,46 +412,84 @@ impl Sources:
                 return .Err(malformed)
             let .Ok(set) = self.set(id) else:
                 return .Ok([])
-            return .Ok(
-                match set.get().find(path):
-                    .Some(f) => f.text.get().clone()
-                    .None =>
-                        beside := set.get().beside.iter().find(fn(f): f.name() == path)
-                        beside.map_or([], fn(f): f.text.get().clone())
-            )
+            let .Some(f) = set.get().find(path) else:
+                return .Ok([])
+            return .Ok(self.text(f, fetch)?.get().clone())
         if mode == SRC_MOD_META:
             modules := [for _ in 0..r.count() => r.u32()]
             if !r.ok() || !r.at_end():
                 return .Err(malformed)
+            files := self.modules(&modules)
+            # Whoever asks reads next what has no skim: that is one request.
+            unknown := lacking([for f in &files for (p, f) in *f if f.skim.is_none() => (p, f)])
+            if !unknown.is_empty():
+                fetch(unknown)
             let mut w = writer()
-            w.len(modules.len())
-            for m in &modules:
-                match self.module(*m).and_then(fn(f): f.skim.as_ref()):
+            w.len(files.len())
+            for file in files:
+                match file.and_then(fn(f): f._1.skim.as_ref()):
                     .Some(skim) =>
                         w.u8(1)
-                        w.blob(skim)
+                        w.len(skim.len)
+                        skim.write_into(&mut w)
                     .None => w.u8(0)
             return .Ok(w.bytes)
         .Err("an unknown OP_SRC_READ mode $mode")
 
+# The texts of `files`, each with a number of its set, that nobody has read: those
+# of one directory together.
+fn lacking(files: List[(usize, &SourceFile)]) -> List[Wanted]:
+    let mut out: List[Wanted] = []
+    # Where the last one of each set is in `out`.
+    let mut last: Map[usize, usize] = {}
+    for (set, file) in files:
+        let .There(of, at) = &file.text else:
+            continue
+        if of.get().text(at).is_some():
+            continue
+        match last.get(&set).copied():
+            .Some(n) if Arc::ptr_eq(&out[n].of, of) => out[n].places.push(at)
+            _ =>
+                last[set] = out.len()
+                out.push(Wanted { of: of.clone(), places: [at] })
+    out
+
 tests:
+    use pkg.unified.later.Whose
+    use pkg.unified.testing.{bind, meta, module, text}
     use std.testing.{assert, assert_equal}
+    use std.thread.{Handle, Scope, scope}
     use pkg.types.bytes_out.byte_slice
     use pkg.types.wire.reader
 
-    fn bind(sources: &Sources, modules: &List[(u32, u32)]) -> void:
-        let mut w = writer()
-        w.len(modules.len())
-        for (set, at) in modules:
-            w.u32(set)
-            w.u32(at)
-        assert_equal(sources.op_bind(&mut reader(w.bytes)), .Ok([]))
+    fn all_here(_wanted: List[Wanted]) -> void:
+        panic("every text is there")
 
     fn read(sources: &Sources, blobs: &BlobArena, mode: u8, m: u32) -> List[u8]:
-        let mut w = writer()
-        w.u8(mode)
-        w.u32(m)
-        sources.op_read(blobs, &mut reader(w.bytes)).unwrap()
+        module(sources, blobs, mode, m, all_here).unwrap()
+
+    fn hash(n: u64) -> Hash128:
+        Hash128 { lo: n, hi: 0 }
+
+    # A set of the files at `paths`, in that order, which nobody has read.
+    fn unread(paths: List[string], skim: BlobSlice? = .None) -> (Arc[SourceSet], Arc[Later]):
+        of := Arc::new(Later::new("/w", .Package, [for path in &paths => (*path, Option.None)]))
+        files := [for (at, path) in paths.iter().enumerate() => later_file(
+            *path,
+            hash(u64(at)),
+            &of,
+            at,
+            skim=if at == 0: skim.clone() else: .None
+        )]
+        (Arc::new(listed_set(files, .None)), of)
+
+    # Gives each text that is wanted the path of its file, and counts the requests.
+    fn paths_of(asked: *mut List[List[usize]]) -> fn(List[Wanted]) -> void:
+        fn(wanted: List[Wanted]):
+            for w in &wanted:
+                asked.push(w.places.clone())
+                for at in &w.places:
+                    w.of.get().give(*at, w.of.get().path(*at).to_utf8())
 
     it("reads the text of a module, and numbers it once"):
         set := Arc::new(source_set([source_file("b.hd", "bb"), source_file("a.hd", "a")]))
@@ -292,20 +502,6 @@ tests:
             assert_equal(byte_slice(&first, 4, first.len()), "a".to_utf8())
             assert_equal(first, read(&sources, &blobs, SRC_MOD_BLOB_AND_BYTES, 1))
             assert_equal(read(&sources, &blobs, SRC_MOD_BYTES, 9), [])
-
-    it("keeps the order of a request's files, and finds each by its path"):
-        files := [source_file("a/b.hd", "1"), source_file("a.hd", "2")]
-        set := listed_set(files)
-        name := fn(set: SourceSet) -> List[string]: [for f in &set.files => f.name()]
-        text := fn(f: &SourceFile) -> List[u8]: f.text.get().clone()
-        assert_equal(set.find("a.hd").map(text), .Some("2".to_utf8()))
-        assert_equal(set.find("a/b.hd").map(text), .Some("1".to_utf8()))
-        assert(set.find("a/c.hd").is_none() && set.find("").is_none())
-        # One in the place of another changes no place.
-        over := overlay(&set, [source_file("a.hd", "3")])
-        assert_equal(over.find("a.hd").map(text), .Some("3".to_utf8()))
-        assert_equal(name(over), ["a/b.hd", "a.hd"])
-        assert_equal(name(overlay(&set, [source_file("b.hd", "4")])), ["a.hd", "a/b.hd", "b.hd"])
 
     it("gives a run inside this one its sets, with files of its own over them"):
         set := Arc::new(source_set([source_file("b.hd", "bb"), source_file("a.hd", "a")]))
@@ -325,3 +521,107 @@ tests:
             bind(&inner, &[(0, 0), (1, 0), (1, 1)])
             texts := [for m in 0..3u32 => read(&inner, &BlobArena::new(), SRC_MOD_BYTES, m)]
             assert_equal(texts, ["a".to_utf8(), "new".to_utf8(), "bb".to_utf8()])
+
+    it("has a text read when a stage asks for it, once for all runs of it"):
+        let (set, _) = unread(["a.hd", "b.hd"])
+        asked := box::[List[List[usize]]]([])
+        fetch := paths_of(asked)
+        for round in 0..3:
+            sources := Sources::new([set.clone()])
+            bind(&sources, &[(0, 1)])
+            for mode in [SRC_MOD_BYTES, SRC_MOD_BLOB_AND_BYTES]:
+                got := module(&sources, &BlobArena::new(), mode, 0, fetch).unwrap()
+                assert(got.ends_with(&"b.hd".to_utf8()))
+        assert_equal(asked.clone(), [[1]])
+
+    it("has the texts read in one request that a stage reads after their skims"):
+        let (first, _) = unread(
+            [for n in 0..100 => "m$n.hd"],
+            skim=.Some(BlobSlice::from_list([7])),
+        )
+        let (second, _) = unread(["x.hd", "y.hd"])
+        sources := Sources::new([first, second])
+        # Two packages whose modules take turns.
+        modules := [for n in 0..100u32 => (n % 2, n / 2 % 2 + (if n % 2 == 0: n / 4 else: 0))]
+        bind(&sources, &modules)
+        asked := box::[List[List[usize]]]([])
+        requests := box(0usize)
+        give := paths_of(asked)
+        fetch := fn(wanted: List[Wanted]):
+            *requests += 1
+            give(wanted)
+        skims := meta(&sources, &[for n in 0..100u32 => n], fetch)
+        assert_equal(skims[0].clone(), .Some([7]))
+        assert_equal(skims.iter().filter(fn(s): s.is_some()).count(), 1)
+        assert_equal((*requests, asked.len()), (1, 2))
+        # The one that has a skim is not read for it.
+        for m in 1..100u32:
+            _ := read(&sources, &BlobArena::new(), SRC_MOD_BYTES, m)
+
+    it("says when nobody has read a text, and when one is not what it was"):
+        let (set, of) = unread(["a.hd", "b.hd", "c.hd"])
+        sources := Sources::new([set])
+        assert_equal(
+            text(&sources, "a.hd", fn(_w): pass),
+            .Err("a request for a source that nobody read: a.hd"),
+        )
+        of.get().give(1, "b".to_utf8())
+        assert_equal(text(&sources, "b.hd", all_here), .Ok("b"))
+        assert(sources.wrong().is_none())
+        of.get().refuse(0, Wrong::new("code", "why"))
+        of.get().refuse(2, Wrong::new("other", "later"))
+        assert(text(&sources, "a.hd", all_here).is_err())
+        wrong := sources.wrong().unwrap()
+        assert_equal((wrong.code(), wrong.why()), ("code", "why"))
+
+    it("finds a file by its path in any order, and one that is no source"):
+        for paths in [["a.hd", "b/c.hd", "d.hd"], ["d.hd", "a.hd", "b/c.hd"]]:
+            files := paths.map(fn(p): source_file(*p, *p))
+            set := listed_set(files, .None, aside=[source_file("hd.toml", "t")])
+            assert_equal([for f in &set.files => f.name()], paths)
+            for path in ["a.hd", "b/c.hd", "d.hd", "hd.toml"]:
+                assert_equal(set.find(path).map(fn(f): f.name()), .Some(path))
+            for path in ["", "b", "b/c", "c.hd", "z"]:
+                assert(set.find(path).is_none())
+
+    it("an edited file keeps its place, and a new one has it by its path"):
+        names := fn(set: &SourceSet) -> List[string]: [for f in &set.files => f.name()]
+        # The order of a walk by name.
+        set := listed_set([for p in ["src/a/b.hd", "src/a-b.hd"] => source_file(p, "old")], .None)
+        new := fn(paths: List[string]) -> List[SourceFile]:
+            paths.map(fn(p): source_file(*p, "new"))
+        edited := set.edited(new(["src/a-b.hd", "hd.toml"]))
+        assert_equal(names(&edited), names(&set))
+        added := set.edited(new(["src/c.hd", "src/a/b.hd"]))
+        assert_equal(names(&added), ["src/a-b.hd", "src/a/b.hd", "src/c.hd"])
+        for (of, path, want) in [
+            (edited.clone(), "src/a-b.hd", "new"),
+            (edited, "hd.toml", "new"),
+            (added.clone(), "src/a/b.hd", "new"),
+            (added, "src/a-b.hd", "old"),
+        ]:
+            assert_equal(text(&Sources::new([Arc::new(of)]), path, all_here), .Ok(want))
+
+    it("threads that want the same text all get it"):
+        let (set, _) = unread([for n in 0..50 => "m$n.hd"])
+        sources := Arc::new(Sources::new([set]))
+        bind(sources.get(), &[for n in 0..50u32 => (0u32, n)])
+        good := scope(fn(s: &mut Scope) -> usize:
+            let mut readers: List[Handle[usize]] = []
+            for _ in 0..4:
+                mine := sources.clone()
+                readers.push(s.spawn(fn() -> usize: good_reads(mine.get())))
+            let good: usize = 0
+            for reader in readers:
+                good += reader.join()
+            good
+        )
+        assert_equal(good, 200)
+
+    fn good_reads(sources: &Sources) -> usize:
+        let good: usize = 0
+        for m in 0..50u32:
+            fetch := paths_of(box([]))
+            got := module(sources, &BlobArena::new(), SRC_MOD_BYTES, m, fetch)
+            good += if got == .Ok("m$m.hd".to_utf8()): 1 else: 0
+        good

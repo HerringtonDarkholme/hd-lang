@@ -1,61 +1,22 @@
-//! The stages in a test process, each in a Node process (`node` on PATH)
-//! which its first job starts: the `driver` stage for `hd_driver` and
-//! `hd_base::syntax::names`, the front, optimizer and code stages for the
-//! driver (`hd_driver::selfhost::embedded`, which runs them in process when it
-//! is built with `native`), the host bindings' generators, the ABI model's
-//! program, the one that prints a body and the runners of the stage cases and
-//! of the conformance suite.
+//! The stages that tests in Rust run, each in a Node process (`node` on PATH)
+//! which its first job starts: the one that keeps the compile cache, the host
+//! bindings' generators and the ABI model's program.
 //!
 //! Each stage is verified against `hd-stages.manifest` (`StageDir::dev`) and
 //! copied once to an immutable hash-named file in `$TMPDIR/hd-test-stages/`,
 //! so a concurrent `scripts/build-stages.sh` replacing `target/stages/*.wasm`
 //! never swaps the bytes Node opens at the first job.
 //!
-//! cost: one start of Node in a test process that parses or links, one per
-//! thread that optimizes at once, and one compile of each stage in it; per link
-//! two instances of the code stage.
+//! cost: one start of Node and one compile of the stage in a test process that
+//! asks for it.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
-
-use hd_base::Hash128;
+use std::sync::OnceLock;
 
 use crate::host_abi::{HostAbi, answer, block, number};
 use crate::node::{NodeStages, publish};
-use crate::{Front, Program, StageDir, StageRunner};
-
-/// The runner of the driver's stages, and each one's manifest digest.
-pub struct Embedded {
-    pub runner: Arc<dyn StageRunner>,
-    pub driver: Hash128,
-    pub front: Hash128,
-    pub opt: Hash128,
-    pub code: Hash128,
-    /// What tells the engine that `runner` has from another: for `hd_engine` a
-    /// hash of its sources.
-    pub engine: Hash128,
-}
-
-impl Embedded {
-    /// The stages on `runner`, whose engine is `engine`. A stage's key is its
-    /// module's on every engine, since the results are the same.
-    ///
-    /// cost: one manifest lookup per stage.
-    #[must_use]
-    pub fn on(runner: Arc<dyn StageRunner>, engine: Result<Hash128, String>) -> Embedded {
-        let dir = StageDir::dev().unwrap_or_else(|why| panic!("{why}"));
-        let hash = |p: Program| dir.hash(p).unwrap_or_else(|why| panic!("{why}"));
-        Embedded {
-            runner,
-            driver: hash(Program::Driver),
-            front: hash(Program::Front),
-            opt: hash(Program::Opt),
-            code: hash(Program::Code),
-            engine: engine.unwrap_or_else(|why| panic!("{why}")),
-        }
-    }
-}
+use crate::{Front, Program, StageDir, StageRunner as _};
 
 /// Copies the verified module of `program` from `stages` to an immutable
 /// hash-named file in `dir`, so every test process shares the file and a later
@@ -79,38 +40,6 @@ fn written(program: Program) -> Result<(PathBuf, PathBuf), String> {
     Ok((module, dir))
 }
 
-fn start(programs: &[Program]) -> Result<NodeStages, String> {
-    let dir = std::env::temp_dir().join("hd-test-stages");
-    let stages = StageDir::dev()?;
-    let paths = programs
-        .iter()
-        .map(|&p| Ok((p, written_in(stages, &dir, p)?)))
-        .collect::<Result<Vec<_>, String>>()?;
-    let modules: Vec<_> = paths.iter().map(|(p, path)| (*p, path.as_path())).collect();
-    Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
-}
-
-/// The stages that every build of the driver runs, on Node, including the
-/// `driver` stage, and the one that keeps the compile cache.
-///
-/// # Panics
-/// The stage's file cannot be read or written.
-#[must_use]
-pub fn embedded() -> &'static Embedded {
-    static STAGES: OnceLock<Embedded> = OnceLock::new();
-    STAGES.get_or_init(|| {
-        let runner = start(&[
-            Program::Driver,
-            Program::Front,
-            Program::Opt,
-            Program::Code,
-            Program::Cache,
-        ])
-        .unwrap_or_else(|why| panic!("{why}"));
-        Embedded::on(Arc::new(runner), Ok(hd_base::hash128(b"node")))
-    })
-}
-
 /// The stage that keeps the compile cache, for `hd_cache`'s own tests.
 ///
 /// # Errors
@@ -123,7 +52,7 @@ pub fn cache() -> Result<crate::Answering, String> {
 /// The generators of the host bindings, on a Node process of their own.
 ///
 /// # Panics
-/// As [`embedded`].
+/// The stage's file cannot be read or written.
 #[must_use]
 pub fn host_abi() -> HostAbi {
     static STAGE: Runner = Runner(Program::HostAbi, OnceLock::new());
@@ -137,7 +66,7 @@ pub fn host_abi() -> HostAbi {
 /// The host call table does not fit the sources.
 ///
 /// # Panics
-/// As [`embedded`], or the program gives something else.
+/// As [`host_abi`], or the program gives something else.
 pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, String> {
     let mut job = Vec::new();
     number(&mut job, sources.len());
@@ -166,47 +95,21 @@ pub fn abi_model(sources: &[(String, String)]) -> Result<Vec<(String, String)>, 
     Ok((0..count).map(|_| (text(), text())).collect())
 }
 
-/// A fresh `tir_view` stage instance (`selfhost/src/bin/tir_view_stage.hd`)
-/// invoked by `DriverHost` via `OP_STAGE_CALL` for `Host::render_tir`.
-///
-/// # Errors
-/// The stage failed to start.
-pub fn tir_view_instance() -> Result<Box<dyn Front>, String> {
-    static STAGE: Runner = Runner(Program::TirView, OnceLock::new());
-    STAGE.tool()
-}
-
-/// The runner of the stage cases (`selfhost/src/bin/cases_stage.hd`).
-pub static CASES: Runner = Runner(Program::Cases, OnceLock::new());
-
-/// The runner of the conformance suite
-/// (`selfhost/src/bin/conformance_stage.hd`).
-pub static CONFORMANCE: Runner = Runner(Program::Conformance, OnceLock::new());
-
-/// A program that runs a suite of tests, whose jobs and answers are JSON.
-pub struct Runner(Program, OnceLock<Result<NodeStages, String>>);
+/// A program on a Node process that its first job starts.
+struct Runner(Program, OnceLock<Result<NodeStages, String>>);
 
 impl Runner {
     fn tool(&self) -> Result<Box<dyn Front>, String> {
+        let start = || {
+            let (module, dir) = written(self.0)?;
+            let modules = [(self.0, module.as_path())];
+            Ok(NodeStages::new(&modules, &dir, OsStr::new("node"), |_| ()))
+        };
         self.1
-            .get_or_init(|| start(&[self.0]))
+            .get_or_init(start)
             .as_ref()
             .map_err(Clone::clone)?
             .tool(self.0)
-    }
-
-    /// The program's answer to `job`, with `serve` for what it asks. Each job
-    /// has an instance of its own, so jobs run beside each other, a Node
-    /// process for each.
-    ///
-    /// # Errors
-    /// The program failed.
-    pub fn run(
-        &self,
-        job: Vec<u8>,
-        serve: &mut dyn FnMut(&[u8]) -> Vec<u8>,
-    ) -> Result<Vec<u8>, String> {
-        answer(&mut *self.tool()?, job, serve)
     }
 }
 

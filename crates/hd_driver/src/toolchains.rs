@@ -22,8 +22,8 @@
 //!   that several stages have, such as `tir/wire.hd`, changes each of them, and
 //!   an edit that gives the same module changes none. The forms that Rust reads
 //!   have the layout's number too (`hd_cache::LAYOUT_VERSION`).
-//! - `tir_view` stores nothing. `clpack` has the engine's own key
-//!   (`hd_host::code_cache`), and nothing writes `iface`.
+//! - `clpack` has the engine's own key (`hd_host::code_cache`), and nothing
+//!   writes `iface`.
 //!
 //! rustc and GHC put one version of the whole compiler in every key. They serve
 //! people who get a new compiler every few weeks. This one is edited all day,
@@ -90,16 +90,6 @@ impl Toolchains {
         }
     }
 
-    /// The same key for all, for a test of the host alone.
-    #[cfg(feature = "testing")]
-    pub(crate) fn one(key: Hash128) -> Toolchains {
-        Toolchains {
-            front: key,
-            bodies: key,
-            program: key,
-        }
-    }
-
     pub(crate) fn all(&self) -> [Hash128; 3] {
         [self.front, self.bodies, self.program]
     }
@@ -117,12 +107,6 @@ fn named(rust: &str, until: Until) -> String {
     if let Some(stages) = selfhost::identity(until) {
         name.push(' ');
         name.push_str(stages);
-    }
-    #[cfg(feature = "testing")]
-    if let Some(edited) = crate::testing::edited_stage()
-        && edited as usize <= until as usize
-    {
-        name += [" front edited", " opt edited", " code edited"][edited as usize];
     }
     name
 }

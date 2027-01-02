@@ -7,7 +7,7 @@
 use pkg.hash.stable.{ZERO, stable}
 use pkg.hash.xxh3.Hash128
 use pkg.modules.paths.package_ident
-use pkg.types.wire.{Writer, writer}
+use pkg.types.wire.{Reader, Writer, writer}
 
 ## Top-level `DriverRequest` goal tags.
 pub let REQ_GOAL_PROGRAM: u8 = 0
@@ -189,6 +189,34 @@ pub fn put_set_refs(w: &mut Writer, sets: &List[SetRef]) -> void:
     w.len(sets.len())
     for s in sets:
         put_set_ref(w, s)
+
+## The sets that [`put_set_refs`] wrote.
+pub fn read_set_refs(r: &mut Reader) -> Result[List[SetRef], string]:
+    let mut sets: List[SetRef] = []
+    for _ in 0..r.count():
+        tag := r.u8()
+        if tag == SET_STD:
+            sets.push(.Std)
+        else if tag == SET_MEM:
+            sets.push(.Mem(read_files(r)))
+        else if tag == SET_REGISTERED:
+            sets.push(
+                .Registered(
+                    RegSet {
+                        id: r.u64(),
+                        library_only: r.u8() == 1,
+                        partial: r.u8() == 1,
+                        without: [for _ in 0..r.count() => r.str()],
+                        overlays: read_files(r),
+                    },
+                ),
+            )
+        else:
+            return .Err("unknown source set tag $tag")
+    .Ok(sets)
+
+fn read_files(r: &mut Reader) -> List[(string, List[u8])]:
+    [for _ in 0..r.count() => (r.str(), r.blob())]
 
 ## Encodes `packages` into `(pkgs_wire, hosts_wire)` (without `std`, which
 ## `driver_stage` splices in when `F_APPEND_STD` is set).

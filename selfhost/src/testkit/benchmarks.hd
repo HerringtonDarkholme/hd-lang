@@ -2,12 +2,12 @@
 ## compiler's operations read them.
 use pkg.cases.suite.{Suite, below}
 use pkg.project.toml.{Doc, parse}
-use std.encoding.Serialize
+use std.encoding.{Deserialize, Serialize}
 
 let CATALOGUE: string = "bench/programs/cases.toml"
 
 ## A benchmark.
-@derive(Eq, Debug, Serialize)
+@derive(Eq, Clone, Debug, Serialize, Deserialize)
 pub struct Benchmark:
     ## Its program: `main.hd` in a folder of its own, for one that is counted.
     pub hd: string

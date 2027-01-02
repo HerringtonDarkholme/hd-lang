@@ -528,17 +528,7 @@ mod tests {
         for (file, _) in dir.files() {
             let name = file.strip_suffix(".wasm").unwrap_or(file);
             let run = Program::RUN.iter().any(|p| p.name() == name);
-            let others = [
-                "abi_model",
-                "cases",
-                "conformance",
-                "durable",
-                "edit",
-                "hd",
-                "page",
-                "syntax",
-                "tir_view",
-            ];
+            let others = ["abi_model", "durable", "edit", "hd", "page", "syntax"];
             assert!(run != others.contains(&name), "{name}");
         }
     }

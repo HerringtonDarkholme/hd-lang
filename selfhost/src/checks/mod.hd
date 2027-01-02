@@ -1,12 +1,14 @@
 ## What holds of whole runs of the driver over the compiler's own stages and a
 ## store: how much of a build another one takes from the store, and that what it
 ## takes is what it would make. No stage knows it alone, so the checks are jobs of
-## the program that runs the stage cases (`src/bin/cases_stage.hd`), which
-## `crates/hd_driver/tests/all/checks.rs` runs beside each other.
+## the program that runs the suites (`suites checks`, [`pkg.suites`]), which does
+## them beside each other.
 ##
 ## - `bench`: what a check asks of the program that runs it, and its runs.
 ## - `suite`: what the builds of the stage cases share.
+## - `counts`: what a checked build reports of its counts.
 ## - `editor`: what a question about a name checks again.
+## - `hosts`: calls of a host's methods, and the processes that run programs.
 ## - `keys`: what the entries of a build are keyed by.
 ## - `library`: std as the root of a check, and as what a program depends on.
 ## - `reads`: what a body made for a release keeps of what it was made of.
@@ -14,10 +16,25 @@
 ## - `owned`: the bodies that the ownership passes make, and their prices.
 ## - `origins`: where the instructions of a module come from.
 ## - `sizes`: what a build does of a larger program.
-pub use self.{bench, editor, keys, library, order, origins, owned, reads, sizes, suite}
+pub use self.{
+    bench,
+    counts,
+    editor,
+    hosts,
+    keys,
+    library,
+    order,
+    origins,
+    owned,
+    reads,
+    sizes,
+    suite,
+}
 
 use pkg.checks.bench.Bench
+use pkg.checks.counts
 use pkg.checks.editor
+use pkg.checks.hosts
 use pkg.checks.keys
 use pkg.checks.library
 use pkg.checks.order
@@ -31,7 +48,9 @@ use pkg.checks.suite
 pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
     let mut all = suite::checks()
     for more in [
+        counts::checks(),
         editor::checks(),
+        hosts::checks(),
         keys::checks(),
         library::checks(),
         order::checks(),

@@ -28,58 +28,6 @@ use hd_base::wire::{Reader, Writer};
 use super::{op, rlock, wlock};
 use crate::{CacheSection, u32_of};
 
-#[cfg(feature = "testing")]
-mod stats {
-    use std::cell::Cell;
-
-    thread_local! {
-        static LIVE_BYTES: Cell<usize> = const { Cell::new(0) };
-        static PEAK_BYTES: Cell<usize> = const { Cell::new(0) };
-    }
-
-    pub(super) fn add(n: usize) {
-        if n > 0 {
-            LIVE_BYTES.with(|live| {
-                let next = live.get() + n;
-                live.set(next);
-                PEAK_BYTES.with(|peak| {
-                    if next > peak.get() {
-                        peak.set(next);
-                    }
-                });
-            });
-        }
-    }
-
-    pub(super) fn sub(n: usize) {
-        if n > 0 {
-            LIVE_BYTES.with(|live| live.set(live.get().saturating_sub(n)));
-        }
-    }
-
-    /// Runs `f` while tracking thread-local `BlobArena` live and peak bytes,
-    /// returning `(result, end_live_bytes, peak_bytes)`.
-    pub fn with_blob_bytes<R>(f: impl FnOnce() -> R) -> (R, usize, usize) {
-        struct Reset(usize, usize);
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                LIVE_BYTES.with(|l| l.set(self.0));
-                PEAK_BYTES.with(|p| p.set(self.1));
-            }
-        }
-        let prev_live = LIVE_BYTES.with(|l| l.replace(0));
-        let prev_peak = PEAK_BYTES.with(|p| p.replace(0));
-        let _reset = Reset(prev_live, prev_peak);
-        let res = f();
-        let end_live = LIVE_BYTES.with(Cell::get);
-        let peak = PEAK_BYTES.with(Cell::get);
-        (res, end_live, peak)
-    }
-}
-
-#[cfg(feature = "testing")]
-pub use stats::with_blob_bytes;
-
 pub(crate) fn empty_section() -> CacheSection {
     static EMPTY: OnceLock<Arc<[u8]>> = OnceLock::new();
     CacheSection::whole(Arc::clone(EMPTY.get_or_init(|| Arc::from(&[][..]))))
@@ -128,14 +76,6 @@ impl Blob {
             Self::Text(t) => CacheSection::whole(Arc::from(t.as_bytes())),
         }
     }
-
-    #[cfg(feature = "testing")]
-    fn owned_bytes(&self) -> usize {
-        match self {
-            Self::Section(s) => s.len(),
-            Self::Text(_) => 0,
-        }
-    }
 }
 
 fn slot_of(slots: &[Option<Blob>], id: u32) -> Result<Blob, String> {
@@ -155,28 +95,11 @@ pub struct BlobArena {
     slots: RwLock<Vec<Option<Blob>>>,
 }
 
-#[cfg(feature = "testing")]
-impl Drop for BlobArena {
-    fn drop(&mut self) {
-        let total: usize = self
-            .slots
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .drain(..)
-            .flatten()
-            .map(|b| b.owned_bytes())
-            .sum();
-        stats::sub(total);
-    }
-}
-
 impl BlobArena {
     fn push_locked(g: &mut Vec<Option<Blob>>, blob: Blob) -> u32 {
         if blob.is_empty() {
             return 0;
         }
-        #[cfg(feature = "testing")]
-        stats::add(blob.owned_bytes());
         g.push(Some(blob));
         u32_of(g.len())
     }
@@ -234,11 +157,6 @@ impl BlobArena {
         Ok(self.get(id)?.into_section().into_arc())
     }
 
-    #[cfg(feature = "testing")]
-    pub(crate) fn live_count(&self) -> usize {
-        rlock(&self.slots).iter().filter(|s| s.is_some()).count()
-    }
-
     pub(crate) fn get(&self, id: u32) -> Result<Blob, String> {
         slot_of(&rlock(&self.slots), id)
     }
@@ -271,8 +189,6 @@ impl BlobArena {
             let Some(blob) = slot.take() else {
                 return Err(format!("a freed or unknown blob id {id}"));
             };
-            #[cfg(feature = "testing")]
-            stats::sub(blob.owned_bytes());
             dropped.push(blob);
         }
         drop(g);

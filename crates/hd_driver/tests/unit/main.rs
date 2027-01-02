@@ -1,9 +1,0 @@
-//! `hd_driver`'s unit tests, over the `testing` facade (`src/testing.rs`):
-//! one module per source file they test.
-
-mod back;
-mod count_audit_tests;
-mod count_ops_tests;
-mod crew;
-mod front;
-mod std_bundle;

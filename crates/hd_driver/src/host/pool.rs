@@ -152,33 +152,6 @@ impl JobSpecOwned {
     }
 }
 
-#[cfg(all(feature = "threads", feature = "testing"))]
-thread_local! {
-    static FRONT_SPAWN_LIMIT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
-}
-
-/// Runs `f` while allowing at most `limit` worker threads to start on the
-/// current thread (simulating OS thread-spawn failure in tests).
-#[cfg(feature = "testing")]
-pub fn with_front_spawn_limit<R>(limit: usize, f: impl FnOnce() -> R) -> R {
-    #[cfg(feature = "threads")]
-    {
-        struct Reset(Option<usize>);
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                FRONT_SPAWN_LIMIT.set(self.0);
-            }
-        }
-        let _guard = Reset(FRONT_SPAWN_LIMIT.replace(Some(limit)));
-        f()
-    }
-    #[cfg(not(feature = "threads"))]
-    {
-        let _ = limit;
-        f()
-    }
-}
-
 fn par_items<T: Sync, R: Send>(
     threads: usize,
     items: &[T],
@@ -461,10 +434,6 @@ mod threaded {
                 let board = Arc::new(PoolBoard::new(want));
                 let mut handles = Vec::with_capacity(want);
                 for w in 0..want {
-                    #[cfg(feature = "testing")]
-                    if super::FRONT_SPAWN_LIMIT.get().is_some_and(|lim| w >= lim) {
-                        break;
-                    }
                     let (d, b, s, rs) = (
                         self.driver,
                         Arc::clone(&board),

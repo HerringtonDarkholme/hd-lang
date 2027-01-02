@@ -1,4 +1,5 @@
-## What the compiler's threads ask of the cache on the disk. They hold no
+## What the compiler's threads ask of the disk: of the cache there, and the texts
+## of sources that no thread has asked for before. They hold no
 ## capability, and a file call suspends, so one task of the first thread does
 ## the calls ([`pkg.unified.clerk`]), and the threads' requests wait here for it.
 ##
@@ -13,6 +14,7 @@ use pkg.cache.key.Key
 use pkg.cache.run.Owner
 use pkg.hash.xxh3.Hash128
 use pkg.unified.blobs.BlobSlice
+use pkg.unified.later.Wanted
 
 ## An entry to keep.
 @derive(Clone)
@@ -41,6 +43,8 @@ pub enum Ask:
     ## The entries of `keys`.
     Find(ticket: u32, keys: List[Key], miss: Miss, owner: Owner)
     Keep(Keep)
+    ## Has these texts read, into the places that they have. The answer is empty.
+    Read(ticket: u32, wanted: List[Wanted])
     ## Nobody computes the entry any more.
     Abandon(Key)
     ## The parts are there, and wrong: the next entry that has them writes them.
@@ -92,11 +96,18 @@ impl Desk:
 
     ## The whole entries of `keys` as they are stored, in their order.
     pub fn find(&self, keys: List[Key], miss: Miss, owner: Owner) -> List[BlobSlice?]:
+        self.asked_for(fn(ticket): Ask.Find(ticket, keys.clone(), miss, owner))
+
+    ## Comes back once each of the texts was read, or found wrong.
+    pub fn read(&self, wanted: List[Wanted]) -> void:
+        _ := self.asked_for(fn(ticket): Ask.Read(ticket, wanted.clone()))
+
+    # Has the ask of a ticket done, and waits for its answer.
+    fn asked_for(&self, ask: fn(u32) -> Ask) -> List[BlobSlice?]:
         ticket := self.state.lock(fn(state):
             state.tickets += 1
-            ticket := state.tickets
-            state.asks.push(.Find(ticket, keys.clone(), miss, owner))
-            ticket
+            state.asks.push(ask(state.tickets))
+            state.tickets
         )
         self.asked.notify_one()
         found := self.answered.wait_while(

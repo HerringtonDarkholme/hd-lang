@@ -91,7 +91,7 @@ Services, driver and runtime:
 - `hd_host`: the host of hd's own engine and its providers; outside the
   default members. [DESIGN.md](../../crates/hd_host/DESIGN.md)
 - `hd_stages_native`: the runner of `hd_stages`' programs on it, in
-  process, for `hd` and for the driver's tests.
+  process, for `hd`.
 
 Tools and front ends:
 
@@ -131,8 +131,8 @@ Tools and front ends:
   [DESIGN.md](../../website/playground/DESIGN.md)
 - `selfhost/src/wat`: the printer of a module's text: flat for `HD_WAT`, and folded for
   the playground.
-- `hd_testkit`: the tests' builds of the stages, test scratch directories and the
-  `KNOWN_FAILURES.tsv` reader (dev only).
+- `hd_testkit`: what the Rust tests share: their builds, which
+  `selfhost/src/suites` makes, Node and test directories (dev only).
 
 ## Invariants
 

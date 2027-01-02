@@ -58,7 +58,7 @@ jobs:
       actions: read
     outputs:
       # The job families that this run has to run, a JSON list of build,
-      # checks, website, tests, conformance, package, windows, macos and engine
+      # checks, website, tests, suites, conformance, package, windows, macos and engine
       # (scripts/ci-todo.sh). Two things leave one out:
       # - its scope (scripts/ci-scope.sh). The Windows and macOS jobs run on
       #   host code here, and on everything twice a day, so a compiler or std
@@ -66,15 +66,15 @@ jobs:
       #   shows up within about 12 hours (owner 2026-11-07). The crate
       #   package job runs on changes that can break packaging and on the
       #   schedule: 8 runner minutes, about 15% of a run (run 46590442899).
-      #   The driver conformance shards run on changes to a crate in
-      #   hd_driver's dependency closure or a file those tests read: on
+      #   The suites of the compiler run on changes to a crate that builds or
+      #   runs them, or to a file that they read: on
       #   2026-12-21, 32 runs of 183 touched neither, 989 runner minutes;
       # - on main, all its jobs passed for the same tree before.
       # Empty when another run tests this commit.
       todo: ${{ steps.todo.outputs.todo || '[]' }}
       deps: ${{ steps.scope.outputs.deps }}
       base-deps: ${{ steps.scope.outputs.base-deps }}
-      # Whether the three driver Rust test shards are in Build's shard list.
+      # Whether the suites other than conformance can change.
       driver-tests: ${{ steps.scope.outputs.driver-tests }}
       # Whether this commit can change the site, whose Chrome tests take 10
       # minutes.
@@ -294,10 +294,8 @@ jobs:
       # shard's archive holds. A binary runs in each shard whose pattern
       # matches "<package directory>/<test target>" (scripts/ci-tests.sh),
       # inverted with `invert: -v`; `filter` goes to the binary.
-      # Of the driver's binaries stages takes 430 s and all 193 + 61 s, split
-      # on a complementary libtest filter; conformance takes 145 s without the
-      # suite, which has jobs of its own (run 52011317000, #3384). No shard
-      # recompiles a test.
+      # The suites that are one hd program have jobs of their own (Compiler
+      # suites, Driver conformance). No shard recompiles a test.
       # hd_command's `all` starts `hd` some 2,500 times and has a shard of its
       # own; `host` has the crate's other binaries and the CLI cases too.
       # Its tests that are hd programs take most of the time, by a `part` in
@@ -308,9 +306,7 @@ jobs:
           {"shard": "cli", "part": "0/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": ""},
           {"shard": "cli", "part": "1/2", "invert": "", "pattern": "^crates/hd_command/all$", "filter": "in_hd::"},
           {"shard": "host", "invert": "", "pattern": "^crates/hd_host/|^crates/hd_command/(hd|hd-runtime[a-z-]*|hd_command)$", "filter": ""},
-          {"shard": "driver workloads and conformance", "invert": "", "pattern": "^crates/hd_driver/(all|conformance)$", "filter": ""},
-          {"shard": "driver stages", "invert": "", "pattern": "^crates/hd_driver/stages$", "filter": ""},
-          {"shard": "workspace remainder", "invert": "-v", "pattern": "^crates/(hd_command|hd_host)/|^crates/hd_driver/(all|stages|conformance)$", "filter": ""}
+          {"shard": "workspace remainder", "invert": "-v", "pattern": "^crates/(hd_command|hd_host)/", "filter": ""}
         ]
     steps:
       - name: Check out
@@ -406,9 +402,8 @@ jobs:
 
       # `cargo test --no-run` also builds every example and binary: the scale
       # check's `hd` (with the planted quadratic loop, off unless
-      # HD_PLANT_QUADRATIC is set) and the ownership counts' count_ops come
-      # from this one build. A checked build links the checked report only when it
-      # asks (#2308). They are kept in target/tools. The list of test binaries (package directory, target,
+      # HD_PLANT_QUADRATIC is set) and the engine of the compiler's suites come
+      # from this one build. They are kept in target/tools. The list of test binaries (package directory, target,
       # executable) goes with them, for scripts/ci-tests.sh. `--timings`
       # writes each unit's compile time (target/cargo-timings), kept below, so
       # a slow unit is read from the run, never estimated.
@@ -418,7 +413,7 @@ jobs:
           set -euo pipefail
           mkdir -p target/tools
           cargo --config .github/cargo-tests.toml test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
-          cp target/release/hd target/release/hd-runtime target/release/hd-runtime-offline target/release/examples/count_ops target/tools/
+          cp target/release/hd target/release/hd-runtime target/release/hd-runtime-offline target/release/suite-engine target/tools/
           echo "$PWD/target/release" >> "$GITHUB_PATH"
           jq -r --arg root "$PWD/" 'select(.reason == "compiler-artifact" and .executable != null)
             | [(.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")), .target.name,
@@ -445,8 +440,6 @@ jobs:
       - name: Pack the test binaries
         id: pack
         shell: bash
-        env:
-          DRIVER_TESTS: ${{ needs.dedupe.outputs.driver-tests }}
         run: |
           set -euo pipefail
           jq -r 'unique_by(.shard)[] | [.shard, .invert, .pattern] | @tsv' <<< "$RUST_TEST_SHARDS" > target/ci-shards.tsv
@@ -465,9 +458,7 @@ jobs:
             echo "::error::test binaries in no Rust test shard: $missing"
             exit 1
           fi
-          # The driver shards run only in the driver scope (Already
-          # tested); their archives are still packed, for Checks.
-          echo "test-shards=$(jq -c --arg driver "$DRIVER_TESTS" 'map(select($driver != "false" or (.shard | startswith("driver ") | not)) | . + {id: (.shard | gsub(" "; "-"))})' <<< "$RUST_TEST_SHARDS")" >> "$GITHUB_OUTPUT"
+          echo "test-shards=$(jq -c 'map(. + {id: (.shard | gsub(" "; "-"))})' <<< "$RUST_TEST_SHARDS")" >> "$GITHUB_OUTPUT"
 
       # One upload per shard of RUST_TEST_SHARDS (an upload step stores
       # one artifact). A shard without its step fails its job's fetch; a
@@ -490,24 +481,6 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      - name: Store the driver-workloads-and-conformance test binaries
-        uses: actions/upload-artifact@v7
-        with:
-          name: ci-tests-driver-workloads-and-conformance
-          path: target/ci-tests-driver-workloads-and-conformance.tar.zst
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Store the driver-stages test binaries
-        uses: actions/upload-artifact@v7
-        with:
-          name: ci-tests-driver-stages
-          path: target/ci-tests-driver-stages.tar.zst
-          compression-level: 0
-          retention-days: 1
-          if-no-files-found: error
-
       - name: Store the workspace-remainder test binaries
         uses: actions/upload-artifact@v7
         with:
@@ -524,11 +497,9 @@ jobs:
           bash scripts/ci-sdk.sh files
           tar -cf - -T target/ci-files.txt | zstd -T0 -3 --long=27 -q -o target/ci-common.tar.zst
           echo "shared: $(du -h target/ci-common.tar.zst | cut -f1)"
-          # Each conformance shard runs only this binary. Keep the same
-          # test manifest and HD_STD fixture used by scripts/ci-tests.sh.
-          conformance=$(awk -F'\t' '$1 == "crates/hd_driver" && $2 == "conformance" { print $3 }' target/ci-tests.tsv)
-          test -x "$conformance"
-          tar -cf - "$conformance" target/ci-tests.tsv target/tools/lib/std target/stages/hd-stages.manifest target/stages/*.wasm | zstd -T0 -3 --long=27 -q -o target/conformance.tar.zst
+          # The jobs of the compiler's suites run only these: the suites and
+          # the engine of their native programs (scripts/hd-suites.sh).
+          tar -cf - target/tools/suites target/tools/suite-engine | zstd -T0 -3 --long=27 -q -o target/suites.tar.zst
 
       - name: Store the build
         uses: actions/upload-artifact@v7
@@ -539,11 +510,11 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      - name: Store the conformance build
+      - name: Store the compiler's suites
         uses: actions/upload-artifact@v7
         with:
-          name: conformance-build
-          path: target/conformance.tar.zst
+          name: suites
+          path: target/suites.tar.zst
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -586,20 +557,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The shared archive, and the shard that holds `count_reasons`.
       - name: Fetch the build
         uses: actions/download-artifact@v8
         with:
-          pattern: ci-{common,tests-workspace-remainder}
-          merge-multiple: true
+          name: ci-common
           path: target
 
       - name: Unpack the build
         shell: bash
         run: |
-          for archive in target/ci-common.tar.zst target/ci-tests-workspace-remainder.tar.zst; do
-            zstd -dc "$archive" | tar -xf -
-          done
+          zstd -dc target/ci-common.tar.zst | tar -xf -
           echo "$PWD/target/tools" >> "$GITHUB_PATH"
 
       # The machine code of the compiler's stages, beside `hd` as a release
@@ -782,13 +749,13 @@ jobs:
           done
 
       # The specification's own check. Spec and doc examples are checked
-      # by the conformance test binary in the Rust tests job.
+      # by the Compiler suites job.
       # It runs under its time budget (scripts/check-budgets.tsv).
       - name: Spec check
         if: ${{ !cancelled() }}
         run: bash scripts/hd-tools.sh check-budget check:spec -- bash scripts/hd-tools.sh check-spec
 
-      # The native gates: Build's exact native compiler and count probes,
+      # The native gates: Build's exact native compiler and suites,
       # on this job's checkout, Node packages and build (their own job spent
       # 48 s of each run's setup on the same steps).
       # Each check runs under its time budget (scripts/check-budgets.tsv).
@@ -867,8 +834,7 @@ jobs:
           if [ -n "$COST_OK" ]; then
             flags+=(--cost-ok "$COST_OK")
           fi
-          runner="$(awk -F'\t' '$1 == "crates/hd_driver" && $2 == "count_reasons" { print $3 }' target/ci-tests.tsv)"
-          bash scripts/hd-tools.sh conservative-sites --runner "$runner" "${flags[@]}"
+          bash scripts/hd-tools.sh conservative-sites --runner target/tools/suites "${flags[@]}"
 
       - name: Measure and compare per-program totals
         if: ${{ !cancelled() }}
@@ -882,7 +848,7 @@ jobs:
           if [ -n "$COST_OK" ]; then
             flags+=(--cost-ok "$COST_OK")
           fi
-          bash scripts/hd-tools.sh count-operations --compiler target/tools/count_ops "${flags[@]}"
+          bash scripts/hd-tools.sh count-operations --compiler target/tools/suites "${flags[@]}"
 
       - wait: [selfhost]
 
@@ -1243,7 +1209,7 @@ jobs:
         env:
           HD: hd
           HD_COMMAND_SHARD: ${{ matrix.part }}
-        run: scripts/ci-tests.sh ${{ matrix.invert }} '${{ matrix.pattern }}' ${{ matrix.filter }} --skip specification_conformance_passes_except_known_failures
+        run: scripts/ci-tests.sh ${{ matrix.invert }} '${{ matrix.pattern }}' ${{ matrix.filter }}
 
       # The CLI cases of the specification's conformance suite, against the
       # commit's `hd`, which also runs the runner.
@@ -1436,7 +1402,7 @@ jobs:
 
       - &host-lint
         name: Lint host crates
-        run: cargo clippy -p hd_host -p hd_command --features hd_command/dist,hd_driver/native --all-targets -- -D warnings
+        run: cargo clippy -p hd_host -p hd_command --features hd_command/dist --all-targets -- -D warnings
 
       - &host-build
         name: Build host test binaries and the matching std manifest
@@ -1445,7 +1411,7 @@ jobs:
           HD: hd
         run: |
           node -e "require('node:fs').mkdirSync('target', {recursive: true})"
-          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist,hd_driver/native -p hd_cache -p hd_project -p hd_run -p hd_host -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
+          cargo --config .github/cargo-host-tests.toml test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_project -p hd_run -p hd_host -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
           export PATH="$PWD/target/release:$PATH"
           node scripts/bootstrap-tools-std.ts target/ci-host-build.json
           export HD_STD="$PWD/target/tools-bootstrap/lib/std"
@@ -1464,7 +1430,7 @@ jobs:
       # Rustdoc still needs Cargo and the built dependencies.
       - &host-docs
         name: Test host documentation
-        run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist,hd_driver/native -p hd_cache -p hd_project -p hd_run -p hd_host -p hd_command
+        run: cargo --config .github/cargo-host-tests.toml test --release --doc --no-fail-fast --features hd_command/dist -p hd_cache -p hd_project -p hd_run -p hd_host -p hd_command
 
       - &host-list
         name: List host tests
@@ -1474,6 +1440,10 @@ jobs:
           HD: hd
         run: |
           set -euo pipefail
+          # The program that compiles what the tests in Rust run
+          # (scripts/ci-tests.sh reads it from here).
+          mkdir -p target/tools
+          cp "$(bash scripts/hd-suites.sh --program)" target/tools/
           # Normalize Cargo's Windows paths before writing the same
           # checkout-relative manifest scripts/ci-tests.sh uses on Linux.
           root=$(node -p 'process.cwd().split(require("node:path").sep).join("/")')
@@ -1490,6 +1460,7 @@ jobs:
             echo target/release/lib/std
             echo target/stages/hd-stages.manifest
             printf '%s\n' target/stages/*.wasm
+            echo target/tools
             bash scripts/hd-tools.sh std-assets artifact target/ci-host-build.json
           } | tr -d '\r' > target/ci-files.txt
 
@@ -1700,6 +1671,16 @@ jobs:
       - *host-sccache
       - *use-sccache
 
+      # The engine's tests run programs that the compiler's suites build, which
+      # needs this commit's `hd` (scripts/hd-suites.sh).
+      # cost: one build of `hd`, whose crates the steps below share, and of the
+      # suites: 60 s (4 cores, 2027-01-01).
+      - name: Build what compiles the tests' programs
+        shell: bash
+        run: |
+          cargo --config .github/cargo-host-tests.toml build --release --locked -p hd_command
+          echo "HD_SUITES=$(bash scripts/hd-suites.sh --program)" >> "$GITHUB_ENV"
+
       - name: Lint the engine
         run: cargo clippy -p hd_native_engine --all-targets -- -D warnings
 
@@ -1723,8 +1704,7 @@ jobs:
       # What the engine makes for arm64 from hd's own source, whose operations
       # reach QBE by other code than a Wasm file's instructions do: each on the
       # edges of its types, against Node.
-      # cost: `hd` itself, whose crates but for a few the step before built,
-      # and 20 s of the programs (4 cores, 2026-12-31).
+      # cost: 20 s of the programs (4 cores, 2026-12-31).
       - name: Test hd's operations on the engine
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         timeout-minutes: 8
@@ -1784,16 +1764,62 @@ jobs:
           clang="$(realpath "$(command -v clang)")"
           PATH="${clang%/*}:$PATH" timeout 150 make -j2 -k --output-sync=target check-same forms
 
-  # Split from the tests so the longest suite overlaps with the rest. Each
-  # mode runs the Build job's conformance binary.
+  # The compiler's suites that run in one mode, from the one program that Build
+  # made: the stage cases with the checks of whole runs, and what the conformance
+  # suite has beside its cases (the spec and doc examples, std's tests and its
+  # documentation's).
+  # cost: 165 s and 29 s, and 27 s, 30 s and a few more (4 cores, 2027-01-01).
+  suites:
+    name: Compiler suites (${{ matrix.suite }})
+    needs: [dedupe, build, lint]
+    if: contains(fromJSON(needs.dedupe.outputs.todo), 'suites')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [stages, examples and std]
+    env:
+      HD_SUITES: ${{ github.workspace }}/target/tools/suites
+      HD_SUITE_ENGINE: ${{ github.workspace }}/target/tools/suite-engine
+    steps:
+      - *checkout
+      - *host-node
+
+      - &fetch-suites
+        name: Fetch the compiler's suites
+        uses: actions/download-artifact@v8
+        with:
+          name: suites
+          path: target
+
+      - &unpack-suites
+        name: Unpack the compiler's suites
+        run: zstd -dc target/suites.tar.zst | tar -xf -
+
+      - name: Stage cases
+        if: matrix.suite == 'stages'
+        run: timeout --verbose 900 bash scripts/hd-suites.sh cases
+
+      - name: Checks of whole runs
+        if: ${{ !cancelled() && matrix.suite == 'stages' }}
+        run: timeout --verbose 300 bash scripts/hd-suites.sh checks
+
+      - name: Examples and std
+        if: matrix.suite != 'stages'
+        run: timeout --verbose 900 bash scripts/hd-suites.sh conformance --skip specification_conformance_passes_except_known_failures
+
+  # Split from the tests so the longest suite overlaps with the rest.
   conformance:
     name: Driver conformance (${{ matrix.mode }}, ${{ matrix.partition }})
     needs: [dedupe, build, lint]
     env:
+      HD_SUITES: ${{ github.workspace }}/target/tools/suites
+      HD_SUITE_ENGINE: ${{ github.workspace }}/target/tools/suite-engine
       HD_VERIFY: "1"
-      # The limit is for a hung binary. `checked optimized` takes 580 to 970 s,
+      # The limit is for a hung program. `checked optimized` takes 580 to 970 s,
       # by the runner, and was stopped at 900 s on a slow one (run 51899475051).
-      CI_TEST_LIMIT: "1300"
+      LIMIT: "1300"
     # Only in the driver scope (Already tested, scripts/ci-scope.sh).
     if: contains(fromJSON(needs.dedupe.outputs.todo), 'conformance')
     runs-on: ubuntu-latest
@@ -1880,20 +1906,11 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
-      - name: Fetch the build
-        uses: actions/download-artifact@v8
-        with:
-          name: conformance-build
-          path: target
+      - *fetch-suites
+      - *unpack-suites
 
-      - name: Unpack the build
-        run: |
-          zstd -dc target/conformance.tar.zst | tar -xf -
-
-      # Only the suite that depends on the engine and the pipeline: the
-      # binary's other tests (the formatter pass over every fixture, the std
-      # runtime modules, the spec and doc examples, the harness's own) run
-      # once, in the Rust tests job.
+      # Only the suite that depends on the engine and the pipeline: the others
+      # run once, in the job above.
       - name: Conformance
         env:
           HD_CONFORMANCE_SHARD: ${{ matrix.partition }}
@@ -1903,12 +1920,10 @@ jobs:
           HD_CONFORMANCE_PHASE: ${{ matrix.phase }}
           HD_CONFORMANCE_DETERMINISM: ${{ matrix.determinism }}
         run: |
-          conformance_args=(--exact specification_conformance_passes_except_known_failures)
           if [ "${{ matrix.mode }}" = "node and native" ]; then
             export HD_TEST_TIMINGS=1
-            conformance_args+=(--nocapture)
           fi
-          scripts/ci-tests.sh '^crates/hd_driver/conformance$' "${conformance_args[@]}"
+          timeout --verbose "$LIMIT" bash scripts/hd-suites.sh conformance --exact specification_conformance_passes_except_known_failures
 
       # The room audit's probes and std's runtime modules under the optimized
       # pipeline, and with the checked runtime's asserts too in the checked job
@@ -1924,7 +1939,7 @@ jobs:
         env:
           HD_CONFORMANCE_PIPELINE: optimized
           HD_CONFORMANCE_CHECKED: ${{ matrix.checked }}
-        run: scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact checked_rooms_reject_leaks_and_double_frees std_runtime_modules_pass_their_hd_tests_on_the_linear_backend
+        run: timeout --verbose "$LIMIT" bash scripts/hd-suites.sh conformance --exact checked_rooms_reject_leaks_and_double_frees std_runtime_modules_pass_their_hd_tests_on_the_linear_backend
 
       # Runs std's runtime modules with the checked runtime's asserts too; the
       # Rust tests job runs them plain.
@@ -1932,7 +1947,7 @@ jobs:
         if: ${{ !cancelled() && matrix.mode == 'checked' && matrix.partition == '0/2' }}
         env:
           HD_CONFORMANCE_CHECKED: "1"
-        run: scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact std_runtime_modules_pass_their_hd_tests_on_the_linear_backend
+        run: timeout --verbose "$LIMIT" bash scripts/hd-suites.sh conformance --exact std_runtime_modules_pass_their_hd_tests_on_the_linear_backend
 
       # Wasm64 (#3385), whose addresses and `usize` are 64 bits, in about 40 s:
       # one runtime case in 25 on Node, then on both engines the cases that
@@ -1949,7 +1964,7 @@ jobs:
           status=0
           suite=specification_conformance_passes_except_known_failures
           HD_CONFORMANCE_SHARD=0/25 HD_CONFORMANCE_PHASE=runtime \
-            scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact "$suite" || status=1
+            timeout --verbose "$LIMIT" bash scripts/hd-suites.sh conformance --exact "$suite" || status=1
           HD_CONFORMANCE_ONLY=wasm64,std/thread/ HD_CONFORMANCE_ENGINE=native \
-            scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact "$suite" || status=1
+            timeout --verbose "$LIMIT" bash scripts/hd-suites.sh conformance --exact "$suite" || status=1
           exit "$status"

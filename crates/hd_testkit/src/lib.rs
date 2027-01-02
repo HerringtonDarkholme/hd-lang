@@ -1,41 +1,27 @@
 #![forbid(unsafe_code)]
 //! `hd_testkit` (dev only): test helpers for the compiler's Rust tests.
 //! `node` finds the Node the repository pins (`.node-version`).
-//! `stages` runs the stage fixtures under each crate's `tests/cases/` (#675).
-//! `runner` runs the jobs of a test runner written in hd beside each other and
-//! answers what they ask, and `jobs` asks hd what else a test decides
-//! (`selfhost/src/testkit`). `cdylib` builds a test's C-ABI library with an
-//! installed toolchain's `rustc`, never a rustup proxy.
+//! `builds` compiles the programs that a test runs, and `suites` is the process
+//! that does (`selfhost/src/suites`). `cdylib` builds a test's C-ABI library with
+//! an installed toolchain's `rustc`, never a rustup proxy.
 
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 
 use hd_features as _;
 
+pub mod builds;
 pub mod cdylib;
-mod flight;
-mod jobs;
-mod kept;
 pub mod node;
 #[cfg(target_os = "macos")]
 pub mod pipe_race;
-pub mod runner;
-pub mod stages;
-mod stdlib;
-mod suite;
-pub use flight::{FlightRun, SingleFlight};
+mod suites;
 
 // `host_binding!`, written by `selfhost/src/bin/bindings_files.hd`.
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../target/stages/bindings.files"
 ));
-pub use jobs::{BenchmarkCase, benchmark_cases, benchmark_files, std_archive};
-pub use stdlib::{
-    OverlayStore, copy_std_fixture, engine_file, engine_wasm, fresh_std_library, serial_host,
-    std_library, std_sources, std_with, warm_std_store,
-};
-pub use suite::{Entries, SuiteStore, may_keep, suite_store};
 
 /// The Rust companion (`cli.host.package.native-artifact-companion`) of the
 /// encoded package host `contract`, as `hd build` writes it.

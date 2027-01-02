@@ -149,10 +149,13 @@ it("looks for as few entries for a second run of a program at any size", timeout
         ran := read_of!(&given.at, ["run"])
         assert(ran.said.contains("src/f0/mod.hd:3 "), ran.said)
         assert(ran.entries > warm[0], "${ran.entries}")
-    assert_equal(warm[1], warm[0], "40 modules and one")
+    # Its entries are cut where their bytes say (`cache/parts.hd`), so equal lengths may
+    # have a few parts more or less. An entry a module would be 39 more.
+    near := warm[0] + 3
+    assert(warm[1] <= near, "${warm[1]} for 40 modules, ${warm[0]} for one")
     alone := place!("alone", [("alone.hd", "$pick\n$main")])
     of_file := again!(&alone, ["alone.hd"], status=3)
-    assert(of_file <= warm[0], "$of_file for a file, ${warm[0]} for a package")
+    assert(of_file <= near, "$of_file for a file, ${warm[0]} for a package")
 
 # How many entries a second run over a new cache looks for, which says what the first
 # did.

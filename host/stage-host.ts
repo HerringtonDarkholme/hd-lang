@@ -1,6 +1,6 @@
-// The long-lived Node host of a stage test process (`hd_testkit::stages`'
-// `stdout` view, #1975). One process serves every program run of the test
-// target, one request at a time, so the target pays Node's start and the
+// The long-lived Node host of the stage cases (the `stdout` view of
+// `selfhost/src/suites`, #1975). One process serves every program run of the
+// suite, one request at a time, so the suite pays Node's start and the
 // host's module loading once instead of once per case.
 //
 // A request is a 4-byte big-endian header length, the header JSON

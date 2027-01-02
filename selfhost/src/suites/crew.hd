@@ -1,0 +1,139 @@
+## The process that does the jobs of a suite ([`pkg.suites.jobs`]), as the process
+## that runs the suite has it. A job whose compiler panics ends the process: then
+## each job that it had goes to a process of its own, so that one fails alone, and
+## the others go to a new one.
+##
+## Cost: a job crosses a pipe twice. A process that ends costs one for each of the
+## jobs beside each other, which makes what it takes of std again.
+use pkg.suites.asks.{json, read}
+use pkg.suites.frames.{Messages, framed}
+use pkg.suites.jobs.{Header, Reply, Suite}
+use std.console.{Console, eprintln}
+use std.path.Path
+use std.process.{Child, ChildStdin, Command, Process, Stdio}
+use std.sync.AsyncMutex
+use std.task.{Receiver, Sender, channel, map_join, race}
+
+struct Running:
+    child: Child
+    stdin: *mut AsyncMutex[*mut dyn ChildStdin]
+    answers: *mut Messages
+
+fn start!(
+    exe: Path,
+    root: Path,
+    threads: usize,
+    stderr: Stdio,
+) -> Result[*mut Running, string] $ Process:
+    child := Command::new("$exe")
+        .args(["serve", "$threads"])
+        .current_dir(root)
+        .input(.Piped)
+        .stdout(.Piped)
+        .stderr(stderr)
+        .spawn!()
+        .map_err(fn(why): "$exe does not start: $why")?
+    let mut child = child
+    # ruled out: both are pipes.
+    stdin := child.take_stdin().unwrap()
+    answers := Messages::new(child.take_stdout().unwrap())
+    .Ok(box(Running { child, stdin: box(AsyncMutex::new(stdin)), answers: box(answers) }))
+
+pub struct Crew:
+    ## This program.
+    pub exe: Path
+    ## The checkout.
+    pub root: Path
+    ## How many jobs are beside each other.
+    pub threads: usize
+    running: (*mut Running)? = .None
+    next: u32 = 0
+    # Who waits for the answer of each job, and the answers. An end of the process
+    # answers nothing.
+    waiting: Map[u32, Sender[bool]] = {}
+    answers: Map[u32, List[u8]] = {}
+
+pub fn crew(exe: Path, root: Path, threads: usize) -> *mut Crew:
+    box(Crew { exe, root, threads })
+
+impl Crew:
+    # Gives each answer to the job that waits for it, and starts a new process when
+    # one ends.
+    fn listen!(*mut self) -> string $ Process:
+        while true:
+            running := match self.running:
+                .Some(running) => running
+                .None =>
+                    match start!(self.exe, self.root, self.threads, .Inherit):
+                        .Ok(running) =>
+                            self.running = .Some(running)
+                            running
+                        .Err(why) => return why
+            while (answer := next!(running.answers)).is_some():
+                let (id, bytes) = answer.unwrap()
+                self.answers[id] = bytes
+                for waits in self.waiting.remove(&id):
+                    waits.send!(true)
+            self.running = .None
+            for (_, waits) in take(&mut self.waiting):
+                waits.send!(false)
+        ""
+
+    # The answer of `job`; none when its process ended.
+    fn asked!(*mut self, suite: Suite, job: List[u8]) -> List[u8]? $ Process:
+        running := self.running?
+        self.next += 1
+        id := self.next
+        let (tell, told): (Sender[bool], Receiver[bool]) = channel(1)
+        self.waiting[id] = tell
+        sent := send!(running, id, suite, job)
+        if !sent:
+            # The end of the process says so too.
+            _ := told.recv!()
+            return .None
+        if told.recv!() == .Some(true): self.answers.remove(&id) else: .None
+
+    # Does `job` in a process of its own.
+    fn alone!(*mut self, suite: Suite, job: List[u8]) -> Result[List[u8], string] $ Process:
+        running := start!(self.exe, self.root, 1, .Piped)?
+        errors := running.child.take_stderr().unwrap()
+        if send!(running, 1, suite, job):
+            for (_, bytes) in next!(running.answers):
+                return .Ok(bytes)
+        let mut errors = errors
+        why := errors.read_to_end!().unwrap_or([])
+        .Err(string::from_utf8_lossy(why).trim())
+
+    ## The answers of `jobs`, each of a suite, which start in the order `order`, or
+    ## what the compiler said when it ended.
+    pub fn run!(
+        *mut self,
+        jobs: List[(Suite, List[u8])],
+        order: List[usize],
+    ) -> List[Result[List[u8], string]] $ Process:
+        waits := box(jobs)
+        out := box([for _ in 0..waits.len() => .Err("")])
+        one := fn!(at: usize) -> void:
+            let (suite, job) = waits[at].clone()
+            out[at] = match self.asked!(suite.clone(), job.clone()):
+                .Some(answer) => .Ok(answer)
+                .None => self.alone!(suite, job)
+        all := fn!() -> string:
+            _ := map_join!(order.clone(), self.threads, one)
+            ""
+        why := race!(all(), self.listen())
+        if why != "":
+            panic(why)
+        take(&mut *out)
+
+fn send!(running: *mut Running, id: u32, suite: Suite, job: List[u8]) -> bool:
+    let mut bytes = framed(string::from_utf8_lossy(json(Header { id, suite, length: job.len() })))
+    bytes.extend(job)
+    running.stdin.lock!(fn!(stdin): stdin.write!(bytes.clone())).is_ok()
+
+fn next!(answers: *mut Messages) -> (u32, List[u8])?:
+    header := answers.header!().ok()??
+    reply := read::[Reply](header.to_utf8())
+    .Some((reply.id, answers.take!(reply.length).ok()?))
+
+use std.mem.take

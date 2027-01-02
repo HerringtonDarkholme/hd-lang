@@ -201,12 +201,13 @@ fn configured(bench: &dyn Bench) -> void:
             assert(lines.contains(&fails), debug(&lines))
 
 # The builds of the calls of a host's suspending methods.
-let DRIVES: List[Build] = [
-    Build {},
-    Build { checked: true },
-    Build { release: true },
-    Build { release: true, checked: true },
-]
+fn drive_builds() -> List[Build]:
+    [
+        Build {},
+        Build { checked: true },
+        Build { release: true },
+        Build { release: true, checked: true },
+    ]
 
 fn drives(bench: &dyn Bench) -> void:
     source := checkout(bench, "spec/conformance/cli/host-supertrait-drive/src/main.hd")
@@ -214,7 +215,7 @@ fn drives(bench: &dyn Bench) -> void:
     child := HostProvider { trait_path: "main.Child", line: 1 }
     files.host = .Some(HostDeclarations { providers: .Some([child]), line: 1 })
     let found = 0
-    for build in &DRIVES:
+    for build in &drive_builds():
         made := mapped(bench, program(bench, &files, build.clone(), .OverStd("")))
         for f in &made.origins:
             mode := f.name.rsplit(".").next().unwrap_or("")

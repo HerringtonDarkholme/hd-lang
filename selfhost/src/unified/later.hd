@@ -1,0 +1,98 @@
+## Texts that are read from the disk when a stage first asks for them, by the
+## thread that may ([`pkg.unified.package_sources.read`]). The runs of a command
+## and their threads share them.
+##
+## As in rustc's `SourceMap`, a text is read once and never changes after.
+##
+## Cost: a text that is there is an atomic load.
+use pkg.hash.xxh3.Hash128
+use pkg.unified.sync.{Arc, OnceLock}
+
+## Why a text is not what its set says it is, so that nothing made of it counts:
+## the code of the diagnostic, empty for one that has none, and what it says.
+pub struct Wrong:
+    code: List[u8]
+    why: List[u8]
+
+impl Wrong:
+    pub fn new(code: string, why: string) -> Wrong:
+        Wrong { code: code.to_utf8(), why: why.to_utf8() }
+
+    pub fn code(&self) -> string:
+        string::from_utf8_lossy(self.code.clone())
+
+    pub fn why(&self) -> string:
+        string::from_utf8_lossy(self.why.clone())
+
+## Whose files a [`Later`] has, which says what one that is not as its set says
+## means.
+@derive(Eq, Debug)
+pub enum Whose:
+    ## A package's: it was edited while the command ran.
+    Package
+    ## Those of the installed std, which its manifest lists.
+    Std
+
+struct Unread:
+    path: List[u8]
+    stamp: Hash128?
+    text: OnceLock[Arc[List[u8]]]
+
+## Files below a directory, each read when a stage first asks for it.
+pub struct Later:
+    root: List[u8]
+    pub whose: Whose
+    files: List[Unread]
+    wrong: OnceLock[Wrong]
+
+impl Later:
+    ## The files at `paths` below the directory `root`, each with the hash of
+    ## what it has to hold, if that is known.
+    pub fn new(root: string, whose: Whose, files: List[(string, Hash128?)]) -> Later:
+        Later {
+            root: root.to_utf8(),
+            whose,
+            files: [for (path, stamp) in files => Unread {
+                path: path.to_utf8(),
+                stamp,
+                text: OnceLock::new(),
+            }],
+            wrong: OnceLock::new(),
+        }
+
+    pub fn root(&self) -> string:
+        string::from_utf8_lossy(self.root.clone())
+
+    ## The path of file `at` below the root.
+    pub fn path(&self, at: usize) -> string:
+        string::from_utf8_lossy(self.files[at].path.clone())
+
+    pub fn stamp(&self, at: usize) -> Hash128?:
+        self.files[at].stamp
+
+    ## The text of file `at`, once it was read.
+    pub fn text(&self, at: usize) -> Arc[List[u8]]?:
+        self.files[at].text.get().map(fn(text): text.clone())
+
+    ## Gives file `at` its text. Of two, the first counts.
+    pub fn give(&self, at: usize, text: List[u8]) -> void:
+        _ := self.files[at].text.set(Arc::new(text))
+
+    ## Says that file `at` is not what its set says. Its text is empty then.
+    ## The first reason is the one that counts, and whoever finds the text finds
+    ## the reason too.
+    pub fn refuse(&self, at: usize, wrong: Wrong) -> void:
+        _ := self.wrong.set(wrong)
+        self.give(at, [])
+
+    pub fn wrong(&self) -> Wrong?:
+        self.wrong.get().map(fn(wrong): wrong.clone())
+
+## Texts that a stage asks for and nobody has read.
+pub struct Wanted:
+    pub of: Arc[Later]
+    pub places: List[usize]
+
+## What a stage has of a file that holds `bytes`: its lexer takes UTF-8 alone.
+pub fn as_text(bytes: List[u8]) -> List[u8]:
+    string::from_utf8_lossy(bytes).to_utf8()
