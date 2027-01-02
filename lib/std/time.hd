@@ -64,7 +64,7 @@ use std.collections.Heap
 use std.ops.defer
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
 use std.rt.{panic_with}
-use std.rt.{Keeper, host_scope, kept, running_time, wall_time}
+use std.rt.{Kept, host_scope, kept, running_time, wall_time}
 
 ## A length of time, counted in whole nanoseconds and never negative.
 ##
@@ -3294,7 +3294,7 @@ fn os_clock[W < Clock & 'static](wire: W) -> *mut dyn Clock:
 # Reads the clocks itself. It sleeps by one of the host's timers, which other tasks run
 # beside.
 struct OsClock[W]:
-    wire: Keeper[W]
+    wire: Kept[W]
 
 impl[W < Clock] Clock for OsClock[W]:
     # Cost: one call of C's, which makes no system call.
@@ -3311,4 +3311,4 @@ impl[W < Clock] Clock for OsClock[W]:
             Instant { seconds: seconds + os_ahead + 1, nanos: sum - 1_000_000_000 }
 
     fn sleep!(&mut self, duration: Duration) -> void:
-        self.wire.as_mut().value.sleep!(duration)
+        self.wire.as_mut().sleep!(duration)

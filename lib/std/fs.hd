@@ -45,7 +45,7 @@ use std.mem.take
 use std.path_parts_internal.{parse_glob_component, glob_component_matches}
 use std.fs_sandbox_internal as sandbox
 use std.rt
-use std.rt.{AsSpan, Keeper, Ptr, host_scope, kept}
+use std.rt.{AsSpan, Kept, Ptr, host_scope, kept}
 use std.rt.file
 use std.time.Timestamp
 
@@ -3252,18 +3252,18 @@ fn os_writer[W < FsWrite & 'static](wire: W) -> *mut dyn FsWrite:
         (.Some(writes), .Some(reads)) =>
             # A host's provider is no more than its name, so a copy of it is one too.
             wire := kept(wire)
-            let shared: *mut dyn FsWrite = box(wire.copied().value)
+            let shared: *mut dyn FsWrite = box(wire.twin())
             box(OsWriter { wire, shared: kept(shared), writes, reads })
         _ => box(wire)
 
 struct OsReader[W]:
-    wire: Keeper[W]
+    wire: Kept[W]
     reads: OsGrant
 
 struct OsWriter[W]:
-    wire: Keeper[W]
+    wire: Kept[W]
     # The same as a reference, which `open_options!` takes.
-    shared: Keeper[*mut dyn FsWrite]
+    shared: Kept[*mut dyn FsWrite]
     writes: OsGrant
     # What a file may be read by, which `copy!` and a readable file need.
     reads: OsGrant
@@ -3534,14 +3534,14 @@ impl[W < FsRead] FsRead for OsReader[W]:
     fn read_bytes!(&self, path: Path) -> Result[List[u8], FsError]:
         match os_read(&self.reads, path)?:
             .Some(bytes) => .Ok(bytes)
-            .None => self.wire.as_mut().value.read_bytes!(path)
+            .None => self.wire.as_mut().read_bytes!(path)
 
     fn read_text!(&self, path: Path) -> Result[string, FsError]:
         match os_read(&self.reads, path)?:
             .Some(bytes) =>
                 # The text takes over the bytes, which are only checked.
                 string::from_utf8(bytes).map_err(fn(_error): FsError.InvalidUtf8(path))
-            .None => self.wire.as_mut().value.read_text!(path)
+            .None => self.wire.as_mut().read_text!(path)
 
     # Cost: the directory's own calls and one status for each name; O(n log n) to sort.
     fn list_dir!(&self, path: Path) -> Result[List[Entry], FsError]:
@@ -3587,7 +3587,7 @@ impl[W < FsRead] FsRead for OsReader[W]:
 
     fn open!(&self, path: Path) -> Result[*mut dyn File, FsError]:
         let .Some((opened, status)) = os_opened(&self.reads, path)? else:
-            return self.wire.as_mut().value.open!(path)
+            return self.wire.as_mut().open!(path)
         # The open file outlives this call.
         .Ok(box(OsFile { file: file.Held::new(opened), path, kind: status.kind(), readable: true }))
 
@@ -3767,7 +3767,7 @@ impl[W < FsWrite] FsWrite for OsWriter[W]:
     fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]:
         at := self.to_open(path, &options)?
         if os_special(&at):
-            return self.shared.as_ref().value.open_options!(path, options)
+            return self.shared.as_mut().open_options!(path, options)
         got := file.open_file(
             &at,
             &file.Opening {
@@ -3801,29 +3801,29 @@ impl[W < FsWrite] FsWrite for OsWriter[W]:
         if os_write_bytes(&self.writes, path, &bytes, false)?:
             .Ok(())
         else:
-            self.wire.as_mut().value.write_bytes!(path, bytes)
+            self.wire.as_mut().write_bytes!(path, bytes)
 
     fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
         if os_write_bytes(&self.writes, path, &bytes, true)?:
             .Ok(())
         else:
-            self.wire.as_mut().value.append_bytes!(path, bytes)
+            self.wire.as_mut().append_bytes!(path, bytes)
 
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
         if os_write_text(&self.writes, path, text, false)?:
             .Ok(())
         else:
-            self.wire.as_mut().value.write_text!(path, text)
+            self.wire.as_mut().write_text!(path, text)
 
     fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
         if os_write_text(&self.writes, path, text, true)?:
             .Ok(())
         else:
-            self.wire.as_mut().value.append_text!(path, text)
+            self.wire.as_mut().append_text!(path, text)
 
     fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]:
         let .Some(opened) = os_writable(&self.writes, path, false)? else:
-            return self.wire.as_mut().value.create!(path)
+            return self.wire.as_mut().create!(path)
         # The open file outlives this call.
         .Ok(
             .Some(
@@ -3880,7 +3880,7 @@ impl[W < FsWrite] FsWrite for OsWriter[W]:
         source := self.reads.place(from, true, "source path")?
         target := self.writes.place(to, true, "destination path")?
         if os_special(&source) || os_special(&target):
-            return self.wire.as_mut().value.copy!(from, to)
+            return self.wire.as_mut().copy!(from, to)
         os_copy(from, &source, to, &target)
 
     fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]:
