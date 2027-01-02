@@ -31,7 +31,6 @@ pub(crate) mod ops;
 pub(crate) mod sandbox;
 pub(crate) mod temp;
 
-pub(crate) use api::{read_file_until, write_file_until};
 pub(crate) use sandbox::Sandbox;
 
 /// An `FsRead` or `FsWrite` call's `.start`, or its `.finish` when

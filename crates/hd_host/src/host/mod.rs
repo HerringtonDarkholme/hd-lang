@@ -10,7 +10,7 @@
 //! - `call.rs` routes each call to its provider's one entry point:
 //!   `console`, `sys` (`Clock`, `Sys`, `Random`, `Args`, `Env`), `fs`,
 //!   `process`, `http`, `net`, `testing::provider`, and the conformance
-//!   fixtures of `profiles`.
+//!   imports of `given`.
 //! - `rt.rs` runs the imports no host trait owns. `hd:rt`: `block()` waits
 //!   for at least one completion and writes the completed handles to the
 //!   exchange buffer; `stderr(len)` writes the buffer's first `len` bytes
@@ -54,12 +54,12 @@ mod state;
 
 pub use kind::supported;
 
-/// The module and name of every import a run with `profile` defines, each
+/// The module and name of every import that a run has of this host, each
 /// behind the interception point (`boundary.rs`).
 #[cfg(feature = "testing")]
 #[must_use]
-pub fn imports(profile: crate::RuntimeProfile) -> Vec<(&'static str, String)> {
-    kind::Kind::imports(profile)
+pub fn imports() -> Vec<(&'static str, String)> {
+    kind::Kind::imports()
 }
 pub use boundary::Wrapped;
 #[cfg(feature = "testing")]
@@ -73,9 +73,9 @@ pub use link::{deadlock, define, unsupported_message};
 pub(crate) use link::{define_session, define_test};
 pub(crate) use output::OutputError;
 pub(crate) use reply::{Ret, deliver_batch, handle, int_arg, usize_arg};
-pub use reply::{bytes, complete, guest_heap_bytes, read_native_bytes, text, write_native_bytes};
+pub use reply::{bytes, complete, guest_heap_bytes, text, write_native_bytes};
 #[cfg(feature = "testing")]
-pub use reply::{heap_bytes, put_bytes};
+pub use reply::{heap_bytes, put_bytes, read_native_bytes};
 pub(crate) use state::StepHost;
 pub(crate) use state::working_directory;
 pub use state::{GuestMemory, Host, HostIo};

@@ -141,14 +141,13 @@ pub(crate) fn import_kinds(wasm: &[u8]) -> Result<Vec<(String, String, u8)>, Str
 
 /// Facts discovered in a single zero-allocation validation pass over startup
 /// metadata (`validate_startup_metadata`), letting callers skip absent custom
-/// section decoders (`hd.capabilities`, `hd.c`, `hd.cycles`) at startup.
+/// section decoders (`hd.capabilities`, `hd.c`) at startup.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StartupSummary {
     pub has_init: bool,
     pub has_poll: bool,
     pub has_capabilities: bool,
     pub has_c_tables: bool,
-    pub has_cycles: bool,
 }
 
 /// Validates Wasm framing, import entries, and export entries in one
@@ -174,7 +173,6 @@ pub fn validate_startup_metadata(wasm: &[u8]) -> Result<StartupSummary, String> 
                     match name {
                         "hd.capabilities" => summary.has_capabilities = true,
                         "hd.c" => summary.has_c_tables = true,
-                        "hd.cycles" => summary.has_cycles = true,
                         _ => {}
                     }
                 }
@@ -452,12 +450,10 @@ mod tests {
                 has_poll: true,
                 has_capabilities: false,
                 has_c_tables: false,
-                has_cycles: false,
             })
         );
         m.extend(custom("hd.capabilities"));
         m.extend(custom("hd.c"));
-        m.extend(custom("hd.cycles"));
         assert_eq!(
             validate_startup_metadata(&m),
             Ok(StartupSummary {
@@ -465,7 +461,6 @@ mod tests {
                 has_poll: true,
                 has_capabilities: true,
                 has_c_tables: true,
-                has_cycles: true,
             })
         );
         assert!(validate_startup_metadata(b"not wasm").is_err());

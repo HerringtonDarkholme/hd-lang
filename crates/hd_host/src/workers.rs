@@ -27,7 +27,6 @@ use crate::runtime::reactor::Done;
 pub(crate) struct Spawn {
     pub(crate) config: crate::engine::EngineConfig,
     pub(crate) engine: Arc<hd_engine::Engine>,
-    pub(crate) profile: crate::profiles::RuntimeProfile,
     pub(crate) network: crate::Network,
     pub(crate) module: Arc<hd_engine::Module>,
     /// The module's package contract, which a step instance binds its C
@@ -147,9 +146,8 @@ impl Spawn {
         let engine = crate::engine::NativeEngine {
             config: self.config,
             engine: Arc::clone(&self.engine),
-            profile: self.profile,
         };
-        let module = crate::engine::Module(Arc::clone(&self.module), None, self.package.clone());
+        let module = crate::engine::Module(Arc::clone(&self.module), self.package.clone());
         (engine, module)
     }
 
@@ -235,7 +233,7 @@ fn thread_instance(spawn: &Spawn, state: State) -> Result<Started, String> {
             spawn.package.as_deref(),
             &mut defined,
         )?;
-        crate::host::define(&mut linker, module, spawn.profile, &mut defined)?;
+        crate::host::define(&mut linker, module, &mut defined)?;
     }
     // Nothing for a program on the system's memory.
     crate::engine::link_heap(&mut linker, &mut store, module)?;

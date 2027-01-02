@@ -2,7 +2,7 @@ use hd_engine::ValType;
 
 use super::boundary::Form;
 use crate::abi::{HostMethod, METHODS, Output, Trait};
-use crate::profiles::{self, RuntimeProfile};
+use crate::given;
 
 /// The imports that run on `native`.
 #[derive(Clone, Copy, Debug)]
@@ -13,10 +13,8 @@ pub(crate) enum Kind {
         method: &'static HostMethod,
         finish: bool,
     },
-    Fixture {
-        method: profiles::Method,
-        finish: bool,
-    },
+    /// One that this host has no provider of (`given.rs`).
+    Given(&'static given::Import),
     Rt(Rt),
     Prim(Prim),
 }
@@ -87,10 +85,7 @@ impl Kind {
                 };
                 (method.trait_.module(), name)
             }
-            Self::Fixture { method, finish } => {
-                let (m, n) = profiles::import_name(method, finish);
-                (m, std::borrow::Cow::Borrowed(n))
-            }
+            Self::Given(import) => (import.module, std::borrow::Cow::Borrowed(import.name)),
             Self::Rt(target) => RUNTIME
                 .iter()
                 .find(|(_, _, kind)| matches!(kind, Kind::Rt(r) if *r == target))
@@ -113,12 +108,12 @@ impl Kind {
             Self::Rt(Rt::Block) => Form::Wait,
             Self::Rt(Rt::Abort) => Form::Abort,
             Self::Host { finish: true, .. }
-            | Self::Fixture { finish: true, .. }
             | Self::Rt(Rt::ThreadWatch { finish: true } | Rt::Step { finish: true }) => {
                 Form::Finish
             }
             Self::Host { method, .. } if method.waits => Form::Start,
-            Self::Fixture { method, .. } if method.is_waiting() => Form::Start,
+            Self::Given(import) if import.is_start() => Form::Start,
+            Self::Given(import) if import.is_finish() => Form::Finish,
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => Form::Start,
             _ => Form::Call,
         }
@@ -179,8 +174,8 @@ impl Kind {
                 | Rt::Worker,
             ) => results.is_empty(),
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => pair(),
-            Self::Fixture { method, finish } if !finish && method.is_waiting() => pair(),
-            Self::Fixture { .. } => int_or_native_buf(),
+            Self::Given(import) if import.is_start() => pair(),
+            Self::Given(_) => int_or_native_buf(),
             Self::Prim(Prim::Lower | Prim::Upper | Prim::Scope) => int_or_native_buf(),
             _ => matches!(results, [value] if integer(value)),
         }
@@ -240,24 +235,10 @@ impl Kind {
         {
             return None;
         }
-        Self::with_profile(module, name, kind.profile())
-    }
-    pub(crate) fn with_profile(module: &str, name: &str, profile: RuntimeProfile) -> Option<Self> {
         Self::of(module, name)
-            .or_else(|| {
-                profile
-                    .waiting(module, name)
-                    .map(|(method, finish)| Self::Fixture { method, finish })
-            })
-            .or_else(|| {
-                profile.method(module, name).map(|method| Self::Fixture {
-                    method,
-                    finish: false,
-                })
-            })
     }
 
-    fn of(module: &str, name: &str) -> Option<Kind> {
+    pub(crate) fn of(module: &str, name: &str) -> Option<Kind> {
         if matches!(module, "hd:rt" | "hd:prim") {
             return RUNTIME
                 .iter()
@@ -267,15 +248,14 @@ impl Kind {
         if Self::runner(module) {
             return None;
         }
-        Self::host(module, name)
+        Self::host(module, name).or_else(|| given::find(module, name).map(Self::Given))
     }
 
-    /// The module and name of every import a run with `profile` defines:
+    /// The module and name of every import that a run has of this host:
     /// each host method's (`.start` and `.finish` for one that may wait),
-    /// the runtime's, and the profile's fixtures. `hd:rt` `heap` is a
-    /// memory.
+    /// and the runtime's. `hd:rt` `heap` is a memory.
     #[cfg(feature = "testing")]
-    pub(crate) fn imports(profile: RuntimeProfile) -> Vec<(&'static str, String)> {
+    pub(crate) fn imports() -> Vec<(&'static str, String)> {
         let mut all = Vec::new();
         for method in METHODS.iter().filter(|m| !m.trait_.is_test_runner()) {
             if method.waits {
@@ -291,7 +271,6 @@ impl Kind {
                 .filter(|(_, _, kind)| !matches!(kind, Kind::Rt(Rt::Heap)))
                 .map(|(m, n, _)| (*m, (*n).to_owned())),
         );
-        all.extend(profile.imports().map(|(m, n)| (m, n.to_owned())));
         all
     }
 }
@@ -328,6 +307,6 @@ const RUNTIME: [(&str, &str, Kind); 25] = [
 
 /// Whether an import runs on `native`.
 #[must_use]
-pub fn supported(module: &str, name: &str, profile: RuntimeProfile) -> bool {
-    Kind::with_profile(module, name, profile).is_some()
+pub fn supported(module: &str, name: &str) -> bool {
+    Kind::of(module, name).is_some()
 }

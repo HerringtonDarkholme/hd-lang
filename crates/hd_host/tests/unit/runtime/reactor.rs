@@ -623,15 +623,15 @@ mod tests {
     }
 
     #[test]
-    fn gate_stays_pending_until_its_cancel_drops_it() {
+    fn a_given_call_that_never_ends_stays_pending_until_its_cancel_drops_it() {
         let mut r = Reactor::new(None);
-        let h = r.gate();
+        let h = r.given(vec![7], false);
         assert!(r.waiting(), "the wait is pending");
 
         assert!(r.due().is_empty(), "the wait never completes");
         assert!(r.waiting(), "still pending");
         let op = r.remove(h).expect("the cancel drops the wait");
-        assert!(matches!(op.work, Work::Gate));
+        assert!(matches!(op.work, Work::Given(params) if params == [7]));
         assert!(!r.waiting(), "nothing pending");
     }
 }

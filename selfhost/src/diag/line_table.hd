@@ -296,18 +296,6 @@ fn named(r: &mut Reader, names: &mut List[(u32, string)]) -> Result[void, string
         names.push((number(r), text(r)))
     if r.ok(): .Ok(()) else: .Err(BROKEN)
 
-## The names of the functions with a body, each by its place among them, as a
-## profiler of the engine knows them.
-pub fn defined_names(sections: &List[Section]) -> Result[Map[u32, string], string]:
-    let first: u32 = 0
-    for section in sections:
-        first += imported(section)?
-    let mut out: Map[u32, string] = {}
-    for (f, name) in function_names(sections)?:
-        if f >= first:
-            out[f - first] = name
-    .Ok(out)
-
 tests:
     use pkg.host_abi.bytes.Writer
     use pkg.host_abi.sections.C_FUNCTIONS
@@ -376,7 +364,7 @@ tests:
         sections[3] = placed(["src/main.hd", "app.main.f"], [1, 5, 0, 1, 2, 8, 6])
         let mut table = line_table(&sections).unwrap()
         assert_equal(shown(&table.trace(&[(2, 43), (5, 43)])), "src/main.hd:4 app.main.f")
-        assert_equal(defined_names(&sections).unwrap(), { 0: "g", 1: "app.main.f" })
+        assert_equal(function_names(&sections).unwrap(), [(4, "g"), (5, "app.main.f")])
         sections.push(custom(C_FUNCTIONS, []))
         assert(line_table(&sections).is_err())
 
@@ -454,7 +442,7 @@ tests:
         for section in [custom("name", standard.bytes), custom("hd.names", named.bytes)]:
             let mut sections = module()
             sections.push(section)
-            plain := defined_names(&sections).unwrap()
-            assert_equal(plain, { 0: "g", 1: "app/main/f#0" })
+            plain := [(0u32, "m.f"), (1, "g"), (2, "app/main/f#0")]
+            assert_equal(function_names(&sections).unwrap(), plain.clone())
             sections.push(placed(["main.hd", "hot"], [1, 2, 0, 1, 2, 2, 2]))
-            assert_equal(defined_names(&sections).unwrap(), { 0: "g", 1: "hot" })
+            assert_equal(function_names(&sections).unwrap(), [plain..., (2, "hot")])

@@ -155,7 +155,6 @@ pub struct Host {
     #[cfg(unix)]
     stop: Option<hd_run::signals::Subscription>,
     deadline: Option<Instant>,
-    pub(crate) fixture: crate::profiles::State,
     /// The embedder's native package providers, by contract interface
     /// (`host/package.rs`); empty for every other run.
     pub(crate) natives: Vec<Option<super::package::Native>>,
@@ -186,10 +185,6 @@ pub struct Host {
     children: crate::process::own::Children,
     #[cfg(feature = "compiler")]
     pub(crate) testing: Option<crate::testing::State>,
-    /// The property engine's step under way, in the engine's own instance
-    /// (`crate::testing::engine`).
-    #[cfg(feature = "compiler")]
-    pub(crate) engine: Option<std::sync::Arc<std::sync::Mutex<crate::testing::engine::EngineIo>>>,
     #[cfg(feature = "compiler")]
     pub(crate) environment: Option<crate::test_engine::TestEnvironment>,
     #[cfg(not(feature = "compiler"))]
@@ -238,7 +233,7 @@ pub struct Host {
     /// `Workers` and `WorkerPort` (`std-remote.workers.host`).
     pub(crate) workers: crate::workers::State,
     #[cfg(feature = "compiler")]
-    pub(crate) sampling: Option<crate::sampling::Collector>,
+    pub(crate) sampling: Option<crate::Samples>,
 }
 
 /// The host of a step instance, before its thread builds it: the run's
@@ -351,7 +346,6 @@ impl Host {
             #[cfg(unix)]
             stop: None,
             deadline,
-            fixture: crate::profiles::State::default(),
             natives: Vec::new(),
             c_libraries: empty_c_libraries(),
             c_providers: Vec::new(),
@@ -364,8 +358,6 @@ impl Host {
             children: crate::process::own::Children::default(),
             #[cfg(feature = "compiler")]
             testing: None,
-            #[cfg(feature = "compiler")]
-            engine: None,
             environment: None,
             process_cwd: None,
             base_deadline: deadline,
@@ -605,10 +597,27 @@ impl Host {
     }
 
     /// The category and message of the panic reported, if one was, and
-    /// forgets it.
-    pub(crate) fn take_panic(&mut self) -> Option<hd_run::case::PanicInfo> {
+    /// forgets it. Its report is the text after `panic: `: `CATEGORY: MESSAGE`
+    /// and a newline, or `CATEGORY` alone. The category is the compiler's or
+    /// the host's, never program text, so the first `: ` ends it; the message
+    /// is the rest, whatever it holds.
+    pub(crate) fn take_panic(&mut self) -> Option<(String, String)> {
         let report = self.panic.take()?;
-        Some(hd_run::case::PanicInfo::from_report(&report))
+        let report = report.strip_suffix('\n').unwrap_or(&report);
+        let (category, message) = report.split_once(": ").unwrap_or((report, ""));
+        Some((category.to_owned(), message.to_owned()))
+    }
+
+    /// Gives the instance `by` more time, after a wait that is not its own.
+    pub(crate) fn extend_deadline(&mut self, by: Duration) {
+        for deadline in [&mut self.deadline, &mut self.base_deadline] {
+            *deadline = deadline.map(|at| at + by);
+        }
+    }
+
+    /// The deadline that no `report_timeout` of its own code brought forward.
+    pub(crate) fn base_deadline(&self) -> Option<Instant> {
+        self.base_deadline
     }
 
     pub(crate) fn report_timeout(&mut self, millis: i64) {

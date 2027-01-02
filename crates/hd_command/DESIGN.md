@@ -169,13 +169,11 @@ in parallel, as they are checked.
 
 **Reporting** (`selfhost/src/command/report.hd`, `selfhost.rs`). Commands
 format diagnostics and JSON summaries directly in `hd`
-(`selfhost/src/diag/render.hd`). After `hd` hands off a user program to the
-engine (`asked/run.rs`), `Reporter` formats any final error or `--format json`
-summary through the shared `driver` stage (`selfhost/src/bin/driver_stage.hd`, which
-also serves `frame_lines`, `name_functions`, and `name_profile`), so a normal
-text run with no error never starts it, and every diagnostic and summary shares
-one wording. When the stage cannot run, the messages go to standard error
-without their places, and then why.
+(`selfhost/src/diag/render.hd`). Once a user's program has ended (`asked/run.rs`), `hd`
+starts again as `hd --epilogue` (`selfhost/src/command/epilogue.hd`) for what is left
+to say: a panic's frames, an error of `hd` itself, the `--format json` summary, and the
+profile of `--profile`, which the engine only took samples for. A normal run has none of
+them, and never starts it, and every diagnostic and summary shares one wording.
 
 **Where the programs' images are** (`selfhost.rs`). `hd` keeps the image of
 each hd program it runs in `selfhost/` of the cache directory, one file per
@@ -283,10 +281,13 @@ later `hd` with other forms looks for other entries and never reads them. Go and
 Bazel key an action by its tool in the same way.
 
 **The run of the test cases** (`test_run.rs`, `test_run/in_process.rs`,
-`selfhost/src/command/{test_run,node,limits}.hd`). The program says for each
-case what it may do, where its temporary directory and its snapshots are, and
-which programs it may start. For `native` a job holds that, and the cases run
-on `cli.jobs` threads. For Node the program writes it as JSON in a directory of
+`selfhost/src/command/{test_run,test_bodies,node,limits}.hd`). The program says for each
+case what it may do and which programs it may start. For `native` a job holds
+that, and the cases run on `cli.jobs` threads. The state of each case is the
+program's: a thread asks it for the rows of a table, the next cases of a
+property, a snapshot's comparison and a directory, and the next `tested` job
+hands on the answers. That job looks for the next question for a moment before
+it sleeps, as one comes within microseconds of an answer. For Node the program writes it as JSON in a directory of
 the run, a job adds the modules there and starts one process, whose lines come
 back as they are. Either job returns at once. After it, each `tested` job waits for a result
 and gives every result that is there, so a slow case holds back no line of

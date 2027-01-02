@@ -6,16 +6,16 @@
 ## | kind | holds | answer |
 ## | --- | --- | --- |
 ## | `test classes` | a package's number | what a property's failure finds its origin by, of each of its test programs |
-## | `test run` | that, a [`Run`], its cases and the property engine ([`pkg.command.property`]) | nothing: they run on `native` |
+## | `test run` | that, a [`Run`] and its cases | nothing: they run on `native` |
 ## | `test node` | that, the property engine if a property runs, and the directory and the programs of a [`Batch`] | nothing: they run on Node |
-## | `tested` | | what happened since the last one, at least one thing |
+## | `tested` | what the workers that wait get ([`pkg.command.test_bodies`]) | what happened since the last one, at least one thing |
 ##
-## The last two start with what the cases run: the places of the test programs, and the
+## `test run` and `test node` start with what the cases run: the places of the test programs, and the
 ## numbers of the other modules.
 ##
 ## Cost: one step for each case and result. An answer to `tested` has all that
-## waits, so many short cases take few jobs. The cases that ended since the last
-## answer are looked up in one listing of the temporary directories, which holds
+## waits, so many short cases take few jobs. The cases that ended on Node since the
+## last answer are looked up in one listing of the temporary directories, which holds
 ## no more than the cases that run and those.
 use pkg.command.compile.{Module, Providers, asked, job, pack, put_text}
 use pkg.command.doc_tests.Doc
@@ -35,25 +35,14 @@ use pkg.command.node.{
 }
 use pkg.command.property.property_engine
 use pkg.command.providers.Consent
-use pkg.command.test_jobs.{
-    Case,
-    Docs,
-    Plan,
-    Unit,
-    flag,
-    numbers,
-    pair,
-    put_flag,
-    put_texts,
-    table,
-    text,
-    texts,
-}
+use pkg.command.test_bodies.{Bodies, Ended, Message, Subject, message}
+use pkg.command.test_jobs.{Case, Docs, Plan, Unit, flag, put_flag, put_texts, table, texts}
 use pkg.diag.line_table.LineTable
 use pkg.diag.trace.Frame
 use pkg.host.Launcher
 use pkg.types.wire.{Reader, Writer}
 use std.collections.Set
+use std.mem.replace
 use std.fs.{FsRead, FsWrite, TempDir, list_dir, temp_dir}
 use std.path.Path
 
@@ -101,41 +90,6 @@ pub enum Event:
     ## The run itself failed.
     Failed(why: string)
 
-## A finished case, or a finished row of an `it_each` case.
-pub struct Ended:
-    ## Its place among the chosen cases.
-    pub case: usize
-    ## The row and how many its table has; a table without rows ends once,
-    ## with row 0 of 0.
-    pub row: (u32, u32)? = .None
-    pub status: i64 = 0
-    pub trapped: bool = false
-    pub stderr: string = ""
-    ## Why the runner fails it, whatever the case did.
-    pub failure: string? = .None
-    ## Why it ignored itself.
-    pub skipped: string? = .None
-    ## A failed property's input, and how it was shrunk.
-    pub input: string? = .None
-    pub shrink: string? = .None
-    ## What a property dropped past its draw limit.
-    pub overruns: string? = .None
-    pub notice: string? = .None
-    ## The category and message of its panic, as the host recorded them.
-    pub panic: (string, string)? = .None
-    ## The trap's frames, innermost first: a function's index and a byte
-    ## offset of the module.
-    pub trap: List[(u32, u32)] = []
-    ## The panic's frames, where a report shows them.
-    pub frames: List[string] = []
-    ## What failing `snapshot` calls recorded in an update run.
-    pub snapshots: List[string] = []
-
-impl Ended:
-    ## Whether the case has no more results.
-    pub fn last(&self) -> bool:
-        self.row.is_none_or(fn(row): row._0 + 1 >= row._1)
-
 ## What is known of a case beside its result.
 struct Known:
     program: usize
@@ -147,13 +101,15 @@ pub struct Running:
     ## The line table of each program that had a panic to report, or why it has
     ## none, by the program's place.
     tables: Map[usize, Result[LineTable, string]] = {}
-    ## Holds a directory for each case, by its place, which the host makes at
-    ## the case's first `temp_dir!` (`std-testing.runner.temp-dir`). No other
-    ## case shares it, and it goes away once the case has ended
-    ## (`cli.test.env.temp-dir.removed`).
+    ## Holds a directory for each case, by its place ([`Bodies`]). On Node the host
+    ## makes it.
     temporary: TempDir
     started: List[Started] = []
     batch: Batch? = .None
+    ## The cases that run on `native`, and what the workers wait for that asked since
+    ## the last call of `tested`.
+    bodies: Bodies? = .None
+    answers: List[(u32, List[u8])] = []
 
 ## Starts to run the cases `chosen` of `cases`.
 pub fn start!(
@@ -201,7 +157,7 @@ impl Running:
         real := real_paths!(&[run.root, "${self.temporary.path}"])?
         let (root, temporary) = (real[0], Path(real[1]))
         draws := chosen.any(fn(one): one.seed.is_some())
-        property := if draws: Option.Some(property_engine!()?) else: .None
+        classes := if draws: Option.Some(classes!()?) else: .None
         placed := [for (place, one) in chosen.iter().enumerate() => of_host(
             &run,
             &cases[one.case],
@@ -211,7 +167,11 @@ impl Running:
             "${temporary.join("$place")}",
         )]
         if run.engine.in_process():
-            return self.in_process!(&run, native, placed, property)
+            self.bodies = .Some(
+                Bodies::new([for one in &placed => subject_of(one, classes.as_ref())], temporary),
+            )
+            return self.in_process!(&run, native, placed)
+        property := if draws: Option.Some(property_engine!()?) else: .None
         shared := Shared {
             jobs: run.jobs,
             time_limit: run.time_limit,
@@ -219,12 +179,14 @@ impl Running:
                 .map(fn(_all):
                     self.started.iter().map(fn(one): (one.name, one.startable(run.root))).collect()
                 ),
-            classes: if draws: .Some(classes!()?) else: .None
+            classes,
         }
         batch := batch!(placed, &shared)?
         let mut w = job("test node")
         put_used(&mut w, [for program in &batch.programs => u32(*program)], property)
-        put_property(&mut w, property)
+        put_flag(&mut w, property.is_some())
+        for number in property:
+            w.u64(number)
         w.str(batch.directory())
         w.len(batch.programs.len())
         for program in &batch.programs:
@@ -237,7 +199,6 @@ impl Running:
         run: &Run,
         native: List[Child],
         placed: List[Placed],
-        property: u64?,
     ) -> Result[void, string] $ Launcher:
         packs := [for (place, _) in native.iter()
             .enumerate() => "${self.temporary.path.join("pack-$place")}"]
@@ -251,7 +212,7 @@ impl Running:
                 &child.providers.libraries,
             )?
         let mut w = job("test run")
-        put_used(&mut w, [for one in &placed => u32(one.program)], property)
+        put_used(&mut w, [for one in &placed => u32(one.program)], .None)
         put_flag(&mut w, run.durable)
         put_flag(&mut w, run.time_limit.is_some())
         for limit in run.time_limit:
@@ -274,19 +235,11 @@ impl Running:
             w.u32(u32(one.program))
             w.u32(case.test)
             w.u32(case.init)
-            w.str(case.kind)
-            put_text(&mut w, case.expect_panic)
-            put_flag(&mut w, case.seed.is_some())
-            for seed in case.seed:
-                w.u64(u64(seed))
-            put_flag(&mut w, case.shrink_fresh)
-            w.str(case.temp_dir)
+            put_flag(&mut w, case.kind == "it_each")
+            # (`cli.test.snapshot.update`)
+            put_flag(&mut w, case.kind == "it" && case.snapshot.update)
             w.str(case.program)
             one.limits.write(&mut w)
-            for text in [case.snapshot.shown, one.regressions, case.snapshot.slug]:
-                w.str(text)
-            put_flag(&mut w, case.snapshot.update)
-        put_property(&mut w, property)
         asked!(w, fn(_r): ())
 
     ## What happened in the run since the last call, which waits until something
@@ -298,7 +251,12 @@ impl Running:
         plan: &Plan,
         docs: &mut Docs,
     ) -> Result[List[Event], string] $ FsRead + FsWrite + Launcher:
-        told := asked!(job("tested"), fn(r):
+        let mut w = job("tested")
+        w.len(self.answers.len())
+        for (worker, answer) in replace(&mut self.answers, []):
+            w.u32(worker)
+            w.blob(&answer)
+        told := asked!(w, fn(r):
             let mut told: List[Told] = []
             while r.ok() && !r.at_end():
                 told.push(told_by(r))
@@ -307,23 +265,32 @@ impl Running:
         let mut events: List[Event] = []
         let mut ended: Set[string] = Set::new()
         for one in told:
-            event := match one:
-                .End => Event.End
-                .Failed(why) => Event.Failed(why)
-                .Ended(result) => Event.Ended(result)
-                .Line(line) => .Ended(self.on_node()?.result(line)?)
+            result := match one:
+                .End =>
+                    events.push(.End)
+                    continue
+                .Failed(why) =>
+                    events.push(.Failed(why))
+                    continue
+                .Said(message) =>
+                    let .Some(bodies) = self.bodies.as_mut() else:
+                        return .Err("internal: no cases run on native")
+                    heard := bodies.heard!(message)
+                    for answer in heard.answer:
+                        self.answers.push(answer)
+                    let .Some(result) = heard.ended else:
+                        continue
+                    result
+                .Line(line) =>
+                    result := self.on_node()?.result(line)?
+                    if result.last():
+                        _ := ended.insert("${result.case}")
+                    result
                 .Closed(closed) =>
                     for why in self.on_node()?.failure(&closed):
                         events.push(.Failed(why))
                     continue
-            events.push(
-                match event:
-                    .Ended(result) =>
-                        if result.last():
-                            _ := ended.insert("${result.case}")
-                        .Ended(self.with_frames!(result, unit, plan, docs)?)
-                    event => event
-            )
+            events.push(.Ended(self.with_frames!(result, unit, plan, docs)?))
         self.forget!(ended)
         .Ok(events)
 
@@ -412,12 +379,6 @@ fn of_host(run: &Run, case: &Case, one: &Chosen, place: usize, root: string, own
         }
     }
 
-# The number of the property engine, if a property runs.
-fn put_property(w: &mut Writer, property: u64?) -> void:
-    put_flag(w, property.is_some())
-    for number in property:
-        w.u64(number)
-
 # What a job runs, which it starts with: the places of the test programs, each once, and the
 # number of the property engine.
 fn put_used(w: &mut Writer, programs: List[u32], property: u64?) -> void:
@@ -430,6 +391,20 @@ fn put_used(w: &mut Writer, programs: List[u32], property: u64?) -> void:
     for number in property:
         w.u64(number)
 
+# What the case `one` is when its bodies run here. `classes` has what a property's
+# failure finds its origin by, of each test program, if a property runs.
+fn subject_of(one: &Placed, classes: &List[string]?) -> Subject:
+    case := &one.case
+    program := one.program
+    Subject {
+        snapshot: .Some(case.snapshot.clone()),
+        seed: case.seed.unwrap_or(0),
+        expect_panic: case.expect_panic,
+        classes: classes.and_then(fn(classes): classes.get(program)).unwrap_or(""),
+        regression: case.regression.as_ref().map(fn(at): Path(at.file)),
+        shrink_fresh: case.shrink_fresh,
+    }
+
 fn classes!() -> Result[List[string], string] $ Launcher:
     asked!(job("test classes"), texts)
 
@@ -437,7 +412,8 @@ fn classes!() -> Result[List[string], string] $ Launcher:
 enum Told:
     End
     Failed(why: string)
-    Ended(result: Ended)
+    ## What a worker said ([`pkg.command.test_bodies`]).
+    Said(message: Message)
     ## What the host on Node wrote.
     Line(line: string)
     Closed(closed: Closed)
@@ -445,46 +421,12 @@ enum Told:
 fn told_by(r: &mut Reader) -> Told:
     match r.u8():
         0 => .End
-        1 => .Ended(ended(r))
         2 => .Failed(r.str())
         3 => .Line(r.str())
-        _ =>
+        4 =>
             let code: i64? = if flag(r): .Some(i64(r.u64())) else: .None
             .Closed(Closed { code, status: r.str(), stderr: r.str() })
-
-fn ended(r: &mut Reader) -> Ended:
-    case := usize(r.u32())
-    row := numbers(r)
-    status := i64(r.u64())
-    trapped := flag(r)
-    stderr := r.str()
-    failure := text(r)
-    skipped := text(r)
-    input := text(r)
-    shrink := text(r)
-    overruns := text(r)
-    notice := text(r)
-    let panicked: (string, string)? = .None
-    if flag(r):
-        panicked = .Some(pair(r))
-    trap := [for _ in 0..r.count() => (r.u32(), r.u32())]
-    snapshots := texts(r)
-    Ended {
-        case,
-        row,
-        status,
-        trapped,
-        stderr,
-        failure,
-        skipped,
-        input,
-        shrink,
-        overruns,
-        notice,
-        panic: panicked,
-        trap,
-        snapshots,
-    }
+        kind => .Said(message(r, kind))
 
 tests:
     use pkg.command.doc_tests.DocLine

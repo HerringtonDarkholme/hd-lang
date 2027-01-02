@@ -11,17 +11,24 @@ use crate::Result;
 use crate::compile;
 use crate::compile::Options;
 
-/// What registers the code of each module with a profiler of the system, which
-/// then names its functions (`symbols.rs`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Profiler {
-    /// A line for each function in `/tmp/perf-PID.map`, which `perf` and
-    /// `samply` read, on Linux and macOS.
-    PerfMap,
-    /// The code itself too, in `jit-PID.dump`, for `perf inject --jit`, on
-    /// Linux.
-    JitDump,
+/// The code of a module that now runs, for what tells a profiler of the system the
+/// functions' names and places.
+#[derive(Debug)]
+pub struct Loaded<'a> {
+    pub code: &'a [u8],
+    /// Where in `code` the entry of each function that the host calls starts, and
+    /// each function, by its index.
+    pub entries: &'a [[u8; 4]],
+    pub funcs: &'a [[u8; 4]],
+    /// Where the part of a function that seldom runs starts, and whose it is.
+    pub colds: &'a [[[u8; 4]; 2]],
+    /// What the module's section of names has.
+    pub names: &'a [u8],
 }
+
+/// Hears of each module of an engine before it runs, once. Why it cannot is why the
+/// module does not load.
+pub type Profiler = fn(&Loaded<'_>) -> Result<(), String>;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -92,6 +99,7 @@ impl Config {
         self
     }
 
+    /// Who hears of each module of this engine, if anyone does.
     pub fn profiler(&mut self, profiler: Option<Profiler>) -> &mut Self {
         self.profiler = profiler;
         self

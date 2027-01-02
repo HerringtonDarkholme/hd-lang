@@ -112,9 +112,6 @@ pub mod cache {
 pub mod cancel {
     pub use crate::cancel::*;
 }
-pub mod checked_report {
-    pub use crate::checked_report::*;
-}
 pub mod code_store {
     pub use crate::code_store::*;
 }
@@ -406,9 +403,6 @@ pub mod test_engine {
 }
 pub mod testing {
     pub use crate::testing::*;
-    pub mod files {
-        pub use crate::testing::files::*;
-    }
 }
 pub mod workers {
     pub use crate::workers::*;

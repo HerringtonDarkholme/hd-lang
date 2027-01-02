@@ -42,7 +42,7 @@ try {
     throw new Error(JSON.stringify({ result, diagnostics }));
   }
   // A checked build reports what it freed; nothing else may be said.
-  if (diagnostics !== (cycleReport(module, instance) ?? "")) {
+  if (diagnostics !== (cycleReport(instance) ?? "")) {
     throw new Error(diagnostics);
   }
 } finally {

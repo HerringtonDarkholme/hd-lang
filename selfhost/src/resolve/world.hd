@@ -12,7 +12,7 @@ use pkg.resolve.hints.{Home, ImportHint, ImportIndex}
 use pkg.resolve.inherent.by_head
 use pkg.resolve.item.{Export, Generic, Item, LazyItems, ModuleMark, lazy_items_in, short}
 use pkg.resolve.names.{Names, new_names}
-use pkg.resolve.prelude.RUNTIME_MODULE
+use pkg.resolve.prelude.{ENGINE_MODULE, RUNTIME_MODULE}
 use pkg.resolve.scope.{AMBIGUOUS, Binding, ITEM, MODULE, ModuleScope, NO_ROW, PRELUDE, poison}
 use pkg.resolve.src.Src
 use pkg.resolve.std_names.std_index
@@ -268,9 +268,9 @@ impl Answers:
 
     pub fn published(&mut self, module: string) -> bool?:
         self.read(module)
-        # std names it nowhere, and lets its own modules alone use it
-        # (`module.rt.std-only`).
-        if self.own_compiler && module == RUNTIME_MODULE:
+        # std names them nowhere, and lets its own modules alone use them
+        # (`module.rt.own-compiler`, `std-testing.runner.engine.named`).
+        if self.own_compiler && (module == RUNTIME_MODULE || module == ENGINE_MODULE):
             return .Some(true)
         match self.published.get(&module).copied():
             .Some(p) => return published_of(p)

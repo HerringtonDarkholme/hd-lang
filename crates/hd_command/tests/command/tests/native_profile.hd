@@ -3,10 +3,10 @@
 use pkg.wasm.{Section, function_names, sections}
 use pkg.{Place, exits, place, prints, program, unix}
 use std.encoding.json.parse
-use std.fs.{FsRead, FsWrite, list_dir, write_bytes}
+use std.fs.{FsRead, FsWrite, list_dir, read_bytes, remove_file, write_bytes}
 use std.host.{Env, Sys}
 use std.process.Process
-use std.testing.TestRunner
+use std.testing.{TestRunner, skip}
 
 fn shop!() -> Place $ FsRead + FsWrite + TestRunner:
     place!("shop", [("hd.toml", prints("shop")), ("src/main.hd", program!("build_wat/main.hd"))])
@@ -70,20 +70,26 @@ fn profiled!(at: &Place, file: string) -> void $ FsRead:
         .and_then(fn(text): text.as_text())
         .expect("a name")]
     # A dev build says `hot/main/fib#0`, a release `hot.main.fib`.
-    fib := named.iter().any(fn(name): name.replace("/", ".").starts_with("hot.main.fib"))
-    assert(fib, named.join("\n"))
+    for function in ["hot.main.main", "hot.main.fib"]:
+        found := named.iter().any(fn(name): name.replace("/", ".").starts_with(function))
+        assert(found, named.join("\n"))
 
-it("profiles a run that a time limit ends, compiled now or before"):
-    at := place!(
+# A package whose `main` prints, which takes C functions, and then calls `fib` for ever.
+fn hot!() -> Place $ FsRead + FsWrite + TestRunner:
+    place!(
         "hot",
         [
             ("hd.toml", prints("hot")),
+            ("tests/two.hd", "it(\"passes\"):\n    assert_equal(1 + 1, 2)\n"),
             (
                 "src/main.hd",
-                "fn fib(n: u64) -> u64:\n    if n < 2: 1 else: fib(n - 1) + fib(n - 2)\n\npub fn main() -> void:\n    let seen: u64 = 1\n    while seen != 0: seen = fib(seen % 9 + 9)\n",
+                "fn fib(n: u64) -> u64:\n    if n < 2: 1 else: fib(n - 1) + fib(n - 2)\n\npub fn main() -> void $ Console:\n    println(\"hot\")\n    let seen: u64 = 1\n    while seen != 0: seen = fib(seen % 9 + 9)\n",
             ),
         ],
     )
+
+it("profiles a run that a time limit ends, compiled now or before"):
+    at := hot!()
     limited := ["--engine=native", "--time-limit=200ms"]
     ran := at.hd!(["run", limited.clone()..., "--profile=dev.json"])
     exits(&ran, 3)
@@ -91,6 +97,28 @@ it("profiles a run that a time limit ends, compiled now or before"):
     again := at.hd!(["run", "--release", limited..., "--profile=release.json"])
     exits(&again, 3)
     profiled!(&at, "release.json")
+
+it("dumps the code of a run, and of each module of a test, for the system's profiler"):
+    if $.use(Sys).os() != .Ok("linux"):
+        skip("only `perf` on Linux reads a jitdump")
+    at := hot!()
+    for (words, name) in [
+        (["run", "--release", "--engine=native", "--time-limit=50ms"], "hot.main.fib"),
+        (["test", "--engine=native"], "std/testing/assert_equal"),
+    ]:
+        _ := at.command!(words).env("HD_PROFILE", "jitdump").run!().expect("hd")
+        dumps := [for entry in list_dir!(at.root).expect("the folder") if entry.name.ends_with(
+            ".dump",
+        ) => at.root.join(entry.name)]
+        # One of each process that ran a module.
+        let named: usize = 0
+        for dump in &dumps:
+            bytes := read_bytes!(*dump).unwrap()
+            remove_file!(*dump).unwrap()
+            assert_equal(bytes.slice(0, 4), "DTiJ".to_utf8())
+            if string::from_utf8_lossy(bytes).contains(name):
+                named += 1
+        assert_equal(named, 1, debug(&dumps))
 
 it("keeps the last profile when a run cannot start"):
     at := place!("none", [("p.json", "the last one"), ("empty.txt", "")])

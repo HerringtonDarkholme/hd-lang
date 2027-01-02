@@ -59,7 +59,6 @@ use crate::cache;
 use crate::engine::{EngineConfig, NativeEngine, new_store};
 use crate::host::{Host, HostIo, Wrapped, define_session, supported, unsupported_message};
 use crate::instance::NativeInstance;
-use crate::profiles::RuntimeProfile;
 use crate::runtime::reactor::Waker;
 
 /// Private compiler/host ABI, absent from ordinary programs.
@@ -319,7 +318,6 @@ pub struct NativeSession {
     /// The host imports `linker` defines, as (module, name).
     hosts: HashSet<(String, String)>,
     config: EngineConfig,
-    profile: RuntimeProfile,
     /// Set by a `Stopper`; the store's epoch callback, every host call and
     /// the host's wait read it.
     flag: Arc<AtomicBool>,
@@ -438,7 +436,6 @@ impl NativeEngine {
             linker: Linker::new(&self.engine),
             hosts: HashSet::default(),
             config: self.config,
-            profile: self.profile,
             flag,
             record,
             linked: None,
@@ -1264,7 +1261,7 @@ impl NativeSession {
     /// Instantiates the session program, whose host imports this defines.
     /// `Err` is a module the session cannot instantiate.
     fn instantiate(&mut self, module: &hd_engine::Module) -> Result<hd_engine::Instance, String> {
-        define_session(&mut self.linker, module, self.profile, &mut self.hosts)?;
+        define_session(&mut self.linker, module, &mut self.hosts)?;
         self.linker
             .instantiate(&mut self.run.store, module)
             .map_err(|error| format!("{error:#}"))
@@ -1356,7 +1353,7 @@ impl NativeSession {
         let imports = hd_run::module_imports(wasm)?;
         if let Some((m, n)) = imports
             .iter()
-            .find(|(m, n)| !(supported(m, n, self.profile) || session_import(m)))
+            .find(|(m, n)| !(supported(m, n) || session_import(m)))
         {
             return Err(unsupported_message(m, n));
         }

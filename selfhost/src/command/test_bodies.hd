@@ -1,0 +1,718 @@
+## The state of the test cases that run on `native`. An engine makes an instance,
+## runs one body of a case in it and says how it ended
+## (`crates/hd_host/src/test_engine/runner.rs`). All else of a case is here: the rows
+## of its table, the cases of its property, which [`std.testing.engine`] plans, its
+## snapshot files, its regression file and its temporary directories.
+##
+## A worker, which is a thread that runs one case after another, sends messages. Each
+## starts with its kind, the worker's number and the case's, each of these a `u32`. An
+## optional field is a byte that says whether it follows, and a list is its length and
+## its elements ([`pkg.types.wire`]).
+##
+## | kind | holds | answer |
+## | --- | --- | --- |
+## | 1 | how a body ended ([`Body`]) | what is next, if the worker waits: 0 nothing, 1 the rows from one on, and how many, 2 cases of a property, whether the first may run in the instance before, how many, and the request of the first |
+## | 5 | how many cases, shrink attempts and examples a property has | its first request, if any |
+## | 6 | the text of a `snapshot_file`, its row if it has one, and how many the body checked | what is wrong, or nothing |
+## | 7 | that the body wants its directory | the directory's path |
+##
+## An answer starts with 0, or is 1 and why the run failed.
+##
+## Cost: a body that passes on its own is one message and no answer. A worker waits
+## once more for each step of a property's engine, which runs the cases that pass as
+## one batch, and once for all rows of a table after its first. So the wait is a part
+## of few cases' time.
+use pkg.command.node.SnapshotFiles
+use pkg.types.wire.{Reader, Writer, writer}
+use std.encoding.json.encode
+use std.fs.{EntryKind, FsRead, FsWrite, create_dir_all, read_bytes, stat, write_atomic, write_text}
+use std.path.Path
+use std.testing.CaseRequest
+use std.testing.engine.{
+    BatchResult,
+    CaseRecord,
+    Engine,
+    EngineInput,
+    EngineStep,
+    PropertyReport,
+    PropertySpec,
+}
+
+## A finished case, or a finished row of an `it_each` case.
+pub struct Ended:
+    ## Its place among the chosen cases.
+    pub case: usize
+    ## The row and how many its table has; a table without rows ends once,
+    ## with row 0 of 0.
+    pub row: (u32, u32)? = .None
+    pub status: i64 = 0
+    pub trapped: bool = false
+    pub stdout: string = ""
+    pub stderr: string = ""
+    ## Why the runner fails it, whatever the case did.
+    pub failure: string? = .None
+    ## Why it ignored itself.
+    pub skipped: string? = .None
+    ## A failed property's input, and how it was shrunk.
+    pub input: string? = .None
+    pub shrink: string? = .None
+    ## What a property dropped past its draw limit.
+    pub overruns: string? = .None
+    pub notice: string? = .None
+    ## The category and message of its panic, as the host recorded them.
+    pub panic: (string, string)? = .None
+    ## The trap's frames, innermost first: a function's index and a byte
+    ## offset of the module.
+    pub trap: List[(u32, u32)] = []
+    ## The panic's frames, where a report shows them.
+    pub frames: List[string] = []
+    ## What failing `snapshot` calls recorded in an update run.
+    pub snapshots: List[string] = []
+
+impl Ended:
+    ## Whether the case has no more results.
+    pub fn last(&self) -> bool:
+        self.row.is_none_or(fn(row): row._0 + 1 >= row._1)
+
+## What is known of a case before it runs.
+pub struct Subject:
+    pub snapshot: SnapshotFiles? = .None
+    ## Of a property: its base seed, the category of the panic that it expects, what a
+    ## failure finds its origin by, its regression file, and whether each attempt to
+    ## shrink it has an instance of its own.
+    pub seed: i64 = 0
+    pub expect_panic: string? = .None
+    pub classes: string = ""
+    pub regression: Path? = .None
+    pub shrink_fresh: bool = false
+
+## What a worker says.
+pub struct Message:
+    worker: u32
+    case: usize
+    said: Said
+
+enum Said:
+    Ended(body: Body)
+    Started(cases: usize, shrink: usize, examples: usize)
+    Snapshot(text: string, row: u32?, nth: u32)
+    Directory
+
+## How a body ended.
+pub struct Body:
+    pub waits: bool = false
+    ## How many bodies passed before it since the last answer.
+    pub passed: usize = 0
+    ## Whether it asked for a property's case.
+    pub asked: bool = false
+    ## Whether it ended as it had no case to run, or ignored itself.
+    pub early: bool = false
+    ## Its draw buffer (`std-testing.runner.buffer`) and the input that it showed.
+    pub buffer: List[u8]? = .None
+    pub shown: string? = .None
+    pub result: Ended
+
+impl Body:
+    fn failed(&self) -> bool:
+        self.result.trapped || self.result.status != 0
+
+    ## Whether another case may run in its instance.
+    fn reusable(&self) -> bool:
+        !self.failed() && !self.early
+
+    ## Whether a batch goes on after it: its draw buffer's header has no status either.
+    fn passes(&self) -> bool:
+        (
+            self.reusable()
+            && self.buffer.as_ref()
+                .is_none_or(fn(buffer):
+                    buffer.slice(4.min(buffer.len()), 8.min(buffer.len()))
+                        .iter()
+                        .all(fn(byte): *byte == 0)
+                )
+        )
+
+    ## As the property's engine reads it. It ran `request`, unless it never asked for
+    ## one.
+    fn record(&self, request: CaseRequest?, reused: bool) -> CaseRecord:
+        CaseRecord {
+            request: if self.asked: request else: .None,
+            buffer: self.buffer.clone(),
+            failed: self.failed(),
+            ended: self.early,
+            skipped: self.result.skipped,
+            category: self.result.panic.map(fn(said): said._0),
+            message: self.result.panic.map(fn(said): said._1),
+            frames: [for (function, at) in &self.result.trap => i64(function) << 32 | i64(at)],
+            shown: self.shown,
+            reused,
+        }
+
+## Reads the message whose `kind` is read.
+pub fn message(r: &mut Reader, kind: u8) -> Message:
+    let (worker, case) = (r.u32(), usize(r.u32()))
+    said := match kind:
+        5 => Said.Started(usize(r.u32()), usize(r.u32()), usize(r.u32()))
+        6 =>
+            row := maybe(r, fn(r): r.u32())
+            nth := r.u32()
+            .Snapshot(r.str(), row, nth)
+        7 => .Directory
+        _ => .Ended(body(r, case))
+    Message { worker, case, said }
+
+fn body(r: &mut Reader, case: usize) -> Body:
+    Body {
+        waits: flag(r),
+        passed: usize(r.u32()),
+        asked: flag(r),
+        early: flag(r),
+        buffer: maybe(r, fn(r): r.blob()),
+        shown: maybe(r, fn(r): r.str()),
+        result: Ended {
+            case,
+            row: maybe(r, fn(r): (r.u32(), r.u32())),
+            status: i64(r.u64()),
+            trapped: flag(r),
+            stdout: r.str(),
+            stderr: r.str(),
+            skipped: maybe(r, fn(r): r.str()),
+            panic: maybe(r, fn(r): (r.str(), r.str())),
+            trap: [for _ in 0..r.count() => (r.u32(), r.u32())],
+            snapshots: [for _ in 0..r.count() => r.str()],
+        }
+    }
+
+fn flag(r: &mut Reader) -> bool:
+    r.u8() != 0
+
+fn maybe[T](r: &mut Reader, read: fn(&mut Reader) -> T) -> T?:
+    if flag(r): .Some(read(r)) else: .None
+
+## The state of a run's cases.
+pub struct Bodies:
+    ## By the number of each.
+    subjects: List[Subject]
+    ## Holds a directory for each case, by its number, which it makes at the case's
+    ## first `temp_dir!` (`std-testing.runner.temp-dir`). No other case shares it, and
+    ## it goes away once the body has ended (`cli.test.env.temp-dir.removed`).
+    directory: Path
+    ## The properties that run, and how many directories each case had that has one.
+    properties: Map[usize, Property] = {}
+    directories: Map[usize, Directories] = {}
+
+struct Directories:
+    made: usize = 0
+    there: bool = false
+
+## What a message led to.
+pub struct Heard:
+    pub ended: Ended? = .None
+    ## What the worker of that number waits for.
+    pub answer: (u32, List[u8])? = .None
+
+impl Bodies:
+    pub fn new(subjects: List[Subject], directory: Path) -> Bodies:
+        Bodies { subjects, directory }
+
+    pub fn heard!(&mut self, message: Message) -> Heard $ FsRead + FsWrite:
+        case := message.case
+        let ended: Ended? = .None
+        answer := match message.said:
+            .Ended(body) =>
+                self.remove!(case)
+                waits := body.waits
+                let (result, next) = self.after!(body)
+                ended = result
+                if !waits:
+                    return Heard { ended }
+                next
+            .Started(cases, shrink, examples) => self.start!(case, cases, shrink, examples)
+            .Snapshot(text, row, nth) =>
+                let mut w = writer()
+                w.str(self.snapshot!(case, text, row, nth))
+                .Ok(w.bytes)
+            .Directory =>
+                self.make!(case)
+                    .map(fn(path):
+                        let mut w = writer()
+                        w.str("$path")
+                        w.bytes
+                    )
+        let mut w = writer()
+        match answer:
+            .Ok(bytes) =>
+                w.u8(0)
+                w.raw(&bytes)
+            .Err(why) =>
+                w.u8(1)
+                w.str(why)
+                # The run fails, and this case with it.
+                ended = .None
+        Heard { ended, answer: .Some((message.worker, w.bytes)) }
+
+    # The result of `body`, if it is one, and what its worker does next.
+    fn after!(&mut self, body: Body) -> (Ended?, Result[List[u8], string]) $ FsRead + FsWrite:
+        case := body.result.case
+        let mut next = writer()
+        match body.result.row:
+            .Some((_, 0)) =>
+                next.u8(0)
+                return (.Some(Ended { case, row: .Some((0, 0)) }), .Ok(next.bytes))
+            .Some((_, rows)) =>
+                next.u8(1)
+                next.u32(1)
+                next.u32(rows - 1)
+                return (.Some(body.result), .Ok(next.bytes))
+            .None => pass
+        if !body.asked && !self.properties.contains_key(&case):
+            next.u8(0)
+            return (.Some(body.result), .Ok(next.bytes))
+        let .Some(property) = self.properties.get_mut(&case) else:
+            return (.None, .Err("internal: a case of no property"))
+        let .Some(report) = property.after(body) else:
+            property.next(&mut next)
+            return (.None, .Ok(next.bytes))
+        ended := property.reported(case, &report)
+        _ := self.properties.remove(&case)
+        for (path, text) in self.subjects[case].regression.zip(report.regression):
+            match save!(path, text):
+                .Ok(()) => pass
+                .Err(why) => return (.None, .Err(why))
+        next.u8(0)
+        (.Some(ended), .Ok(next.bytes))
+
+    # Starts the property `case`, whose first body asks for its case.
+    fn start!(
+        &mut self,
+        case: usize,
+        cases: usize,
+        shrink: usize,
+        examples: usize,
+    ) -> Result[List[u8], string] $ FsRead:
+        subject := &self.subjects[case]
+        # (`std-testing.prop.regression-format`)
+        let saved: string? = match subject.regression:
+            .Some(path) =>
+                text_of!(path).map_err(fn(why): "$path: $why")?
+            .None => .None
+        let mut property = Property::start(
+            PropertySpec {
+                cases,
+                shrink,
+                examples,
+                seed: subject.seed,
+                saved,
+                expect_panic: subject.expect_panic,
+                classes: subject.classes,
+                strict: subject.shrink_fresh,
+            },
+        )
+        let mut w = writer()
+        w.u8(if property.request.is_some(): 1 else: 0)
+        for request in property.request.as_ref():
+            put_request(&mut w, request)
+        self.properties[case] = property
+        .Ok(w.bytes)
+
+    # What is wrong with `text`, which is the `nth` that its body checks against a
+    # file (`std-testing.snapshot-file`), or nothing.
+    fn snapshot!(
+        &self,
+        case: usize,
+        text: string,
+        row: u32?,
+        nth: u32,
+    ) -> string $ FsRead + FsWrite:
+        let .Some(files) = &self.subjects[case].snapshot else:
+            return "no snapshot file: this run names no snapshot directory"
+        name := "${files.slug}${row.map_or("", fn(row): ".$row")}-$nth.snap"
+        shown := "${files.shown}/$name"
+        path := Path(files.dir).join(name)
+        match text_of!(path):
+            .Ok(.Some(expected)) if expected == text => return ""
+            .Ok(.Some(expected)) if !files.update =>
+                return "the text differs from the snapshot file $shown: expected ${quoted(expected)}, actual ${quoted(text)}; run `hd test --update` to record it"
+            .Ok(.None) if !files.update =>
+                return "the snapshot file $shown is missing; run `hd test --update` to record it"
+            .Err(why) => return "the snapshot file $shown: $why"
+            _ => pass
+        made := match create_dir_all!(Path(files.dir)):
+            .Ok(_) => write_text!(path, text)
+            failed => failed
+        made.map_or_else(fn(why): "the snapshot file $shown: $why", fn(_done): "")
+
+    # A new directory for the body of `case` that runs. The path of a case's first is
+    # what its rights name.
+    fn make!(&mut self, case: usize) -> Result[Path, string] $ FsWrite:
+        self.remove!(case)
+        own := self.directory.join("$case")
+        known := self.directories.get_or_insert(case, Directories {})
+        path := if known.made == 0: own else: own.join("${known.made}")
+        known.made += 1
+        known.there = true
+        create_dir_all!(path).map_err(fn(why): "$why")?
+        .Ok(path)
+
+    # Removes the directory of the body of `case` that ended, if it made one.
+    fn remove!(&mut self, case: usize) -> void $ FsWrite:
+        for known in self.directories.get_mut(&case):
+            if known.there:
+                known.there = false
+                _ := $.use(FsWrite).remove_temp_dir!(self.directory.join("$case"))
+
+## A property that runs.
+struct Property:
+    engine: Engine
+    ## What the engine asked for last: the request of its first case, and how many
+    ## cases it is a batch of, if it is one. None once it asked for nothing more.
+    request: CaseRequest? = .None
+    batch: usize? = .None
+    ## How many of them passed, and whether the next may run in the instance before.
+    passed: usize = 0
+    reuse: bool = false
+    ## The results that its report may show: that of its first body, and those that the
+    ## engine keeps.
+    first: Ended? = .None
+    kept: List[Ended] = []
+
+impl Property:
+    fn start(spec: PropertySpec) -> Property:
+        let mut property = Property { engine: Engine::new() }
+        match property.engine.advance(.Start(spec)):
+            .Run(run) => property.plan(run.request, .None)
+            .Batch(request, count) => property.plan(request, .Some(count))
+            # Its body ends at once, and the engine reports it then.
+            .Report(_) => pass
+        property
+
+    fn plan(&mut self, request: CaseRequest, batch: usize?) -> void:
+        self.request = .Some(request)
+        self.batch = batch
+        self.passed = 0
+
+    # The case `at` of the batch has a seed and a size that are as many more
+    # (`std-testing.runner.case.seed-step`).
+    fn at(&self, at: usize) -> CaseRequest?:
+        self.request.as_ref()
+            .map(
+                fn(first):
+                    CaseRequest {
+                        ...first.clone(),
+                        seed: first.seed.wrapping_add(i64(at)),
+                        size: first.size.saturating_add(i32(at)),
+                    }
+            )
+
+    # What comes after `body`: its report, or else the next cases.
+    fn after(&mut self, body: Body) -> PropertyReport?:
+        if self.first.is_none():
+            self.first = .Some(body.result.clone())
+        at := self.passed + body.passed
+        reused := self.reuse || body.passed > 0
+        passes := body.passes()
+        ran := if passes: at + 1 else: at
+        for count in self.batch:
+            if passes && ran < count:
+                self.passed = ran
+                self.reuse = true
+                return .None
+        let input: EngineInput = if self.batch.is_none():
+            .Ran(body.record(self.at(at), reused))
+        else:
+            .Batched(
+                BatchResult {
+                    passed: ran,
+                    stopped: if passes: .None else: .Some(body.record(self.at(at), reused))
+                }
+            )
+        self.reuse = body.reusable()
+        match self.engine.advance(input):
+            .Run(run) =>
+                if run.keep:
+                    self.kept.push(body.result)
+                self.reuse = self.reuse && !run.fresh
+                self.plan(run.request, .None)
+                .None
+            .Batch(request, count) =>
+                self.plan(request, .Some(count))
+                .None
+            .Report(report) =>
+                if report.keep:
+                    self.kept.push(body.result)
+                .Some(report)
+
+    fn next(&self, w: &mut Writer) -> void:
+        # The worker asks again after so many.
+        left := (self.batch.unwrap_or(1) - self.passed).min(1 << 30)
+        w.u8(2)
+        w.u8(if self.reuse: 1 else: 0)
+        w.u32(u32(left))
+        for request in self.at(self.passed):
+            put_request(w, &request)
+
+    # What `report` says of the case. It shows a kept result, or the first of a
+    # property that passed.
+    fn reported(&self, case: usize, report: &PropertyReport) -> Ended:
+        let mut of = match report.run:
+            .Some(at) => self.kept[at].clone()
+            .None if report.failed => Ended { case }
+            .None => self.first.clone().unwrap_or(Ended { case })
+        if !report.panicked:
+            of.status = if report.failed: 1 else: 0
+            of.trapped = false
+            of.panic = .None
+            of.trap = []
+        Ended {
+            ...of,
+            stderr: report.stderr + of.stderr,
+            input: report.input,
+            failure: report.failure,
+            skipped: report.skipped,
+            notice: report.notice,
+            overruns: report.overruns,
+            shrink: report.shrink,
+            snapshots: [],
+        }
+
+fn put_request(w: &mut Writer, request: &CaseRequest) -> void:
+    w.u8(if request.example.is_some(): 1 else: 0)
+    w.u32(request.example.map_or(0, fn(at): u32(at)))
+    w.u64(u64(request.seed))
+    w.u32(u32(request.size))
+    w.u32(u32(request.mode))
+    w.len(request.replay.len())
+    for word in &request.replay:
+        w.u64(u64(*word))
+
+fn quoted(text: string) -> string:
+    # ruled out: a text always has its JSON.
+    encode(text).unwrap()
+
+# The text of the file at `path`, if it is there. One that is no regular file is none
+# of a test run's, and the read of a pipe would wait for a writer.
+fn text_of!(path: Path) -> Result[string?, string] $ FsRead:
+    let .Some(entry) = stat!(path).map_err(fn(why): "$why")? else:
+        return .Ok(.None)
+    if entry.kind != EntryKind.File:
+        return .Err("it is no regular file")
+    bytes := read_bytes!(path).map_err(fn(why): "$why")?
+    .Ok(.Some(string::from_utf8_lossy(bytes)))
+
+# Saves the regression file `path` (`std-testing.prop.regression-file`).
+fn save!(path: Path, text: string) -> Result[void, string] $ FsWrite:
+    for parent in path.parent():
+        create_dir_all!(parent).map_err(fn(why): "$why")?
+    write_atomic!(path, text.to_utf8()).map_err(fn(why): "$why")
+
+tests:
+    use pkg.command.testing.put_body
+    use pkg.types.wire.reader
+    use std.fs.{MemoryFs, read_text}
+    use std.testing.{TestRunner, it_each}
+
+    # What the message of `body` leads to.
+    fn said!(bodies: &mut Bodies, body: Body) -> Heard $ FsRead + FsWrite:
+        let mut w = writer()
+        put_body(&mut w, 4, &body)
+        let mut r = reader(w.bytes)
+        kind := r.u8()
+        heard := bodies.heard!(message(&mut r, kind))
+        assert(r.ok() && r.at_end(), "a message that is not read whole")
+        heard
+
+    fn asks!(bodies: &mut Bodies, said: Said) -> List[u8] $ FsRead + FsWrite:
+        heard := bodies.heard!(Message { worker: 4, case: 0, said })
+        assert(heard.ended.is_none())
+        let (worker, answer) = heard.answer.unwrap()
+        assert_equal(worker, 4)
+        answer
+
+    fn text_in(answer: List[u8]) -> string:
+        let mut r = reader(answer)
+        assert_equal(r.u8(), 0)
+        r.str()
+
+    # The cases that an answer names, in words.
+    fn cases_in(answer: List[u8]) -> string:
+        let mut r = reader(answer)
+        assert_equal((r.u8(), r.u8()), (0, 2))
+        from := if r.u8() == 1: "on" else: "fresh"
+        count := r.u32()
+        assert_equal((r.u8(), r.u32()), (0, 0))
+        out := "$from $count: seed ${r.u64()} size ${r.u32()} mode ${r.u32()}"
+        "$out replay ${[for _ in 0..r.count() => r.u64()].len()}"
+
+    fn bodies(subject: Subject) -> Bodies:
+        Bodies::new([subject], Path("/t"))
+
+    fn on!(body: fn!() -> void $ FsRead + FsWrite) -> *mut MemoryFs:
+        disk := MemoryFs::new()
+        $.with(FsRead=disk, FsWrite=disk):
+            body!()
+        disk
+
+    fn files(update: bool) -> Subject:
+        Subject {
+            snapshot: .Some(
+                SnapshotFiles { dir: "/w/snap", shown: "__snapshots__/a", slug: "x-y", update },
+            ),
+        }
+
+    # A draw buffer whose header has `status`.
+    fn buffer(status: u8) -> List[u8]?:
+        .Some([2, 0, 0, 0, status, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+
+    it("a case that passes ends, and its worker waits for nothing"):
+        _ := on!(fn!():
+            let mut bodies = bodies(Subject {})
+            heard := said!(&mut bodies, Body { result: Ended { case: 0, stdout: "a", status: 3 } })
+            ended := heard.ended.unwrap()
+            assert_equal((ended.case, ended.status, ended.stdout), (0, +3, "a"))
+            assert(ended.last() && heard.answer.is_none())
+        )
+
+    it("a table has its rows after the first, and ends once without any"):
+        _ := on!(fn!():
+            let mut bodies = bodies(Subject {})
+            row := fn(row: u32, rows: u32): Ended { case: 0, row: .Some((row, rows)) }
+            first := said!(&mut bodies, Body { waits: true, result: row(0, 3) })
+            assert(!first.ended.unwrap().last())
+            assert_equal(first.answer, .Some((4, [0, 1, 1, 0, 0, 0, 2, 0, 0, 0])))
+            last := said!(&mut bodies, Body { result: row(2, 3) })
+            assert(last.ended.unwrap().last() && last.answer.is_none())
+            none := said!(&mut bodies, Body { result: Ended { ...row(0, 0), stdout: "a" } })
+                .ended
+                .unwrap()
+            assert_equal((none.row, none.stdout), (.Some((0, 0)), ""))
+        )
+
+    # r-std-testing.prop.regression-file
+    it("the cases of a property run until one fails, which is shrunk and saved"):
+        saved := Path("/w/regressions/p")
+        disk := on!(fn!():
+            let mut bodies = bodies(Subject { seed: 7, regression: .Some(saved) })
+            first := asks!(&mut bodies, .Started(5, 0, 0))
+            let mut r = reader(first)
+            assert_equal((r.u8(), r.u8(), r.u8()), (0, 1, 0))
+            _ := r.u32()
+            assert_equal(r.u64(), 7)
+            # The first passes, so the other four run in its instance.
+            passed := Body {
+                waits: true,
+                asked: true,
+                buffer: buffer(0),
+                result: Ended { case: 0, stdout: "first" },
+            }
+            next := said!(&mut bodies, passed.clone())
+            assert(next.ended.is_none())
+            assert_equal(cases_in(next.answer.unwrap()._1), "on 4: seed 8 size 1 mode 0 replay 0")
+            # The third of these fails. It runs again in an instance of its own.
+            failed := Body {
+                ...passed.clone(),
+                passed: 2,
+                result: Ended {
+                    case: 0,
+                    status: 1,
+                    trapped: true,
+                    stdout: "last",
+                    panic: .Some(("explicit-panic", "no")),
+                    trap: [(1, 2)],
+                },
+            }
+            again := said!(&mut bodies, failed.clone())
+            assert(again.ended.is_none())
+            assert_equal(
+                cases_in(again.answer.unwrap()._1),
+                "fresh 1: seed 10 size 3 mode 2 replay 0",
+            )
+            heard := said!(&mut bodies, Body { ...failed.clone(), passed: 0 })
+            assert_equal(heard.answer, .Some((4, [0, 0])))
+            ended := heard.ended.unwrap()
+            assert_equal((ended.status, ended.trapped, ended.stdout), (+1, true, "last"))
+            assert_equal(ended.panic, .Some(("explicit-panic", "no")))
+            assert_equal(ended.trap, [(1, 2)])
+        )
+        $.with(FsRead=disk):
+            text := read_text!(saved).unwrap()
+            assert(text.starts_with("hd-choices 2 explicit-panic"), text)
+
+    it("a property that passes has the output of its first case"):
+        _ := on!(fn!():
+            let mut bodies = bodies(Subject {})
+            _ := asks!(&mut bodies, .Started(2, 0, 0))
+            case := fn(name: string, passed: usize):
+                Body { waits: true, asked: true, passed, result: Ended { case: 0, stdout: name } }
+            assert(said!(&mut bodies, case("first", 0)).ended.is_none())
+            heard := said!(&mut bodies, case("last", 0))
+            ended := heard.ended.unwrap()
+            assert_equal((ended.status, ended.stdout), (+0, "first"))
+            assert_equal(heard.answer, .Some((4, [0, 0])))
+            # Its state is gone with it.
+            assert(bodies.properties.is_empty())
+        )
+
+    it("a regression file with a line that is none fails the property alone"):
+        disk := MemoryFs::new()
+        $.with(FsRead=disk, FsWrite=disk):
+            write_text!(Path("/p"), "hd-choices 2 a\n<<<<<<<\n").unwrap()
+            let mut bodies = bodies(Subject { regression: .Some(Path("/p")) })
+            assert_equal(asks!(&mut bodies, .Started(5, 0, 0)), [0, 0])
+            body := Body { waits: true, asked: true, early: true, result: Ended { case: 0 } }
+            ended := said!(&mut bodies, body).ended.unwrap()
+            assert_equal((ended.status, ended.trapped), (+1, false))
+            assert(ended.stderr.contains("`<<<<<<<`"), ended.stderr)
+
+    it("a regression file that is none fails the run"):
+        _ := on!(fn!():
+            create_dir_all!(Path("/p")).unwrap()
+            let mut bodies = bodies(Subject { regression: .Some(Path("/p")) })
+            answer := asks!(&mut bodies, .Started(5, 0, 0))
+            assert_equal(answer[0], 1)
+            assert(string::from_utf8_lossy(answer).contains("/p: it is no regular file"))
+        )
+
+    # r-std-testing.snapshot-file.row
+    it("a snapshot is compared with its file, whose name has the row and the place"):
+        disk := MemoryFs::new()
+        $.with(FsRead=disk, FsWrite=disk):
+            check := fn!(update: bool, text: string, row: u32?) -> string:
+                text_in(asks!(&mut bodies(files(update)), .Snapshot(text, row, 2)))
+            hint := "run `hd test --update` to record it"
+            assert_equal(
+                check!(false, "a", .None),
+                "the snapshot file __snapshots__/a/x-y-2.snap is missing; $hint",
+            )
+            assert_equal(check!(true, "hi\n", .Some(1)), "")
+            assert_equal(read_text!(Path("/w/snap/x-y.1-2.snap")).unwrap(), "hi\n")
+            assert_equal(check!(false, "hi\n", .Some(1)), "")
+            assert_equal(
+                check!(false, "other", .Some(1)),
+                "the text differs from the snapshot file __snapshots__/a/x-y.1-2.snap: expected \"hi\\n\", actual \"other\"; $hint",
+            )
+            write_text!(Path("/w/snap/x-y-2.snap"), "a").unwrap()
+            $.use(FsWrite).write_bytes!(Path("/w/snap/x-y-2.snap"), [255]).unwrap()
+            assert_equal(check!(false, "\u{fffd}", .None), "")
+            create_dir_all!(Path("/w/snap/x-y.3-2.snap")).unwrap()
+            assert_equal(
+                check!(true, "a", .Some(3)),
+                "the snapshot file __snapshots__/a/x-y.3-2.snap: it is no regular file",
+            )
+            none := text_in(asks!(&mut bodies(Subject {}), .Snapshot("a", .None, 1)))
+            assert_equal(none, "no snapshot file: this run names no snapshot directory")
+
+    # r-cli.test.env.temp-dir.removed
+    it("each body has a directory of its own, which goes away with it"):
+        disk := MemoryFs::new()
+        $.with(FsRead=disk, FsWrite=disk):
+            let mut bodies = bodies(Subject {})
+            there := fn!(path: string) -> bool: stat!(Path(path)).unwrap().is_some()
+            first := text_in(asks!(&mut bodies, .Directory))
+            assert_equal(first, "/t/0")
+            assert(there!(first))
+            # A body of a batch ended with no word of it.
+            second := text_in(asks!(&mut bodies, .Directory))
+            assert_equal(second, "/t/0/1")
+            assert(there!(second))
+            _ := said!(&mut bodies, Body { result: Ended { case: 0 } })
+            assert(!there!("/t/0"))

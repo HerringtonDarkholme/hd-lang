@@ -74,8 +74,6 @@ SECTIONS
     *(.text._RNvCs*_7___rustc14___rust_dealloc)
     *(.text._RNvCs*_7___rustc14___rust_realloc)
     *(.text._RNvCs*_7___rustc19___rust_alloc_zeroed)
-    *(.text._RNvMCs*_6hd_runNtB2_14NativeProfiler8from_env)
-    *(.text._RNvMNtCs*_5alloc5sliceSINtNtCs*_4core6option6OptionTmmEE6to_vecCs*_9hd_engine)
     *(.text._RNvMNtCs*_5alloc6stringNtB2_6String15from_utf8_lossy)
     *(.text._RNvMNtCs*_6hd_run7importsNtB2_5Bytes10name_slice)
     *(.text._RNvMNtCs*_6hd_run7importsNtB2_5Bytes3leb)

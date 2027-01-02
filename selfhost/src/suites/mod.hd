@@ -10,6 +10,8 @@
 ## - `shown`: checks of the views of a case.
 ## - `kit`: what the tests of the hosts ask for.
 ## - `counts`: what the count gates ask of the benchmarks.
+## - `fixtures`: the host traits that a fixture of the conformance suite declares.
+## - `freed`: what the collector of a checked build freed, in words.
 ## - `crew`: a case that ends its process, which fails alone.
 pub use self.{
     asks,
@@ -19,7 +21,9 @@ pub use self.{
     crew,
     desk,
     engines,
+    fixtures,
     frames,
+    freed,
     jobs,
     kit,
     library,

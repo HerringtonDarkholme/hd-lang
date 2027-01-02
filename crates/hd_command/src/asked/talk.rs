@@ -63,17 +63,26 @@ impl<T> Line<T> {
     }
 
     fn hear(&self) -> Option<T> {
-        let hears = lock(&self.1);
-        let asked = Instant::now();
-        while beside() && asked.elapsed() < LOOKS {
-            match hears.try_recv() {
-                Ok(what) => return Some(what),
-                Err(TryRecvError::Empty) => std::hint::spin_loop(),
-                Err(TryRecvError::Disconnected) => return None,
-            }
-        }
-        hears.recv().ok()
+        hear(&lock(&self.1))
     }
+}
+
+/// What `hears` gets, looking for it before this thread sleeps.
+pub(crate) fn hear<T>(hears: &Receiver<T>) -> Option<T> {
+    look(hears).or_else(|| hears.recv().ok())
+}
+
+/// What `hears` gets within [`LOOKS`].
+pub(crate) fn look<T>(hears: &Receiver<T>) -> Option<T> {
+    let asked = Instant::now();
+    while beside() && asked.elapsed() < LOOKS {
+        match hears.try_recv() {
+            Ok(what) => return Some(what),
+            Err(TryRecvError::Empty) => std::hint::spin_loop(),
+            Err(TryRecvError::Disconnected) => return None,
+        }
+    }
+    None
 }
 
 /// The one talk that a program has at a time.

@@ -364,7 +364,6 @@ fn options(network: crate::Network, c: &[CLibrary]) -> crate::RunOptions<'_> {
     // Each field by name: `RunOptions::default()` names the network's providers,
     // and the linker would keep them in the stub without them.
     crate::RunOptions {
-        profile: crate::RuntimeProfile::Default,
         cancel: None,
         #[cfg(feature = "compiler")]
         sample: None,

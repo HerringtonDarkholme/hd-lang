@@ -24,7 +24,7 @@ use hd_host::internals::native::SuspensionExt as _;
 use hd_host::internals::session::SessionInfo;
 use hd_host::internals::workers::{WATCH_NOTIFIES, watch_native};
 use hd_host::internals::{NativeInstanceExt as _, Shared};
-use hd_host::{EngineConfig, HostIo, Module, NativeEngine, RuntimeProfile};
+use hd_host::{EngineConfig, HostIo, Module, NativeEngine};
 use hd_run::{Grants, HostSetup, Instance as _, Limits, RunEnd};
 use wasm_encoder::{
     CodeSection, CustomSection, ExportKind, ExportSection, Function, FunctionSection,
@@ -217,7 +217,7 @@ fn native_zero_copy_guest_read_and_large_reply_buf_vmctx_delivery() {
 
     let mut linker = Linker::new(raw_engine);
     let mut defined = HashSet::default();
-    define(&mut linker, &eng_mod, RuntimeProfile::Default, &mut defined).expect("define");
+    define(&mut linker, &eng_mod, &mut defined).expect("define");
     let instance = linker
         .instantiate(&mut store, &eng_mod)
         .expect("instantiate native");
@@ -864,7 +864,7 @@ fn native_thread_spawn_shares_process_va_without_shared_memory() {
     // `inst`'s store (or through `instantiate_native_os`'s `workers.spawn`).
     let mut linker = Linker::new(raw_engine);
     let mut defined = HashSet::default();
-    define(&mut linker, &eng_mod, RuntimeProfile::Default, &mut defined).expect("define");
+    define(&mut linker, &eng_mod, &mut defined).expect("define");
     let block = Box::new(AtomicU32::new(0));
     let block_ptr = std::ptr::from_ref(&*block) as usize as u64;
 

@@ -425,7 +425,6 @@ fn serve(
     // Its providers are hd's. Each field by name, as in `standalone.rs`: an
     // executable without the host's has this function too.
     let options = crate::RunOptions {
-        profile: crate::RuntimeProfile::Default,
         cancel: None,
         #[cfg(feature = "compiler")]
         sample: None,

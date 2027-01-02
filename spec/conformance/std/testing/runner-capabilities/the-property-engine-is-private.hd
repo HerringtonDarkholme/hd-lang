@@ -1,0 +1,6 @@
+# test: a package may not name the property engine, which `std.testing` does not re-export
+# Spec std/testing: std-testing.runner.engine.named.
+use std.testing.engine.Engine # diagnostic: private-module
+
+pub fn main() -> void:
+    _ := Engine::new()

@@ -9,7 +9,7 @@
 ## Cost: one step for each result, and the text that it prints.
 use pkg.command.report.{HD_FAILURE, Reporter, fail}
 use pkg.command.test_jobs.Case
-use pkg.command.test_run.Ended
+use pkg.command.test_bodies.Ended
 use pkg.diag.render.{Tests, push_quoted}
 use pkg.syntax.panics.PANIC_CATEGORIES
 use std.text.StringBuilder

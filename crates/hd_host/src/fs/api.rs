@@ -1,4 +1,3 @@
-use hd_host_abi::messages;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -10,7 +9,7 @@ use crate::codec::{Dec, Enc, Wire, encode};
 use crate::runtime::reactor::Done;
 
 use super::file::Access;
-use super::io::{open, open_read, read, write};
+use super::io::{open, open_read};
 use super::ops::{Env, at, run};
 use super::sandbox::{Place, Sandbox, Stat, is_escape};
 
@@ -738,62 +737,6 @@ pub(crate) fn check_deadline(deadline: Option<Instant>) -> Result<(), Failure> {
         Err(Failure::Deadline)
     } else {
         Ok(())
-    }
-}
-
-// Runner-owned snapshots and regressions use the same file operations as
-// guest filesystem calls, but retain ordinary Rust I/O errors. A special
-// file (a FIFO, say) waits on a thread of its own, and the deadline cuts
-// the wait: the thread lingers until its I/O ends
-// (`std-fs.special-file.deadline`).
-pub(crate) fn read_file_until(path: &Path, deadline: Option<Instant>) -> io::Result<Vec<u8>> {
-    let place = Place::Ambient(path.to_owned());
-    bounded(path, deadline, move || read(&place, None)).map_err(file_failure)
-}
-
-pub(crate) fn write_file_until(
-    path: &Path,
-    bytes: &[u8],
-    deadline: Option<Instant>,
-) -> io::Result<()> {
-    let (place, bytes) = (Place::Ambient(path.to_owned()), bytes.to_vec());
-    let result = bounded(path, deadline, move || {
-        let mut file = open(&place, true, false, None)?;
-        write(&mut file, &bytes, None)
-    });
-    result.map_err(file_failure)
-}
-
-fn bounded<T: Send + 'static>(
-    path: &Path,
-    deadline: Option<Instant>,
-    work: impl FnOnce() -> Result<T, Failure> + Send + 'static,
-) -> Result<T, Failure> {
-    check_deadline(deadline)?;
-    let Some(limit) = deadline.filter(|_| Place::Ambient(path.to_owned()).is_special()) else {
-        let result = work()?;
-        check_deadline(deadline)?;
-        return Ok(result);
-    };
-    let (send, receive) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = send.send(work());
-    });
-    match receive.recv_timeout(limit.saturating_duration_since(Instant::now())) {
-        Ok(result) => result,
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Err(Failure::Deadline),
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-            Err(Failure::Message("the file operation failed".into()))
-        }
-    }
-}
-
-fn file_failure(failure: Failure) -> io::Error {
-    match failure {
-        Failure::Deadline => io::Error::new(io::ErrorKind::TimedOut, messages::TIME_LIMIT),
-        Failure::System { error, .. } => error,
-        Failure::Message(message) => io::Error::other(message),
-        Failure::NotGranted => io::ErrorKind::PermissionDenied.into(),
     }
 }
 

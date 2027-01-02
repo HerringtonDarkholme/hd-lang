@@ -11,7 +11,7 @@ use hd_base::Hash128;
 use hd_run::LoadError;
 use hd_run::artifact::{Native, Source};
 
-use crate::{EngineConfig, Module, NativeEngine, RuntimeProfile};
+use crate::{EngineConfig, Module, NativeEngine};
 
 /// The engine of release images: a plain run's has no epoch checks, one with
 /// a time limit or sampling needs them. The choice is in the image's key
@@ -31,7 +31,7 @@ pub(crate) fn stage_engine(jobs: usize, metered: bool) -> Result<NativeEngine, S
     engine_of(EngineConfig {
         compilation_jobs: jobs,
         epochs: false,
-        profiler: None,
+        profiler: false,
         metered,
         ..EngineConfig::default()
     })
@@ -42,7 +42,6 @@ fn engine_of(config: EngineConfig) -> Result<NativeEngine, String> {
     Ok(NativeEngine {
         config,
         engine: Arc::clone(&shared.engine),
-        profile: RuntimeProfile::Default,
     })
 }
 
@@ -137,7 +136,7 @@ pub fn precompile_program(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec
     let config = EngineConfig {
         compilation_jobs: jobs,
         epochs: false,
-        profiler: None,
+        profiler: false,
         linked: true,
         metered,
         ..EngineConfig::default()
@@ -240,17 +239,11 @@ unsafe fn load_on(
             "incompatible native module: {e}; rebuild with `hd build --release`, or build `--format wasm` for a portable module"
         ));
     };
-    let package = engine
-        .package_for_summary(&native.metadata, native.summary, &module)
+    let package = NativeEngine::package_for_summary(&native.metadata, native.summary, &module)
         .map_err(|e| match e {
             LoadError::NotHd(message) | LoadError::Engine(message) => message,
         })?;
-    let report = native
-        .summary
-        .has_cycles
-        .then(|| crate::checked_report::Report::read(&native.metadata))
-        .flatten();
-    let module = Module(Arc::new(module), report, package);
+    let module = Module(Arc::new(module), package);
     Ok((engine, module))
 }
 

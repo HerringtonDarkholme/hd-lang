@@ -26,6 +26,7 @@ use crate::repl::Desk;
 use crate::{HD_FAILURE, fail};
 
 mod native;
+pub(crate) mod symbols;
 
 /// Runs the command line `args` as the program does.
 pub(crate) fn command(args: &[OsString]) -> ExitCode {
@@ -56,10 +57,11 @@ fn run(args: Vec<String>) -> Result<(RunEnd, Option<Next>), String> {
     run_on_engine(args)
 }
 
-/// Starts the program `hd` once more, which says how the user's program ended
-/// (`selfhost/src/command/epilogue.hd`); its status.
-pub(crate) fn epilogue() -> Result<u8, String> {
-    let (end, _) = run_on_engine(vec!["--epilogue".to_owned()])?;
+/// Starts the program `hd` once more, for what `word` says: `--epilogue`, how the
+/// user's program ended (`selfhost/src/command/epilogue.hd`), or `--symbols`; its
+/// status.
+pub(crate) fn again(word: &str) -> Result<u8, String> {
+    let (end, _) = run_on_engine(vec![word.to_owned()])?;
     end.report(|text| eprint!("{text}"))
 }
 
