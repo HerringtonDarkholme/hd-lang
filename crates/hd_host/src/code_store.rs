@@ -246,7 +246,7 @@ impl PrivateCode {
         {
             let user = windows::user()?;
             let dir = store.root().join(FOLDER);
-            windows::private_dir(&dir, &user).then(|| PrivateCode { store, user })
+            windows::private_dir(&dir, &user).then_some(PrivateCode { store, user })
         }
         #[cfg(not(any(unix, windows)))]
         {

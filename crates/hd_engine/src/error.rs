@@ -30,6 +30,19 @@ impl fmt::Display for Message {
 
 impl std::error::Error for Message {}
 
+/// An image that another engine made: of another version, or with other options
+/// (`Engine::compatibility`). A caller may try the next engine.
+#[derive(Clone, Copy, Debug)]
+pub struct OtherEngine;
+
+impl fmt::Display for OtherEngine {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the image is of another version or other options")
+    }
+}
+
+impl std::error::Error for OtherEngine {}
+
 /// An allocation of the engine's own that failed.
 #[derive(Clone, Copy, Debug)]
 pub struct OutOfMemory {

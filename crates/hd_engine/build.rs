@@ -1,5 +1,5 @@
 //! Builds the vendored QBE as a library (`vendor/qbe/README.md`) for the
-//! systems that the engine runs on, and the calls of Windows' TLS
+//! systems that the engine runs on, and the calls of Windows's TLS
 //! (`src/os/tls/tls.h`).
 
 use std::collections::BTreeSet;
@@ -23,7 +23,7 @@ fn main() {
         }
     };
 
-    // Linux and macOS have TLS by rustls (`src/os/tls/rustls.rs`).
+    // The other systems have TLS by rustls (`src/os/tls/rustls.rs`).
     if os == "windows" {
         // It opens the library itself at its first use, so nothing is linked here.
         let mut tls = cc::Build::new();

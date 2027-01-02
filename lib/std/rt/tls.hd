@@ -1,5 +1,5 @@
-# std.rt.tls: TLS over a connected socket, by rustls on Linux and macOS, and by the
-# system's own library on Windows, Schannel. A runtime module, so only std may use it
+# std.rt.tls: TLS over a connected socket, by rustls, which hd holds, on Linux and macOS,
+# and by the system's Schannel on Windows. A runtime module, so only std may use it
 # (spec/lang/10-modules.md#r-module.rt.std-only).
 #
 # The five functions are the engine's (`crates/hd_engine/src/os/tls/tls.h`),
@@ -55,12 +55,12 @@ SOCKET := -4096i64
 
 ## A client's TLS to `host`, a name or an address, over `socket`. It offers the
 ## protocols `alpn`, each after a byte with its length (RFC 7301), and trusts the PEM
-## certificates `ca` beside the system's own; both may be empty. To a server that asks who
+## certificates `ca` beside the library's own; both may be empty. To a server that asks who
 ## the client is, it shows the PEM certificate `chain`, whose first has the PEM `key`, or
 ## nothing if both are empty. Gives 0 only without memory: the first read or write says
 ## what else is wrong.
 ##
-## Cost: no byte is sent yet. The roots are read at a process's first connection.
+## Cost: no byte is sent yet. The roots are read once.
 pub fn tls_connect(
     socket: i64,
     host: string,

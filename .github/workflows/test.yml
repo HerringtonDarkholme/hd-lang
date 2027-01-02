@@ -1709,7 +1709,11 @@ jobs:
 
       - name: Checks of whole runs
         if: ${{ !cancelled() && matrix.suite == 'stages' }}
-        run: timeout --verbose 300 bash scripts/hd-suites.sh checks
+        # Ubuntu's own `hd` is hexdump, and a check runs a tool with `hd`.
+        run: |
+          HD="$(bash scripts/stage0.sh)"
+          export HD
+          timeout --verbose 300 bash scripts/hd-suites.sh checks
 
       - name: Examples and std
         if: matrix.suite != 'stages'

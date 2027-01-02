@@ -18,8 +18,14 @@ fn nap!() -> string $ Clock:
     sleep!(60ms)
     "nap"
 
+# Its shell may outlive its `sleep` by a moment, and then says on standard error that it
+# was killed.
 fn held!() -> string $ Process:
-    let mut child = sh("trap '' TERM; echo ready; sleep 300").stdout(.Piped).spawn!().unwrap()
+    let mut child = sh("trap '' TERM; echo ready; sleep 300")
+        .stdout(.Piped)
+        .stderr(.Null)
+        .spawn!()
+        .unwrap()
     debug(child.wait!())
 
 fn commands!() -> void $ Process + Console + Clock:
@@ -116,8 +122,7 @@ pub fn main!() -> void $ Process + Console + Clock + FsRead + FsWrite + Args:
         if how == "brief":
             brief!()
             return
-        # Without its errors: a shell whose own child is killed first says so there.
-        kept := sh("exec 2>/dev/null; trap '' TERM; echo started; sleep 300").spawn!().unwrap()
+        kept := sh("trap '' TERM; echo started; sleep 300").stderr(.Null).spawn!().unwrap()
         sleep!(200ms)
         if how == "panic":
             panic("left")

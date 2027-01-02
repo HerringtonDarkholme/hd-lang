@@ -1,7 +1,7 @@
 //! TLS by rustls, with the functions of `tls.h` and the root certificates of Mozilla, on
-//! Linux and macOS. A small container or a static program on Linux has neither OpenSSL nor
-//! roots. macOS's own library for a socket that the caller holds, Secure Transport, ends at
-//! TLS 1.2, which is why curl gave it up too.
+//! Linux and macOS. So a program needs nothing of the system: a slim Linux has neither
+//! OpenSSL nor roots, and macOS's own library for a socket that the caller holds, Secure
+//! Transport, ends at TLS 1.2, which is why curl gave it up too.
 //!
 //! Cost: a record is copied once more than by a library that writes to the socket itself.
 
@@ -353,7 +353,7 @@ fn new_config(from: &From<'_>) -> Result<Config, i64> {
             .with_single_cert(chain, key)
             .map_err(|_| BAD_IDENTITY)?;
         config.alpn_protocols = alpn_protocols;
-        // No session is kept for a client that comes again, as on Linux.
+        // No session is kept for a client that comes again.
         config.session_storage = Arc::new(NoServerSessionStorage {});
         config.send_tls13_tickets = 0;
         return Ok(Config::Server(Arc::new(config)));

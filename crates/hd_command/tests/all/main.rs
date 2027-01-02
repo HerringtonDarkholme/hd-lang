@@ -597,7 +597,7 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
         !refused.status.success() && why.contains("has none of them"),
         "{why}"
     );
-    // A label of TLS's keys, for which the runtime has rustls.
+    // A label of TLS's keys.
     let has_tls = |exe: &std::path::Path| {
         let bytes = std::fs::read(exe).expect("read exe");
         bytes.windows(6).any(|at| at == b"tls13 ")

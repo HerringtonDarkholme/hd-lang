@@ -1,5 +1,5 @@
 //! TLS over a connected socket, which std calls by name (`lib/std/rt/tls.hd`): by rustls
-//! on Linux and macOS, and on Windows by the system's own library through the C of `tls/`.
+//! on Linux and macOS, and by the system's Schannel, through the C of `tls/`, on Windows.
 //! `tls/tls.h` says what each function does.
 
 #[cfg(unix)]

@@ -804,9 +804,9 @@ impl Host {
 
     /// `hd:rt` `stop`: has SIGTERM close the open file `to`, which is the host's from
     /// now on, instead of ending the program.
-    #[cfg_attr(unix, allow(unsafe_code))]
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
     pub(crate) fn tell_stop(&mut self, to: i32) -> hd_engine::Result<()> {
-        #[cfg(unix)]
         if to >= 0 {
             use std::os::fd::{FromRawFd as _, OwnedFd};
             // SAFETY: only `std.rt.names` calls this, with an end of a pipe that it has
@@ -816,45 +816,31 @@ impl Host {
                 .map_err(Stop::Internal)?;
             self.stop = Some(signal);
         }
-        // No program asks on Windows (`Host::scope`).
-        #[cfg(not(unix))]
-        let _ = to;
         Ok(())
     }
 
     /// `hd:rt` `child`: the native program has started the child `process`, which
     /// `runs`, or has reaped it.
+    #[cfg(unix)]
     pub(crate) fn own_child(&mut self, process: i32, runs: bool) -> hd_engine::Result<()> {
-        #[cfg(unix)]
         if runs {
             self.children.started(process).map_err(Stop::Internal)?;
         } else {
             self.children.ended(process);
         }
-        // No program starts one itself on Windows (`Host::scope`).
-        #[cfg(not(unix))]
-        let _ = (process, runs);
         Ok(())
     }
 
     /// `hd:rt` `idle` ([`Reactor::idle`]), with the run's own deadlines. Held
     /// output reaches its stream first, as before any wait.
+    #[cfg(unix)]
     pub(crate) fn idle(&mut self, watch: i32) -> i64 {
-        #[cfg(unix)]
-        {
-            self.flush();
-            let limit = match (self.deadline, self.cleanup) {
-                (Some(run), Some(cleanup)) => Some(run.min(cleanup)),
-                (run, cleanup) => run.or(cleanup),
-            };
-            self.reactor.idle(watch, limit, self.interrupt.as_deref())
-        }
-        // No program waits itself on Windows (`Host::ambient`).
-        #[cfg(not(unix))]
-        {
-            let _ = watch;
-            0
-        }
+        self.flush();
+        let limit = match (self.deadline, self.cleanup) {
+            (Some(run), Some(cleanup)) => Some(run.min(cleanup)),
+            (run, cleanup) => run.or(cleanup),
+        };
+        self.reactor.idle(watch, limit, self.interrupt.as_deref())
     }
 
     /// Waits for the next completion; `false` when nothing is pending.

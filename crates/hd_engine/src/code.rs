@@ -21,7 +21,7 @@ use crate::os::Map;
 use crate::rodata::{MappedRodata, Rodata};
 use crate::types::{ExportType, ExternType, FuncType, GlobalType, ImportType, TableType, Val};
 use crate::vmctx::VmCtxLayout;
-use crate::{Engine, Error, Result};
+use crate::{Engine, Error, OtherEngine, Result};
 
 /// A compiled module.
 #[derive(Clone)]
@@ -263,8 +263,6 @@ const HEADER: usize = 14 * 8;
 /// nothing writes. `ld -z noseparate-code` puts an ELF file's code beside its tables
 /// alike.
 const CODE_ALIGN: usize = 4096;
-
-const OTHER: &str = "of another version or other options";
 
 impl Header {
     fn words(&self) -> [u64; 14] {
@@ -686,7 +684,7 @@ impl Module {
         let bytes = bytes.as_ref();
         // Before the copy, as a caller may try the next engine.
         if Header::read(bytes).is_some_and(|of| of.compatibility != engine.compatibility()) {
-            return Err(Error::msg(format!("the image is {OTHER}")));
+            return Err(Error::new(OtherEngine));
         }
         let map = Map::from_bytes(bytes)?;
         Module::of_image(engine, map, bytes.len())
@@ -741,7 +739,7 @@ impl Module {
         let header = Header::read(bytes).filter(|header| header.magic == MAGIC);
         let header = header.ok_or_else(|| refuse("not one of a module"))?;
         if header.compatibility != engine.compatibility() {
-            return Err(refuse(OTHER));
+            return Err(Error::new(OtherEngine));
         }
         // Something else may follow the image.
         let starts = header

@@ -303,9 +303,9 @@ impl Deliveries {
 impl Deliveries {
     /// Ends the program's own wait, if it is in one: the 8 bytes that Linux's
     /// `eventfd` takes, or so many in a pipe. At most one write a wait.
+    #[cfg(unix)]
     #[allow(unsafe_code)]
     fn end_idle(&mut self) {
-        #[cfg(unix)]
         if let Some(file) = self.watched.take() {
             // SAFETY: the program keeps the file open until it has called
             // `hd:rt` `idle` again, which needs the lock that this holds.
@@ -335,8 +335,13 @@ impl Inbox {
     }
 
     /// Wakes whoever waits for a delivery, which `queue` has now.
+    #[cfg_attr(
+        not(unix),
+        expect(unused_variables, reason = "no program waits itself there")
+    )]
     fn announce(&self, queue: &mut Deliveries) {
         self.ready.notify_all();
+        #[cfg(unix)]
         queue.end_idle();
     }
 }
