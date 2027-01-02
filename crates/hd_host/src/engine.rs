@@ -334,6 +334,7 @@ impl NativeEngine {
             package: m.1.clone(),
             #[cfg(feature = "compiler")]
             test: None,
+            linked: crate::workers::Linked::default(),
         });
         let package = m.1.as_deref().filter(|_| crate::WHOLE);
         // A step instance of a durable run has the run's engine in its host
