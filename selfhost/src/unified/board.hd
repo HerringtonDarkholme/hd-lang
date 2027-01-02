@@ -8,7 +8,8 @@
 ##
 ## Cost: an item takes its batch's lock to start and to end. A worker with no
 ## work waits on a condition of its own, so a job wakes one thread and a batch no
-## more than it has items for.
+## more than it has items for. A worker's thread starts at the first job that it is for:
+## [`Board.share`] and [`Board.pool`] name those to start.
 use std.mem.take
 use pkg.unified.sync.{Arc, Condvar, Mutex}
 use pkg.driver.protocol.{JOB_BLOB, JOB_HOLES, JOB_RAW, READ_ALL, READ_LEN_PREFIXED}
@@ -242,6 +243,8 @@ struct State:
     sent: List[(Arc[Pool], u32, Job)?]
     pooled: List[bool]
     waiting: List[bool]
+    # Whether each has its thread.
+    started: List[bool]
     batches: List[Arc[Batch]] = []
     configs: List[Config]
     turn: u32 = 0
@@ -259,6 +262,7 @@ impl Board:
                     sent: List::filled(workers, .None),
                     pooled: List::filled(workers, false),
                     waiting: List::filled(workers, false),
+                    started: List::filled(workers, false),
                     configs: List::filled(slots, Config {}),
                 },
             ),
@@ -307,36 +311,55 @@ impl Board:
                 out.push(w)
         out
 
+    # Up to `n` of the workers `of` that have no thread, which they get now.
+    fn hire(state: &mut State, of: &List[usize], n: usize) -> List[usize]:
+        let mut out: List[usize] = []
+        for w in of:
+            if out.len() == n:
+                break
+            if !state.started[*w]:
+                state.started[*w] = true
+                out.push(*w)
+        out
+
     ## Lets the workers that wait take items of `batch`, which its maker takes
-    ## one of too.
-    pub fn share(&self, batch: &Arc[Batch], items: usize) -> void:
+    ## one of too. If they are too few, its caller starts a thread for each worker
+    ## that it gives.
+    pub fn share(&self, batch: &Arc[Batch], items: usize) -> List[usize]:
         if self.wake.is_empty() || items < 2:
-            return
+            return []
         mine := batch.clone()
-        roused := self.state.lock(fn(state):
+        let (roused, hired) = self.state.lock(fn(state):
             state.batches.push(mine.clone())
-            Board::rouse(state, items - 1)
+            roused := Board::rouse(state, items - 1)
+            everyone := [for w in 0..state.started.len() => w]
+            hired := Board::hire(state, &everyone, items - 1 - roused.len())
+            (roused, hired)
         )
         for w in roused:
             self.wake[w].notify_one()
+        hired
 
-    ## A pool of up to `want` workers that are in no other, for jobs like `job`.
-    pub fn pool(&self, want: usize, job: Job) -> Arc[Pool]?:
-        workers := self.state.lock(fn(state):
+    ## A pool of up to `want` workers that are in no other, for jobs like `job`, and
+    ## those of them that its caller starts a thread for.
+    pub fn pool(&self, want: usize, job: Job) -> (Arc[Pool], List[usize])?:
+        let (workers, hired) = self.state.lock(fn(state):
             let mut out: List[usize] = []
             for w in 0..state.pooled.len():
                 if out.len() < want && !state.pooled[w]:
                     out.push(w)
             # One worker and a coordinator that waits are no faster than it.
             if out.len() < 2:
-                return []
+                return ([], [])
             for w in &out:
                 state.pooled[*w] = true
-            out
+            hired := Board::hire(state, &out, out.len())
+            (out, hired)
         )
         if workers.is_empty():
             return .None
-        .Some(Arc::new(Pool { job, workers, ended: Mutex::new(Ended {}), some: Condvar::new() }))
+        made := Pool { job, workers, ended: Mutex::new(Ended {}), some: Condvar::new() }
+        .Some((Arc::new(made), hired))
 
     ## Sends `spec` to worker `at` of `pool`, which has no job of it now.
     pub fn send(

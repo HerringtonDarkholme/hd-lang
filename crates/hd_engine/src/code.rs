@@ -49,6 +49,16 @@ pub(crate) struct Inner {
     pub native_globals: Box<[Val]>,
     /// Where C's functions are (`Meta::c_functions`), once an instance asked.
     c_functions: OnceLock<Box<[usize]>>,
+    /// What [`Inner::typed`] gives, once an instance asked.
+    typed: OnceLock<Typed>,
+}
+
+/// A module's table that only typed code calls through.
+pub(crate) struct Typed {
+    /// The code of each, as the context of every instance has it but for the imports.
+    pub code: Box<[u64]>,
+    /// The entries that are imports, and which.
+    pub imports: Box<[(usize, u32)]>,
 }
 
 /// Where the parts of an instance of a module are, whose own start at `from` in
@@ -372,6 +382,7 @@ impl Module {
             rodata,
             native_globals: Box::default(),
             c_functions: OnceLock::new(),
+            typed: OnceLock::new(),
         };
         Module::register(inner)
     }
@@ -536,6 +547,7 @@ impl Module {
             tables,
             native_globals: native_globals.into_boxed_slice(),
             c_functions: OnceLock::new(),
+            typed: OnceLock::new(),
         };
         Module::register(inner)
     }
@@ -713,6 +725,7 @@ impl Module {
             rodata,
             native_globals: Box::default(),
             c_functions: OnceLock::new(),
+            typed: OnceLock::new(),
         };
         Module::register(inner)
     }
@@ -847,6 +860,25 @@ impl Inner {
         self.c_functions.get_or_init(|| {
             let names = self.meta.c_functions.iter();
             names.map(|name| crate::os::c_function(name)).collect()
+        })
+    }
+
+    /// The table that only typed code calls through (`Meta::typed`).
+    ///
+    /// cost: a lookup of each function, once for all of the module's instances, so
+    /// that the instance of a new thread copies one block.
+    pub fn typed(&self) -> &Typed {
+        self.typed.get_or_init(|| {
+            let active = self.meta.elements.iter().filter(|e| e.active.is_some());
+            let items = active.flat_map(|element| element.items.iter().flatten());
+            let functions: Vec<u32> = items.map(|&(func, _)| func).collect();
+            let imports = functions.iter().copied().enumerate();
+            Typed {
+                imports: imports
+                    .filter(|(_, f)| *f < self.meta.imported_funcs)
+                    .collect(),
+                code: functions.iter().map(|f| self.function(*f) as u64).collect(),
+            }
         })
     }
 

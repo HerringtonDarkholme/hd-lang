@@ -10,7 +10,7 @@
 ##
 ## A reader looks one row up in the bytes, by binary search, and builds no
 ## map; only a writer, which changes the rows, does.
-use pkg.cache.key.{Key, Kind, key_order, kind_of}
+use pkg.cache.key.{Key, key_order, kind_of}
 use pkg.hash.le.{u16_at, u32_at, u64_at}
 use pkg.hash.xxh3.{Hash128, hash_order}
 use pkg.hash.stable.stable
@@ -18,7 +18,6 @@ use pkg.types.bytes_out.byte_slice
 use pkg.types.wire.{Writer, writer}
 use std.cmp.{max, min}
 use std.num.Integer
-use std.ops.Range
 
 pub let HEADER: usize = 32
 # The bytes of a row: a kind, a key, a pack, an offset, a length, a time.
@@ -173,21 +172,6 @@ impl Rows:
     pub fn row(&self, key: &Key) -> usize?:
         at := search(&self.bytes, HEADER, ROW, self.count, key)?
         .Some((at - HEADER) / ROW)
-
-    ## The rows of `kind`, which are together. Cost: O(log(rows)).
-    pub fn of_kind(&self, kind: Kind) -> Range[usize]:
-        self.first_of(kind.number())..self.first_of(kind.number() + 1)
-
-    # The first row of a kind of this number or a later one.
-    fn first_of(&self, kind: u16) -> usize:
-        let (low, high): (usize, usize) = (0, self.count)
-        while low < high:
-            middle := (low + high) / 2
-            if u16_at(&self.bytes, HEADER + middle * ROW) < kind:
-                low = middle + 1
-            else:
-                high = middle
-        low
 
     ## Every row, for a writer; `.None` when a key is unknown or not in
     ## order, or a range is too long.

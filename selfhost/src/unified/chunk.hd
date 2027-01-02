@@ -1,7 +1,9 @@
-## Bytes of a pack that several entries of one request, or of one read ahead, lie in. The
-## first thread that looks at one of them reads them all, and the others wait for that. So
-## the threads of a compile read at once, where the one that holds the capabilities would
-## read for all of them one after the other.
+## Bytes of a pack that several entries of one request lie in. The thread that
+## asked reads them, when it first looks at one. So the threads of a compile read at once,
+## where the one that holds the capabilities would read for all of them one after the
+## other, and what a thread reads is in the cache of its core when it checks and decodes
+## it: read by another thread, before it was asked for, the same bytes took a build after
+## an edit 4 ms more of 99.
 ##
 ## Prior art: `mmap` of a pack as git and LMDB have it, whose pages the thread that needs
 ## them faults in. A read has no such fault for each page, and a file that another process

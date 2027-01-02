@@ -33,7 +33,7 @@
 #![allow(unsafe_code)]
 
 use std::alloc::{Layout as AllocLayout, alloc_zeroed, dealloc};
-use std::ptr::NonNull;
+use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use crate::os::Map;
@@ -335,6 +335,17 @@ impl VmCtx {
     pub fn set(&self, offset: usize, value: u64) {
         // SAFETY: `field` checks bounds and alignment; store owns exclusive access.
         unsafe { self.field(offset).write(value) };
+    }
+
+    /// Writes `values` into the `u64` slots from `offset` on.
+    pub fn set_all(&self, offset: usize, values: &[u64]) {
+        let Some(last) = values.len().checked_sub(1) else {
+            return;
+        };
+        let _ = self.field(offset + 8 * last);
+        // SAFETY: `field` checks the bounds and alignment of the first and the
+        // last; store owns exclusive access, and `values` is not of the context.
+        unsafe { ptr::copy_nonoverlapping(values.as_ptr(), self.field(offset), values.len()) };
     }
 
     /// Reads the `u64` slot at `offset`.

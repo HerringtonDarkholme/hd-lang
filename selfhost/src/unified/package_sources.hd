@@ -313,7 +313,7 @@ tests:
         std := Arc::new(Later::new("/std", .Std, [("lib.hd", .Some(hash_of("std")))]))
         std.get().give(0, "std".to_utf8())
         of_std := Arc::new(listed_set([later_file("lib.hd", hash_of("std"), &std, 0)]))
-        trace := Arc::new(Trace::new())
+        trace := Arc::new(Trace::told())
         give := fn(wanted: List[Wanted]) -> void:
             for w in &wanted:
                 for at in &w.places:

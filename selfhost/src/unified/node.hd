@@ -255,6 +255,9 @@ fn live(records: &List[u8]) -> List[i32]:
 pub struct Batch:
     outer: *mut dyn Launcher
     node: *mut Child
+    # Its directory, which goes before a signal ends this process.
+    site: string
+    files: *mut dyn FsWrite
     # The line that is not whole yet.
     rest: List[u8] = []
     over: bool = false
@@ -274,7 +277,7 @@ pub fn batch!(
     waiting: Waiting?,
     site: string,
     root: string,
-) -> Result[*mut Batch?, string]:
+) -> Result[*mut Batch?, string] $ FsWrite:
     at := Path(site)
     words := [
         flags()...,
@@ -293,7 +296,7 @@ pub fn batch!(
         .Some(node) => .Ok(node)
         .None => child.start(&words, &[], root, true)
     match given!(outer, started, site):
-        .Ok(node) => .Ok(.Some(box(Batch { outer, node })))
+        .Ok(node) => .Ok(.Some(box(Batch { outer, node, site, files: $.use(FsWrite) })))
         .Err((why, _)) =>
             _ := relay!(outer, false)?
             .Err("node: $why")
@@ -327,6 +330,7 @@ impl Batch:
         # A test that waits for no signal leaves it to end `hd` too (`cli.cancel.test`).
         for signal in ended.signal:
             if child.is_handed(signal):
+                _ := self.files.remove_temp_dir!(Path(self.site))
                 child.end_by(signal)
         if !self.rest.is_empty():
             put_line(w, string::from_utf8_lossy(self.rest.clone()))

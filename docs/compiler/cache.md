@@ -403,8 +403,8 @@ needs of its version again.
   that asked reads the entry's bytes itself, at their offset in a file they all hold
   open (`chunk.hd`), as LLVM's ThinLTO cache gives each backend thread its own buffer.
   So large entries aren't read one after another. A command that only looks
-  something up starts no thread. When a build misses its linked program, the clerk
-  reads ahead, on a thread of its own, what the last run's record names. Rust keeps only what makes a file safe to
+  something up starts no thread. Nothing is
+  read ahead: bytes that another core read cost more than the wait. Rust keeps only what makes a file safe to
   run: the private native code (`LooseStore` in `crates/hd_host/src/code_store.rs`)
   and the lock that unlocks before it closes (`LockFile`).
 - **One pending batch, one pack.** `Store` retains a command's

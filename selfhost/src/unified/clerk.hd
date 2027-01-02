@@ -10,9 +10,6 @@
 ## What is put waits in memory, and goes to the disk together with what was put
 ## before it: when much waits, when it is asked, or at the end.
 ##
-## Once a command lacks its program, an edit was made, and the thread reads what the
-## compile will ask for while it has nothing else to do ([`pkg.unified.ahead`]).
-##
 ## Cost: a lookup of each key, and one read for the entries that lie close
 ## together in a pack.
 use std.cmp.max
@@ -23,9 +20,8 @@ use std.random.Random
 use pkg.unified.sync.{Arc, Opened}
 use std.task.{Receiver, Sender, channel, map_join}
 use std.time.{Clock, Duration, Instant, Timestamp, ms, sleep}
-use pkg.cache.ahead.{Ahead, GAP, MOST}
 use pkg.cache.files.{CacheError, Disk, Shared, read_range}
-use pkg.cache.key.{Key, Kind}
+use pkg.cache.key.Key
 use pkg.cache.keys.LAYOUT_VERSION
 use pkg.cache.locks.Locks
 use pkg.cache.pack.Content
@@ -39,6 +35,11 @@ use pkg.unified.cache.{Cache, Sections}
 use pkg.unified.desk.{Ask, Desk, Keep, Miss}
 use pkg.unified.package_sources.read
 use pkg.unified.trace.{PHASE, READ, Trace, WORK_ENTRY_LOOKUPS, begin, micros}
+
+# The most bytes between two entries that one read takes, and the most that one
+# read of several has: another read costs as much as 16 KiB more of this one.
+let GAP: u64 = 16_384
+let MOST: u64 = 1_048_576
 
 # This many bytes that wait go to the disk.
 let MUCH: usize = 16_777_216
@@ -57,8 +58,6 @@ struct Clerk:
     waiting: List[(Key, u64)] = []
     bytes: usize = 0
     lost: Set[Key] = Set::new()
-    # What is read before it is asked for, once an edit shows.
-    ahead: (*mut Ahead[Arc[Chunk]])? = .None
     # The packs that threads read by themselves.
     opened: Map[Hash128, Arc[Opened]] = {}
 
@@ -153,20 +152,14 @@ impl Clerk:
                 clock.relieved = false
             desk := self.desk.clone()
             self.tell()
-            reads := self.ahead.is_some_and(fn(ahead): ahead.wants())
-            waits := (
-                !reads
-                && self.away == 0
-                && !self.trace.as_ref().is_some_and(fn(t): t.get().listens())
-            )
+            waits := self.away == 0 && !self.trace.as_ref().is_some_and(fn(t): t.get().listens())
             next := if waits: desk.get().wait() else: desk.get().look()
             match next:
                 .Do(ask) =>
                     self.serve!(ask)
                     if clock.relieved:
                         self.away -= 1
-                .Nothing =>
-                    if reads: self.read_ahead!() else: self.sleep!(ms(1))
+                .Nothing => self.sleep!(ms(1))
                 # A task that is away goes idle before all may end.
                 .Closed if self.away > 0 => self.sleep!(ms(1))
                 .Closed =>
@@ -178,7 +171,6 @@ impl Clerk:
         match ask:
             .Find(ticket, keys, miss, owner) =>
                 found := self.found!(&keys, miss, owner)
-                self.edited!(&keys, &found)
                 self.desk.get().answer(ticket, found)
             .Read(ticket, wanted) =>
                 read!(wanted)
@@ -197,17 +189,6 @@ impl Clerk:
                 begin(trace, "entry $size").end(trace, READ, 0)
         found
 
-    # Starts to read ahead if `found` shows that the command compiles: it lacks its program, or
-    # what an edited module imports.
-    fn edited!(*mut self, keys: &List[Key], found: &List[Stored?]) -> void $ Disk:
-        if self.ahead.is_some():
-            return
-        lacks := keys.iter()
-            .zip(found)
-            .any(fn(p): p._1.is_none() && (p._0.kind == .Link || p._0.kind == .Graph))
-        if lacks:
-            self.ahead = self.run.store.recorded_places!().map(fn(rows): box(Ahead::new(rows)))
-
     fn find!(*mut self, keys: &List[Key], miss: Miss, owner: Owner) -> List[Stored?] $ Disk:
         let mut found: List[Stored?] = List::with_capacity(keys.len())
         let mut reads: List[Read] = []
@@ -216,38 +197,21 @@ impl Clerk:
             match self.run.find!(*key, miss != .Nothing, owner):
                 .Some(.Kept(content)) => slice = held_by(content)
                 .Some(.Placed(at)) =>
-                    slice = self.was_read!(key.kind, at)
-                    if slice.is_none():
-                        place := at.place
-                        reads.push(
-                            Read {
-                                at: i,
-                                id: place.pack,
-                                pack: at.pack,
-                                start: place.offset,
-                                len: place.len,
-                            },
-                        )
+                    place := at.place
+                    reads.push(
+                        Read {
+                            at: i,
+                            id: place.pack,
+                            pack: at.pack,
+                            start: place.offset,
+                            len: place.len,
+                        },
+                    )
                 .None if miss == .Waits => self.run.abandon!(*key)
                 .None => pass
             found.push(slice)
         self.read!(reads, &mut found)
         found
-
-    # Reads what the command is to ask for next, unless a thread that wants it does now.
-    fn read_ahead!(*mut self) -> void $ Disk:
-        for ahead in self.ahead:
-            for n in ahead.take():
-                for pack in self.run.store.open_pack!(ahead.chunk(n).pack):
-                    _ := self.begin!(ahead, n, pack).get().bytes()
-                    self.run.store.window.done!(pack)
-
-    # Gives `ahead` its chunk `n` of `pack`.
-    fn begin!(*mut self, ahead: *mut Ahead[Arc[Chunk]], n: usize, pack: *mut Shared) -> Arc[Chunk]:
-        let (id, start, end) = (ahead.chunk(n).pack, ahead.chunk(n).start, ahead.chunk(n).end)
-        chunk := self.chunk!(id, pack, start, end)
-        ahead.give(n, chunk.clone())
-        chunk
 
     # Bytes `start..end` of `pack`, whose id is `id`, which the thread that wants them reads.
     # This one does now where the others cannot.
@@ -263,17 +227,6 @@ impl Clerk:
             return Arc::new(Chunk::of(opened, start, size))
         # One that cannot be read has no bytes.
         Arc::new(Chunk::read(read_range!(&*file, start, size).unwrap_or([])))
-
-    # The entry at `at`, whose pack goes back to the window, if it was read ahead or is to be
-    # with what is beside it.
-    fn was_read!(*mut self, kind: Kind, at: Found) -> Stored?:
-        ahead := self.ahead?
-        let (n, begins) = ahead.find(kind, at.place)?
-        if begins:
-            _ := self.begin!(ahead, n, at.pack)
-        let (chunk, start) = ahead.entry(n, at.place)?
-        self.run.store.window.done!(at.pack)
-        .Some(Stored::new(chunk, start, usize(at.place.len)))
 
     # Has `reads` read into the places of `found` that they name.
     fn read!(*mut self, reads: List[Read], found: &mut List[Stored?]) -> void:
@@ -384,6 +337,7 @@ fn held_by(content: *dyn Content) -> Stored?:
     if content.copy(&mut bytes): .Some(Stored::whole(bytes)) else: .None
 
 tests:
+    use pkg.cache.key.Kind
     use pkg.cache.run.start
     use pkg.cache.testing.{fresh, world}
     use pkg.hash.xxh3.xxh3_128

@@ -457,23 +457,20 @@ impl Instance {
             store: core.id,
             index,
         };
-        for element in &inner.meta.elements {
+        if inner.meta.typed.is_some() {
+            let vmctx = &core.vmctxs[context as usize];
+            let entries = inner.typed();
+            vmctx.set_all(layout.entries_offset, &entries.code);
+            for (k, func) in &entries.imports {
+                let place = layout.entries_offset + vmctx::TYPED_ENTRY * k;
+                vmctx.set(place, core.code_of(index, *func));
+            }
+        }
+        let own = inner.meta.elements.iter();
+        for element in own.filter(|_| inner.meta.typed.is_none()) {
             let Some((table, offset)) = &element.active else {
                 continue;
             };
-            if inner.meta.typed.is_some() {
-                let vmctx = &core.vmctxs[context as usize];
-                for (k, (func, _)) in element.items.iter().flatten().enumerate() {
-                    let place = layout.entries_offset + vmctx::TYPED_ENTRY * k;
-                    let address = if *func < inner.meta.imported_funcs {
-                        core.code_of(index, *func)
-                    } else {
-                        inner.function(*func) as u64
-                    };
-                    vmctx.set(place, address);
-                }
-                continue;
-            }
             let offset = match eval_constant(
                 &core.instances[index as usize].globals,
                 offset,

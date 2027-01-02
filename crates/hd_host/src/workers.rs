@@ -228,28 +228,29 @@ fn imports_of(spawn: &Spawn) -> Result<hd_engine::Linker<Host>, String> {
     Ok(linker)
 }
 
+/// What each thread of a program makes its instance from.
+/// Cost: [`imports_of`] once for a program.
+fn linked(spawn: &Spawn) -> &Result<hd_engine::InstancePre<Host>, String> {
+    spawn.linked.get_or_init(|| {
+        let ready = imports_of(spawn)?.instantiate_pre(&spawn.module);
+        ready.map_err(|e| format!("{e:#}"))
+    })
+}
+
 /// The instance of a program's thread that has `state`: its store, `hd.thread` and how
 /// many locks it holds.
 fn thread_instance(spawn: &Spawn, state: State) -> Result<Started, String> {
-    let (engine, module) = (&spawn.engine, &spawn.module);
     let rodata = state.rodata.clone();
     let mut host = spawn.host();
     host.workers = state;
-    let mut store = crate::engine::new_store(engine, host, spawn.config.epochs)
+    let mut store = crate::engine::new_store(&spawn.engine, host, spawn.config.epochs)
         .map_err(|e| format!("{e:?}"))?;
     if let Some(rodata) = rodata {
         store.set_shared_rodata(rodata);
     }
-    let shared = spawn.linked.get_or_init(|| {
-        imports_of(spawn)?
-            .instantiate_pre(module)
-            .map_err(|e| format!("{e:#}"))
-    });
-    let instance = shared
-        .as_ref()
-        .map_err(String::clone)?
-        .instantiate(&mut store)
-        .map_err(|e| format!("{e:#}"))?;
+    let linked = linked(spawn).as_ref();
+    let instance = linked.map_err(String::clone)?.instantiate(&mut store);
+    let instance = instance.map_err(|e| format!("{e:#}"))?;
     store.data_mut().attach(instance);
     let start = instance
         .get_func(&mut store, "hd.thread")
@@ -261,11 +262,18 @@ fn thread_instance(spawn: &Spawn, state: State) -> Result<Started, String> {
 /// Starts a thread of the program of `host` (`module.rt.thread.spawn`): an OS thread with
 /// an instance of its module on the same memory, which runs `hd.thread(block, 0)`, or
 /// `hd.thread(block, 2)` once that stopped, so the threads that wait for it wake. Whether
-/// its instance started; the caller waits for that. Cost: one thread and one instance.
+/// its instance started.
+///
+/// Cost: one thread and one instance, which the new thread makes while the caller goes
+/// on: only a system that has no memory left can refuse it, and that ends the process.
 pub(crate) fn start_thread(host: &Host, block: usize) -> bool {
     let Some(spawn) = host.workers.spawn.clone() else {
         return false;
     };
+    if let Err(error) = linked(&spawn) {
+        eprintln!("hd: a thread's instance did not start: {error}");
+        return false;
+    }
     host.workers.threaded.store(true, Ordering::Release);
     let state = State {
         spawn: Some(spawn.clone()),
@@ -274,7 +282,6 @@ pub(crate) fn start_thread(host: &Host, block: usize) -> bool {
         ends_with_thread: host.workers.ends_with_thread,
         ..State::default()
     };
-    let (tx, rx) = mpsc::channel();
     let counted = spawn.engine.counts().then(Counted::new);
     // cost: one OS thread per program thread_spawn call
     let run = {
@@ -284,16 +291,11 @@ pub(crate) fn start_thread(host: &Host, block: usize) -> bool {
             let (mut store, start, held) = match thread_instance(&spawn, state) {
                 Ok(started) => started,
                 Err(error) => {
-                    // This host starts threads, so a thread whose instance
-                    // does not start is a host error: say so, rather than
-                    // let `std.thread` run the closure here unannounced.
+                    // The status is a panic's, as where a program gets no memory.
                     eprintln!("hd: a thread's instance did not start: {error}");
-                    // ruled out: the parent stopped waiting only when it ended.
-                    let _ = tx.send(false);
-                    return;
+                    std::process::exit(3);
                 }
             };
-            let _ = tx.send(true);
             let at = Val::I64((block as u64).cast_signed());
             let call = |store: &mut hd_engine::Store<_>, stopped: i32| {
                 start.call(store, &[at, Val::I32(stopped)], &mut [])
@@ -312,7 +314,7 @@ pub(crate) fn start_thread(host: &Host, block: usize) -> bool {
             }
         }
     };
-    spawn.thread("hd-thread").spawn(run).is_ok() && rx.recv() == Ok(true)
+    spawn.thread("hd-thread").spawn(run).is_ok()
 }
 
 /// Ends the process, with the report of `error`, if the thread that it stopped is not to

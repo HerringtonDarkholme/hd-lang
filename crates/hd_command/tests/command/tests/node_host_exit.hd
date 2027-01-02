@@ -63,7 +63,7 @@ it("keeps the host and V8's code of it in the cache", timeout=3minutes):
         assert_equal((ran.status, ran.stdout, ran.stderr), (0, "said\n", ""))
         if round == 0:
             first = kept!()
-    assert_equal(first.iter().filter(fn(name): name.contains("run-")).count(), 1, "$first")
+    assert_equal(first.iter().filter(fn(name): name.contains("run-")).count(), 1)
     assert_equal(kept!(), first)
 
 # The host starts a thread for the network then. The program of the next command is whole.
@@ -74,8 +74,8 @@ it("runs on when its host goes from the cache", timeout=3minutes):
         assert_equal((ran.status, ran.stdout, ran.stderr), (0, "gone\nrefused\n", ""))
 
 it("runs without a cache", timeout=3minutes):
-    tests := "tests:\n    it(\"a\"):\n        assert(true)\n"
-    at := place!("uncached", [("main.hd", "println(\"said\")\n"), ("t.hd", tests), ("file", "")])
+    text := "tests:\n    it(\"a\"):\n        assert(true)\n"
+    at := place!("uncached", [("main.hd", "println(\"said\")\n"), ("t.hd", text), ("file", "")])
     for (words, said) in [(["main.hd"], "said\n"), (["test", "t.hd"], "1 passed")]:
         command := at.command!([words..., "--engine=node"])
         ran := command.env("HD_CACHE", at.root.join("file").to_string()).run!().unwrap()
