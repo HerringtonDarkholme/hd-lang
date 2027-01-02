@@ -32,45 +32,28 @@ function instance() {
     },
   };
 }
-test("descriptor aliases retain distinct kinds and full-width totals", () => {
-  const module = moduleWith([1, 1, 0, 0, 0, 1, 2, 0, 0, 0, 2]);
+test("each descriptor that freed something has its full-width count", () => {
   const value = instance();
+  assert.equal(cycleReport(value), "cycles freed: \n");
   const view = new DataView(value.exports["hd.heap"].buffer);
   view.setBigUint64(16, 1n << 60n, true);
   view.setBigUint64(24, 3n, true);
-  assert.equal(
-    cycleReport(module, value),
-    "cycles freed: 1152921504606846976 closure envs, 3 local cells, 0 frames, 0 waker/all nodes, 0 list/map buffers, 0 list/map headers, 0 objects\n",
-  );
+  assert.equal(cycleReport(value), "cycles freed: 1:1152921504606846976 2:3\n");
 });
 test("a Wasm64 program answers its counters' place as BigInts", () => {
   const value = instance();
   value.exports["hd.cycles.pointer"] = () => 8n;
   value.exports["hd.cycles.length"] = () => 3n;
   new DataView(value.exports["hd.heap"].buffer).setBigUint64(16, 5n, true);
-  assert.match(
-    cycleReport(moduleWith([1, 1, 0, 0, 0, 1]), value) ?? "",
-    /^cycles freed: 5 closure envs,/,
-  );
+  assert.equal(cycleReport(value), "cycles freed: 1:5\n");
   value.exports["hd.cycles.pointer"] = () => 1n << 33n;
-  assert.equal(cycleReport(moduleWith([1, 1, 0, 0, 0, 1]), value), null);
+  assert.equal(cycleReport(value), null);
 });
-test("absent or malformed metadata is ignored", () => {
-  assert.equal(cycleReport(null, instance()), null);
-  for (const bytes of [
-    [2],
-    [1, 1],
-    [1, 0, 0, 0, 0, 1],
-    [1, 1, 0, 0, 0, 7],
-    [1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 2],
-  ]) {
-    assert.equal(cycleReport(moduleWith(bytes), instance()), null);
-  }
-});
-test("an invalid counter range is ignored", () => {
+test("a module without counters, or with an invalid range, has no report", () => {
+  assert.equal(cycleReport({ exports: {} }), null);
   const value = instance();
   value.exports["hd.cycles.pointer"] = () => 65535;
-  assert.equal(cycleReport(moduleWith([1]), value), null);
+  assert.equal(cycleReport(value), null);
 });
 
 function countSite(id: number, fn: string, file: string, line: number): number[] {

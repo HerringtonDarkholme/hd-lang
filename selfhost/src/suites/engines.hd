@@ -9,6 +9,7 @@ use pkg.conformance.suite.{Done, Run, Work}
 use pkg.hash.xxh3.xxh3_128
 use pkg.suites.asks.{json, read}
 use pkg.suites.frames.{Messages, framed}
+use pkg.suites.freed.worded
 use pkg.types.wire.writer
 use std.encoding.json.{Json, decode, encode}
 use std.encoding.{Deserialize, Serialize}
@@ -193,14 +194,16 @@ impl Engines:
         if ended.status == REFUSED:
             return .Err(string::from_utf8_lossy(ended.stderr))
         let mut wrote = writer()
-        wrote.u64(u64(ended.stdout.len()))
-        wrote.raw(&ended.stdout)
-        wrote.raw(&ended.stderr)
+        # The engines' modules number their descriptors each in its own way.
+        let (stdout, stderr) = (worded(ended.stdout, &wasm), worded(ended.stderr, &wasm))
+        wrote.u64(u64(stdout.len()))
+        wrote.raw(&stdout)
+        wrote.raw(&stderr)
         .Ok(
             Done {
                 status: ended.status,
-                stdout: string::from_utf8_lossy(ended.stdout),
-                stderr: string::from_utf8_lossy(ended.stderr),
+                stdout: string::from_utf8_lossy(stdout),
+                stderr: string::from_utf8_lossy(stderr),
                 digest: xxh3_128(&wrote.bytes).hex(),
                 seconds: elapsed(started).as_secs_f64(),
             },

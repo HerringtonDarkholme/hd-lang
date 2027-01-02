@@ -291,12 +291,7 @@ unsafe fn load_on(
         .map_err(|e| match e {
             LoadError::NotHd(message) | LoadError::Engine(message) => message,
         })?;
-    let report = native
-        .summary
-        .has_cycles
-        .then(|| crate::checked_report::Report::read(&native.metadata))
-        .flatten();
-    let module = Module(Arc::new(module), report, package);
+    let module = Module(Arc::new(module), package);
     Ok((engine, module))
 }
 

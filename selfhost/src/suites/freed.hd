@@ -1,0 +1,121 @@
+## What the collector of a checked build freed, in words: a host writes only the count
+## of each descriptor (`cycles freed: 4:2 9:1`), and the module's section `hd.cycles`
+## says what each one is of (`docs/compiler/wasm.md`, "Host-side kinds").
+##
+## Cost: nothing for a text without such a line; else a pass over the module's sections
+## and the text.
+use pkg.link.probe.sections
+use pkg.types.wire.reader
+use std.text.StringBuilder
+
+let MARK: string = "cycles freed: "
+
+# The kinds, by number.
+let KINDS: List[string] = [
+    "objects",
+    "closure envs",
+    "local cells",
+    "frames",
+    "waker/all nodes",
+    "list/map buffers",
+    "list/map headers",
+]
+
+## What the program `wasm` wrote, with each such line in words. A record of a test case,
+## which is JSON, has the line in a text.
+pub fn worded(wrote: List[u8], wasm: &List[u8]) -> List[u8]:
+    match string::from_utf8(wrote.clone()):
+        .Ok(text) if text.contains(MARK) => in_words(text, wasm).to_utf8()
+        _ => wrote
+
+fn in_words(text: string, wasm: &List[u8]) -> string:
+    section := sections(wasm).into_iter().find(fn(s): s._0 == "hd.cycles")
+    let .Some(kinds) = section.and_then(fn(s): kinds_of(s._1)) else:
+        return text
+    out := StringBuilder::new()
+    let first = true
+    for part in text.split(MARK):
+        if first:
+            first = false
+            out.push(part)
+            continue
+        out.push(MARK)
+        let end: usize = 0
+        for b in part.bytes():
+            # A digit, a colon or a space.
+            if !(b >= 0x30 && b <= 0x3A || b == 0x20):
+                break
+            end += 1
+        match totals(part.slice(0, end), &kinds):
+            .Some(totals) =>
+                named := [for k in [1usize, 2, 3, 4, 5, 6, 0] => "${totals[k]} ${KINDS[k]}"]
+                out.push(named.join(", "))
+                out.push(part.slice(end, part.len()))
+            # A program's own words.
+            .None => out.push(part)
+    out.build()
+
+# The kind of each descriptor.
+fn kinds_of(section: List[u8]) -> Map[u32, usize]?:
+    let mut r = reader(section)
+    if r.u8() != 1:
+        return .None
+    let mut out: Map[u32, usize] = {}
+    while !r.at_end():
+        id := r.u32()
+        kind := usize(r.u8())
+        if !r.ok() || id == 0 || kind >= KINDS.len() || out.contains_key(&id):
+            return .None
+        out[id] = kind
+    .Some(out)
+
+# How many of each kind were freed, by the counts `id:count` with a space between two.
+fn totals(counts: string, kinds: &Map[u32, usize]) -> List[u64]?:
+    let mut out: List[u64] = List::filled(KINDS.len(), 0)
+    for one in counts.split(" ").filter(fn(one): !one.is_empty()):
+        let (id, count) = one.split_once(":")?
+        for kind in kinds.get(&id.parse::[u32]().ok()?):
+            out[*kind] += count.parse::[u64]().ok()?
+    .Some(out)
+
+tests:
+    use pkg.host_abi.bytes.Writer
+
+    fn module(rows: List[u8]) -> List[u8]:
+        let mut section = Writer {}
+        section.text("hd.cycles")
+        section.bytes.extend(rows)
+        let mut out = Writer {}
+        out.bytes.extend([0, 97, 115, 109, 1, 0, 0, 0, 0])
+        out.len(section.bytes.len())
+        out.bytes.extend(section.bytes)
+        out.bytes
+
+    it("adds up the descriptors of each kind"):
+        wasm := module([1, 1, 0, 0, 0, 1, 2, 0, 0, 0, 2, 7, 0, 0, 0, 1, 9, 0, 0, 0, 0])
+        rest := "0 frames, 0 waker/all nodes, 0 list/map buffers, 0 list/map headers"
+        for (said, text) in [
+            (
+                "a\ncycles freed: 1:1099511627776 2:3 5:9 7:1\nb\n",
+                "a\ncycles freed: 1099511627777 closure envs, 3 local cells, $rest, 0 objects\nb\n",
+            ),
+            (
+                "{\"stderr\":\"cycles freed: \\n\"}\n{\"stderr\":\"cycles freed: 9:4\\n\"}",
+                "{\"stderr\":\"cycles freed: 0 closure envs, 0 local cells, $rest, 0 objects\\n\"}\n"
+                + "{\"stderr\":\"cycles freed: 0 closure envs, 0 local cells, $rest, 4 objects\\n\"}",
+            ),
+            ("cycles freed: 1:x", "cycles freed: 1:x"),
+            ("none", "none"),
+        ]:
+            assert_equal(worded(said.to_utf8(), &wasm), text.to_utf8())
+
+    it("leaves the counts of a module whose kinds do not read"):
+        for rows in [
+            [2u8],
+            [1, 1],
+            [1, 0, 0, 0, 0, 1],
+            [1, 1, 0, 0, 0, 7],
+            [1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 2],
+        ]:
+            said := "cycles freed: 1:5\n".to_utf8()
+            assert_equal(worded(said.clone(), &module(rows)), said)

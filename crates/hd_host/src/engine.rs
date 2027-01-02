@@ -340,11 +340,11 @@ impl NativeEngine {
             profile: self.profile,
             network: host.network,
             module: Arc::clone(&m.0),
-            package: m.2.clone(),
+            package: m.1.clone(),
             #[cfg(feature = "compiler")]
             test: None,
         });
-        let package = m.2.as_deref();
+        let package = m.1.as_deref();
         // A step instance of a durable run has the run's engine in its host
         // (`StepHost`), which must see each call of the step too.
         let plain_direct = durable.is_none()
@@ -437,7 +437,6 @@ impl NativeEngine {
             run.wrap(Arc::clone(engine));
             run.linker = linker_kept;
         }
-        run.report.clone_from(&m.1);
         Ok(run)
     }
 }
@@ -596,7 +595,6 @@ enum Entry {
 /// when it has one, is decoded and indexed once here.
 pub struct Module(
     pub(crate) Arc<hd_engine::Module>,
-    pub(crate) Option<crate::checked_report::Report>,
     pub(crate) Option<Arc<package::Package>>,
 );
 
@@ -606,7 +604,7 @@ impl Module {
     /// [`NativeEngine::instantiate_native_os`].
     #[must_use]
     pub fn from_native(module: Arc<hd_engine::Module>) -> Self {
-        Self(module, None, None)
+        Self(module, None)
     }
 }
 
@@ -636,7 +634,7 @@ impl NativeEngine {
         shared
             .cache
             .get_or_compile(&shared.engine, program, wasm)
-            .map(|module| Module(module, crate::checked_report::Report::read(wasm), package))
+            .map(|module| Module(module, package))
             .map_err(|e| LoadError::Engine(format!("{e:#}")))
     }
     pub fn instantiate(

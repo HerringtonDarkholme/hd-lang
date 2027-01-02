@@ -959,7 +959,7 @@ pub unsafe fn format_panic_frames(
     let package = engine
         .package_for_summary(parts.startup, summary, &raw_module)
         .map_err(|e| format!("cannot bind frames stage: {e:?}"))?;
-    let module = crate::Module(std::sync::Arc::new(raw_module), None, package);
+    let module = crate::Module(std::sync::Arc::new(raw_module), package);
 
     let consent = root.selectors.iter().map(|s| (s.clone(), true)).collect();
     let setup = hd_run::HostSetup {

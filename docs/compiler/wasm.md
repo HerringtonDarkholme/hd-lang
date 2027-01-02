@@ -1821,12 +1821,13 @@ is unchanged.
   The `hd.cycles` custom section is version byte 1 followed by records
   `(descriptor ID: little-endian u32, kind: u8)`, where kinds 0 through 6
   mean object, closure, cell, frame, node, buffer and header. Descriptor IDs
-  are table slots plus one. The host reads the counter array through
-  `hd.cycles.pointer` and `hd.cycles.length` and the exported `hd.heap`,
-  aggregates it using that metadata, and prints one `cycles freed:` line
-  on stderr when a drive ends. No kind names or formatting code enter the
-  guest. Totals are cumulative within an instance; fresh instances start
-  at zero. Invalid report metadata is ignored by both hosts.
+  are table slots plus one. When a drive ends, a host reads the counter array
+  through `hd.cycles.pointer` and `hd.cycles.length`, and writes one line on
+  stderr, `cycles freed:` and `id:count` of each descriptor with a count. The
+  suites word it by the kinds (`selfhost/src/suites/freed.hd`), and compare it
+  between Node and hd's own engine. No kind names or formatting code enter the
+  guest or a host. Totals are cumulative within an instance; fresh instances
+  start at zero. A section that does not read leaves the line as it is.
 - **Who asks.** A checked build links the report only when it asks for it
   (`F_REPORT` of `selfhost/src/driver/request.hd`: the conformance runner and
   the CLI's checked builds do). One that does not, as the count budgets'

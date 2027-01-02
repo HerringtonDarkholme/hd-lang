@@ -34,7 +34,6 @@ pub(crate) struct Inner {
 pub struct TestEngine(pub(crate) Arc<Inner>);
 
 pub(crate) struct Compiled {
-    report: Option<crate::checked_report::Report>,
     pub(crate) module: Arc<hd_engine::Module>,
     pub(crate) engine: Arc<Inner>,
     pub(crate) prepared: Mutex<HashMap<TestHostKind, Pre>>,
@@ -55,7 +54,6 @@ pub struct TestModule(pub(crate) Arc<Compiled>);
 
 #[derive(Clone)]
 pub struct PreparedTest {
-    pub(crate) report: Option<crate::checked_report::Report>,
     pub(crate) engine: Arc<Inner>,
     pub(crate) pre: Pre,
 }
@@ -117,12 +115,11 @@ impl TestEngine {
         // SAFETY: the caller's contract.
         let module = unsafe { crate::precompiled::map(&self.0.engine, native) }
             .map_err(|error| format!("{error:#}"))?;
-        Ok(self.compiled(Arc::new(module), &native.metadata))
+        Ok(self.compiled(Arc::new(module)))
     }
 
-    fn compiled(&self, module: Arc<hd_engine::Module>, metadata: &[u8]) -> TestModule {
+    fn compiled(&self, module: Arc<hd_engine::Module>) -> TestModule {
         TestModule(Arc::new(Compiled {
-            report: crate::checked_report::Report::read(metadata),
             module,
             engine: Arc::clone(&self.0),
             prepared: Mutex::default(),
@@ -138,7 +135,7 @@ impl TestEngine {
             return Err("not a Wasm module".into());
         }
         let module = compile(&self.0).map_err(|error| format!("{error:#}"))?;
-        Ok(self.compiled(module, wasm))
+        Ok(self.compiled(module))
     }
 
     /// Resolves one import table per program/kind, shared by every worker.
@@ -172,7 +169,6 @@ impl TestEngine {
             pre
         };
         Ok(PreparedTest {
-            report: module.0.report.clone(),
             engine: Arc::clone(&self.0),
             pre,
         })

@@ -1,60 +1,20 @@
 import { address } from "./core.ts";
 
-// Checked-only descriptor counts. Metadata stays in a custom section;
-// the guest stores only u64 counters, never names or formatting strings.
-export function cycleReport(module: unknown, instance: WebAssembly.Instance): string | null {
-  if (!(module instanceof WebAssembly.Module)) {
+// What the collector of a checked build that counts it freed: `id:count` of each
+// descriptor with one, for the suites to word (`selfhost/src/suites/freed.hd`).
+export function cycleReport(instance: WebAssembly.Instance): string | null {
+  const view = counterView(instance, "hd.cycles");
+  if (view === null) {
     return null;
   }
-  const sections = WebAssembly.Module.customSections(module, "hd.cycles");
-  if (sections.length !== 1) {
-    return null;
-  }
-  const bytes = new Uint8Array(sections[0]);
-  if (bytes[0] !== 1 || (bytes.length - 1) % 5 !== 0) {
-    return null;
-  }
-  const ex = instance.exports;
-  if (!(ex["hd.heap"] instanceof WebAssembly.Memory)) {
-    return null;
-  }
-  if (
-    typeof ex["hd.cycles.pointer"] !== "function" ||
-    typeof ex["hd.cycles.length"] !== "function"
-  ) {
-    return null;
-  }
-  const pointer = address(ex["hd.cycles.pointer"]());
-  const length = address(ex["hd.cycles.length"]());
-  const heap = ex["hd.heap"].buffer;
-  if (pointer > heap.byteLength || length > (heap.byteLength - pointer) / 8) {
-    return null;
-  }
-  const counts = new DataView(heap);
-  const metadata = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const totals: bigint[] = Array(7).fill(0n);
-  const seen = new Set<number>();
-  for (let at = 1; at < bytes.length; at += 5) {
-    const id = metadata.getUint32(at, true);
-    const kind = bytes[at + 4];
-    if (kind >= totals.length || id === 0 || seen.has(id)) {
-      return null;
-    }
-    seen.add(id);
-    if (id < length) {
-      totals[kind] += counts.getBigUint64(pointer + id * 8, true);
+  const freed: string[] = [];
+  for (let id = 0; id < view.length; id++) {
+    const count = view.counters.getBigUint64(view.pointer + id * 8, true);
+    if (count !== 0n) {
+      freed.push(`${id}:${count}`);
     }
   }
-  const labels = [
-    "objects",
-    "closure envs",
-    "local cells",
-    "frames",
-    "waker/all nodes",
-    "list/map buffers",
-    "list/map headers",
-  ];
-  return `cycles freed: ${[1, 2, 3, 4, 5, 6, 0].map((k) => `${totals[k]} ${labels[k]}`).join(", ")}\n`;
+  return `cycles freed: ${freed.join(" ")}\n`;
 }
 
 export interface CountPairRow {
@@ -82,7 +42,7 @@ export function countPairRows(
   if (bytes[0] !== 1) {
     return null;
   }
-  const counter = countCounterView(instance);
+  const counter = counterView(instance, "hd.count.pairs");
   if (counter === null) {
     return null;
   }
@@ -164,19 +124,23 @@ function rankCountPairs(rows: CountPairRow[]): CountPairRow[] {
   });
 }
 
-function countCounterView(
+// The u64 counters whose address and number the exports of `name` answer, or null
+// where the module has none or they are not in its heap.
+function counterView(
   instance: WebAssembly.Instance,
+  name: string,
 ): { counters: DataView; pointer: number; length: number } | null {
   const ex = instance.exports;
+  const [at, size] = [ex[`${name}.pointer`], ex[`${name}.length`]];
   if (
     !(ex["hd.heap"] instanceof WebAssembly.Memory) ||
-    typeof ex["hd.count.pairs.pointer"] !== "function" ||
-    typeof ex["hd.count.pairs.length"] !== "function"
+    typeof at !== "function" ||
+    typeof size !== "function"
   ) {
     return null;
   }
-  const pointer = address(ex["hd.count.pairs.pointer"]());
-  const length = address(ex["hd.count.pairs.length"]());
+  const pointer = address(at());
+  const length = address(size());
   const heap = ex["hd.heap"].buffer;
   if (pointer > heap.byteLength || length > (heap.byteLength - pointer) / 8) {
     return null;

@@ -34,7 +34,7 @@ impl Spawn {
             engine: Arc::clone(&self.engine),
             profile: self.profile,
         };
-        let module = crate::engine::Module(Arc::clone(&self.module), None, self.package.clone());
+        let module = crate::engine::Module(Arc::clone(&self.module), self.package.clone());
         (engine, module)
     }
 }
@@ -166,7 +166,7 @@ fn start(spawn: &Spawn) -> Option<mpsc::Sender<Job>> {
         engine: Arc::clone(&spawn.engine),
         profile: spawn.profile,
     };
-    let module = crate::engine::Module(Arc::clone(&spawn.module), None, spawn.package.clone());
+    let module = crate::engine::Module(Arc::clone(&spawn.module), spawn.package.clone());
     let network = spawn.network;
     std::thread::Builder::new()
         .name("hd-worker".into())

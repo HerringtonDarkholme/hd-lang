@@ -37,16 +37,14 @@ impl TestSteps {
     pub(crate) fn instantiate(&self, host: Host) -> Result<NativeInstance, String> {
         let mut store = store(&self.prepared, host)?;
         let instance = instantiate(&self.prepared, &mut store).map_err(|e| format!("{e:#}"))?;
-        let mut inst = NativeInstance::from_test_export(
+        NativeInstance::from_test_export(
             store,
             Arc::clone(&self.prepared.engine.engine),
             instance,
             (self.init, self.case),
             "hd.test.step",
         )
-        .map_err(|error| format!("{error:?}"))?;
-        inst.report.clone_from(&self.prepared.report);
-        Ok(inst)
+        .map_err(|error| format!("{error:?}"))
     }
 }
 
@@ -174,7 +172,6 @@ impl NativeBodyRunner {
             self.case.test,
         )
         .map_err(|error| format!("{error:?}"))?;
-        instance.report.clone_from(&self.prepared.report);
         instance.close_on_end = false;
         Ok(instance)
     }

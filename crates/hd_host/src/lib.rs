@@ -35,7 +35,6 @@
 pub mod abi;
 mod cache;
 mod cancel;
-mod checked_report;
 #[cfg(feature = "compiler")]
 mod code_cache;
 #[cfg(feature = "compiler")]

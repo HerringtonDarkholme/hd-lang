@@ -22,7 +22,6 @@ pub struct NativeInstance {
     /// The store owns the engine's own clone, not this outer Arc; an
     /// embedding may drop `NativeEngine` while its instance is still running.
     engine: Arc<hd_engine::Engine>,
-    pub(crate) report: Option<crate::checked_report::Report>,
     init: Option<EntryInit>,
     instance: Option<hd_engine::Instance>,
     poll: Option<EntryPoll>,
@@ -85,7 +84,6 @@ impl NativeInstance {
         let Self {
             store,
             engine,
-            report,
             init,
             instance,
             poll,
@@ -100,7 +98,7 @@ impl NativeInstance {
         host.drain_output();
         drop(host);
         std::mem::forget((
-            engine, report, init, instance, poll, wake, cancel, abandon, cleanup, linker,
+            engine, init, instance, poll, wake, cancel, abandon, cleanup, linker,
         ));
     }
 
@@ -108,7 +106,6 @@ impl NativeInstance {
         Self {
             store,
             engine,
-            report: None,
             init: None,
             instance: None,
             poll: None,
@@ -540,11 +537,32 @@ impl NativeInstance {
         self.finish(RunEnd::Exit(status.to_le_bytes()[0]))
     }
 
+    /// What the collector of a checked build that counts it freed, which no other
+    /// module exports: `id:count` of each descriptor with one, for the suites to word
+    /// (`selfhost/src/suites/freed.hd`).
+    #[cfg(feature = "compiler")]
+    fn freed(&mut self) -> Option<String> {
+        let store = &mut self.store;
+        let instance = self.instance?;
+        let mut exported = |name| {
+            let mut answer = [hd_engine::Val::I32(0)];
+            let asked = instance.get_func(&mut *store, name)?;
+            asked.call(&mut *store, &[], &mut answer).ok()?;
+            crate::host::usize_arg(&answer, 0).ok()
+        };
+        let start = exported("hd.cycles.pointer")?;
+        let length = exported("hd.cycles.length")?.checked_mul(8)?;
+        store.data_mut().c_heap = instance.get_export(&mut *store, "hd.heap");
+        let counts = crate::host::guest_heap_bytes(&*store, start, length)?;
+        let counts = counts.as_chunks().0.iter().map(|n| u64::from_le_bytes(*n));
+        let counts = counts.enumerate().filter(|(_, n)| *n != 0);
+        let counts: Vec<String> = counts.map(|(id, n)| format!("{id}:{n}")).collect();
+        Some(format!("cycles freed: {}\n", counts.join(" ")))
+    }
+
     fn finish(&mut self, o: RunEnd) -> RunEnd {
-        if let Some(report) = &self.report
-            && let Some(instance) = self.instance
-            && let Some(text) = report.summary(instance, &mut self.store)
-        {
+        #[cfg(feature = "compiler")]
+        if let Some(text) = self.freed() {
             self.store.data_mut().err(&text);
         }
         self.store.data_mut().finish_run(self.close_on_end);

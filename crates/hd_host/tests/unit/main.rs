@@ -5,7 +5,6 @@
 mod a_long_session;
 pub(crate) mod cache;
 pub(crate) mod cancel;
-pub(crate) mod checked_report;
 pub(crate) mod code_cache;
 pub(crate) mod codec;
 pub(crate) mod durable_stage;

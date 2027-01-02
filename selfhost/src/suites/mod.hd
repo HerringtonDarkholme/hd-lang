@@ -10,6 +10,7 @@
 ## - `shown`: checks of the views of a case.
 ## - `kit`: what the tests of the hosts ask for.
 ## - `counts`: what the count gates ask of the benchmarks.
+## - `freed`: what the collector of a checked build freed, in words.
 ## - `crew`: a case that ends its process, which fails alone.
 pub use self.{
     asks,
@@ -20,6 +21,7 @@ pub use self.{
     desk,
     engines,
     frames,
+    freed,
     jobs,
     kit,
     library,
