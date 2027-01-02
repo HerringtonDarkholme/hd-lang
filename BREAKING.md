@@ -51,11 +51,6 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   answer or a certificate differ: match the variant, not its text. An answer may have
   more than 128 headers, and a request with an empty body no longer says
   `transfer-encoding: chunked`.
-- An `https` request on Linux uses the system's OpenSSL (`libssl.so`, 3, 4 or 1.1) and the
-  roots that the system trusts, and no longer a TLS library and Mozilla's roots within
-  `hd` (#3384). A root that only Mozilla's list had, or a system without OpenSSL, gives
-  `HttpError.Tls`: install the system's `openssl` and `ca-certificates`, or pass the root
-  to `.tls(roots=...)`. macOS and Windows keep the library and the roots within `hd`.
 - Native builds on the `native` engine now default to the `native` target
   (direct 64-bit OS virtual memory and 64-bit `usize`) instead of `wasm32`
   (`types.usize.width`, `types.usize.targets`, `cli.target.select`, #3384).
