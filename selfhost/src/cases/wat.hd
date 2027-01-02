@@ -291,8 +291,8 @@ enum Show:
     Subject
     ## All of it: a `@helper` names it.
     Whole
-    ## The instructions that call, copy or fill, and not the ones that make their
-    ## arguments: a `@calls` names it.
+    ## The instructions that call, copy or fill, with the slot of an indirect call
+    ## and no other argument: a `@calls` names it.
     Calls
 
 # The subject's instructions, every instruction of a subject function with no
@@ -302,14 +302,16 @@ enum Show:
 fn focused(program: &Program, code: &Code, module: &Header, show: Show) -> List[(From, List[Word])]:
     held := by_number([for (at, data) in &code.statics => (at, static_label(data, module))])
     words := code.instructions.map(fn(one): split(one._0, &held, module))
-    subject := code.instructions.map(fn(one):
-        one._1.is_some_and(fn(at):
-            if show == .Calls: calling(one._0) else: program.inside(at._0, at._1)
-        )
-    )
+    # The calls, each indirect one with the instruction that says which slot it takes.
+    called := [for (k, one) in code.instructions.iter().enumerate() => calling(
+        one._0,
+    ) || (code.instructions.get(k + 1).is_some_and(fn(next): next._0.starts_with("call_indirect")))]
+    subject := [for (k, one) in code.instructions.iter().enumerate() => one._1.is_some_and(fn(at):
+        if show == .Calls: called[k] else: program.inside(at._0, at._1)
+    )]
     shows := show != .Subject || subject.any(fn(k): *k)
     unspanned := [for (k, one) in code.instructions.iter().enumerate() => shows && one._1.is_none(
-    ) && !delimiter(first(&words[k])) && (show != .Calls || calling(first(&words[k])))]
+    ) && !delimiter(first(&words[k])) && (show != .Calls || called[k])]
     let mut keep = [for k in 0..words.len() => subject[k] || unspanned[k]]
     # How many instructions before each are kept.
     let mut before: List[usize] = [0]
@@ -947,6 +949,7 @@ tests:
             [
                 ("nop", .None),
                 ("if", .None),
+                ("i32.const 7", .None),
                 ("i32.const 1", .None),
                 ("call_indirect (type 1)", .None),
                 ("end", .None),
@@ -959,7 +962,7 @@ tests:
         assert(!shown.contains("(func \$f "))
         assert(
             shown.contains(
-                "  (func \$rt:enc\n    ;; ...\n    if\n      ;; ...\n    ;; (no span)\n      call_indirect \$table0 (param i32 i64) (result i32)\n    end\n    ;; ...\n  )\n",
+                "  (func \$rt:enc\n    ;; ...\n    if\n      ;; ...\n    ;; (no span)\n      i32.const 1\n      call_indirect \$table0 (param i32 i64) (result i32)\n    end\n    ;; ...\n  )\n",
             ),
             reason=shown,
         )

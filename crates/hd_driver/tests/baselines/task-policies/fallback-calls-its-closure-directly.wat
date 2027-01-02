@@ -52,10 +52,12 @@
                     end
                   end
                   ;; ...
+                  i32.load $heap
                   call_indirect $table0 (param i32 i32) (result i32)
                   ;; ...
                 end
                 ;; ...
+                i32.load $heap
                 call_indirect $table0 (param i32) (result i32 i32 i32)
                 ;; ...
                 if
@@ -102,6 +104,7 @@
                 end
               end
               ;; ...
+              i32.load $heap
               call_indirect $table0 (param i32) (result i32 i32 i32)
               ;; ...
               if

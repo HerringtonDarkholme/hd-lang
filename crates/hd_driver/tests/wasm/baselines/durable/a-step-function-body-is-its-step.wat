@@ -20,6 +20,7 @@
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 32 funcref))
   (func $charge#2 (param $env i32) (param $t0 i32) (param $ctx i32) (result i32 i32 i32 i32)
     ;; ...
@@ -30,6 +31,7 @@
       ;; ...
     else
       ;; ...
+      i32.load $heap
       call_indirect $table0 (param i32 i64 i32) (result i32)
       ;; ...
     end
@@ -358,6 +360,7 @@
   (import "fixture" "rt:frame'2" (func $rt:frame'2 (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:frame'3" (func $rt:frame'3 (result i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 30 funcref))
   (func $charge#2 (param $env i32) (param $t0 i32) (param $ctx i32) (result i32 i32 i32 i32)
     ;; ...
@@ -368,6 +371,7 @@
       ;; ...
     else
       ;; ...
+      i32.load $heap
       call_indirect $table0 (param i32 i64 i32) (result i32)
       ;; ...
     end

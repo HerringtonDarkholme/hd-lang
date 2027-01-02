@@ -12,6 +12,7 @@
   (import "fixture" "rt:poll_check" (func $rt:poll_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_check" (func $rt:cancel_check (param i32) (result i32)))
   (import "fixture" "rt:cancel_leave" (func $rt:cancel_leave (param i32 i32)))
+  (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 15 funcref))
   (func $later'1 (param $frame i32) (param $n i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32)
     ;; ...
@@ -54,6 +55,7 @@
           end
           ;; ...
     ;; 18 |     f!()
+          i32.load $heap
           call_indirect $table0 (param i32) (result i32 i32)
           ;; ...
           if
