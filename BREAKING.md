@@ -51,6 +51,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   answer or a certificate differ: match the variant, not its text. An answer may have
   more than 128 headers, and a request with an empty body no longer says
   `transfer-encoding: chunked`.
+- `Request.send!` no longer sends the `Authorization` and `Cookie` headers to another
+  hostname that a redirect names (`std-http.send.redirect.cross-host`, #3384), as
+  `Client.send!` already did not. A redirect that makes a request a `Get` also removes
+  `Content-Type`, `Content-Length` and `Transfer-Encoding`. To send them there, follow
+  the redirect yourself: `request.send!(0)`, then a request to its `Location`.
 - Native builds on the `native` engine now default to the `native` target
   (direct 64-bit OS virtual memory and 64-bit `usize`) instead of `wasm32`
   (`types.usize.width`, `types.usize.targets`, `cli.target.select`, #3384).

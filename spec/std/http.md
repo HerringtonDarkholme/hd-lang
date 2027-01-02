@@ -828,19 +828,21 @@ fn latest_release!(repo: string) -> Result[string, HttpError] $ Http:
 2. r[std-http.send.borrowed-request] `send!(request, redirects)` sends the borrowed request and completes with the whole response.
 3. r[std-http.send.status] Every status, 404 and 500 included, is an `.Ok` response, and the caller reads it from `status`.
 4. r[std-http.send.redirect-argument] `send!` follows at most its `redirects` argument redirects.
-5. r[std-http.send.provider-timeout] A host request exceeding the provider's default timeout completes with `.Err(HttpError.Timeout)`.
-6. r[std-http.send.timeout.whole] A timeout covers the whole request, every redirect included.
-7. r[std-http.send.cancel] Cancelling the suspension of `send!` aborts the request, by [`req.cancel.external-abort`](../lang/11-requirements-and-suspension.md#r-req.cancel.external-abort).
-8. r[std-http.send.cancel.close] Aborting a request closes its connection.
-9. r[std-http.send.mut-ref.reference-values] `send!` takes `&mut self`, so `Http` is a mutable requirement trait, `$.use(Http)` is a `&mut dyn Http` by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values), and a provider may record what it sends.
-10. r[std-http.bodies.read-once-buffer] A body holds a whole byte sequence or a stream behind read-once state; a sent request body is whole.
-11. r[std-http.helper.get.parsed-response] `get!(url: string) -> Result[Response, HttpError] $ Http` parses the URL, sends a GET, and checks `ok()`.
-12. r[std-http.helper.get-post] The free request helpers are `get!` and `post!`; free `send!`, `get_text!`, and `post_json!` are not exported.
+5. r[std-http.send.redirect.cross-host] Before it follows a redirect to another hostname, `send!` removes the request's `Authorization` and `Cookie` headers.
+6. r[std-http.send.redirect.body] A redirect that changes the method to `Get` removes the body and its `Content-Type`, `Content-Length` and `Transfer-Encoding` headers.
+7. r[std-http.send.provider-timeout] A host request exceeding the provider's default timeout completes with `.Err(HttpError.Timeout)`.
+8. r[std-http.send.timeout.whole] A timeout covers the whole request, every redirect included.
+9. r[std-http.send.cancel] Cancelling the suspension of `send!` aborts the request, by [`req.cancel.external-abort`](../lang/11-requirements-and-suspension.md#r-req.cancel.external-abort).
+10. r[std-http.send.cancel.close] Aborting a request closes its connection.
+11. r[std-http.send.mut-ref.reference-values] `send!` takes `&mut self`, so `Http` is a mutable requirement trait, `$.use(Http)` is a `&mut dyn Http` by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values), and a provider may record what it sends.
+12. r[std-http.bodies.read-once-buffer] A body holds a whole byte sequence or a stream behind read-once state; a sent request body is whole.
+13. r[std-http.helper.get.parsed-response] `get!(url: string) -> Result[Response, HttpError] $ Http` parses the URL, sends a GET, and checks `ok()`.
+14. r[std-http.helper.get-post] The free request helpers are `get!` and `post!`; free `send!`, `get_text!`, and `post_json!` are not exported.
 
-13. r[std-http.helper.post-json-checked] `post![T < Serialize](url: string, value: T) -> Result[Response, HttpError] $ Http` parses the URL, sends JSON, and checks `ok()`.
-14. r[std-http.send.header-validation] Sending rejects invalid header names and CR or LF in header values as `HttpError.InvalidHeader(name)` before transport.
+15. r[std-http.helper.post-json-checked] `post![T < Serialize](url: string, value: T) -> Result[Response, HttpError] $ Http` parses the URL, sends JSON, and checks `ok()`.
+15. r[std-http.send.header-validation] Sending rejects invalid header names and CR or LF in header values as `HttpError.InvalidHeader(name)` before transport.
 15. r[std-http.send.cookie-validation] Sending rejects invalid typed cookie components as `HttpError.InvalidHeader(name)` before transport.
-16. r[std-http.send.mutated-url] Sending revalidates a URL's public fields, rejecting invalid HTTP targets as `HttpError.InvalidUrl(url)`.
+15. r[std-http.send.mutated-url] Sending revalidates a URL's public fields, rejecting invalid HTTP targets as `HttpError.InvalidUrl(url)`.
 
 > **Why.** A status is data about a request that worked, as with `fetch`
 > and Go, and as a non-zero exit status is for `Process`. Header pairs

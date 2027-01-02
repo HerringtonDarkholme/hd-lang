@@ -179,6 +179,12 @@ const finalResponse = (
   request.redirects === 0 ||
   ![301, 302, 303, 307, 308].includes(got.status!) ||
   location === undefined;
+// Those that say who asks, which another host must not learn
+// (std-http.send.redirect.cross-host), and those of a body.
+const CREDENTIALS = ["authorization", "cookie"];
+const OF_BODY = ["content-type", "content-length", "transfer-encoding"];
+const without = (headers: Header[], names: string[]): Header[] =>
+  headers.filter(([name]) => !names.includes(name.toLowerCase()));
 const redirectsToGet = (status: number, method: string): boolean =>
   status === 303 || ((status === 301 || status === 302) && method === "POST");
 
@@ -407,7 +413,7 @@ async function send(request: HttpRequest, signal: AbortSignal): Promise<HttpResu
     return refused;
   }
   const grant = createGrant(request.grants, resolveTarget, pathSeparator);
-  let { method, url, body } = request;
+  let { method, url, body, headers } = request;
   let written = url;
   const deadline = Date.now() + DEFAULT_TIMEOUT_MS;
   for (let redirects = 0; ; redirects++) {
@@ -427,7 +433,7 @@ async function send(request: HttpRequest, signal: AbortSignal): Promise<HttpResu
       url: parsedUrl,
       host,
       method,
-      headers: request.headers,
+      headers,
       body,
       ms: deadline - Date.now(),
       signal,
@@ -443,7 +449,11 @@ async function send(request: HttpRequest, signal: AbortSignal): Promise<HttpResu
     if (!isAsciiUrl(redirectLocation)) {
       return err("InvalidUrl", redirectLocation);
     }
-    url = new URL(redirectLocation, parsedUrl).href;
+    const next = new URL(redirectLocation, parsedUrl);
+    url = next.href;
+    if (next.hostname !== parsedUrl.hostname) {
+      headers = without(headers, CREDENTIALS);
+    }
     // A relative Location keeps the host as written; an absolute one
     // brings its own.
     if (/^([a-z][a-z0-9+.-]*:)?\/\//i.test(redirectLocation)) {
@@ -457,6 +467,7 @@ async function send(request: HttpRequest, signal: AbortSignal): Promise<HttpResu
     if (redirectsToGet(response.status, method)) {
       method = "GET";
       body = new Uint8Array(0);
+      headers = without(headers, OF_BODY);
     }
   }
 }

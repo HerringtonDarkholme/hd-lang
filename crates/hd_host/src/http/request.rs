@@ -145,8 +145,14 @@ pub fn send(
     deadline: Option<Instant>,
     cancel: &Cancel,
 ) -> Result<Response, HttpError> {
+    let mut host: Option<String> = None;
     for redirects in 0..=request.redirects {
         let url = granted_url(&request.url, grants)?;
+        // Another host must not learn who asks (`std-http.send.redirect.cross-host`).
+        if host.as_ref().is_some_and(|host| *host != url.host) {
+            remove(&mut request.headers, &["authorization", "cookie"]);
+        }
+        host = Some(url.host.clone());
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             return Err(HttpError::Timeout);
         }
@@ -187,9 +193,18 @@ pub fn send(
         if got.status == 303 || (matches!(got.status, 301 | 302) && request.method == "POST") {
             request.method = "GET".into();
             request.body.clear();
+            remove(
+                &mut request.headers,
+                &["content-type", "content-length", "transfer-encoding"],
+            );
         }
     }
     unreachable!("exceeding the redirect limit returns above")
+}
+
+/// cost: one pass over the headers.
+fn remove(headers: &mut Headers, names: &[&str]) {
+    headers.retain(|(header, _)| !names.iter().any(|name| header.eq_ignore_ascii_case(name)));
 }
 
 fn once(
