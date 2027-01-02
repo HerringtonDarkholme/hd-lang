@@ -109,7 +109,7 @@ it("a runtime runs no file but its own, and no cut or changed one", timeout=5min
     made := built!(&at)
     whole := read_bytes!(made).unwrap()
     # The trailer starts with where the image does, and its size.
-    trailer := whole.len() - 64
+    trailer := whole.len() - 48
     let (image, size) = (number(&whole, trailer), number(&whole, trailer + 8))
     with := fn(at: usize, bytes: List[u8]) -> List[u8]:
         rest := whole.slice(at + bytes.len(), whole.len())
@@ -119,7 +119,11 @@ it("a runtime runs no file but its own, and no cut or changed one", timeout=5min
         ("cut", whole.slice(0, whole.len() - 32), "missing trailer magic"),
         ("unaligned", with(trailer, [13u8, 0, 0, 0, 0, 0, 0, 0]), "invalid or unaligned"),
         ("endless", with(trailer + 8, List::filled(8, 255u8)), "length overflows"),
-        ("serving", with(trailer + 40, [1u8]), "serving image is truncated or out of bounds"),
+        (
+            "frames",
+            with(trailer + 24, [1u8, 0, 0, 0, 0, 0, 0, 0]),
+            "frames stage is truncated or out of bounds",
+        ),
         ("tail", with(image + size - 1, [0u8]), "not an hd native artifact"),
         ("engine", with(image + 12, [whole[image + 12] ^ 0x5A]), "incompatible native module"),
     ]:

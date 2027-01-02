@@ -667,11 +667,11 @@ fn c_regions(params: &[Param], on_handle: bool) -> Vec<Region> {
                 k += 1;
                 continue;
             }
-            Param::Ref { num, mutable } => (Len::Fixed(usize::from(num.bytes(true))), mutable),
+            Param::Ref { num, mutable } => (Len::Fixed(usize::from(num.bytes())), mutable),
             Param::List { num, mutable } => (
                 Len::Count {
                     count: k + 1,
-                    width: usize::from(num.bytes(true)),
+                    width: usize::from(num.bytes()),
                 },
                 mutable,
             ),
@@ -1015,7 +1015,7 @@ pub(crate) fn define(
 
 #[cfg(test)]
 mod tests {
-    use super::{BorrowSpace, Len, Region, borrow};
+    use super::{Len, Region, borrow};
     use hd_engine::Val;
 
     /// A list whose address is parameter `at` and whose element count is
@@ -1028,18 +1028,20 @@ mod tests {
         }
     }
 
-    /// `module.host.package.native-reference-checks`: each lent span lies
-    /// in the heap, a `&mut` one overlaps no other, and a slice is taken
-    /// at its element type's alignment.
+    /// `module.host.package.native-reference-checks`: a lent span has an address
+    /// unless it is empty, a `&mut` one overlaps no other, and a slice is taken at its
+    /// element type's alignment.
     #[test]
     fn lent_spans_are_checked_before_the_provider_sees_them() {
         let mut heap = [0u32; 8];
-        let (base, size) = (heap.as_mut_ptr() as usize, size_of_val(&heap));
-        let space = BorrowSpace::Linear { base, size };
-        let args = |v: &[u32]| {
-            v.iter()
-                .map(|n| Val::I32(n.cast_signed()))
-                .collect::<Vec<_>>()
+        let base = heap.as_mut_ptr() as usize;
+        let number = |n: usize| Val::I64(i64::try_from(n).unwrap());
+        // Each a place of `heap` and a count.
+        let args = |v: &[usize]| -> Vec<Val> {
+            let pairs = v.as_chunks::<2>().0;
+            (pairs.iter().flat_map(|&[at, count]| [base + at, count]))
+                .map(number)
+                .collect()
         };
         // Two shared views may overlap; a `&mut` one is written in place.
         let params = args(&[0, 2, 4, 2, 16, 2]);
@@ -1048,7 +1050,7 @@ mod tests {
             list(2, 3, 4, false),
             list(4, 5, 4, true),
         ];
-        let mut lent = borrow(space, &params, &regions).unwrap();
+        let mut lent = borrow(&params, &regions).unwrap();
         assert_eq!(lent.slice::<u32>(0).unwrap(), &[0, 0]);
         lent.slice_mut::<u32>(2).unwrap()[1] = 7;
         assert!(
@@ -1057,12 +1059,16 @@ mod tests {
         );
         drop(lent);
         assert_eq!(heap[5], 7);
-        let refused = |params: &[u32], regions: &[Region]| {
-            borrow(space, &args(params), regions).err().unwrap()
-        };
+        let refused =
+            |params: &[usize], regions: &[Region]| borrow(&args(params), regions).err().unwrap();
+        let null = [number(0), number(2)];
         assert_eq!(
-            refused(&[28, 2], &[list(0, 1, 4, false)]),
-            "a lent reference is past the guest heap"
+            borrow(&null, &[list(0, 1, 4, false)]).err(),
+            Some("a lent reference is null")
+        );
+        assert_eq!(
+            refused(&[28, usize::MAX / 4], &[list(0, 1, 4, false)]),
+            "a lent reference overflows the address space"
         );
         assert_eq!(
             refused(&[0, 4, 12, 1], &[list(0, 1, 4, true), list(2, 3, 4, false)]),
@@ -1075,14 +1081,13 @@ mod tests {
         // An empty `&mut` list overlaps nothing.
         assert!(
             borrow(
-                space,
                 &args(&[4, 0, 0, 2]),
                 &[list(0, 1, 4, true), list(2, 3, 4, false)]
             )
             .is_ok()
         );
         // A misaligned `u32` view fails the call.
-        let mut lent = borrow(space, &args(&[2, 1]), &[list(0, 1, 4, false)]).unwrap();
+        let mut lent = borrow(&args(&[2, 1]), &[list(0, 1, 4, false)]).unwrap();
         assert!(lent.slice::<u32>(0).is_err());
     }
 }

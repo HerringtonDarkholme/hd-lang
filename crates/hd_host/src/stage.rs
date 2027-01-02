@@ -150,7 +150,7 @@ impl Stage {
         )
         .map_err(start_error)?;
         define(&mut linker, &module.0, &mut defined)?;
-        let linked = linker
+        let prepared = linker
             .instantiate_pre(&module.0)
             .map_err(|e| format!("{e:#}"))?;
         // Every trait but the stage's streams is totally denied, so a
@@ -174,7 +174,7 @@ impl Stage {
             name: name.to_owned(),
             engine,
             module,
-            linked,
+            linked: prepared,
             grants,
         })
     }

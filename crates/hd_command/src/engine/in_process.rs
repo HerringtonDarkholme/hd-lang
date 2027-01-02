@@ -82,41 +82,23 @@ pub(crate) fn keep_code(key: hd_base::Hash128, entry: Vec<u8>) {
 
 /// What the program `hd` needs to know of this one to find a runtime and to tell which
 /// an executable has (`selfhost/src/unified/executables.hd`): the folder of a checkout's
-/// builds, if `hd` is of one, and the hash of each image of [`own_images`].
+/// builds, if `hd` is of one, and the hash of the image of [`frames_image`].
 pub(crate) fn own_programs() -> Result<Vec<u8>, String> {
     let builds = hd_program::DEV_PROGRAMS
         .and_then(|stages| std::path::Path::new(stages).parent())
         .map(std::path::Path::to_string_lossy);
-    let images = [
-        crate::selfhost::programs()?.hash(hd_program::FRAMES)?,
-        #[cfg(unix)]
-        super::served::key()?,
-    ];
+    let frames = crate::selfhost::programs()?.hash(hd_program::FRAMES)?;
     let mut out = hd_base::wire::Writer::default();
     crate::asked::put_text(&mut out, builds.as_deref());
-    out.len_of(&images);
-    for image in images {
-        out.hash(image);
-    }
+    out.hash(frames);
     Ok(out.bytes)
 }
 
-/// The files of the images that an executable gets beside its program's: the one that names
-/// a panic's frames, and if `served` the one that serves its system calls.
-pub(crate) fn own_images(served: bool) -> Result<Vec<u8>, String> {
+/// The file of the image that an executable gets beside its program's: it names a panic's
+/// frames.
+pub(crate) fn frames_image() -> Result<Vec<u8>, String> {
     let mut out = hd_base::wire::Writer::default();
     out.str(&crate::selfhost::frames_image()?.to_string_lossy());
-    #[cfg(unix)]
-    let serving = served.then(super::served::image).transpose()?;
-    #[cfg(not(unix))]
-    let serving = served.then(std::path::PathBuf::new);
-    crate::asked::put_text(
-        &mut out,
-        serving
-            .as_deref()
-            .map(std::path::Path::to_string_lossy)
-            .as_deref(),
-    );
     Ok(out.bytes)
 }
 

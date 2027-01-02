@@ -3,11 +3,8 @@
 ##
 ## | job | holds | answer |
 ## | --- | --- | --- |
-## | `own programs` | | the folder of a checkout's builds, if `hd` is of one, and the hash of each of hd's two images |
-## | `own images` | whether the second is wanted | the file of each |
-##
-## The first image names the frames of a panic. The second serves the program's calls of the
-## system, where the program may not make them itself; Windows has none, whose runtime does.
+## | `own programs` | | the folder of a checkout's builds, if `hd` is of one, and the hash of the image that names the frames of a panic |
+## | `frames image` | | the file of that image |
 ##
 ## Cost: a look at a few files for [`Runtimes.key`]; for a file, one read of each of its parts
 ## and one write.
@@ -51,9 +48,6 @@ let PROVIDED: List[string] = ["hd.capabilities", "hd.c"]
 pub struct Needs:
     ## Whether its calls may reach the network.
     pub network: bool
-    ## Whether another program makes its calls of the system: it uses the network or starts
-    ## children, and never asks what it may reach itself, as each program over a Wasm memory.
-    pub served: bool
     ## Whether a package provides some of its calls.
     pub provided: bool
 
@@ -61,15 +55,11 @@ pub struct Needs:
 pub fn needs_of(module: &BlobSlice) -> Result[Needs, string]:
     held := module.bytes.get()
     all := spans(held, module.start, module.start + module.len)?
-    let mut needs = Needs { network: false, served: false, provided: false }
-    let (starts, asks) = (false, false)
+    let mut needs = Needs { network: false, provided: false }
     needs.provided = !pick(held, &all, &[], &PROVIDED).is_empty()
     for (_, bytes) in &pick(held, &all, &[IMPORTS], &[]):
         for import in imports(bytes)?:
             needs.network = needs.network || NETWORK.contains(&import.module)
-            starts = starts || import.module == "hd:Process"
-            asks = asks || (import.module == "hd:prim" && import.name == "host_scope")
-    needs.served = (needs.network || starts) && !asks
     .Ok(needs)
 
 ## What the executables of a command are made of besides their programs.
@@ -79,14 +69,11 @@ pub struct Runtimes:
     folders: List[(Path, bool)]
     # What `HD_RUNTIME` names, for every program.
     named: string?
-    # The hash of each of hd's own images.
-    images: List[Hash128]
+    # The hash of the image that names a panic's frames.
+    frames: Hash128
 
 pub fn runtimes!() -> Result[Runtimes, string] $ Env + Launcher + Sys:
-    let (builds, images) = asked!(
-        job("own programs"),
-        fn(r): (read_text(r), [for _ in 0..r.count() => r.hash()])
-    )?
+    let (builds, frames) = asked!(job("own programs"), fn(r): (read_text(r), r.hash()))?
     let mut folders: List[(Path, bool)] = []
     for hd in current_exe().ok():
         for beside in hd.parent():
@@ -99,7 +86,7 @@ pub fn runtimes!() -> Result[Runtimes, string] $ Env + Launcher + Sys:
             os: $.use(Sys).os().unwrap_or(""),
             folders,
             named: $.use(Env).get("HD_RUNTIME").filter(fn(path): path != ""),
-            images,
+            frames,
         }
     )
 
@@ -126,12 +113,11 @@ impl Runtimes:
             "cannot find $name stub for standalone executable; install a complete hd release, build it with `cargo build -p hd_command --bin $name`, or set HD_RUNTIME",
         )
 
-    ## The hash of the runtimes and of hd's own images. Which of them an executable has follows
+    ## The hash of the runtimes and of the image of frames. Which of them an executable has follows
     ## from its program, which has a key of its own.
     pub fn key!(&self) -> Result[Hash128, string] $ FsRead:
-        let mut h = stable("standalone-stub-v5")
-        for image in &self.images:
-            h.hash(*image)
+        let mut h = stable("standalone-stub-v6")
+        h.hash(self.frames)
         for name in [RUNTIME, OFFLINE]:
             path := self.find!(name)?
             found := stat!(path).map_err(fn(why): "$why")?
@@ -153,11 +139,10 @@ impl Runtimes:
         # Only `HD_RUNTIME` can name the other one: say so now, not when it runs.
         if name == RUNTIME && path.file_stem().is_some_and(fn(stem): stem.ends_with("-offline")):
             return .Err(
-                "the program uses `Http`, `HttpServer`, `Net`, a C library, a `@host` trait of a package or a Wasm memory, and the runtime $path has none of them; set HD_RUNTIME to $name, or unset it",
+                "the program uses `Http`, `HttpServer`, `Net`, a C library, or a `@host` trait of a package, and the runtime $path has none of them; set HD_RUNTIME to $name, or unset it",
             )
         runtime := read!(path)?
-        let (frames, serving) = own_images!(needs.served && self.os != "windows")?
-        parts := Parts { image, config: config.encode(), frames, serving }
+        parts := Parts { image, config: config.encode(), frames: frames!()? }
         executable(&runtime, &parts, config.program)
 
 ## What `executable!` and `pack!` of [`pkg.command.compile`] write after the path, with the
@@ -186,21 +171,14 @@ fn texts(r: &mut Reader) -> List[string]:
 
 ## A pack of `image`, which `hd` runs in a process of its own (`hd --run-pack`).
 pub fn pack!(image: List[u8], config: &Config) -> Result[List[u8], string] $ FsRead + Launcher:
-    let (frames, _) = own_images!(false)?
-    .Ok(appended(&[], &Parts { image, config: config.encode(), frames }))
+    .Ok(appended(&[], &Parts { image, config: config.encode(), frames: frames!()? }))
 
 fn read!(path: Path) -> Result[List[u8], string] $ FsRead:
     read_bytes!(path).map_err(fn(why): "$why")
 
-fn own_images!(served: bool) -> Result[(List[u8], List[u8]), string] $ FsRead + Launcher:
-    let mut w = job("own images")
-    w.u8(if served: 1 else: 0)
-    let (frames, serving) = asked!(w, fn(r): (r.str(), read_text(r)))?
-    frames_image := read!(Path(frames))?
-    serving_image := match serving:
-        .Some(path) => read!(Path(path))?
-        .None => []
-    .Ok((frames_image, serving_image))
+# The image of the program that names a panic's frames.
+fn frames!() -> Result[List[u8], string] $ FsRead + Launcher:
+    read!(Path(asked!(job("frames image"), fn(r): r.str())?))
 
 ## Writes the file `path` at once, so that no one sees a part of it, which whoever may read it
 ## may run if it `runs`. A program that runs of the last one there keeps that one.
@@ -253,19 +231,15 @@ tests:
             os,
             folders: [(Path("/hd/lib"), false), (Path("/w/target/release"), true)],
             named,
-            images: [],
+            frames: Hash128 { hi: 0, lo: 1 },
         }
 
-    it("a program is served if it may reach out and does not ask what it may"):
-        of := fn(imports: List[string]) -> (bool, bool):
-            needs := needs_of(&module(imports)).unwrap()
-            (needs.network, needs.served)
-        assert_equal(of([]), (false, false))
-        assert_equal(of(["hd:FsRead.read", "hd:prim.host_scope"]), (false, false))
-        assert_equal(of(["hd:Net.connect"]), (true, true))
-        assert_equal(of(["hd:Process.start"]), (false, true))
-        assert_equal(of(["hd:Process.start", "hd:prim.host_scope"]), (false, false))
-        assert_equal(of(["hd:prim.host_scope", "hd:Http.send"]), (true, false))
+    it("a program that imports a trait of the network may reach it"):
+        of := fn(imports: List[string]): needs_of(&module(imports)).unwrap().network
+        assert_equal(of([]), false)
+        assert_equal(of(["hd:FsRead.read", "hd:prim.host_scope"]), false)
+        assert_equal(of(["hd:Process.start"]), false)
+        assert_equal(of(["hd:prim.host_scope", "hd:Http.send"]), true)
 
     it("a package provides calls of a program that has a table of its host traits"):
         for (name, provided) in [("hd.c", true), ("hd.capabilities", true), ("hd.cycles", false)]:

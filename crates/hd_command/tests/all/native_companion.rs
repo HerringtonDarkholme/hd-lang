@@ -1,4 +1,4 @@
-//! The Rust companion `NAME.host.rs` that `hd build --engine native` writes
+//! The Rust companion `NAME.host.rs` that `hd build --format native` writes
 //! (`cli.host.package.companion-artifact`), compiled here and run with a
 //! Rust provider in this process. What a build writes and when is tested in
 //! `tests/command/tests/native_companion.hd`.
@@ -120,19 +120,21 @@ fn consented() -> hd_run::HostSetup {
     }
 }
 
+/// `wait!` stays pending until its completion, sent from another thread, wakes the
+/// instance (`cli.host.package.native-completion-forms`).
 #[test]
+#[allow(unsafe_code)]
 fn the_companion_of_a_native_build_answers_its_guest() {
-    use hd_host::{EngineConfig, HostIo, NativeEngine};
-    use hd_run::{Instance as _, Outcome};
-
     let root = package("native-companion-run", MANIFEST, MAIN);
-    build(&root, &["--engine", "native"]);
-    let out = root.join("build/debug");
-    let wasm = std::fs::read(out.join("probe.wasm")).expect("wasm");
-    let written = std::fs::read_to_string(out.join("probe.host.rs")).expect("companion");
-    let contract = hd_host_abi::schema::from_wasm(&wasm)
+    build(&root, &["--engine", "native", "--format", "native"]);
+    let path = root.join("build/debug/probe.native");
+    let native = hd_run::artifact::Native::open(&path).expect("the program opens");
+    let metadata = native.full_metadata().expect("its metadata");
+    let contract = hd_host_abi::schema::from_wasm(&metadata)
         .expect("a valid contract")
         .expect("a package host contract");
+    let written = std::fs::read_to_string(root.join("build/debug/probe.host.rs"));
+    let written = written.expect("companion");
     assert_eq!(
         written,
         hd_testkit::native_companion(&contract.encode()).unwrap()
@@ -155,44 +157,6 @@ fn the_companion_of_a_native_build_answers_its_guest() {
             .and_then(|l| l.split('"').next())
     );
 
-    let bindings = seven(&contract);
-    let engine = NativeEngine::new(EngineConfig::default()).expect("engine");
-    let module = engine.load(&wasm).expect("the module loads");
-    let stdout = Captured::default();
-    let io = HostIo {
-        out: Box::new(stdout.clone()),
-        err: Box::new(std::io::sink()),
-        input: None,
-        process: false,
-    };
-    let setup = consented();
-    let mut instance = engine
-        .instantiate_with_bindings(&module, &setup, io, bindings)
-        .expect("the registered provider loads");
-    assert_eq!(instance.init(), Outcome::Exit(0));
-    // `wait!` stays pending until its completion, sent from another
-    // thread, wakes the instance (`cli.host.package.native-completion-forms`).
-    assert_eq!(hd_run::drive(&mut instance, 16), Outcome::Exit(0));
-    drop(instance);
-    assert_eq!(
-        String::from_utf8(stdout.0.lock().expect("output").clone()).expect("utf-8"),
-        "7\n8\n"
-    );
-}
-
-/// The same provider answers a program of OS pointers, whose plain call takes
-/// its result from the exchange buffer and no length.
-#[test]
-#[allow(unsafe_code)]
-fn a_program_of_os_pointers_is_answered_too() {
-    let root = package("native-companion-os", MANIFEST, MAIN);
-    build(&root, &["--engine", "native", "--format", "native"]);
-    let path = root.join("build/debug/probe.native");
-    let native = hd_run::artifact::Native::open(&path).expect("the program opens");
-    let metadata = native.full_metadata().expect("its metadata");
-    let contract = hd_host_abi::schema::from_wasm(&metadata)
-        .expect("a valid contract")
-        .expect("a package host contract");
     let stdout = Captured::default();
     let io = hd_host::HostIo {
         out: Box::new(stdout.clone()),

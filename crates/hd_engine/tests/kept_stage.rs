@@ -59,7 +59,8 @@ fn step() {
         },
     });
     let engine = Engine::default();
-    let module = Module::new(&engine, support::module(b"hdp2", &support::seven())).expect("module");
+    let module =
+        Module::new(&engine, support::module(*b"hdp2", &support::seven())).expect("module");
     let mut store = Store::new(&engine, ());
     let instance = Instance::new(&mut store, &module, &[]).expect("instance");
     let run = instance

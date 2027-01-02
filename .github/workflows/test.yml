@@ -1856,7 +1856,7 @@ jobs:
         run: timeout --verbose "$LIMIT" bash scripts/hd-suites.sh conformance --exact std_runtime_modules_pass_their_hd_tests_on_the_linear_backend
 
       # Wasm64 (#3385), whose addresses and `usize` are 64 bits, in about 40 s:
-      # one runtime case in 25 on Node, then on both engines the cases that
+      # one runtime case in 25 on Node, then for `native` the cases that
       # name Wasm64 and the thread cases, whose checked runtime reads another
       # heap's page table. Checked, because the checked runtime and the host's
       # reports take addresses too. A type case whose verdict depends on the

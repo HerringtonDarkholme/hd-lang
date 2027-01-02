@@ -88,8 +88,8 @@ anything says so with a `Breaking: none (<reason>)` trailer.
     durable run that an earlier `hd` started of a Wasm program cannot be resumed: cancel
     it, and start it again.
   - `hd build --format native` with a Wasm target, and a `.wasm` of the target `native`,
-    are errors. `NAME.host.rs` is written beside a `.native` file alone: pass
-    `--format native`.
+    are errors. `NAME.host.rs` is written beside a `.native` file alone, and a
+    `usize` in it is a `u64`: pass `--format native`.
   - `hd install --format wasm` and a package with a Wasm target install a command that
     runs on Node. Where only a C library provides a host trait, that is an error.
 - `--engine wasmtime` and `HD_ENGINE=wasmtime` are errors, as v0.0.17 said

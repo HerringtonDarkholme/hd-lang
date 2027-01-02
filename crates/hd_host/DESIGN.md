@@ -49,9 +49,10 @@ signed-integer and `write_str` methods in `lib/std/core/mod.hd`.
 
 ### 16.3 Allocation
 
-- Managed hd objects live in linear memory, with reference counts and
-  cycle collection (`docs/compiler/wasm.md` §23).
-- The exchange buffer (§17.3) shares linear memory with the RC heap;
+- Managed hd objects live in memory that the program takes from the system, or on
+  Node in a linear memory, with reference counts and cycle collection
+  (`docs/compiler/wasm.md` §23).
+- On Node the exchange buffer (§17.3) shares linear memory with the RC heap;
   boundary encoders and decoders copy values through that buffer.
 
 ### 16.4 Metadata And The Import List
@@ -278,10 +279,10 @@ it has both ends, and closes the worker's once its instance ends, a panic includ
 which the program learns that the worker is lost. Everywhere else the host serves
 `Workers`, with one instance for each send.
 
-**Calls that another program makes.** A run with a journal or a replay, a REPL session, a
-test case and a Wasm program may not make such a call themselves: what their own heap
+**Calls that another program makes.** A run with a journal or a replay, a REPL session and a
+test case may not make such a call themselves: what their own heap
 holds decides when the cycle collector runs, so a replay that makes fewer calls would
-drop values at other moments, and Wasm memory has no address for the system. Their
+drop values at other moments. Their
 sockets, child processes, HTTP client and HTTP server are hd all the same. The host gives the calls to a
 second instance (`crates/hd_host/src/served.rs`), a small hd program that is
 `std.remote.serve_calls` alone and runs on a thread of its own, `hd-serve`, with the
@@ -338,6 +339,11 @@ waits for the other. Where the program waits for nothing of its own, the hook
 returns at once and the host sleeps as before.
 
 ### 17.3 The Exchange Buffer
+
+This is the boundary of a Wasm program, which Node runs. A program for `native` passes the
+address and the length of its encoded arguments, and reads where the host left the result
+at two fixed places of its context, `REPLY_PTR` and `REPLY_LEN`
+(`hd_engine/src/layout.rs`); the encoding is the same.
 
 - One exported linear memory, `hd.x`, of one page at first, grown on
   demand. A module that crosses only scalars has none. The writer grows
@@ -488,11 +494,9 @@ the variant index and the path.
   (`selfhost/src/unified/executables.hd`). Code that every runtime reaches
   must take the run's `Network` and never name `ALL`; a test looks for
   TLS in the stub. Only Windows has these providers in Rust. On Linux and macOS
-  `ALL` holds TLS alone: a program calls the system itself, and the executable of
-  one over a Wasm memory that imports any of the three, or `Process`, carries the
-  serving program (§17.2).
+  `ALL` holds TLS alone: a program calls the system itself.
 - **The small runtime holds no second way to do a thing.** The host also
-  runs programs over a Wasm memory, those of a package with `@host` traits,
+  runs programs of a package with `@host` traits,
   and those that are recorded, replayed or tested, whose files, children and
   sockets are then its own. On Linux and macOS nearly every executable needs
   none of that, so `hd-runtime-offline` is built with the feature `slim`:
@@ -605,7 +609,7 @@ JSPI or `WebAssembly.promising` wrappers.
 | --- | --- | --- |
 | time (`--time-limit`, a test's `timeout`) | epoch interruption: one `hd-epochs` thread per process, started only when a store has a deadline, increments every registered engine's epoch every 10 ms; the store's epoch callback checks the wall clock, which stays authoritative. Only code compiled for it has the checks (`EngineConfig::epochs`): a run with a time limit or guest sampling, a test, a REPL session. A plain run's code, and its release image, have none; a release image is keyed by the choice, and a plain one refuses a run that needs them | `time-limit`; a pending host wait is cut at the same deadline |
 | an embedder's cancel (`HostInterrupt`) | `cancel.rs`: the request sets a flag and wakes the reactor. A request found in a host wait becomes a repoll that calls `hd.cancel`, then `hd.abandon` at the next request or at the cleanup deadline, which the wait honors as a timer; a request found in Wasm stops it through the epoch callback, so the store needs epochs. `hd run` sets none: an unhandled Ctrl-C ends `hd` by the signal, after its handler kills the children's process groups (`hd_run::groups`, `cli.cancel.kill`) | the run ends cancelled or stopped, status 130 |
-| linear memory and the exchange buffer | no limit of the host's own: what the module declares, and the machine. Each Wasm64 memory reserves 256 GiB of address space (`hd_engine/src/layout.rs`, `REACH_64`) and never moves to grow. A failed growth makes `memory.grow` return `-1`, which the writer turns into `heap-exhausted` (§17.3) | `heap-exhausted` |
+| memory | no limit of the host's own: the program takes it from the system, and what the system refuses is `heap-exhausted` | `heap-exhausted` |
 | stack | `Config::max_wasm_stack`, 16 MiB by default | `stack-exhausted` |
 
 **Test timeouts on Node.** A test case's `timeout` is evaluated first in
@@ -668,15 +672,15 @@ exit retains its meaning even when its code matches a host status.
   native provider of the stage's own `@host` trait that the caller
   registers for the call. The source and each column cross as local
   references the call lends that provider
-  (`module.host.package.native-references`): one copy each, between the
-  guest heap and the provider's slice. A stage may import only its
+  (`module.host.package.native-references`): the provider
+  reads the program's memory in place. A stage may import only its
   package host traits, `Console`, `hd:rt` and `hd:prim`; every other trait
   is refused when it loads.
 - A lent reference is an import parameter, its address and a list's
   length, as a C reference is (`package.rs` `c_regions`), and the
   provider's dispatch takes it from `native::Borrowed` as `&[T]`,
   `&mut [T]`, `&T` or `&mut T`, whose lifetime ends with the call. The
-  host checks each span lies in the guest heap and that a `&mut` one
+  host checks that a `&mut` span
   overlaps no other before it makes the slices.
 
 ### 17.10 The Generated JS Glue

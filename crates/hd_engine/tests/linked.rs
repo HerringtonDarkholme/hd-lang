@@ -20,9 +20,9 @@ fn run(engine: &hd_engine::Engine, compiled: &hd_engine::Module) -> Result<i32> 
 #[test]
 fn the_engine_takes_only_a_program_of_os_memory() -> Result<()> {
     let engine = hd_engine::Engine::default();
-    let compiled = hd_engine::Module::new(&engine, module(b"hdp2", &seven()))?;
+    let compiled = hd_engine::Module::new(&engine, module(*b"hdp2", &seven()))?;
     assert_eq!(run(&engine, &compiled)?, 7);
-    for wasm in [module(b"hdp1", &seven()), b"\0asm\x01\0\0\0".to_vec()] {
+    for wasm in [module(*b"hdp1", &seven()), b"\0asm\x01\0\0\0".to_vec()] {
         assert!(hd_engine::Module::new(&engine, wasm).is_err());
     }
     Ok(())
@@ -32,7 +32,7 @@ fn the_engine_takes_only_a_program_of_os_memory() -> Result<()> {
 #[test]
 fn an_image_from_a_file_is_the_one_from_bytes() -> Result<()> {
     let engine = hd_engine::Engine::default();
-    let image = hd_engine::Module::new(&engine, module(b"hdp2", &seven()))?.serialize()?;
+    let image = hd_engine::Module::new(&engine, module(*b"hdp2", &seven()))?.serialize()?;
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("seven.native");
     std::fs::write(&path, &image)?;
@@ -69,7 +69,7 @@ fn a_table_that_only_typed_code_calls_through_is_full_and_the_programs_own() -> 
         change(&mut parts);
         run(
             &engine,
-            &hd_engine::Module::new(&engine, module(b"hdp2", &parts))?,
+            &hd_engine::Module::new(&engine, module(*b"hdp2", &parts))?,
         )
     };
     assert_eq!(run(&|_| ())?, 7);

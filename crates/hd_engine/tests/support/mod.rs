@@ -27,7 +27,7 @@ pub fn seven() -> Parts {
 }
 
 /// The program that `magic` says the kind of.
-fn program(magic: &[u8; 4], parts: &Parts) -> Vec<u8> {
+fn program(magic: [u8; 4], parts: &Parts) -> Vec<u8> {
     let mut out = magic.to_vec();
     out.extend(u32::MAX.to_le_bytes());
     out.extend(1u32.to_le_bytes());
@@ -43,7 +43,7 @@ fn program(magic: &[u8; 4], parts: &Parts) -> Vec<u8> {
 }
 
 /// The file of a program.
-pub fn module(magic: &[u8; 4], parts: &Parts) -> Vec<u8> {
+pub fn module(magic: [u8; 4], parts: &Parts) -> Vec<u8> {
     let mut exports = ExportSection::new();
     exports.export("run", ExportKind::Func, 0);
     let mut module = Module::new();

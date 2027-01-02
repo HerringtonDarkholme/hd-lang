@@ -41,7 +41,6 @@ pub(crate) struct Spawn {
 /// The imports of a program's threads on the system's memory: those of its main instance,
 /// or what the first thread found, if that one has a package's providers or a recorder. A
 /// thread of the compiler lives for less than the search takes.
-/// Those of a program in Wasm memory have its heap too, which a store owns.
 pub(crate) type Linked = Arc<OnceLock<Result<hd_engine::InstancePre<Host>, String>>>;
 
 /// What an instance has of those beside it.

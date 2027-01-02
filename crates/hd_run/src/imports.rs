@@ -134,8 +134,8 @@ const PROGRAM: &str = "hd.program";
 /// sections in native artifacts so startup reads only the first part.
 const COLD_SECTIONS: &[&str] = &[C_FUNCTIONS, "hd.lines", "hd.positions", "hd.names", "name"];
 
-/// The export descriptions and custom metadata of `wasm`, split into
-/// `(startup, cold)`. `startup` begins with the Wasm header and holds
+/// The import and export descriptions and custom metadata of `wasm`, split into
+/// `(startup, cold)`. `startup` begins with the Wasm header and holds the imports,
 /// exports and non-debug custom sections; `cold` holds raw section bytes for
 /// panic positions and symbol tables (`hd.lines`, `hd.positions`, `hd.names`,
 /// `name`). Concatenating `startup` and `cold`
@@ -148,7 +148,7 @@ pub(crate) fn metadata_projection_parts(wasm: &[u8]) -> Result<(Vec<u8>, Vec<u8>
     let mut start = 8;
     for (id, at, body) in sections {
         let end = at + body.len();
-        if id == 7 {
+        if matches!(id, 2 | 7) {
             startup.extend_from_slice(&wasm[start..end]);
         } else if id == 0 {
             let name = (Bytes { b: body, at: 0 }).name().unwrap_or_default();
