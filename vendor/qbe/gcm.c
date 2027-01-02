@@ -898,15 +898,25 @@ lcehash(const Ins *i)
 
 typedef struct {
 	uint32_t gen;
+	uint call; /* the calls before ins in its block */
 	Ins *ins;
 } LceEnt;
+
+/* Is i the copy of an address, which takes a register and one instruction? */
+static int
+isaddrcopy(Fn *fn, Ins *i)
+{
+	return i->op == Ocopy && i->cls == Kl && rtype(i->to) == RTmp
+		&& rtype(i->arg[0]) == RCon && fn->con[i->arg[0].val].type == CAddr;
+}
 
 /* Same-block local CSE after GCM/sink/schedblk (as in LLVM EarlyCSE restricted
  * to a single basic block), for the duplicates that hoisting makes, such as
  * repeated heap-base additions from sibling branches. It is a trade: the first
  * result now lives to the uses of the second, which takes one more register
  * between them where the operands live on as well. hd's bench programs run
- * faster with it. O(I + P). */
+ * faster with it. The address of a symbol is not held over a call, as it takes
+ * no more to make it again (see samenear()). O(I + P). */
 static void
 localcse(Fn *fn, int ntmp0)
 {
@@ -915,9 +925,9 @@ localcse(Fn *fn, int ntmp0)
 	Ins *i, *e, *w;
 	Ref *rep;
 	LceEnt *tbl;
-	uint bid, maxins, cap, mask, h, a;
+	uint bid, maxins, cap, mask, h, a, call;
 	uint32_t gen;
-	int any;
+	int any, addr;
 
 	maxins = 0;
 	for (bid = 0; bid < fn->nblk; bid++)
@@ -937,6 +947,7 @@ localcse(Fn *fn, int ntmp0)
 	for (bid = 0; bid < fn->nblk; bid++) {
 		b = fn->rpo[bid];
 		gen++;
+		call = 0;
 		w = b->ins;
 		for (i = b->ins; i < &b->ins[b->nins]; i++) {
 			if (i->op == Onop)
@@ -945,7 +956,9 @@ localcse(Fn *fn, int ntmp0)
 				i->arg[0] = lcerep(rep, i->arg[0]);
 				i->arg[1] = lcerep(rep, i->arg[1]);
 			}
-			if (i->op != Ocopy && !pinned_fn(fn, i)
+			call += i->op == Ocall;
+			addr = isaddrcopy(fn, i);
+			if ((addr || i->op != Ocopy) && !pinned_fn(fn, i)
 			&& rtype(i->to) == RTmp && !isreg(i->to)
 			&& (int)i->to.val < ntmp0
 			&& !isreg(i->arg[0]) && !isreg(i->arg[1])) {
@@ -961,8 +974,7 @@ localcse(Fn *fn, int ntmp0)
 					if (tbl[h].gen != gen) {
 						if (w != i)
 							*w = *i;
-						tbl[h].gen = gen;
-						tbl[h].ins = w;
+						tbl[h] = (LceEnt){gen, call, w};
 						w++;
 						break;
 					}
@@ -976,6 +988,13 @@ localcse(Fn *fn, int ntmp0)
 					if (e->op == key.op && e->cls == key.cls
 					&& e->imm == key.imm
 					&& req(ea0, key.arg[0]) && req(ea1, key.arg[1])) {
+						if (addr && tbl[h].call != call) {
+							if (w != i)
+								*w = *i;
+							tbl[h] = (LceEnt){gen, call, w};
+							w++;
+							break;
+						}
 						rep[i->to.val] = e->to;
 						any = 1;
 						break;
@@ -1059,14 +1078,6 @@ isfixed(Fn *fn, Ins *i)
 		&& (h = fn->tmp[a->arg[0].val].def) && h->op == Oheap;
 }
 
-/* Is i the copy of an address, which takes a register and one instruction? */
-static int
-isaddrcopy(Fn *fn, Ins *i)
-{
-	return i->op == Ocopy && i->cls == Kl && rtype(i->to) == RTmp
-		&& rtype(i->arg[0]) == RCon && fn->con[i->arg[0].val].type == CAddr;
-}
-
 /* Is r the address of a symbol of this program? */
 static int
 isaddr(Fn *fn, Ref r)
@@ -1089,9 +1100,9 @@ addrreg(Fn *fn, Ins *i, int n)
 }
 
 typedef struct {
-	Ins add, load; /* load.op is Onop for a sum of a field and a constant, and
-			  Ocopy for the address of a symbol */
-	uint of;       /* the field of that sum, or 0 */
+	Ins add, load; /* load.op is Onop for a sum of a field or an address and
+			  a constant, and Ocopy for the address of a symbol */
+	uint of;       /* what that sum is of, or 0 */
 	Ref near;      /* the value that is at hand */
 	uint span;     /* in this stretch of code without a call */
 } Fixed;
@@ -1133,7 +1144,7 @@ near(Fixed *fix, uint t, uint span, Ins **pi, uint *pn, Fn *fn)
 				f->of = r.val;
 			addnear(pi, pn, &f->load, r, f->load.arg[0], f->of, fn);
 		} else if (f->of)
-			/* fix[f->of-1] is a field, which has no other below it */
+			/* fix[f->of-1] is no sum, so it has no other below it */
 			addnear(pi, pn, &f->add, r, near(fix, f->of, span, pi, pn, fn), 0, fn);
 		else {
 			a = newtmp("same", Kl, fn);
@@ -1145,6 +1156,55 @@ near(Fixed *fix, uint t, uint span, Ins **pi, uint *pn, Fn *fn)
 	return f->near;
 }
 
+static THREAD Con *addrcon;
+
+static int
+addrcmp(const void *pa, const void *pb)
+{
+	const Con *a, *b;
+
+	a = &addrcon[*(const uint *)pa];
+	b = &addrcon[*(const uint *)pb];
+	if (a->sym.id != b->sym.id)
+		return a->sym.id < b->sym.id ? -1 : 1;
+	return (a->bits.i > b->bits.i) - (a->bits.i < b->bits.i);
+}
+
+/* An address takes arm64 an instruction or two, and a register.  So of those of one
+ * symbol, each that an instruction's immediate can reach from a lower one is a sum
+ * of that here, which a load or a store has in itself: GCC has section anchors for
+ * this (-fsection-anchors).  addrback() undoes it where one use is all.
+ *
+ * O(C log C) for the C constants that are an address */
+static void
+nearaddrs(Fixed *fix, uint *ofcon, Fn *fn)
+{
+	Con *c, *c0;
+	Ref r;
+	uint *addr, n, m, t0;
+
+	addr = alloc(fn->ncon * sizeof addr[0]);
+	for (n=m=0; m<(uint)fn->ncon; m++)
+		if (ofcon[m])
+			addr[n++] = m;
+	addrcon = fn->con;
+	qsort(addr, n, sizeof addr[0], addrcmp);
+	t0 = 0;
+	for (m=1; m<n; m++) {
+		c = &fn->con[addr[m]];
+		c0 = &fn->con[addr[t0]];
+		if (!symeq(c->sym, c0->sym) || c->bits.i - c0->bits.i > 4095) {
+			t0 = m;
+			continue;
+		}
+		r = getcon(c->bits.i - c0->bits.i, fn);
+		fix[ofcon[addr[m]]-1] = (Fixed){
+			.add = {.op = Oadd, .cls = Kl, .arg = {R, r}},
+			.load = {.op = Onop, .cls = Kl},
+			.of = ofcon[addr[t0]], .near = R};
+	}
+}
+
 /* A field of the context that never changes (LoadSame) is one value for gvn and
  * gcm, wherever it is read.  But to hold it over a call takes a register that
  * the call keeps, or a store and a load, and to read it again one load: so each
@@ -1154,7 +1214,7 @@ near(Fixed *fix, uint t, uint span, Ins **pi, uint *pn, Fn *fn)
  * LLVM's register allocator does so with an invariant load that it can make
  * again (isReallyTriviallyReMaterializable).  The same is so of the sum of such
  * a field and a constant, which is the address of static data, and of the address
- * of a symbol, where an instruction takes that in a register.
+ * of a symbol, where an instruction takes that in a register (see nearaddrs()).
  *
  * Breaks use and def.  Returns 0 if there is none.  O(I) */
 static int
@@ -1220,6 +1280,8 @@ samenear(Fn *fn)
 			fix[nfix-1] = (Fixed){*i, {.op = Onop, .cls = Kl}, t, R, 0};
 			of[i->to.val] = nfix;
 		}
+	if (T.arm64)
+		nearaddrs(fix, ofcon, fn);
 	sameof = vnew(old, sizeof sameof[0], PFn);
 	nsameof = old;
 	for (t=0; t<old; t++)
@@ -1304,6 +1366,8 @@ addrback(Fn *fn)
 	Ins *i, *u;
 	Phi *p;
 	Tmp *t;
+	Con c;
+	int64_t k;
 	uint n;
 
 	for (b=fn->start; b; b=b->link)
@@ -1313,6 +1377,19 @@ addrback(Fn *fn)
 			t = &fn->tmp[i->to.val];
 			if (t->nuse != 1)
 				continue;
+			if (t->use[0].type == UIns && t->use[0].bid == b->id
+			&& (u = t->use[0].u.ins)->op == Oadd && u->to.val < nsameof
+			&& req(u->arg[0], i->to) && isconbits(fn, u->arg[1], &k)) {
+				/* the sum is an address too, and its turn comes */
+				c = fn->con[i->arg[0].val];
+				c.bits.i += k;
+				*u = (Ins){.op = Ocopy, .cls = Kl, .to = u->to,
+					.arg = {newcon(&c, fn)}};
+				*i = (Ins){.op = Onop};
+				t->nuse = 0;
+				t->def = 0;
+				continue;
+			}
 			if (t->use[0].type == UPhi) {
 				p = t->use[0].u.phi;
 				for (n=0; n<p->narg; n++)
@@ -1811,10 +1888,11 @@ licm_hoist_loads(Fn *fn)
 						(rtype(i->arg[0]) == RTmp && was_hoisted[i->arg[0].val])
 						|| (rtype(i->arg[1]) == RTmp && was_hoisted[i->arg[1].val]);
 					if (dep_hoisted) {
+						Ins *d;
 						int issum = i->op == Oadd && rtype(i->arg[1]) == RCon
-							&& fn->tmp[i->arg[0].val].def
-							&& fn->tmp[i->arg[0].val].def->imm & LoadSame
-							&& isload(fn->tmp[i->arg[0].val].def->op);
+							&& (d = fn->tmp[i->arg[0].val].def)
+							&& (isaddrcopy(fn, d)
+							|| (d->imm & LoadSame && isload(d->op)));
 						uint best_h = NOBID;
 						int k = KBASE(i->cls);
 						int net = 1;
