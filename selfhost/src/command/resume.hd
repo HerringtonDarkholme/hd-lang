@@ -148,6 +148,7 @@ fn how!(
     let mut how = Resume {
         artifact: config.artifact,
         setup: resume_setup(&config, options.time_limit, options.json),
+        has_limit: options.time_limit.or(config.time_limit_ms).is_some(),
         cwd: config.cwd,
     }
     let .Ok(program) = read_bytes!(Path(program_path)) else:

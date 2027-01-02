@@ -19,6 +19,7 @@ use pkg.driver.request.{
     CMD_BUILD_MODULE,
     CmdReq,
     F_APPEND_STD,
+    F_BOOTSTRAP,
     F_EMBED_POSITIONS,
     F_HAS_HOSTS,
     F_OPTIMIZED,
@@ -98,6 +99,8 @@ fn built!(
         flags: (
             target_flags(TARGET)
             | F_APPEND_STD
+            # It names C functions and `std.rt` (`module.rt.own-compiler`).
+            | F_BOOTSTRAP
             | F_HAS_HOSTS
             | F_OPTIMIZED
             | F_RELEASE_PROFILE

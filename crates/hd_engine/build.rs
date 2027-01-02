@@ -77,6 +77,14 @@ fn main() {
             let bad: Vec<_> = code.iter().filter(bad).collect();
             panic!("QBE does not compile: {bad:?}");
         }
+        let mut hash = cc::Build::new();
+        hash.std("c11").opt_level(2).file("src/os/sha256.c");
+        if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("aarch64") {
+            // Without these the compiler has no names for the instructions. The file asks the
+            // processor before it takes one.
+            hash.flag_if_supported("-march=armv8-a+crypto");
+        }
+        hash.compile("hd_sha256");
     }
     // The stage that makes QBE's input, with that of itself.
     let made = held("qbe.files", "../../target/stages/qbe.files");

@@ -1,0 +1,19 @@
+## Stands in for `pkg.native.qbe` and `pkg.native.sha256` in the compiler that
+## stage0 builds (`selfhost/STAGES`), where a package may not name C functions. That
+## compiler writes one module and makes no machine code, so nothing calls these.
+use pkg.native.object.Slice
+
+fn absent() -> never:
+    panic("the compiler that stage0 builds makes no machine code")
+
+pub fn code_of(_from: &List[u8], _at: usize, _count: usize) -> Result[Slice, string]:
+    absent()
+
+pub fn end_thread() -> void:
+    absent()
+
+pub fn swapped(_n: u64) -> u64:
+    absent()
+
+pub fn hash(_bytes: &List[u8]) -> (u64, u64, u64, u64):
+    absent()

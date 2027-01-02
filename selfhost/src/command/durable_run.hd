@@ -6,6 +6,7 @@
 ## | holds | |
 ## | --- | --- |
 ## | a blob | how it runs ([`setup_of`]) |
+## | 1 or 2 | whether its code has checks of the time ([`code_of`]) |
 ## | 0 and a number, or 1, a flag and a blob | its module: one of this command, or its bytes, and whether they are of a native program, which only hd's own engine reads |
 ## | a list | its C libraries |
 ## | a text | the directory that it starts in |
@@ -16,7 +17,7 @@
 ##
 ## Cost: a start writes the program once; each recorded call is a question of
 ## the host ([`pkg.command.serving`]), beside the sync of its row.
-use pkg.command.compile.{Library, Start, bytes_of, job, put_libraries, setup_of, whole}
+use pkg.command.compile.{Library, Start, bytes_of, code_of, job, put_libraries, setup_of, whole}
 use pkg.command.run_disk.RunDisk
 use pkg.command.serving.{records, serving}
 use pkg.durable.engine.{Engine, Now}
@@ -52,6 +53,7 @@ enum Program:
 
 struct Guest:
     setup: List[u8]
+    code: u8
     program: Program
     libraries: List[Library]
     cwd: string
@@ -87,6 +89,7 @@ fn put_flag(w: &mut Writer, flag: bool) -> void:
 fn ran!(guest: &Guest, engine: Engine) -> Result[u8, string] $ Launcher:
     let mut w = job("durable")
     w.blob(&guest.setup)
+    w.u8(guest.code)
     match &guest.program:
         .Kept(number) =>
             w.u8(0)
@@ -142,6 +145,7 @@ pub fn start!(
     )
     guest := Guest {
         setup: setup_of(start),
+        code: code_of(start),
         program: .Kept(start.module),
         libraries: start.libraries.clone(),
         cwd: run.cwd,
@@ -157,6 +161,8 @@ pub struct Resume:
     pub providers: Result[List[string], string] = .Ok([])
     pub libraries: List[Library] = []
     pub setup: List[u8] = []
+    ## Whether it has a time limit.
+    pub has_limit: bool = false
     pub cwd: string = ""
 
 ## Goes on with the run `id` below `root` to its end: its status. An error is
@@ -175,6 +181,7 @@ pub fn resume!(
         .Err(why) => return .Err(why_refused(id, &why))
     guest := Guest {
         setup: how.setup,
+        code: if how.has_limit: 2 else: 1,
         # Its bytes are those that the run pins.
         program: .Stored(artifact_of(&disk.program) == .Native, replace(&mut disk.program, [])),
         libraries: how.libraries,

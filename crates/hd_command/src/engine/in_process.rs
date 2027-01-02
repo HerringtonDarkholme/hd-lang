@@ -70,6 +70,41 @@ pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
     host::precompile_key(epochs)
 }
 
+/// What the program `hd` needs to know of this engine to make images for it: whether
+/// the processor is an `AArch64`, the size of a page, and what an image names as its
+/// engine, without and with epoch checks (`pkg.native.compile.Asked`).
+pub(crate) fn target() -> Result<Vec<u8>, String> {
+    let mut out = hd_base::wire::Writer::default();
+    out.u8(u8::from(cfg!(target_arch = "aarch64")));
+    out.u64(host::page_size() as u64);
+    out.u64(host::compatibility(false)?);
+    out.u64(host::compatibility(true)?);
+    Ok(out.bytes)
+}
+
+/// The machine code that earlier commands left under `key`, which only this user can
+/// write: 0 where none is kept, 1 where there is none yet, or 2 and the entry.
+///
+/// cost: one read of a file.
+pub(crate) fn code(key: hd_base::Hash128) -> Vec<u8> {
+    let Some(store) = host::private_code(crate::native_code()) else {
+        return vec![0];
+    };
+    match store.read(&key) {
+        None => vec![1],
+        Some(entry) => [&[2], &entry[..]].concat(),
+    }
+}
+
+/// Keeps `entry` as [`code`] of `key`, beside what the command does next.
+pub(crate) fn keep_code(key: hd_base::Hash128, entry: Vec<u8>) {
+    crate::behind(move || {
+        if let Some(store) = host::private_code(crate::native_code()) {
+            store.write(&key, &entry);
+        }
+    });
+}
+
 /// Locates the prebuilt runtime stub `name` ([`host::standalone::runtime_name`])
 /// beside `hd`, via `HD_RUNTIME`, or in a checkout's
 /// `target/{runtime,dist,release,debug}/`.
@@ -258,6 +293,7 @@ impl super::Stop for host::Stopper {
     }
 }
 
+#[allow(unsafe_code)]
 impl super::Session for Live {
     fn stopper(&self) -> std::sync::Arc<dyn super::Stop> {
         std::sync::Arc::new(self.session.stopper())
@@ -265,11 +301,19 @@ impl super::Session for Live {
 
     fn run(
         &mut self,
-        wasm: &[u8],
+        module: hd_run::artifact::Image<'_>,
         sources: &[(u32, &str)],
         live: Option<u32>,
     ) -> Result<host::Ran, String> {
-        self.session.run(wasm, sources, live)
+        match module {
+            hd_run::artifact::Image::Wasm(wasm) | hd_run::artifact::Image::Linked(wasm) => {
+                self.session.run(wasm, sources, live)
+            }
+            // SAFETY: the image is one that the program `hd` made in this process.
+            hd_run::artifact::Image::Native(native) => unsafe {
+                self.session.run_image(native, sources, live)
+            },
+        }
     }
 
     fn clear(&mut self) -> Result<(), String> {

@@ -1,0 +1,14 @@
+# A write to an open file has the last use of its bytes, which are so many that their
+# memory goes back to the system as soon as nothing uses them.
+use std.console.{Console, println}
+use std.fs
+use std.fs.{FsRead, FsWrite}
+use std.io.Write
+use std.path.Path
+
+pub fn main!() -> void $ Console + FsRead + FsWrite:
+    file := fs.create!(Path("large")).unwrap()
+    println("${file.write!(List::filled(40_000_000, 7u8)).is_ok()}")
+    file.dispose!()
+    read := fs.read_bytes!(Path("large")).unwrap()
+    println("${read.len()} ${read.iter().all(fn(b): *b == 7)}")
