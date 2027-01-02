@@ -50,7 +50,7 @@ pub fn text(bench: &dyn Bench, name: string) -> string:
 
 ## The text of a file of the checkout.
 pub fn checkout(bench: &dyn Bench, path: string) -> string:
-    bench.file("../../../$path")
+    bench.file("../$path")
 
 ## The package of `files`, by path, whose first one has `main`.
 pub fn package(files: List[(string, string)]) -> Program:
