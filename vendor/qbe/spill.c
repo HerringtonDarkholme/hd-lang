@@ -41,6 +41,25 @@ weight(Blk *b)
 	return b->freq > 1 << 14 ? 1 << 20 : 1 + b->freq * 64;
 }
 
+/* the slot of the field that i reads, if it never changes, or 0 */
+static int
+fieldof(Ins *i, Fn *fn)
+{
+	Mem *m;
+	int64_t o;
+
+	if (i->op != Oload || !(i->imm & LoadSame) || rtype(i->arg[0]) != RMem
+	|| KBASE(i->cls) != 0)
+		return 0;
+	m = &fn->mem[i->arg[0].val];
+	o = m->offset.type == CUndef ? 0 : m->offset.bits.i;
+	if (!req(m->base, TMP(T.hreg)) || !req(m->index, R)
+	|| m->offset.type == CAddr || o < 0 || o % loadsz(i)
+	|| o > 4095 * loadsz(i)) /* what arm64 has in an instruction */
+		return 0;
+	return FieldSlots + o / 4;
+}
+
 /* evaluate spill costs of temporaries,
  * this also fills usage information
  * requires rpo, preds
@@ -84,6 +103,7 @@ fillcost(Fn *fn)
 		t->cost = t-fn->tmp < Tmp0 ? UINT_MAX : 0;
 		t->nuse = 0;
 		t->ndef = 0;
+		t->field = 0;
 	}
 	for (b=fn->start; b; b=b->link) {
 		for (p=b->phi; p; p=p->link) {
@@ -97,7 +117,12 @@ fillcost(Fn *fn)
 		}
 		n = weight(b);
 		for (i=b->ins; i<&b->ins[b->nins]; i++) {
-			tmpuse(i->to, 0, n, fn);
+			if (T.hreg && rtype(i->to) == RTmp && i->to.val >= Tmp0
+			&& (fn->tmp[i->to.val].field = fieldof(i, fn)))
+				/* it is not stored */
+				tmpuse(i->to, 0, 0, fn);
+			else
+				tmpuse(i->to, 0, n, fn);
 			tmpuse(i->arg[0], 1, n, fn);
 			tmpuse(i->arg[1], 1, n, fn);
 		}
@@ -279,6 +304,9 @@ slot(int t)
 
 	assert(t >= Tmp0 && "cannot spill register");
 	s = tmp[t].slot;
+	if (s == -1 && tmp[t].field)
+		/* GCC's reload has such a value in its reg_equiv_memory_loc */
+		s = tmp[t].slot = tmp[t].field;
 	if (s == -1) {
 		/* specific to NAlign == 3 */
 		/* nice logic to pack stack slots
@@ -513,7 +541,7 @@ emit_reloads_sorted(int *ev, int nev)
 static inline void
 store(Ref r, int s)
 {
-	if (s != -1)
+	if (s != -1 && !isfield(SLOT(s)))
 		emit(Ostorew + tmp[r.val].cls, 0, R, r, SLOT(s));
 }
 
@@ -803,6 +831,9 @@ spill(Fn *fn)
 				t = i->to.val;
 				if (bshas(v, t))
 					v_del(v, t);
+				else if (t >= Tmp0 && tmp[t].field)
+					/* each use reads it again */
+					continue;
 				else {
 					/* make sure we have a reg
 					 * for the result */

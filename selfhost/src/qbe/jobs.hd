@@ -150,8 +150,9 @@ fn made_of(env: &Env) -> List[u8]:
         out.u32(bit(*wide))
     out.len(globals.len())
     for global in globals:
-        let Global { ty, value } = global
+        let Global { ty, value, changes } = global
         out.u32(u32(ty))
+        out.u32(bit(changes))
         out.u32(bit(value.is_some()))
         out.u64(u64(value.unwrap_or(0)))
     for k in 0..bodies.len():

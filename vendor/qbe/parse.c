@@ -58,6 +58,7 @@ enum Token {
 	Thlt,
 	Texport,
 	Tthread,
+	Tcontext,
 	Textern,
 	Tcommon,
 	Tfunc,
@@ -122,6 +123,7 @@ static char *kwmap[Ntok] = {
 	[Thlt] = "hlt",
 	[Texport] = "export",
 	[Tthread] = "thread",
+	[Tcontext] = "context",
 	[Textern] = "extern",
 	[Tcommon] = "common",
 	[Tfunc] = "function",
@@ -654,11 +656,11 @@ parseimm(int op, Ref *arg, int narg)
 	int64_t v[2];
 	int i, n, nimm, lanes;
 
-	if (op == Oloadub && narg == 2) {
-		if (!isconbits(curf, arg[1], &v[0]) || v[0] != LoadBit)
-			err("loadub takes the constant 1");
+	if (isload(op) && narg == 2) {
+		if (!isconbits(curf, arg[1], &v[0]) || v[0] & ~(int64_t)loadimms(op))
+			err("%s takes no such constant", optab[op].name);
 		arg[1] = R;
-		return LoadBit;
+		return v[0];
 	}
 	lanes = immlanes(op);
 	if (!lanes && op != Ovshuf)
@@ -1103,6 +1105,7 @@ parsefn(Lnk *lnk)
 	curb = 0;
 	nblk = 0;
 	curf = newfn(lnk);
+	curf->context = lnk->context;
 	blink = &curf->start;
 	if (peek() != Tglo)
 		rcls = parsecls(&curf->retty);
@@ -1366,6 +1369,9 @@ parselnk(Lnk *lnk)
 		case Tthread:
 			lnk->thread = 1;
 			break;
+		case Tcontext:
+			lnk->context = 1;
+			break;
 		case Tcommon:
 			lnk->common = 1;
 			break;
@@ -1383,6 +1389,8 @@ parselnk(Lnk *lnk)
 		default:
 			if (t == Tfunc && lnk->thread)
 				err("only data may have thread linkage");
+			if (t != Tfunc && lnk->context)
+				err("only a function may have a context");
 			if (haslnk && t != Tdata && t != Tfunc)
 				err("only data and function have linkage");
 			return t;

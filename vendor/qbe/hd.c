@@ -3298,7 +3298,7 @@ framerefs(Fn *fn, Blk *b)
 				if (!req(m->index, R) && n < 6)
 					r[n++] = m->index;
 			}
-			if (rtype(r[k]) == RSlot
+			if ((rtype(r[k]) == RSlot && !isfield(r[k]))
 			|| (isreg(r[k]) && saved & BIT(r[k].val)))
 				return 1;
 		}

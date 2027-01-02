@@ -45,6 +45,7 @@ enum {
 	V31 = 0x1fffffff,
 	REG_IP0 = 16,
 	REG_IP1 = 17,
+	REG_R28 = 28, /* T.hreg */
 	REG_FP  = 29,
 	REG_LR  = 30,
 	REG_SP  = 31,
@@ -355,6 +356,8 @@ slot_off(Ref r, const Enc *e)
 {
 	int s = rsval(r);
 
+	if (isfield(r))
+		return fieldoff(r);
 	if (s == -1)
 		return 16 + e->frame;
 	if (s < 0) {
@@ -446,7 +449,8 @@ e_ldst(int op, int cls, uint32_t rt, Ref memref, const Enc *e)
 		w32(d.uimm | (gpsp(memref) << 5) | rt);
 		break;
 	case RSlot:
-		e_ldst_base_off(d, rt, REG_FP, (int64_t)slot_off(memref, e));
+		e_ldst_base_off(d, rt, isfield(memref) ? REG_R28 : REG_FP,
+			(int64_t)slot_off(memref, e));
 		break;
 	case RMem: {
 		Mem *m = &e->fn->mem[memref.val];

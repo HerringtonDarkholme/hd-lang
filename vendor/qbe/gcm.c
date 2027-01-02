@@ -2,6 +2,10 @@
 
 #define NOBID (-1u)
 
+/* by temporary, the value that samenear() read again for it, or itself; or 0 */
+static THREAD uint *sameof;
+static THREAD uint nsameof;
+
 static int
 isdivwl(Ins *i)
 {
@@ -25,6 +29,8 @@ pinned(Ins *i)
 int
 pinned_fn(Fn *fn, Ins *i)
 {
+	if (isload(i->op) && i->imm & LoadSame)
+		return 0;
 	if (optab[i->op].pinned)
 		return 1;
 	if (!isdivwl(i))
@@ -1018,6 +1024,7 @@ typedef struct {
 	uchar clob_all;
 	uchar clob_esc;
 	uchar has_call;
+	uchar calls; /* one in at least a third of its runs */
 	uint nw;
 	LicmWrite w[MaxLoopWrites];
 } LoopMem;
@@ -1035,6 +1042,185 @@ licm_uf_find(uint *uf, uint x)
 		x = n;
 	}
 	return r;
+}
+
+/* Is i a read of what the context holds at a constant offset, and always does? */
+static int
+isfixed(Fn *fn, Ins *i)
+{
+	Ins *a, *h;
+	int64_t k;
+
+	return isload(i->op) && i->imm & LoadSame
+		&& rtype(i->to) == RTmp && rtype(i->arg[0]) == RTmp
+		&& (a = fn->tmp[i->arg[0].val].def)
+		&& a->op == Oadd && isconbits(fn, a->arg[1], &k)
+		&& rtype(a->arg[0]) == RTmp
+		&& (h = fn->tmp[a->arg[0].val].def) && h->op == Oheap;
+}
+
+typedef struct {
+	Ins add, load; /* load.op is Onop for a sum of a field and a constant */
+	uint of;       /* the field of that sum, or 0 */
+	Ref near;      /* the value that is at hand */
+	uint span;     /* in this stretch of code without a call */
+} Fixed;
+
+static void
+addnear(Ins **pi, uint *pn, Ins *i, Ref to, Ref arg, uint of, Fn *fn)
+{
+	nsameof = fn->ntmp;
+	vgrow(&sameof, nsameof);
+	sameof[to.val] = of ? of : to.val;
+	addins(pi, pn, i);
+	(*pi)[*pn-1].to = to;
+	(*pi)[*pn-1].arg[0] = arg;
+}
+
+/* the value of fix[t-1] at the end of the instructions so far */
+static Ref
+near(Fixed *fix, uint t, uint span, Ins **pi, uint *pn, Fn *fn)
+{
+	Fixed *f;
+	Ref r, a;
+
+	f = &fix[t-1];
+	if (f->span != span) {
+		f->span = span;
+		r = newtmp("same", f->load.cls, fn);
+		if (f->of)
+			/* fix[f->of-1] is a field, which has no other below it */
+			addnear(pi, pn, &f->add, r, near(fix, f->of, span, pi, pn, fn), 0, fn);
+		else {
+			a = newtmp("same", Kl, fn);
+			addnear(pi, pn, &f->add, a, f->add.arg[0], 0, fn);
+			addnear(pi, pn, &f->load, r, a, f->load.to.val, fn);
+		}
+		f->near = r;
+	}
+	return f->near;
+}
+
+/* A field of the context that never changes (LoadSame) is one value for gvn and
+ * gcm, wherever it is read.  But to hold it over a call takes a register that
+ * the call keeps, or a store and a load, and to read it again one load: so each
+ * use has a read of its own here, but where one is before it in the block with
+ * no call between them.  loadopt() joins those that no call parts, and
+ * licm_hoist_loads() takes one out of a loop that has a register for it.
+ * LLVM's register allocator does so with an invariant load that it can make
+ * again (isReallyTriviallyReMaterializable).  The same is so of the sum of such
+ * a field and a constant, which is the address of static data.
+ *
+ * Breaks use and def.  Returns 0 if there is none.  O(I) */
+static int
+samenear(Fn *fn)
+{
+	Blk *b, *s;
+	Ins *i, *i0, *i1, *ni, last;
+	Phi *p;
+	Fixed *fix;
+	Ref *pr;
+	uint *of, *from, n, m, nfix, nins, span, t, old, a;
+	int64_t k;
+	int call;
+
+	old = fn->ntmp;
+	nfix = 0;
+	fix = 0;
+	of = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (!isfixed(fn, i))
+				continue;
+			if (!of) {
+				of = alloc(old * sizeof of[0]);
+				fix = vnew(0, sizeof fix[0], PFn);
+			}
+			vgrow(&fix, ++nfix);
+			fix[nfix-1] = (Fixed){*fn->tmp[i->arg[0].val].def, *i, 0, R, 0};
+			of[i->to.val] = nfix;
+		}
+	if (!of)
+		return 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (i->op != Oadd || i->cls != Kl
+			|| rtype(i->to) != RTmp || rtype(i->arg[0]) != RTmp
+			|| !isconbits(fn, i->arg[1], &k)
+			|| !(t = of[i->arg[0].val]) || fix[t-1].of)
+				continue;
+			vgrow(&fix, ++nfix);
+			fix[nfix-1] = (Fixed){*i, {.op = Onop, .cls = Kl}, t, R, 0};
+			of[i->to.val] = nfix;
+		}
+	sameof = vnew(old, sizeof sameof[0], PFn);
+	nsameof = old;
+	for (t=0; t<old; t++)
+		sameof[t] = t;
+	from = alloc(fn->nblk * sizeof from[0]);
+	ni = vnew(0, sizeof ni[0], PHeap);
+	span = 0;
+	for (n=0; n<fn->nblk; n++) {
+		b = fn->rpo[n];
+		span++;
+		nins = 0;
+		for (i0=b->ins;; i0=i1) {
+			if (i0 == &b->ins[b->nins]) {
+				i1 = i0;
+				pr = &b->jmp.arg;
+			} else {
+				igroup(b, i0, &i, &i1);
+				assert(i == i0);
+				pr = i0->arg;
+			}
+			/* before all of a call and its arguments */
+			for (i=i0;;) {
+				t = rtype(*pr) == RTmp && pr->val < old ? of[pr->val] : 0;
+				if (t)
+					*pr = near(fix, t, span, &ni, &nins, fn);
+				if (i == i1)
+					break;
+				if (pr == i->arg)
+					pr++;
+				else if (++i < i1)
+					pr = i->arg;
+				else
+					break;
+			}
+			if (i0 == i1)
+				break;
+			call = 0;
+			for (i=i0; i<i1; i++) {
+				call |= i->op == Ocall;
+				addins(&ni, &nins, i);
+			}
+			span += call;
+		}
+		/* what a phi takes from b; what the jump tests stays last */
+		last.op = Onop;
+		if (nins && rtype(b->jmp.arg) == RTmp && ni[nins-1].op != Ocall
+		&& req(ni[nins-1].to, b->jmp.arg))
+			last = ni[--nins];
+		for (m=0; m<b->njtbl+2; m++) {
+			s = m == 0 ? b->s1 : m == 1 ? b->s2 : b->jtbl[m-2];
+			if (!s || from[s->id] == n+1)
+				continue;
+			from[s->id] = n+1;
+			for (p=s->phi; p; p=p->link)
+				for (a=0; a<p->narg; a++) {
+					if (p->blk[a] != b || rtype(p->arg[a]) != RTmp
+					|| p->arg[a].val >= old
+					|| !(t = of[p->arg[a].val]))
+						continue;
+					p->arg[a] = near(fix, t, span, &ni, &nins, fn);
+				}
+		}
+		if (last.op != Onop)
+			addins(&ni, &nins, &last);
+		idup(b, ni, nins);
+	}
+	vfree(ni);
+	return 1;
 }
 
 static inline int
@@ -1092,6 +1278,8 @@ licm_may_write(Fn *fn, const LoopMem *m, Ins *ld)
 	int sz, off;
 	uint k;
 
+	if (ld->imm & LoadSame)
+		return 0;
 	if (m->clob_all)
 		return 1;
 	if (m->clob_esc && escapes(ld->arg[0], fn))
@@ -1111,6 +1299,8 @@ licm_cannot_trap(Fn *fn, Ins *i)
 	Alias a;
 	int sz;
 
+	if (i->imm & LoadSame)
+		return 1;
 	if (rtype(i->arg[0]) != RTmp)
 		return 0;
 	getalias(&a, i->arg[0], fn);
@@ -1136,7 +1326,7 @@ static int
 licm_hoist_loads(Fn *fn)
 {
 	uint nblk = fn->nblk;
-	uint *uf, *lhdr, *lpar, *lpre, *lidx, *ldepth, *mark, *wl, *body;
+	uint *uf, *lhdr, *lpar, *lpre, *lidx, *ldepth, *mark, *wl, *body, *field;
 	uint *lchild, *lsib, *lpre_ord, *lpost_ord, *lup;
 	uint *eff_bid, *guar_blk, *hoist_loop;
 	uchar *was_hoisted;
@@ -1311,6 +1501,15 @@ licm_hoist_loads(Fn *fn)
 	/* 2. Memory write summaries via alias.c (on valid post-GCM SSA),
 	 *    propagated bottom-up through the loop forest. */
 	lmem = alloc(nloops * sizeof lmem[0]);
+	if (nsameof) {
+		for (bid = 0; bid < nblk; bid++) {
+			b = fn->rpo[bid];
+			b->hascall = 0;
+			for (i = b->ins; i < &b->ins[b->nins]; i++)
+				b->hascall |= i->op == Ocall;
+		}
+		fillfreq(fn);
+	}
 	for (bid = 0; bid < nblk; bid++) {
 		h = lhdr[bid];
 		if (h == NOBID)
@@ -1329,6 +1528,7 @@ licm_hoist_loads(Fn *fn)
 			} else if (i->op == Ocall) {
 				m->clob_esc = 1;
 				m->has_call = 1;
+				m->calls |= b->freq * 3 >= fn->rpo[h]->freq;
 			} else if (isatom(i->op) || isvstore(i->op) || isvload(i->op))
 				m->clob_esc = 1;
 			else if (i->op == Ovaarg || i->op == Ovastart)
@@ -1341,6 +1541,7 @@ licm_hoist_loads(Fn *fn)
 		LoopMem *cm = &lmem[lidx[h]];
 		LoopMem *pm = &lmem[lidx[lpar[h]]];
 		pm->has_call |= cm->has_call;
+		pm->calls |= cm->calls;
 		pm->clob_esc |= cm->clob_esc;
 		pm->clob_all |= cm->clob_all;
 		if (!pm->clob_all)
@@ -1467,6 +1668,12 @@ licm_hoist_loads(Fn *fn)
 	for (n = 0; n < nblk; n++)
 		guar_blk[n] = NOBID;
 
+	/* the loop that a field of the context is read before, by the value that
+	 * samenear() had of it: the next read of it there takes no register */
+	field = alloc((nsameof + 1) * sizeof field[0]);
+	for (n = 0; n < nsameof; n++)
+		field[n] = NOBID;
+
 	nhoisted = 0;
 	for (bid = 0; bid < nblk; bid++) {
 		b = fn->rpo[bid];
@@ -1478,7 +1685,7 @@ licm_hoist_loads(Fn *fn)
 			if (i->op == Onop || i->op == Odbgloc)
 				continue;
 
-			if (!pinned_fn(fn, i)) {
+			if (!pinned_fn(fn, i) && !isload(i->op)) {
 				if (rtype(i->to) == RTmp && !isreg(i->to)
 				&& lhdr[bid] != NOBID
 				&& !isreg(i->arg[0]) && !isreg(i->arg[1])) {
@@ -1491,6 +1698,10 @@ licm_hoist_loads(Fn *fn)
 						(rtype(i->arg[0]) == RTmp && was_hoisted[i->arg[0].val])
 						|| (rtype(i->arg[1]) == RTmp && was_hoisted[i->arg[1].val]);
 					if (dep_hoisted) {
+						int issum = i->op == Oadd && rtype(i->arg[1]) == RCon
+							&& fn->tmp[i->arg[0].val].def
+							&& fn->tmp[i->arg[0].val].def->imm & LoadSame
+							&& isload(fn->tmp[i->arg[0].val].def->op);
 						uint best_h = NOBID;
 						int k = KBASE(i->cls);
 						int net = 1;
@@ -1509,6 +1720,10 @@ licm_hoist_loads(Fn *fn)
 							Blk *pb = fn->rpo[pre];
 							if (pb->jmp.type != Jjmp
 							&& !(pb->jmp.type == Jjnz && pb->s1 != pb->s2))
+								break;
+							/* one add, and a register that a call keeps */
+							if (issum && (lmem[li].calls
+							|| b->freq * 4 < fn->rpo[h]->freq))
 								break;
 							if (hoisted_cnt[li][k] >= max_cnt[li][k])
 								break;
@@ -1545,6 +1760,8 @@ licm_hoist_loads(Fn *fn)
 				uint best_h = NOBID;
 				int k = KBASE(i->cls);
 				int net = 1;
+				uint *held = (uint)i->to.val < nsameof
+					&& i->imm & LoadSame ? &field[sameof[i->to.val]] : 0;
 				if (k == 0 && rtype(i->arg[0]) == RTmp
 				&& fn->tmp[i->arg[0].val].nuse == 1
 				&& !(T.hreg && fn->tmp[i->arg[0].val].def
@@ -1568,6 +1785,17 @@ licm_hoist_loads(Fn *fn)
 						break;
 					if (licm_may_write(fn, &lmem[li], i))
 						break;
+					/* a register for all of the loop must save
+					 * enough reads */
+					if (held && (b->freq * 4 < fn->rpo[h]->freq
+					|| (lmem[li].calls && live_in[li][k]
+						+ hoisted_reg[li][k] >= limit[li][k] / 2)))
+						break;
+					if (held && *held != NOBID
+					&& licm_in_loop(lpre_ord, lpost_ord, *held, h)) {
+						best_h = h;
+						continue;
+					}
 					if (hoisted_cnt[li][k] >= max_cnt[li][k])
 						break;
 					if (net > 0 && live_in[li][k] + hoisted_reg[li][k] >= limit[li][k])
@@ -1587,11 +1815,16 @@ licm_hoist_loads(Fn *fn)
 					nhoisted++;
 					for (h = lhdr[bid]; ; h = lpar[h]) {
 						uint li = lidx[h];
-						hoisted_cnt[li][k]++;
-						hoisted_reg[li][k] += net;
+						if (!held || *held == NOBID
+						|| !licm_in_loop(lpre_ord, lpost_ord, *held, h)) {
+							hoisted_cnt[li][k]++;
+							hoisted_reg[li][k] += net;
+						}
 						if (h == best_h)
 							break;
 					}
+					if (held && (*held == NOBID || ldepth[best_h] < ldepth[*held]))
+						*held = best_h;
 					if (!no_trap && cur_guar != NOBID
 					&& ldepth[cur_guar] < ldepth[best_h])
 						cur_guar = best_h;
@@ -1779,9 +2012,14 @@ gcm(Fn *fn)
 	elimunused(fn);
 	schedblk(fn);
 	localcse(fn, ntmp0);
+	nsameof = 0;
+	filluse(fn);
+	if (samenear(fn)) {
+		elimunused(fn);
+		filluse(fn);
+	}
 	/* two reads at an address that was computed twice are now two reads
 	 * of one address */
-	filluse(fn);
 	fillalias(fn);
 	if (loadopt(fn, 0)) {
 		filluse(fn);

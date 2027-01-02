@@ -1,0 +1,287 @@
+# A context function: no address but one from `heap` is of the context's fields, and
+# a load with 4 is of a field that never changes.
+
+# the store may not be at the field, which stays loaded
+export
+context function w $apart(l %p, w %v) {
+@start
+	%h =l heap
+	%g =l add %h, 16
+	%x =w loadw %g
+	storew %v, %p
+	%y =w loadw %g
+	%r =w add %x, %y
+	ret %r
+}
+
+# a store into the context may
+export
+context function w $within(l %a, w %v) {
+@start
+	%h =l heap
+	%g =l add %h, 16
+	%p =l add %h, %a
+	%x =w loadw %g
+	storew %v, %p
+	%y =w loadw %g
+	%r =w sub %y, %x
+	ret %r
+}
+
+# and so may one at an address that a variable can have from the context
+export
+context function w $either(l %a, w %v) {
+@start
+	%h =l heap
+	%g =l add %h, 16
+	%x =w loadw %g
+	jnz %v, @in, @out
+@in
+	%p =l add %h, %a
+	jmp @join
+@out
+	jmp @join
+@join
+	%q =l phi @in %p, @out %a
+	storew %v, %q
+	%y =w loadw %g
+	%r =w sub %y, %x
+	ret %r
+}
+
+# a field that never changes is read once without a call between
+export
+context function l $once(l %p, l %v) {
+@start
+	%h =l heap
+	%g =l add %h, 24
+	%x =l loadl %g, 4
+	storel %v, %p
+	%q =l add %x, 8
+	storel %v, %q
+	%y =l loadl %g, 4
+	%r =l sub %x, %y
+	%z =l add %r, %x
+	ret %z
+}
+
+# read again after a call, not stored on the stack before it
+export
+context function l $again(l %f) {
+@start
+	%h =l heap
+	%g =l add %h, 24
+	%x =l loadl %g, 4
+	%a =l loadl %x
+	call %f()
+	%y =l loadl %g, 4
+	%y8 =l add %y, 8
+	%b =l loadl %y8
+	%r =l add %a, %b
+	ret %r
+}
+
+# before the loop
+export
+context function l $ahead(l %p, l %n) {
+@start
+	%h =l heap
+	%g =l add %h, 24
+@loop
+	%i =l phi @start 0, @loop %j
+	%s =l phi @start 0, @loop %t
+	%x =l loadl %g, 4
+	%m =l mul %i, 16
+	%q =l add %p, %m
+	storel %x, %q
+	%t =l add %s, %x
+	%j =l add %i, 1
+	%c =w cultl %j, %n
+	jnz %c, @loop, @end
+@end
+	ret %t
+}
+
+# More values than registers live in the loop: the field has no place on the
+# stack, for it is read again
+export
+context function l $many(l %p, l %n) {
+@start
+	%h =l heap
+	%g =l add %h, 24
+	%p0 =l add %p, 0
+	%a0 =l loadl %p0
+	%p1 =l add %p, 8
+	%a1 =l loadl %p1
+	%p2 =l add %p, 16
+	%a2 =l loadl %p2
+	%p3 =l add %p, 24
+	%a3 =l loadl %p3
+	%p4 =l add %p, 32
+	%a4 =l loadl %p4
+	%p5 =l add %p, 40
+	%a5 =l loadl %p5
+	%p6 =l add %p, 48
+	%a6 =l loadl %p6
+	%p7 =l add %p, 56
+	%a7 =l loadl %p7
+	%p8 =l add %p, 64
+	%a8 =l loadl %p8
+	%p9 =l add %p, 72
+	%a9 =l loadl %p9
+	%p10 =l add %p, 80
+	%a10 =l loadl %p10
+	%p11 =l add %p, 88
+	%a11 =l loadl %p11
+	%p12 =l add %p, 96
+	%a12 =l loadl %p12
+@loop
+	%i =l phi @start 0, @loop %j
+	%v0 =l phi @start %a0, @loop %v1
+	%v1 =l phi @start %a1, @loop %v2
+	%v2 =l phi @start %a2, @loop %v3
+	%v3 =l phi @start %a3, @loop %v4
+	%v4 =l phi @start %a4, @loop %v5
+	%v5 =l phi @start %a5, @loop %v6
+	%v6 =l phi @start %a6, @loop %v7
+	%v7 =l phi @start %a7, @loop %v8
+	%v8 =l phi @start %a8, @loop %v9
+	%v9 =l phi @start %a9, @loop %v10
+	%v10 =l phi @start %a10, @loop %v11
+	%v11 =l phi @start %a11, @loop %v12
+	%v12 =l phi @start %a12, @loop %m
+	%x =l loadl %g, 4
+	%w =l loadl %x
+	%y =l mul %v0, %v12
+	%z =l xor %y, %x
+	%m =l add %z, %w
+	storel %m, %p
+	%j =l add %i, 1
+	%t =w cultl %j, %n
+	jnz %t, @loop, @end
+@end
+	%r2 =l add %v1, %v2
+	%r3 =l add %r2, %v3
+	%r4 =l add %r3, %v4
+	%r5 =l add %r4, %v5
+	%r6 =l add %r5, %v6
+	%r7 =l add %r6, %v7
+	%r8 =l add %r7, %v8
+	%r9 =l add %r8, %v9
+	%r10 =l add %r9, %v10
+	%r11 =l add %r10, %v11
+	%r12 =l add %r11, %v12
+	ret %r12
+}
+
+# what a phi takes from it is computed where the phi takes it
+export
+context function l $taken(w %o, l %f) {
+@start
+	%h =l heap
+	%g =l add %h, 24
+	%x =l loadl %g, 4
+	%a =l loadl %x
+	call %f()
+	jnz %o, @odd, @even
+@odd
+	%u =l add %x, 8
+	jmp @join
+@even
+	%w =l add %x, 16
+	jmp @join
+@join
+	%q =l phi @odd %u, @even %w
+	%v =l loadl %q
+	%r =l add %a, %v
+	ret %r
+}
+
+# >>> driver
+# #include <assert.h>
+# #if defined __x86_64__ || defined __aarch64__
+# extern unsigned apart(unsigned long *, unsigned), within(long, unsigned);
+# extern unsigned either(long, unsigned);
+# extern unsigned long once(unsigned long *, unsigned long), again(void (*)(void));
+# extern unsigned long ahead(unsigned long *, unsigned long);
+# extern unsigned long many(unsigned long *, unsigned long);
+# extern unsigned long taken(unsigned, void (*)(void));
+# static unsigned long at[200], data[3];
+# static void nothing(void) {}
+# static unsigned long run(void *f, unsigned long a, unsigned long b) {
+# #ifdef __x86_64__
+# 	unsigned long r;
+# 	__asm__ volatile("push %%r15\n\tpush %%r15\n\tmov %4, %%r15\n\tcall *%3\n\tpop %%r15\n\tpop %%r15"
+# 		: "=a"(r), "+D"(a), "+S"(b)
+# 		: "b"(f), "r"(at)
+# 		: "rcx", "rdx", "r8", "r9", "r10", "r11", "memory", "cc");
+# 	return r;
+# #else
+# 	register unsigned long x0 __asm__("x0") = a, x1 __asm__("x1") = b;
+# 	register void *x8 __asm__("x8") = f, *x9 __asm__("x9") = at;
+# 	__asm__ volatile("mov x28, x9\n\tblr x8"
+# 		: "+r"(x0), "+r"(x1), "+r"(x8), "+r"(x9) :
+# 		: "x2", "x3", "x4", "x5", "x6", "x7", "x10", "x11", "x12", "x13",
+# 		"x14", "x15", "x16", "x17", "x28", "x30", "memory", "cc");
+# 	return x0;
+# #endif
+# }
+# static unsigned long model(unsigned long *p, unsigned long n) {
+# 	unsigned long v[13], m, i, k, r;
+# 	for (k=0; k<13; k++)
+# 		v[k] = p[k];
+# 	for (i=0;; i++) {
+# 		m = ((v[0] * v[12]) ^ at[3]) + data[0];
+# 		if (i + 1 == n)
+# 			break;
+# 		for (k=0; k<12; k++)
+# 			v[k] = v[k+1];
+# 		v[12] = m;
+# 	}
+# 	for (r=0, k=1; k<13; k++)
+# 		r += v[k];
+# 	return r;
+# }
+# int main(void) {
+# 	unsigned long p[40] = {3, 1, 4, 1, 5, 9, 2}, was[13], k;
+# 	at[2] = 21;
+# 	assert((unsigned)run(apart, (long)p, 7) == 42 && p[0] == 7);
+# 	assert((unsigned)run(within, 16, 30) == 9);
+# 	assert((unsigned)run(within, 64, 30) == 0 && at[8] == 30);
+# 	assert((unsigned)run(either, 16, 40) == 10);
+# 	assert((unsigned)run(either, (long)p, 0) == 0);
+# 	at[3] = (unsigned long)data;
+# 	assert(run(once, (long)p, 9) == at[3] && p[0] == 9 && data[1] == 9);
+# 	data[0] = 30, data[1] = 12, data[2] = 77;
+# 	assert(run(again, (long)nothing, 0) == 42);
+# 	assert(run(ahead, (long)p, 3) == 3 * at[3] && p[4] == at[3]);
+# 	for (k=0; k<13; k++)
+# 		p[k] = was[k] = 3 * k + 1;
+# 	assert(run(many, (long)p, 9) == model(was, 9));
+# 	assert(run(taken, 1, (long)nothing) == 42);
+# 	assert(run(taken, 0, (long)nothing) == 107);
+# 	return 0;
+# }
+# #else
+# int main(void) { return 0; }
+# #endif
+# <<<
+
+# >>> code amd64
+# apart 1 \(%r15\)
+# within 2 \(%r15\),
+# either 2 \(%r15\),
+# once 1 \(%r15\)
+# again 2 \(%r15\)
+# again 1 ,(0x[0-9a-f]+)?\(%rsp\)|push
+# ahead 1 \(%r15\)
+# many 2 0x18\(%r15\)
+# taken 3 \(%r15\)|cmov
+# <<<
+
+# >>> code arm64
+# apart 1 \[x28
+# once 1 \[x28
+# again 2 \[x28
+# ahead 1 \[x28
+# <<<

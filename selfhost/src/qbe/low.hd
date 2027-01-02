@@ -54,8 +54,9 @@ enum Name:
     ## variable that never changes.
     Number(bits: u64)
     ## A variable of the instance's, so far from the heap's address, or its
-    ## address there for one of another instance's (`shared`).
-    Global(place: i64, shared: bool)
+    ## address there for one of another instance's (`shared`). `more` is what a load of it
+    ## says ([`q.SAME`]).
+    Global(place: i64, shared: bool, more: u32)
     ## So many bytes past what such a variable holds: a reference to a piece of
     ## the static data of a session's input, whose place is found when it runs.
     Past(place: i64, shared: bool, bytes: u32)
@@ -278,7 +279,9 @@ fn read_names(f: &mut Func, rows: (usize, usize)) -> List[Name]:
             match env.module.globals[n].value:
                 .Some(value) if kind == HELD => .Number(u64(value).wrapping_add(b))
                 _ if kind == HELD && b != 0 => .Past(place, shared, u32(b))
-                _ => .Global(place, shared)
+                _ =>
+                    more := if env.module.globals[n].changes: 0u32 else: q.SAME
+                    .Global(place, shared, more)
         out.push(name)
     out
 
@@ -363,10 +366,10 @@ impl['a] Body['a]:
 
     # Where a variable of an instance's is, as `Name.Global` says.
     fn variable(&self, f: &mut Func, place: i64, shared: bool) -> Arg:
-        if shared: f.field(place) else: f.place(place)
+        if shared: f.fixed(place) else: f.place(place)
 
     fn place_of(&self, f: &mut Func, name: u32) -> Arg:
-        let .Global(place, shared) = self.names[usize(name)] else:
+        let .Global(place, shared, _) = self.names[usize(name)] else:
             panic("a variable's name is one's")
         self.variable(f, place, shared)
 
@@ -387,7 +390,7 @@ impl['a] Body['a]:
     fn address(&self, f: &mut Func, name: u32) -> Arg:
         index := self.function(u64(name))
         if index < f.env.module.imported_functions:
-            return f.field(f.env.layout.functions[index])
+            return f.fixed(f.env.layout.functions[index])
         .Func(u32(index))
 
     # How far address `i`, whose value was just written, is from the heap's, if
@@ -451,14 +454,14 @@ impl['a] Body['a]:
                 match self.names[usize(imm)]:
                     .Number(bits) => .Const(i64(bits))
                     .Rodata(offset) =>
-                        base := f.field(f.env.layout.rodata)
+                        base := f.fixed(f.env.layout.rodata)
                         if offset == 0: base else: f.two(given, ops.ADD, base, .Const(i64(offset)))
-                    .Global(place, shared) =>
+                    .Global(place, shared, more) =>
                         at := self.variable(f, place, shared)
-                        f.load(given, ops.LOAD, at)
+                        f.load(given, ops.LOAD, at, more)
                     .Past(place, shared, bytes) =>
                         at := self.variable(f, place, shared)
-                        start := f.load(given, ops.LOAD, at)
+                        start := f.load(given, ops.LOAD, at, q.SAME)
                         f.two(given, ops.ADD, start, .Const(i64(bytes)))
                     _ => panic("a function is no value")
             .SetNamed =>

@@ -187,6 +187,8 @@ amd64_slot(Ref r, E *e)
 {
 	int s;
 
+	if (isfield(r))
+		return fieldoff(r);
 	s = rsval(r);
 	assert(s <= e->fn->slot);
 	/* specific to NAlign == 3 */
@@ -358,7 +360,7 @@ Next:
 		case RSlot:
 			fprintf(e->f, "%d(%%%s)",
 				amd64_slot(ref, e),
-				regtoa(e->fp, SLong)
+				regtoa(isfield(ref) ? T.hreg : e->fp, SLong)
 			);
 			break;
 		case RMem:
@@ -415,7 +417,7 @@ Next:
 		case RSlot:
 			fprintf(e->f, "%d(%%%s)",
 				amd64_slot(ref, e),
-				regtoa(e->fp, SLong)
+				regtoa(isfield(ref) ? T.hreg : e->fp, SLong)
 			);
 			break;
 		case RCon:

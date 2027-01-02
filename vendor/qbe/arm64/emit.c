@@ -189,6 +189,8 @@ slot(Ref r, E *e)
 {
 	int s;
 
+	if (isfield(r))
+		return fieldoff(r);
 	s = rsval(r);
 	if (s == -1)
 		return 16 + e->frame;
@@ -307,7 +309,8 @@ emitf(char *s, Ins *i, E *e)
 				fprintf(e->f, "[%s]", rname(r.val, Kl));
 				break;
 			case RSlot:
-				fprintf(e->f, "[x29, %"PRIu64"]", slot(r, e));
+				fprintf(e->f, "[%s, %"PRIu64"]",
+					isfield(r) ? "x28" : "x29", slot(r, e));
 				break;
 			case RMem: {
 				Mem *m = &e->fn->mem[r.val];

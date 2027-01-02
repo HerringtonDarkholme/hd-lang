@@ -67,6 +67,13 @@ immlanes(int op)
 	}
 }
 
+/* the bits that the immediate of a load can have */
+uint
+loadimms(int op)
+{
+	return LoadFree | LoadSame | (op == Oloadub ? LoadBit : 0);
+}
+
 /* reading */
 
 static THREAD const uint32_t *wp, *wend; /* the rest of the record */
@@ -343,7 +350,7 @@ rdbody()
 				i->imm = getshuf(mask, fn);
 			} else if (n) {
 				if (isload(op)
-				? n > LoadFree+(op == Oloadub)*LoadBit
+				? (n & ~loadimms(op)) != 0
 				: n >= (uint)immlanes(op))
 					err("invalid lane");
 				i->imm = n;
@@ -448,6 +455,7 @@ rdfn(uint32_t w)
 	fn->traps = 1;
 	fn->vararg = w >> 9 & 1;
 	fn->apart = w >> 10 & 1;
+	fn->context = w >> 11 & 1;
 	fn->retty = w >> 16 & 15;
 	if (fn->retty != None && (fn->retty >= NTy
 	|| fn->retty == Env || fn->retty == Dots))
@@ -848,7 +856,7 @@ writefn(Fn *f)
 			ret = Sub + (b->jmp.type - Jretsb);
 	put(QBE_RFUNC | (f->lnk.export ? 1<<8 : 0)
 		| (f->vararg ? 1<<9 : 0) | (f->apart ? 1<<10 : 0)
-		| ret << 16);
+		| (f->context ? 1<<11 : 0) | ret << 16);
 	put(0);
 	putsym(f->id);
 	b = f->start;

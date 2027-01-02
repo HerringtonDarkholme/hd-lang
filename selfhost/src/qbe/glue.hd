@@ -21,7 +21,7 @@ fn slot(f: &mut Func, buffer: Arg, k: usize) -> Arg:
 
 # Leaves for the engine, which answers in `buffer`.
 fn ask(f: &mut Func, number: Arg, buffer: Arg) -> void:
-    callee := f.field(f.store_off(REL_HOST_CALL))
+    callee := f.fixed(f.store_off(REL_HOST_CALL))
     f.il.call(.None, callee, &[(I64, f.heap), (I64, number), (I64, buffer)])
 
 ## Writes all of it.
@@ -42,7 +42,7 @@ fn import(f: &mut Func, index: usize) -> void:
     of := f.env.module.types[f.env.module.functions[index]]
     f.open(.Func(u32(index)), &of.params, &of.results)
     f.take_heap()
-    number := f.field(f.env.layout.functions[index] + 8)
+    number := f.fixed(f.env.layout.functions[index] + 8)
     values := buffer(f, max(of.params.len(), of.results.len()))
     for k in 0..of.params.len():
         to := slot(f, values, k)

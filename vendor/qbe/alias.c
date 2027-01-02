@@ -121,6 +121,13 @@ apart(Alias *a, int sa, Alias *b)
 		&& a->offset < 0 && a->offset + sa <= 0 && b->offset >= 0;
 }
 
+/* A Fn.context has no address but by Oheap: all others are of something else. */
+static int
+outside(Alias *a, Alias *b)
+{
+	return a->heap == HBase && b->heap != HBase && b->heap != HSome;
+}
+
 /* Constant offsets wrap like the target's address arithmetic
  * (`add %p, -1` from INT64_MIN is valid IL, signed overflow is not C). */
 static int64_t
@@ -202,6 +209,9 @@ alias(Ref p, int op, int sp, Ref q, int sq, int *delta, Fn *fn)
 	|| fieldsapart(&ap, sp, &aq, sq))
 		return NoAlias;
 
+	if (fn->context && (outside(&ap, &aq) || outside(&aq, &ap)))
+		return NoAlias;
+
 	/* if one of the two is unknown
 	 * there may be aliasing unless
 	 * the other is provably local */
@@ -257,6 +267,18 @@ store(Ref r, int sz, Fn *fn)
 			a->slot->u.loc.m |= m;
 		}
 	}
+}
+
+/* is r made from the address that Oheap gives? */
+static int
+inside(Ref r, Fn *fn)
+{
+	Alias *a;
+
+	if (rtype(r) != RTmp)
+		return 0;
+	a = &fn->tmp[r.val].alias;
+	return a->heap == HBase || a->heap == HSome;
 }
 
 void
@@ -370,12 +392,17 @@ fillalias(Fn *fn)
 					*a = a0;
 					a->offset = offadd(a->offset, a1.offset);
 				}
+				else if (fn->context && (a0.heap == HBase || a1.heap == HBase))
+					a->heap = HSome;
 				else if (!heapsum(a, &a0, &a1, i->arg[1]))
 					heapsum(a, &a1, &a0, i->arg[0]);
 				break;
 			default:
 				break;
 			}
+			if (fn->context && a && a->heap != HBase
+			&& (inside(i->arg[0], fn) || inside(i->arg[1], fn)))
+				a->heap = HSome;
 			/* a slot whose address went into something else */
 			if (!a || a->type == AUnk) {
 				esc(i->arg[0], fn);
@@ -387,6 +414,10 @@ fillalias(Fn *fn)
 	}
 	for (b=fn->start; b; b=b->link)
 		for (p=b->phi; p; p=p->link)
-			for (n=0; n<p->narg; n++)
+			for (n=0; n<p->narg; n++) {
 				esc(p->arg[n], fn);
+				/* what is made from p may be known already */
+				if (fn->context && inside(p->arg[n], fn))
+					fn->context = 0;
+			}
 }

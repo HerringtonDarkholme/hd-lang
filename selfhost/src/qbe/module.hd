@@ -62,6 +62,8 @@ pub struct Global:
     pub ty: u8
     ## The bits of one that never changes and needs no instance.
     pub value: i64?
+    ## Whether its value is another in time.
+    pub changes: bool
 
 ## The code of a function that the module has.
 pub struct Code:
@@ -216,8 +218,9 @@ pub fn read_module(r: &mut Bytes) -> Module:
     for _ in 0..table(r, of, GLOBALS, GLOBAL_ROW):
         head := word(r)
         bits := r.fixed(8)
-        value := if head & CHANGES == 0: constant(head >> 16, bits) else: .None
-        globals.push(Global { ty: u8(head & 0xFF), value })
+        changes := head & CHANGES != 0
+        let value: i64? = if changes: .None else: constant(head >> 16, bits)
+        globals.push(Global { ty: u8(head & 0xFF), value, changes })
     let mut named: List[usize] = []
     for _ in 0..table(r, of, ITEMS, ITEM_ROW):
         function := word(r)

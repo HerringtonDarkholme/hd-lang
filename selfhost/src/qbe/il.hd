@@ -41,6 +41,11 @@ pub enum Arg:
 # The first word of all, a function's record, and what is no operation.
 let WORDS: u32 = 0x57454251
 let FUNCTION: u32 = 1
+# What is said of a function: other parts of the module call it, what of it seldom
+# runs is apart (`QBE_COLD` in `vendor/qbe/qbe.h`), and it has a context.
+let EXPORTED: u32 = 1 << 8
+let APART: u32 = 1 << 10
+let CONTEXT: u32 = 1 << 11
 let LABEL: u32 = 1000
 let CALL: u32 = 1002
 let BLIT: u32 = 1003
@@ -61,9 +66,10 @@ let DOTS: u32 = 6
 # Whether an instruction has a result, and where its lane is.
 let RESULT: u32 = 1 << 19
 let LANE: u32 = 20
-# What a load has there, `QBE_BIT` and `QBE_FREE` of `vendor/qbe/qbe.h`.
+# What a load has there, `QBE_BIT`, `QBE_FREE` and `QBE_SAME` of `vendor/qbe/qbe.h`.
 pub let BIT: u32 = 1
 let FREE: u32 = 2
+pub let SAME: u32 = 4
 # A function of no result.
 let VOID: u32 = 15
 
@@ -105,13 +111,16 @@ pub struct Il:
     # The symbols of the entries and the requests, after those of functions.
     entries: u32
     requests: u32
+    # What each function's record starts with, but for its class.
+    flags: u32
     ## How often the next block runs, as its label says it
     ## (`QBE_LABEL` in `vendor/qbe/qbe.h`), or 0 if nobody knows.
     pub weight: u32
 
 ## An empty one for a module of so many functions, of which the outside knows
-## `known`.
-pub fn il(functions: usize, known: usize) -> Il:
+## `known`. In `context` the address that `heap` gives is that of an instance's
+## context (`QBE_RFUNC` in `vendor/qbe/qbe.h`).
+pub fn il(functions: usize, known: usize, context: bool) -> Il:
     entries := u32(functions)
     Il {
         out: bytes_out(0),
@@ -122,6 +131,7 @@ pub fn il(functions: usize, known: usize) -> Il:
         frames: [],
         entries,
         requests: entries + u32(known),
+        flags: FUNCTION | EXPORTED | APART | (if context: CONTEXT else: 0),
         weight: 0,
     }
 
@@ -178,9 +188,7 @@ impl Il:
         given := match result:
             .Some(ty) => class(ty)
             .None => VOID
-        # Exported, as other parts of the module call it, and what of it
-        # seldom runs is apart (`QBE_COLD` in `vendor/qbe/qbe.h`).
-        self.pair(FUNCTION | (1 << 8) | (1 << 10) | (given << 16), 0)
+        self.pair(self.flags | (given << 16), 0)
         symbol := match name:
             .Entry(index) => self.entries + index
             .Request(index) => self.requests + index
@@ -255,7 +263,7 @@ impl Il:
         self.lane(to, ty, op, a, b, 0)
 
     ## A load from `a` that may go if nothing reads what it gives. `more` is
-    ## [`BIT`] for a byte that is 0 or 1, or else 0.
+    ## [`BIT`] for a byte that is 0 or 1, [`SAME`] for what never changes, or else 0.
     pub fn load(&mut self, to: u32, ty: u8, op: u32, a: Arg, more: u32) -> void:
         self.sets(to, ty, op, (kind(a) << 13) | ((FREE | more) << LANE))
         self.arg(a)
@@ -404,7 +412,7 @@ tests:
     use std.testing.assert_equal
 
     it("says where the arguments of C's `...` start"):
-        let mut il = il(1, 0)
+        let mut il = il(1, 0, false)
         args := [(I32, Arg.Const(7)), (I64, Arg.Tmp(3))]
         il.c_call(.Some((9, I32)), .Tmp(1), &args, .Some(1))
         # No zeros are promised above the result: its lane is 0.
