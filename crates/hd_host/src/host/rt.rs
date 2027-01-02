@@ -76,7 +76,7 @@ pub(super) fn rt(
             caller.data_mut().own_child(process, runs)?;
             Ret::void()
         }
-        Rt::Names => {
+        Rt::Names if crate::WHOLE => {
             let name = text(caller, params, 0)?;
             let to = i32::try_from(int_arg(params, 2)?).unwrap_or(-1);
             // No program looks one up itself on Windows (`Host::scope`).
@@ -87,9 +87,8 @@ pub(super) fn rt(
             Ret::void()
         }
         #[cfg(unix)]
-        Rt::Served => Ret::int(crate::served::served(caller, params)?),
+        Rt::Served if crate::WHOLE => Ret::int(crate::served::served(caller, params)?),
         // No run serves another's calls: an ordinary one is told so.
-        #[cfg(not(unix))]
         Rt::Served => Ret::int(-2),
         Rt::Stop => {
             let to = i32::try_from(int_arg(params, 0)?).unwrap_or(-1);
@@ -200,9 +199,12 @@ pub(super) fn rt(
                 i64::from(host.durable.is_some() || has_test_steps)
             })
         }
-        Rt::Step { finish } => return crate::steps::call(finish, caller, params),
-        // ruled out: the heap is a memory, never called (`link.rs`).
-        Rt::Heap => return Err(Stop::Internal("the heap is not a function".into()).into()),
+        Rt::Step { finish } if crate::WHOLE => return crate::steps::call(finish, caller, params),
+        // ruled out: the heap is a memory, never called (`link.rs`). Where the host is not
+        // whole no program uses the network, and none has steps.
+        Rt::Heap | Rt::Step { .. } | Rt::Names => {
+            return Err(Stop::Internal("an import that no program calls".into()).into());
+        }
     })
 }
 

@@ -17,6 +17,7 @@ use pkg.hash.xxh3.Hash128
 use pkg.host.Launcher
 use pkg.host_abi.sections.{IMPORTS, imports, pick, spans}
 use pkg.native.executable.{CLibrary, Config, Parts, appended, executable}
+use pkg.native.link.has_os_memory
 use pkg.types.wire.Reader
 use pkg.unified.blobs.BlobSlice
 use std.fs.{
@@ -34,13 +35,17 @@ use std.host.{Env, Sys, current_exe}
 use std.path.Path
 use std.random.Random
 
-## The runtimes, by their names without `.exe`: one for every program, and a smaller one
-## without the providers of the network, which on Linux may open no library.
+## The runtimes, by their names without `.exe`: one for every program, and a small one, which
+## most need no more than. That has no providers of the network, and on Linux and macOS neither
+## those of a package nor what runs a program over a Wasm memory (`crates/hd_host/src/whole.rs`).
+## On Linux it may open no library.
 let RUNTIME: string = "hd-runtime"
 let OFFLINE: string = "hd-runtime-offline"
 
 # The host traits of the network.
 let NETWORK: List[string] = ["hd:Http", "hd:HttpServer", "hd:Net"]
+# The sections that say what the host traits of a package are.
+let PROVIDED: List[string] = ["hd.capabilities", "hd.c"]
 
 ## What a module's imports say of what it needs around it.
 @derive(Eq, Debug)
@@ -50,13 +55,16 @@ pub struct Needs:
     ## Whether another program makes its calls of the system: it uses the network or starts
     ## children, and never asks what it may reach itself, as each program over a Wasm memory.
     pub served: bool
+    ## Whether a package provides some of its calls.
+    pub provided: bool
 
 ## Of a module, or of the part of one that an image has.
 pub fn needs_of(module: &BlobSlice) -> Result[Needs, string]:
     held := module.bytes.get()
     all := spans(held, module.start, module.start + module.len)?
-    let mut needs = Needs { network: false, served: false }
+    let mut needs = Needs { network: false, served: false, provided: false }
     let (starts, asks) = (false, false)
+    needs.provided = !pick(held, &all, &[], &PROVIDED).is_empty()
     for (_, bytes) in &pick(held, &all, &[IMPORTS], &[]):
         for import in imports(bytes)?:
             needs.network = needs.network || NETWORK.contains(&import.module)
@@ -140,13 +148,13 @@ impl Runtimes:
         needs: &Needs,
         config: &Config,
     ) -> Result[List[u8], string] $ FsRead + Launcher:
-        opens := !config.libraries.is_empty() && self.os == "linux"
-        name := if opens || needs.network: RUNTIME else: OFFLINE
+        more := needs.provided || !config.libraries.is_empty() || !has_os_memory(&image)
+        name := if needs.network || (more && self.os != "windows"): RUNTIME else: OFFLINE
         path := self.find!(name)?
         # Only `HD_RUNTIME` can name the other one: say so now, not when it runs.
         if name == RUNTIME && path.file_stem().is_some_and(fn(stem): stem.ends_with("-offline")):
             return .Err(
-                "the program uses `Http`, `HttpServer`, `Net` or a C library, and the runtime $path has none of them; set HD_RUNTIME to $name, or unset it",
+                "the program uses `Http`, `HttpServer`, `Net`, a C library, a `@host` trait of a package or a Wasm memory, and the runtime $path has none of them; set HD_RUNTIME to $name, or unset it",
             )
         runtime := read!(path)?
         let (frames, serving) = own_images!(needs.served && self.os != "windows")?
@@ -259,6 +267,25 @@ tests:
         assert_equal(of(["hd:Process.start"]), (false, true))
         assert_equal(of(["hd:Process.start", "hd:prim.host_scope"]), (false, false))
         assert_equal(of(["hd:prim.host_scope", "hd:Http.send"]), (true, false))
+
+    it("a package provides calls of a program that has a table of its host traits"):
+        for (name, provided) in [("hd.c", true), ("hd.capabilities", true), ("hd.cycles", false)]:
+            text := name.to_utf8()
+            let head: List[u8] = [
+                0,
+                97,
+                115,
+                109,
+                1,
+                0,
+                0,
+                0,
+                0,
+                u8(text.len() + 1),
+                u8(text.len()),
+            ]
+            needs := needs_of(&BlobSlice::from_list([head..., text...])).unwrap()
+            assert_equal(needs.provided, provided, name)
 
     it("finds a runtime beside hd, then of a checkout, or the one that is named"):
         files := MemoryFs::new()

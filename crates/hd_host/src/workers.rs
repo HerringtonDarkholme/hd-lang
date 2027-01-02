@@ -393,31 +393,35 @@ pub(crate) fn start_native_thread(
                     if let Some(rodata) = rodata {
                         store.set_shared_rodata(rodata);
                     }
-                    let mut linker = hd_engine::Linker::new(&engine);
                     #[cfg(feature = "compiler")]
-                    let is_test = if let Some(kind) = test {
-                        crate::host::define_test(&mut linker, &module, kind)?;
-                        true
-                    } else {
-                        false
-                    };
+                    let is_test = test.is_some();
                     #[cfg(not(feature = "compiler"))]
                     let is_test = false;
-                    if !is_test {
-                        let mut defined = hd_base::HashSet::default();
-                        crate::host::package::define_absent(
-                            &mut linker,
-                            &module,
-                            package.as_deref(),
-                            &mut defined,
-                        )?;
-                        crate::host::define(&mut linker, &module, profile, &mut defined)?;
-                    }
                     // No `SharedMemory`, no `link_heap`: `module` uses
                     // `Instance::make_native` with a fresh compact `VmCtx`.
-                    let instance = linker
-                        .instantiate(&mut store, &module)
-                        .map_err(|e| format!("{e:#}"))?;
+                    let instance = if is_test || crate::WHOLE && package.is_some() {
+                        let mut linker = hd_engine::Linker::new(&engine);
+                        #[cfg(feature = "compiler")]
+                        if let Some(kind) = test {
+                            crate::host::define_test(&mut linker, &module, kind)?;
+                        }
+                        if !is_test {
+                            let mut defined = hd_base::HashSet::default();
+                            crate::host::package::define_absent(
+                                &mut linker,
+                                &module,
+                                package.as_deref(),
+                                &mut defined,
+                            )?;
+                            crate::host::define(&mut linker, &module, profile, &mut defined)?;
+                        }
+                        linker.instantiate(&mut store, &module)
+                    } else {
+                        hd_engine::Linker::instantiate_direct(&mut store, &module, |ctx, import| {
+                            crate::host::resolve_plain(ctx, &import, profile, true)
+                        })
+                    };
+                    let instance = instance.map_err(|e| format!("{e:#}"))?;
                     if instance.vmctx_ptr(&store).is_none() {
                         return Err(
                             "start_native_thread requires a native-pointer module with VmCtx"

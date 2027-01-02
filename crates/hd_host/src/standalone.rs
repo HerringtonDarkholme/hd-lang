@@ -38,7 +38,7 @@ use std::process::ExitCode;
 
 use hd_base::Hash128;
 use hd_base::wire::{Reader, Writer};
-use hd_run::{Consent, Grants, Instance as _, Limit, RunEnd, artifact::Native};
+use hd_run::{Consent, Grants, Limit, RunEnd, artifact::Native};
 
 use crate::native::c::Library as CLibrary;
 
@@ -189,25 +189,20 @@ impl Embedded {
         Native::open_range(self.native.file()?, offset, len).map(Some)
     }
 
-    /// Lazily reads the embedded `frames.native` panic line-table stage bytes.
-    /// Never called during normal (non-panicking) execution.
+    /// The embedded image of the program that names a panic's frames, if it has one.
+    /// Only a panic asks for it.
     ///
-    /// cost: one seek and one read of `frames_len` bytes, only on panic.
-    pub fn read_frames(&self) -> Result<Option<Vec<u8>>, String> {
+    /// cost: one read of the image, which lies at no page's start.
+    pub fn frames(&self) -> Result<Option<Native>, String> {
         let Some((offset, len)) = self.frames_range else {
             return Ok(None);
         };
-        let len_usize = usize::try_from(len).map_err(|_| "standalone frames image too large")?;
-        let mut file = self.native.file()?;
+        let len = usize::try_from(len).map_err(|_| "standalone frames image too large")?;
+        let (mut file, mut image) = (self.native.file()?, vec![0; len]);
         file.seek(SeekFrom::Start(offset))
-            .map_err(|e| format!("cannot seek to panic frames stage: {e}"))?;
-        let mut buf = Vec::new();
-        buf.try_reserve_exact(len_usize)
-            .map_err(|e| format!("cannot allocate panic frames buffer: {e}"))?;
-        buf.resize(len_usize, 0);
-        file.read_exact(&mut buf)
-            .map_err(|e| format!("cannot read panic frames stage: {e}"))?;
-        Ok(Some(buf))
+            .and_then(|_| file.read_exact(&mut image))
+            .map_err(|e| format!("cannot read the image that names a panic's frames: {e}"))?;
+        Native::from_bytes(image).map(Some)
     }
 }
 
@@ -330,21 +325,6 @@ fn run(
         args,
         program: embedded.config.program.clone(),
     };
-    // Each field by name: `RunOptions::default()` names the network's providers,
-    // and the linker would keep them in the stub without them.
-    let options = crate::RunOptions {
-        profile: crate::RuntimeProfile::Default,
-        cancel: None,
-        #[cfg(feature = "compiler")]
-        sample: None,
-        network,
-        c: &embedded.config.c_libraries,
-        engine: None,
-        bindings: None,
-        of_hd: false,
-        #[cfg(unix)]
-        serving: None,
-    };
     // SAFETY: `embedded.native` is embedded in this signed/validated executable
     // and held open across the run.
     let ended = unsafe {
@@ -352,7 +332,7 @@ fn run(
             &embedded.native,
             &setup,
             crate::HostIo::process(),
-            &options,
+            &options(network, &embedded.config.c_libraries),
         )
     };
     let ended = match ended {
@@ -366,20 +346,9 @@ fn run(
         Ok(code) => {
             if let RunEnd::Panic { frames, .. } = &ended
                 && !frames.is_empty()
+                && let Err(why) = print_panic_frames(&embedded, frames)
             {
-                match embedded.read_frames() {
-                    Ok(Some(stage_bytes)) => {
-                        match embedded.native.full_metadata().and_then(|meta| {
-                            // SAFETY: `stage_bytes` was embedded alongside this executable.
-                            unsafe { format_panic_frames(&stage_bytes, &meta, frames) }
-                        }) {
-                            Ok(lines) => eprint!("{lines}"),
-                            Err(why) => eprintln!("warning: cannot read panic line table: {why}"),
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(why) => eprintln!("warning: cannot read panic line table: {why}"),
-                }
+                eprintln!("warning: cannot read panic line table: {why}");
             }
             ExitCode::from(code)
         }
@@ -387,6 +356,25 @@ fn run(
             eprintln!("error: {why}");
             ExitCode::from(101)
         }
+    }
+}
+
+/// How an executable runs a program.
+fn options(network: crate::Network, c: &[CLibrary]) -> crate::RunOptions<'_> {
+    // Each field by name: `RunOptions::default()` names the network's providers,
+    // and the linker would keep them in the stub without them.
+    crate::RunOptions {
+        profile: crate::RuntimeProfile::Default,
+        cancel: None,
+        #[cfg(feature = "compiler")]
+        sample: None,
+        network,
+        c,
+        engine: None,
+        bindings: None,
+        of_hd: false,
+        #[cfg(unix)]
+        serving: None,
     }
 }
 
@@ -546,181 +534,45 @@ pub fn open_embedded(exe_path: &Path) -> Result<Embedded, OpenError> {
     })
 }
 
-/// Symbolizes `frames` from `full_metadata` by lazily loading and running the
-/// embedded `frames_stage.native` image (the single `selfhost/src/diag/{line_table,trace}.hd`
-/// implementation — no duplicate Rust line-table decoder).
+/// Has the program that `embedded` holds for it print `frames`, each with its file and
+/// line (`selfhost/src/bin/frames_stage.hd`), after the report of the panic.
 ///
-/// Called only after a guest panic; normal runs pay zero cost.
-///
-/// # Safety
-/// `frames_image` must be a valid `.native` image produced by a compatible
-/// `hd_engine` build (embedded at package time by `hd`).
+/// cost: the tables of the whole program, which only a panic reads.
 #[allow(unsafe_code)]
-pub unsafe fn format_panic_frames(
-    frames_image: &[u8],
-    full_metadata: &[u8],
-    frames: &[hd_run::RawFrame],
-) -> Result<String, String> {
-    #[derive(Clone, Copy)]
-    enum Op {
-        Ask,
-        Answer,
-        Bytes,
-    }
-    struct FramesProvider {
-        ops: Vec<Op>,
-        job: Vec<u8>,
-        out: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
-    }
-    fn dispatch(
-        provider: &mut dyn std::any::Any,
-        method: usize,
-        args: &[u8],
-        borrowed: &mut crate::native::Borrowed<'_>,
-        _: &mut crate::native::Handles,
-    ) -> crate::native::Dispatched {
-        let p = crate::native::wire::provider::<FramesProvider>(provider)?;
-        let Some(&op) = p.ops.get(method) else {
-            return Err(crate::native::wire::unknown_method(method).into());
-        };
-        let d = &mut crate::native::wire::Decoder::new(args);
-        let mut reply = Vec::new();
-        match op {
-            Op::Ask => {
-                let _req = borrowed
-                    .slice::<u8>(0)
-                    .map_err(crate::native::Failure::Threw)?;
-                let mut handles = crate::native::Handles::default();
-                let mut e = crate::native::wire::Encoder::new(&mut handles);
-                e.unsigned(p.job.len() as u64);
-                reply = e.into_bytes();
-            }
-            Op::Answer => {
-                let into = borrowed
-                    .slice_mut::<u8>(0)
-                    .map_err(crate::native::Failure::Threw)?;
-                if into.len() != p.job.len() {
-                    return Err(crate::native::Failure::Threw(crate::native::HostError(
-                        "frames stage answer buffer length mismatch".into(),
-                    )));
-                }
-                into.copy_from_slice(&p.job);
-            }
-            Op::Bytes => {
-                let _tag: u32 = d.unsigned().map_err(crate::native::Failure::Threw)?;
-                let col = borrowed
-                    .slice::<u8>(0)
-                    .map_err(crate::native::Failure::Threw)?;
-                p.out
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .extend_from_slice(col);
-            }
-        }
-        d.finish().map_err(crate::native::Failure::Threw)?;
-        Ok(crate::native::Answer::Ready(reply))
-    }
-
-    if frames.is_empty() {
-        return Ok(String::new());
-    }
-    let sections = hd_run::line_sections(full_metadata, &["hd.lines", "hd.positions"])?;
+fn print_panic_frames(embedded: &Embedded, frames: &[hd_run::RawFrame]) -> Result<(), String> {
+    let Some(program) = embedded.frames()? else {
+        return Ok(());
+    };
     let mut job = Writer::default();
-    job.len_of(&sections);
-    for (id, body) in &sections {
-        job.u8(*id);
-        job.blob(body);
-    }
+    job.blob(&embedded.native.full_metadata()?);
     job.len_of(frames);
     for (func, off) in frames {
         job.u32(*func);
         job.u32(*off);
     }
-
-    // Parse the HDNATIV2 tail via `hd_run::artifact::parse_bytes` (single reader).
-    let parts = hd_run::artifact::parse_bytes(frames_image)
-        .map_err(|why| format!("embedded frames stage is invalid: {why}"))?;
-
-    let contract = hd_host_abi::schema::from_wasm(parts.startup)?
-        .ok_or("frames stage declares no host contract")?;
-    let root = contract
-        .interfaces
-        .iter()
-        .find(|i| !i.handle)
-        .ok_or("frames stage has no root host trait")?;
-
-    let mut ops = Vec::with_capacity(root.methods.len());
-    for m in &root.methods {
-        ops.push(match m.member.as_str() {
-            "ask" => Op::Ask,
-            "answer" => Op::Answer,
-            "bytes" => Op::Bytes,
-            other => return Err(format!("frames stage has unexpected method `{other}`")),
-        });
-    }
-
-    let config = crate::EngineConfig {
-        epochs: false,
-        profiler: None,
-        ..crate::EngineConfig::default()
-    };
-    let engine = crate::NativeEngine::new(config)?;
-    // SAFETY: caller guarantees `frames_image` is a compatible precompiled stage image.
-    let raw_module = unsafe { hd_engine::Module::deserialize(&engine.engine, parts.code) }
-        .map_err(|e| format!("cannot load frames stage: {e:#}"))?;
-    let summary = hd_run::validate_startup_metadata(parts.startup)?;
-    let package = engine
-        .package_for_summary(parts.startup, summary, &raw_module)
-        .map_err(|e| format!("cannot bind frames stage: {e:?}"))?;
-    let module = crate::Module(std::sync::Arc::new(raw_module), None, package);
-
-    let consent = root.selectors.iter().map(|s| (s.clone(), true)).collect();
     let setup = hd_run::HostSetup {
-        grants: Grants::with_consent(consent),
+        grants: Grants::default(),
         limits: hd_run::Limits::default(),
-        args: Vec::new(),
+        // It reads the job where it is, in this process.
+        args: [job.bytes.as_ptr().addr(), job.bytes.len()]
+            .map(|number| number.to_string())
+            .into(),
         program: "frames".into(),
     };
-    let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    // Only reached on panic (process is about to exit), so leaking the small
-    // contract metadata slices once per process is bounded and avoids lifetime
-    // plumbing into `Bindings::new`.
-    let encoded: &'static [u8] = Box::leak(contract.encode().into_boxed_slice());
-    let identity: &'static str = Box::leak(root.identity.to_string().into_boxed_str());
-    let module_name: &'static str = Box::leak(root.module.clone().into_boxed_str());
-    let mut bindings = crate::native::Bindings::new(encoded);
-    bindings.register_dispatch(
-        identity,
-        module_name,
-        Box::new(FramesProvider {
-            ops,
-            job: job.bytes,
-            out: std::sync::Arc::clone(&out),
-        }),
-        dispatch,
-    );
-    let io = crate::HostIo {
-        out: Box::new(std::io::sink()),
-        err: Box::new(std::io::sink()),
-        input: None,
-        process: false,
-    };
-    let mut inst = engine
-        .instantiate_bound(&module, &setup, io, bindings, crate::Network::NONE)
-        .map_err(|e| format!("cannot start frames stage: {e:?}"))?;
-    let ended = match inst.init() {
-        hd_run::RunEnd::Exit(0) => hd_run::drive(&mut inst, usize::MAX),
-        other => other,
-    };
-    if !matches!(ended, hd_run::RunEnd::Exit(0)) {
-        return Err(format!("frames stage failed: {ended:?}"));
+    // SAFETY: `hd` put the image beside the program's in this executable, and the job
+    // stays until the run has ended.
+    let ended = unsafe {
+        crate::run::run_native_for_exit(
+            &program,
+            &setup,
+            crate::HostIo::process(),
+            &options(crate::Network::NONE, &[]),
+        )
+    }?;
+    match ended {
+        RunEnd::Exit(0) => Ok(()),
+        ended => Err(format!("its program ended: {ended:?}")),
     }
-    let bytes = std::mem::take(
-        &mut *out
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner),
-    );
-    String::from_utf8(bytes).map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------

@@ -493,6 +493,7 @@ dependencies = [
  "hostname",
  "hyper",
  "hyper-util",
+ "libc",
  "libloading",
  "process-wrap",
  "rayon",

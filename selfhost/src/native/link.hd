@@ -11,6 +11,7 @@
 ## before the copy, so the image is written once, at its place.
 use std.cmp.max
 use pkg.hash.le.{u32_at, u64_at}
+use pkg.low.program.MAGIC_NATIVE
 use pkg.native.arch.{Target, relocate, trap_at}
 use pkg.native.object.{
     COLD,
@@ -290,6 +291,15 @@ fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> 
     padded(&mut out, start, 0)
     out
 
+## Whether the program of `image`, which [`linked`] made, is in the system's memory and not in
+## a Wasm one.
+pub fn has_os_memory(image: &List[u8]) -> bool:
+    # How many words a row of each of the head's counts from the fifth word on has.
+    let mut numbers: usize = 0
+    for (word, width) in [(4, 1), (5, 1), (6, 1), (7, 2), (8, 2), (9, 4), (12, 2), (13, 2)]:
+        numbers += width * usize(u64_at(image, 8 * word))
+    u32_at(image, HEADER + 4 * numbers) == MAGIC_NATIVE
+
 fn padded(out: &mut BytesOut, to: usize, with: u8) -> void:
     while out.written() < to:
         out.u8(with)
@@ -354,3 +364,41 @@ fn filled(
         plus := i64(u64_at(bytes, field + 12))
         relocate(target, image, start, at, i64(to) + plus, u32_at(bytes, field + 8))?
     .Ok(())
+
+tests:
+    use pkg.low.program.MAGIC as MAGIC_WASM
+    use std.testing.assert_equal
+
+    it("the image of a program says whether that is in the system's memory"):
+        with := fn(magic: u32, tables: &Tables) -> bool:
+            places := Places { texts: [], colds: [], rodata: [], hot: 0, text: 0, end: 0 }
+            let mut rest = bytes_out(8)
+            rest.u32(magic)
+            rest.u32(7)
+            of := Linking {
+                target: Target { arm64: false },
+                compatibility: 1,
+                functions: 3,
+                imported: 1,
+                known: 2,
+                end: 0,
+                places: [0, 0, 0, 0],
+                rest: rest.done(),
+            }
+            has_os_memory(&head(&of, &places, &[0, 0, 0, 0, 0], tables).done())
+        row := fn(words: u32) -> BytesOut:
+            let mut out = bytes_out(16)
+            for word in 0..words:
+                out.u32(word)
+            out
+        none := Tables { colds: row(0), locations: row(0), sites: row(0) }
+        one := Tables {
+            colds: row(2),
+            locations: row(2),
+            sites: row(4),
+            frames: [(1, 2)],
+            traps: [(3, 4)],
+        }
+        for tables in [&none, &one]:
+            assert(with(MAGIC_NATIVE, tables))
+            assert(!with(MAGIC_WASM, tables))

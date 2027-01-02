@@ -23,6 +23,7 @@ use pkg.host_abi.sections.{
     EXPORTS,
     FUNCTIONS,
     IMPORTS,
+    STARTS,
     Section,
     Span,
     pick,
@@ -30,7 +31,7 @@ use pkg.host_abi.sections.{
     spans_after,
 }
 use pkg.host_abi.sections.C_FUNCTIONS
-use pkg.link.write.{STARTS, starts_of}
+use pkg.link.write.starts_of
 use pkg.types.bytes_out.bytes_out
 use pkg.types.wire.{Reader, Writer, cursor, reader, writer}
 use pkg.unified.blobs.{BlobArena, BlobSlice}

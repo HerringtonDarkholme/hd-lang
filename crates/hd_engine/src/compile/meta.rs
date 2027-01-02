@@ -57,6 +57,19 @@ pub struct Data {
     pub bytes: Range<usize>,
 }
 
+/// The load-time fixups of the static data of `program`, for the system's memory.
+pub fn fixups(program: Program<'_>) -> Result<impl Iterator<Item = Fixup>> {
+    let rows = program.rows(program::DATA)?;
+    Ok(rows.filter_map(|[kind, offset, to]| {
+        let target = match kind {
+            0 => FixupTarget::Rodata(to),
+            1 => FixupTarget::Func(to),
+            _ => return None,
+        };
+        Some(Fixup { offset, target })
+    }))
+}
+
 /// A program without its code.
 #[derive(Default)]
 pub struct Meta {
@@ -89,7 +102,8 @@ pub struct Meta {
     pub start: Option<u32>,
     /// Whether this program uses direct 64-bit native OS pointers (`hdp2`).
     pub native_mem: bool,
-    /// Load-time 64-bit pointer fixups inside `.rodata` (`hdp2`).
+    /// Load-time 64-bit pointer fixups inside `.rodata` of a module that no linked
+    /// program describes: [`fixups`] has those of one.
     pub rodata_fixups: Box<[Fixup]>,
     /// How the static data lies in memory (`hdp2`).
     pub rodata: Shape,
@@ -293,23 +307,17 @@ impl Meta {
             })?);
         }
         if m.native_mem {
-            let (mut fixups, mut parts) = (Vec::new(), Vec::new());
+            let mut parts = Vec::new();
             for [kind, a, b] in program.rows(program::DATA)? {
                 match kind {
-                    0 => fixups.push(Fixup {
-                        offset: a,
-                        target: FixupTarget::Rodata(b),
-                    }),
-                    1 => fixups.push(Fixup {
-                        offset: a,
-                        target: FixupTarget::Func(b),
-                    }),
+                    // A start takes them from the image ([`fixups`]): one of
+                    // a megabyte has thousands.
+                    0 | 1 => {}
                     2 => (m.rodata.writable, m.rodata.size) = (a, b),
                     3 => parts.push((a, b)),
                     _ => return Err(cut()),
                 }
             }
-            m.rodata_fixups = fixups.into_boxed_slice();
             m.rodata.parts = parts.into_boxed_slice();
         } else {
             let bytes = program.place(program::BYTES)?;

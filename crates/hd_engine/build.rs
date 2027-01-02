@@ -23,18 +23,23 @@ fn main() {
         }
     };
 
-    // It opens the library itself at its first use, so nothing is linked here.
-    let mut tls = cc::Build::new();
-    tls.std("c11")
-        .define("_GNU_SOURCE", None)
-        .opt_level(2)
-        .file(manifest.join(format!("src/os/tls/{os}.c")));
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("musl") {
-        // A distribution's GCC turns this on, and glibc's headers then call checked
-        // functions that musl has not.
-        tls.flag("-U_FORTIFY_SOURCE");
+    // It opens the library itself at its first use, so nothing is linked here. A static
+    // executable of musl can open none.
+    let musl = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("musl");
+    let features = std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default();
+    if !musl || !features.split(',').any(|feature| feature == "crt-static") {
+        let mut tls = cc::Build::new();
+        tls.std("c11")
+            .define("_GNU_SOURCE", None)
+            .opt_level(2)
+            .file(manifest.join(format!("src/os/tls/{os}.c")));
+        if musl {
+            // A distribution's GCC turns this on, and glibc's headers then call checked
+            // functions that musl has not.
+            tls.flag("-U_FORTIFY_SOURCE");
+        }
+        tls.compile("hd_tls");
     }
-    tls.compile("hd_tls");
 
     // A published package holds QBE's sources and the program that makes images
     // (`tools/src/publish_crates.hd`); a checkout has them outside of

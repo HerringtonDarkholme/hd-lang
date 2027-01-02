@@ -18,6 +18,9 @@ test = false
 default = ["compiler"]
 compiler = ["hd_engine/compiler", "hd_run/serde"]
 runtime-bin = []
+# Leaves out of a runtime of Linux or macOS what only hd itself runs (`src/whole.rs`):
+# `hd-runtime-offline` has it.
+slim = []
 # What `tests/unit` and `tests/standalone` reach inside the engine, its test
 # hooks, and the standalone runtime stub; the dev-dependency on itself turns it on.
 testing = ["compiler", "runtime-bin"]
@@ -110,7 +113,10 @@ hostname = "0.4"
 # The engine's first mapping reports this concrete errno type; `process` kills a child's process group (`process/native.rs`); `system`
 # reads the host name for `Sys.hostname` (`sys/platform.rs`); `fs` makes FIFOs
 # and reads descriptor flags in tests.
-rustix = { version = "=1.1.6", default-features = false, features = ["event", "fs", "mm", "param", "process", "std", "system", "termios", "time"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["event", "fs", "mm", "param", "process", "std", "system", "termios"] }
+# The clock of the reactor, and in the static runtime the signal of a panic in it
+# (`src/bin/static_runtime/stop.rs`).
+libc = "=0.2.190"
 
 [target.'cfg(target_env = "musl")'.dependencies]
 # The allocator of the static runtime (`src/bin/hd_runtime_offline.rs`).

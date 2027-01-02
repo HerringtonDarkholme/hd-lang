@@ -1,26 +1,42 @@
-# Minimal panic line-table formatter stage (`lane/standalone-exe`), reusing the
-# single `pkg.diag.{line_table,trace}` implementation for standalone executables.
-# Mapped and started lazily by `hd-runtime` only when a program panics.
+# Prints the frames of an executable's panic, each with its file and line, by the one
+# reader of those tables ([`pkg.diag.line_table`]). An executable holds this program's
+# image and runs it in its own process once its program has panicked
+# (`print_panic_frames` of `crates/hd_host/src/standalone.rs`).
+#
+#     frames ADDRESS LENGTH
+#
+# The job lies at ADDRESS of this process: what the executable holds of its module, then the
+# frames as the function and the place in it.
+#
+# Cost: one pass over the sections that name lines, and two copies of them.
 use pkg.diag.line_table.{RawFrame, line_table}
-use pkg.host.Compiler
-use pkg.host_abi.sections.{Section, read_section}
-use pkg.types.wire.{Reader, reader}
+use pkg.host_abi.sections.{C_FUNCTIONS, IMPORTS, STARTS, sections_of}
+use pkg.types.wire.reader
+use std.cli.{Args, args}
+use std.console.eprint
+use std.rt.bytes.ByteBuffer
+use std.rt.memory.copy_bytes
+use std.text.Parse
 
-pub fn main() -> void $ Compiler:
-    let compiler: *mut dyn Compiler = $.use(Compiler)
-    let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
-    compiler.answer(&mut job)
-    if job.is_empty():
+pub fn main() -> void $ Args + Console:
+    words := args()
+    if words.len() != 2:
         return
+    from := usize::parse(words[0]).unwrap_or(0)
+    bytes := usize::parse(words[1]).unwrap_or(0)
+    let mut job: List[u8] = []
+    copy_bytes(job.spare(bytes).address, from, bytes)
+    job.advance(bytes)
     let mut r = reader(job)
-    let secs: List[Section] = [for _ in 0..r.count() => read_section(&mut r)]
+    module := r.blob()
     let trap: List[RawFrame] = [for _ in 0..r.count() => (r.u32(), r.u32())]
     if !r.ok() || !r.at_end():
         return
-    text := match line_table(&secs):
+    lines := ["hd.lines", "hd.positions", STARTS, C_FUNCTIONS]
+    tables := sections_of(&module, &[IMPORTS], &lines)
+    match tables.and_then(fn(tables): line_table(&tables)):
         .Ok(table) =>
             let mut table = table
             lines := table.trace(&trap).lines(fn(frame): .Some((frame.file, frame.line)))
-            lines.map(fn(line): "    $line\n").join("")
-        .Err(_) => ""
-    compiler.bytes(1, &text.to_utf8())
+            eprint(lines.map(fn(line): "    $line\n").join(""))
+        .Err(_) => pass

@@ -28,6 +28,10 @@ fn main() {
         // `scripts/runtime-order.ts` makes the list from a build without it.
         println!("cargo::rerun-if-env-changed=HD_RUNTIME_UNORDERED");
         if std::env::var_os("HD_RUNTIME_UNORDERED").is_some() {
+            println!("cargo::rerun-if-env-changed=HD_RUNTIME_MAP");
+            if let Ok(map) = std::env::var("HD_RUNTIME_MAP") {
+                println!("{bin}=-Wl,-Map,{map}");
+            }
             return;
         }
         let root = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it");

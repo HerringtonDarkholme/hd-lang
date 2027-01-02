@@ -258,7 +258,7 @@ pub(crate) struct Ret {
     pub(crate) payload: Option<Vec<u8>>,
     /// An unpublished resource, cleaned if dispatch cannot deliver its reply.
     /// Boxed so ordinary scalar replies grow by only one pointer.
-    pub(crate) directory: Option<Box<crate::fs::temp::Directory>>,
+    pub(crate) directory: Option<crate::Only<Box<crate::fs::temp::Directory>>>,
     #[cfg(windows)]
     pub(crate) server: Option<Box<crate::server::provider::Publication>>,
 }
@@ -321,7 +321,7 @@ impl Ret {
     pub(crate) fn temporary(directory: crate::fs::temp::Directory) -> hd_engine::Result<Self> {
         let path = crate::abi::Path(directory.path.to_string_lossy().into_owned());
         let mut reply = Self::ready(crate::fs::api::ok(path))?;
-        reply.directory = Some(Box::new(directory));
+        reply.directory = crate::only(Box::new(directory));
         Ok(reply)
     }
     pub(crate) fn batch(handles: &[u32]) -> hd_engine::Result<Self> {

@@ -68,7 +68,7 @@ pub fn precompile_key(epochs: bool) -> Result<Hash128, String> {
     engine(1, epochs).map(|engine| salt(&engine.engine))
 }
 
-/// [`precompile_key`] of a compiler stage's image ([`precompile_stage`]).
+/// [`precompile_key`] of a compiler stage's image ([`kept_stage`]).
 #[cfg(feature = "compiler")]
 pub fn stage_key(metered: bool) -> Result<Hash128, String> {
     stage_engine(1, metered).map(|engine| salt(&engine.engine))
@@ -78,14 +78,6 @@ pub fn stage_key(metered: bool) -> Result<Hash128, String> {
 #[cfg(feature = "compiler")]
 pub fn precompile(wasm: &[u8], jobs: usize, epochs: bool) -> Result<Vec<u8>, String> {
     precompile_on(&engine(jobs, epochs)?, wasm)
-}
-
-/// Compiles the image of a compiler stage, which [`crate::Stage::load`]
-/// loads. Its code counts the instructions it runs when `metered`
-/// (`EngineConfig::metered`).
-#[cfg(feature = "compiler")]
-pub fn precompile_stage(wasm: &[u8], jobs: usize, metered: bool) -> Result<Vec<u8>, String> {
-    precompile_on(&stage_engine(jobs, metered)?, wasm)
 }
 
 /// The image of stage `name` that folder `dir` keeps, of `wasm`, for the
@@ -178,7 +170,7 @@ pub unsafe fn load(native: &Native) -> Result<(NativeEngine, Module), String> {
     unsafe { load_on(native, &[|| engine(1, false), || engine(1, true)]) }
 }
 
-/// Loads the image of a compiler stage ([`precompile_stage`]).
+/// Loads the image of a compiler stage ([`kept_stage`]).
 ///
 /// # Safety
 /// As [`load`].

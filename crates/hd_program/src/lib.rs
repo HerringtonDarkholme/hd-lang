@@ -293,11 +293,7 @@ impl Programs {
             let path = dir.join(&file);
             if !hd_run::artifact::Native::open_key(&path).is_ok_and(|found| found == key) {
                 let module = self.read(program)?;
-                let native = if program == HD {
-                    hd_host::precompile_program(&module, jobs, false)?
-                } else {
-                    hd_host::precompile_stage(&module, jobs, false)?
-                };
+                let native = hd_host::precompile_program(&module, jobs, false)?;
                 publish(&path, &hd_run::artifact::encode(native, &module, key)?)?;
             }
             files.push(path);

@@ -37,8 +37,15 @@ use tokio::task::AbortHandle;
 /// `lib/std/time.hd` reads too: a program may compare the two.
 #[cfg(unix)]
 #[must_use]
+#[allow(unsafe_code)]
 pub fn now_ns() -> i128 {
-    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    let mut now = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the pointer is valid, and every system has this clock. This is the C library's
+    // call, so that no second reader of the kernel's vDSO is in a static executable.
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) };
     i128::from(now.tv_sec) * 1_000_000_000 + i128::from(now.tv_nsec)
 }
 

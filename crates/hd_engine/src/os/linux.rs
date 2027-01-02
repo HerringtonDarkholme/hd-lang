@@ -24,6 +24,7 @@ pub fn page_size() -> usize {
 }
 
 /// The address of the function `name` of the libraries that the process has.
+#[cfg(not(all(target_env = "musl", target_feature = "crt-static")))]
 pub fn symbol(name: &std::ffi::CStr) -> Option<usize> {
     // SAFETY: `name` ends in a zero, and a lookup runs no code of a library.
     let address = unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) };

@@ -38,6 +38,7 @@ use pkg.link.input.Inst
 use pkg.link.linker.key_of
 use pkg.link.statics.Stand
 use pkg.link.units.Units
+use pkg.host_abi.sections.STARTS
 use pkg.link.write.{
     CODE,
     Code,
@@ -46,7 +47,6 @@ use pkg.link.write.{
     Linked,
     Numbered,
     PROGRAM,
-    STARTS,
     code_from,
     data_of,
     frame_rows,

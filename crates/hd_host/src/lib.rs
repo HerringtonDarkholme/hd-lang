@@ -80,6 +80,7 @@ mod test_engine;
 #[cfg(feature = "compiler")]
 pub mod testing;
 mod time;
+mod whole;
 mod workers;
 
 pub use cancel::HostInterrupt;
@@ -105,6 +106,7 @@ pub use test_engine::{
     NamedProgram, NativeBodyRunner, PreparedTest, TestEngine, TestEnvironment, TestHostKind,
     TestModule,
 };
+pub(crate) use whole::{FILES, Only, WHOLE, only, taken};
 
 #[cfg(feature = "compiler")]
 pub use hd_engine::{StageFiles, keep_stage};
@@ -113,6 +115,5 @@ pub use hd_engine::{beside as place_beside, check as check_module};
 pub use precompiled::load as load_native;
 #[cfg(feature = "compiler")]
 pub use precompiled::{
-    compatibility, kept_stage, precompile, precompile_key, precompile_program, precompile_stage,
-    stage_key,
+    compatibility, kept_stage, precompile, precompile_key, precompile_program, stage_key,
 };
