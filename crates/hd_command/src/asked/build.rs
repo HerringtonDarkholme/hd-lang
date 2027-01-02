@@ -1,5 +1,4 @@
-//! The modules and images that the program `hd` hands over to run or to write
-//! (`hd build`, `hd run`, `hd install`). One stays here, by its number, until the
+//! The modules and images that the program `hd` hands over to run (`hd run`). One stays here, by its number, until the
 //! command ends.
 
 use std::borrow::Cow;
@@ -7,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use hd_base::wire::{Reader, Writer};
-use hd_run::artifact::{Native, Source};
+use hd_run::artifact::Native;
 
-use super::{flag, number, text, whole};
+use super::{flag, number, whole};
 use crate::engine::{self, EngineKind};
 
 /// A module for Node, or the image that the program `hd` made of one for the engine in
@@ -115,28 +114,20 @@ pub(super) fn module(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// The image that the program `hd` made of a module, as the bytes of a `.native` file.
-/// Before it is what a trace says of that, as of the engine's own compiles: whether a
-/// build writes the image, the threads that it had, and how many functions it compiled,
-/// reused and translated.
+/// Before it is what a trace says of that, as of the engine's own compiles: the threads that
+/// it had, and how many functions it compiled, reused and translated.
 pub(crate) fn image(r: &mut Reader<'_>) -> Result<Native, String> {
-    let (writes, jobs) = (flag(r), r.u32());
+    let jobs = r.u32();
     let [compiled, reused, translated] = [r.u32(), r.u32(), r.u32()];
     let tell = |what: String| drop(hd_base::trace::span("phase", || what));
-    if writes {
-        tell(format!("native precompile jobs={jobs}"));
-        tell(format!(
-            "native precompile: compiled {compiled}, reused {reused}"
-        ));
-    } else if compiled == 0 && translated == 0 {
+    if compiled == 0 && translated == 0 {
         tell("native load image".to_owned());
     } else {
         tell(format!("native compile jobs={jobs}"));
     }
-    if !writes {
-        tell(format!(
-            "native: compiled {compiled}, reused {reused}, translated {translated}"
-        ));
-    }
+    tell(format!(
+        "native: compiled {compiled}, reused {reused}, translated {translated}"
+    ));
     Native::from_bytes(r.blob().to_vec())
 }
 
@@ -172,18 +163,6 @@ pub(super) fn open_image(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out.bytes)
 }
 
-/// The keys of the code that this engine makes, and of an executable's stub.
-pub(super) fn image_keys(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let (epochs, executable) = (flag(r), flag(r));
-    whole(r)?;
-    let mut out = Writer::default();
-    out.hash(engine::in_process::native_key(epochs)?);
-    if executable {
-        out.hash(engine::in_process::standalone_key()?);
-    }
-    Ok(out.bytes)
-}
-
 /// The bytes of a module, which a durable run keeps.
 ///
 /// cost: one copy of it.
@@ -194,63 +173,6 @@ pub(super) fn bytes(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let module = kept.modules.get(module).and_then(Option::as_ref);
     let module = module.ok_or("there is no such module")?;
     module.full_metadata().map(std::borrow::Cow::into_owned)
-}
-
-/// The `.native` file of `module`.
-pub(crate) fn image_bytes(module: Module) -> Result<Vec<u8>, String> {
-    let Module::Native(native) = module else {
-        return Err("internal: a module has no machine code".to_owned());
-    };
-    match native.into_source() {
-        Source::Memory(bytes) => Ok(bytes),
-        Source::File(_) => Err("internal: the module is an image of a file".to_owned()),
-    }
-}
-
-/// Writes the image of a module at a path; the module's number then names that file.
-pub(super) fn native(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let (at, _) = (number(r), flag(r));
-    let path = PathBuf::from(r.str());
-    whole(r)?;
-    let module = kept().take(at)?;
-    let bytes = image_bytes(module)?;
-    crate::publish(&path, &bytes)?;
-    let native = Native::open(&path)?;
-    if let Some(slot) = kept().modules.get_mut(at) {
-        *slot = Some(Module::Native(native));
-    }
-    Ok(Vec::new())
-}
-
-/// Compiles a module to a standalone native executable at `path`, embedding
-/// the prebuilt `hd-runtime` stub, baked grants, C-provider libraries,
-/// precomputed `cli.cap.total.refuse` message, and lazy panic line-table stage
-/// (`frames`). The module's number then names the embedded image.
-pub(super) fn executable(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let (at, _) = (number(r), flag(r));
-    let path = PathBuf::from(r.str());
-    let program = r.str().to_owned();
-    let config_key = r.hash();
-    let grants = super::run::grants(r);
-    let denied_message = text(r).map(str::to_owned);
-    let c = super::run::libraries(r);
-    whole(r)?;
-    let module = kept().take(at)?;
-    let native_bytes = image_bytes(module)?;
-    let exe_bytes = engine::in_process::package_standalone(
-        &native_bytes,
-        program,
-        grants,
-        config_key,
-        denied_message,
-        &c,
-    )?;
-    hd_program::publish_executable(&path, &exe_bytes)?;
-    let native = engine::in_process::open_standalone(&path)?;
-    if let Some(slot) = kept().modules.get_mut(at) {
-        *slot = Some(Module::Native(native));
-    }
-    Ok(Vec::new())
 }
 
 /// The real path of each path, as far as it exists

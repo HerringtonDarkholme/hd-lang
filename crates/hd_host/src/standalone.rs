@@ -1,12 +1,5 @@
-//! Standalone executable packaging and loading (`lane/standalone-exe`).
-//!
-//! Prior art:
-//! - `deno compile` (`denort` + `libsui`): prebuilt runtime binary with the
-//!   application payload injected into a native Mach-O segment (`__HD`) before
-//!   `__LINKEDIT` (and appended on ELF/PE).
-//! - Go `cmd/internal/codesign`: pure in-process Mach-O ad-hoc
-//!   `LC_CODE_SIGNATURE` (`CS_ADHOC | CS_LINKER_SIGNED`, SHA-256 per 4 KiB
-//!   page) requiring no C compiler, linker, or external `codesign` tool.
+//! What a standalone executable does with the program that it holds, which
+//! `selfhost/src/native/executable.hd` put there.
 //!
 //! Layout inside the container (ELF EOF overlay, PE EOF overlay, or Mach-O
 //! `__HD` segment):
@@ -48,14 +41,6 @@ use hd_base::wire::{Reader, Writer};
 use hd_run::{Consent, Grants, Instance as _, Limit, RunEnd, artifact::Native};
 
 use crate::native::c::Library as CLibrary;
-
-#[cfg(feature = "compiler")]
-mod pack;
-#[cfg(feature = "compiler")]
-pub use pack::{
-    Images, RUNTIME, RUNTIME_OFFLINE, find_runtime_stub, pack, package, package_cached,
-    runtime_name,
-};
 
 /// Trailer magic identifying a standalone `hd` executable (version 3).
 const MAGIC: &[u8; 8] = b"HDEXEC03";
@@ -747,14 +732,14 @@ mod macho {
     use std::io::{Read as _, Seek as _, SeekFrom};
 
     pub(super) const MH_MAGIC_64: u32 = 0xFEED_FACF;
-    pub(super) const HEADER_SIZE: usize = 32;
-    pub(super) const SEG64_SIZE: usize = 72;
-    pub(super) const LINKEDIT_DATA_CMD_SIZE: usize = 16;
+    const HEADER_SIZE: usize = 32;
+    const SEG64_SIZE: usize = 72;
+    const LINKEDIT_DATA_CMD_SIZE: usize = 16;
 
-    pub(super) const LC_SEGMENT_64: u32 = 0x19;
-    pub(super) const LC_CODE_SIGNATURE: u32 = 0x1D;
+    const LC_SEGMENT_64: u32 = 0x19;
+    const LC_CODE_SIGNATURE: u32 = 0x1D;
 
-    pub(super) fn u32_le(b: &[u8], off: usize) -> Result<u32, String> {
+    fn u32_le(b: &[u8], off: usize) -> Result<u32, String> {
         let s: [u8; 4] = b
             .get(off..off + 4)
             .ok_or("truncated Mach-O")?
@@ -763,7 +748,7 @@ mod macho {
         Ok(u32::from_le_bytes(s))
     }
 
-    pub(super) fn u64_le(b: &[u8], off: usize) -> Result<u64, String> {
+    fn u64_le(b: &[u8], off: usize) -> Result<u64, String> {
         let s: [u8; 8] = b
             .get(off..off + 8)
             .ok_or("truncated Mach-O")?
@@ -772,7 +757,7 @@ mod macho {
         Ok(u64::from_le_bytes(s))
     }
 
-    pub(super) fn seg_name(cmd: &[u8]) -> &[u8] {
+    fn seg_name(cmd: &[u8]) -> &[u8] {
         let raw = &cmd[8..24];
         let end = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
         &raw[..end]

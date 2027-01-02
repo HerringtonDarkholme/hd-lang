@@ -1,0 +1,139 @@
+## The executables of `hd build --release` on `native`: each holds its program, what it may do
+## and what names the lines of a panic (`selfhost/src/native/executable.hd`), and needs
+## nothing of hd to run.
+use pkg.{Place, exits, place, program, tested}
+use std.fs.{FsRead, FsWrite, copy, create_dir_all, read_bytes, write_bytes}
+use std.host.{Env, Sys}
+use std.path.Path
+use std.process.{Process, ProcessOutput}
+use std.testing.{TestRunner, skip}
+use std.time.minutes
+
+fn is_on(os: string) -> bool $ Sys:
+    $.use(Sys).os() == .Ok(os)
+
+# The package `app` of one program, which may do what `capabilities` say.
+fn app!(source: string, capabilities: string) -> Place $ FsWrite + TestRunner:
+    manifest := "[package]\nname = \"app\"\n\n[capabilities]\n$capabilities"
+    place!("app", [("hd.toml", manifest), ("src/main.hd", source)])
+
+# The executable that `hd build` makes of the package `app` in `at`.
+fn built!(at: &Place, more: List[string] = []) -> Path $ Env + FsRead + FsWrite + Process + Sys:
+    exits(&at.hd!(["build", "--release", "--engine", "native", more...]), 0)
+    at.root.join("build/release/app" + (if is_on("windows"): ".exe" else: ""))
+
+# Runs the executable `file` with no program of the system in reach.
+fn ran!(
+    at: &Place,
+    file: Path,
+    args: List[string],
+) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
+    at.through!("$file", args)
+        .env("PATH", "")
+        .env_remove("HD_STD")
+        .env_remove("HD_STAGES")
+        .env("HD_SEEN", "seen")
+        .env("HD_HIDDEN", "hidden")
+        .run!()
+        .expect("an executable")
+
+it("an executable and its copy run without hd, each with its grants", timeout=5minutes):
+    at := app!(
+        program!("standalone/app.hd"),
+        "Args = true\nConsole = true\nEnv = [\"HD_SEEN\"]\nFsRead = [\"allowed\"]\n",
+    )
+    at.write!([("allowed/ok.txt", "one"), ("forbidden/no.txt", "two")])
+    made := built!(&at)
+    create_dir_all!(at.root.join("moved")).unwrap()
+    copied := at.root.join("moved").join(made.file_name().unwrap())
+    copy!(made, copied).unwrap()
+    for file in [made, copied]:
+        if is_on("macos"):
+            signed := at.through!("codesign", ["--verify", "--strict", "--verbose=4", "$file"])
+                .run!()
+                .unwrap()
+            exits(&signed, 0)
+        hello := ran!(&at, file, ["hello", "a", "b"])
+        assert_equal(
+            (hello.status, hello.stdout, hello.stderr),
+            (0, "app: hello,a,b\n", ""),
+            "$file",
+        )
+    does := fn!(args: List[string]) -> string $ Env + FsRead + FsWrite + Process:
+        did := ran!(&at, made, args)
+        exits(&did, 0)
+        did.stdout
+    assert_equal(ran!(&at, made, ["exit"]).status, 42)
+    assert_equal(does!(["read", "${at.root.join("allowed/ok.txt")}"]), "read one\n")
+    assert(does!(["read", "${at.root.join("forbidden/no.txt")}"]).starts_with("denied "))
+    assert_equal(does!(["env", "HD_SEEN"]), "env seen\n")
+    assert_equal(does!(["env", "HD_HIDDEN"]), "env none\n")
+    # The lines of a panic are its own.
+    failed := ran!(&at, made, ["panic"])
+    exits(&failed, 3)
+    for part in ["panic: explicit-panic: standalone-boom\n", "src/main.hd:8 "]:
+        assert(failed.stderr.contains(part), failed.stderr)
+
+it("an executable that is denied what it needs does not start", timeout=5minutes):
+    at := app!(
+        program!("standalone/app.hd"),
+        "Args = true\nConsole = true\nEnv = false\nFsRead = true\n",
+    )
+    denied := ran!(&at, built!(&at), ["hello"])
+    assert_equal((denied.status, denied.stdout), (101, ""))
+    assert(denied.stderr.contains("denied-capability: the program needs Env"), denied.stderr)
+
+# A program over a Wasm memory has another one make its calls of the system, which its
+# executable holds too.
+it("an executable over a Wasm memory starts children and opens sockets", timeout=5minutes):
+    at := app!(
+        program!("standalone/reaches.hd"),
+        "Args = true\nConsole = true\nNet = true\nProcess = true\n",
+    )
+    for target in ["native", "wasm64"]:
+        made := built!(&at, ["--target", target])
+        reached := ran!(&at, made, ["$made"])
+        assert_equal(
+            (reached.status, reached.stdout, reached.stderr),
+            (0, "started a child\nno server: true\n", ""),
+            target,
+        )
+
+# The eight bytes at `at`, as a number.
+fn number(file: &List[u8], at: usize) -> usize:
+    let n = 0usize
+    for k in 0..8:
+        n |= usize(file[at + k]) << (8 * u32(k))
+    n
+
+it("a runtime runs no file but its own, and no cut or changed one", timeout=5minutes):
+    if is_on("macos"):
+        skip("macOS ends a program whose file is not the one that was signed")
+    at := app!("pub fn main() -> void $ Console:\n    println(\"ran\")\n", "Console = true\n")
+    made := built!(&at)
+    whole := read_bytes!(made).unwrap()
+    # The trailer starts with where the image does, and its size.
+    trailer := whole.len() - 64
+    let (image, size) = (number(&whole, trailer), number(&whole, trailer + 8))
+    with := fn(at: usize, bytes: List[u8]) -> List[u8]:
+        rest := whole.slice(at + bytes.len(), whole.len())
+        [whole.slice(0, at)..., bytes..., rest...]
+    for (name, bytes, why) in [
+        ("bare", whole.slice(0, image), "missing trailer magic"),
+        ("cut", whole.slice(0, whole.len() - 32), "missing trailer magic"),
+        ("unaligned", with(trailer, [13u8, 0, 0, 0, 0, 0, 0, 0]), "invalid or unaligned"),
+        ("endless", with(trailer + 8, List::filled(8, 255u8)), "length overflows"),
+        ("serving", with(trailer + 40, [1u8]), "serving image is truncated or out of bounds"),
+        ("tail", with(image + size - 1, [0u8]), "not an hd native artifact"),
+        ("engine", with(image + 12, [whole[image + 12] ^ 0x5A]), "incompatible native module"),
+    ]:
+        file := at.root.join("$name.exe")
+        # Its mode lets it run.
+        copy!(made, file).unwrap()
+        write_bytes!(file, bytes).unwrap()
+        refused := ran!(&at, file, ["${made}"])
+        assert_equal((refused.status, refused.stdout), (101, ""), name)
+        assert(refused.stderr.contains(why), "$name: ${refused.stderr}")
+    # A build makes a changed one anew.
+    write_bytes!(made, whole.slice(0, image)).unwrap()
+    assert(read_bytes!(built!(&at)).unwrap() == whole)

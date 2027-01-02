@@ -549,7 +549,8 @@ replaces the pinned limit.
   `hd-runtime` (or, for a program that imports no `Http`, `HttpServer` or
   `Net`, the smaller `hd-runtime-offline`, which a release for Linux has as a
   static executable, so a program with a C provider gets `hd-runtime` there), the `.native` image, resolved grants, and the lazy `frames`
-  panic formatter; `--format native` writes a bare `.native` image in either
+  panic formatter (`selfhost/src/native/executable.hd`, and
+  `selfhost/src/unified/executables.hd` for what goes in); `--format native` writes a bare `.native` image in either
   profile. Matching source, manifest, config, toolchain and engine keys permit
   reuse without recompilation or repacking.
 - Native images include the metadata needed for imports, exports and source

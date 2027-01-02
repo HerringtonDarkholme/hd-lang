@@ -14,6 +14,8 @@
 ## - `arch.hd`: what a relocation and a trap are on each processor.
 ## - `pack.hd`: the file that holds a program's code over its edits.
 ## - `artifact.hd`: the container of an image that outlives its process, and what it imports.
+## - `executable.hd`: a program that runs by itself: an image in the file of a runtime.
+## - `macho.hd`: that file for macOS, and its signature.
 ##
 ## Rust keeps what loads and runs an image: `Module::deserialize` and the mapping of its code,
 ## `Meta::read`, the instances and their memory, and the trap handler. It also gives
@@ -23,4 +25,19 @@
 ## hd did not link is checked by `wasmparser` before it comes here.
 ##
 ## Only hd's own build may compile this (`module.rt.own-compiler`): `HD_BOOTSTRAP=1 hd check`.
-pub use self.{absent, arch, artifact, compile, kept, link, module, object, pack, qbe, sha256, unit}
+pub use self.{
+    absent,
+    arch,
+    artifact,
+    compile,
+    executable,
+    kept,
+    link,
+    macho,
+    module,
+    object,
+    pack,
+    qbe,
+    sha256,
+    unit,
+}

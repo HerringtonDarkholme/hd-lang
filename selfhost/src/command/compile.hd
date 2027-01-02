@@ -18,6 +18,7 @@
 ## | `driver` | sink, the target ([`target_byte`]), threads, sets, and [`CmdReq`] | the sink's answer |
 ## | `driver-batch` | width and a DAG of works of [`CmdReq`] roles | each role's answer |
 ## | `write`, `native` | a module and a path | nothing |
+## | `executable`, `pack` | a module, a path, and what the program is started with ([`executable`]) | nothing |
 ## | `prebuilt` | a path, and whether it is a native image | the sections of the module that say what it is ([`pkg.host_abi.module`]) and its number, or why the file cannot be read |
 ## | `paths` | paths | the real path of each, as far as it exists |
 ## | `node` | a directory, where the files of the JavaScript host are put | what starts a process for it, whether signals reach it, and the oldest Node that it runs on |
@@ -1087,10 +1088,10 @@ pub fn native!(module: u64, epochs: bool, path: string) -> Result[void, string] 
     w.str(path)
     asked!(w, fn(_r): ())
 
-## Packages `module` into a standalone native executable at `path`, baking
-## `program`, `config_key`, `limits`, `consent`, optional precomputed
-## `cli.cap.total.refuse` refusal message, and resolved C-provider libraries;
-## the module's number then means the embedded image.
+## Writes the program `module` to `path` as an executable that runs by itself, with what it is
+## started with ([`pkg.native.executable.Config`]): its name `program`, its grants, why it does
+## not start if it is denied something, and its C libraries. `config_key` is the hash of these.
+## The module's number then means the image in that file.
 pub fn executable!(
     module: u64,
     epochs: bool,
@@ -1111,6 +1112,28 @@ pub fn executable!(
     limits.write(&mut w)
     consent.write(&mut w)
     put_text(&mut w, denied_message)
+    put_libraries(&mut w, libraries)
+    asked!(w, fn(_r): ())
+
+## Writes the program `module` to `path` as a pack, which `hd --run-pack PATH` runs, as the
+## executable of [`executable`] without a runtime of its own.
+pub fn pack!(
+    module: u64,
+    path: string,
+    program: string,
+    limits: &Limits,
+    consent: &Consent,
+    libraries: &List[Library],
+) -> Result[void, string] $ Launcher:
+    let mut w = job("pack")
+    w.u64(module)
+    w.u8(0)
+    w.str(path)
+    w.str(program)
+    w.hash(ZERO)
+    limits.write(&mut w)
+    consent.write(&mut w)
+    put_text(&mut w, .None)
     put_libraries(&mut w, libraries)
     asked!(w, fn(_r): ())
 

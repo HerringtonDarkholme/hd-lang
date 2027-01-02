@@ -295,7 +295,7 @@ with it the child that nobody waits for.
 A test case starts the programs of its package, by name (`cli.test.process`), and each is
 a process: `hd` itself, whose first word is `--run-pack` and whose second is a file with
 the program's image, its grants and the places of its C libraries
-(`standalone::pack`, `crates/hd_command/src/engine/in_process.rs`), which `hd test` writes
+(`appended` of `selfhost/src/native/executable.hd`), which `hd test` writes
 once for each program and removes at its end. For a program of Node's engine it is Node.
 The host looks the name up, checks the command in the case's directory, and sends one with
 absolute paths (`crates/hd_host/src/process/command.rs`).

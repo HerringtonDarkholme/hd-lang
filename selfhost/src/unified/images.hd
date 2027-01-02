@@ -52,11 +52,10 @@ pub enum Name:
     ## What the module says ([`Module.program`]), or else its bytes.
     Own
 
-## The `.native` file of a module, and for a trace whether a build writes it, the threads
-## that made it, and how much of its code was there before.
+## The `.native` file of a module, and for a trace the threads that made it, and how much of its
+## code was there before.
 pub struct Image:
     pub bytes: List[u8]
-    pub is_written: bool = false
     pub threads: usize = 1
     pub compiled: usize = 0
     pub reused: usize = 0
@@ -66,10 +65,13 @@ impl Image:
     ## Writes it for the host, which reads it by `image` of
     ## `crates/hd_command/src/asked/build.rs`.
     pub fn write(&self, w: &mut Writer) -> void:
-        w.u8(if self.is_written: 1 else: 0)
         for count in [self.threads, self.compiled, self.reused, self.translated]:
             w.u32(u32(count))
         w.blob(&self.bytes)
+
+    ## What a trace says of it as a build writes it.
+    pub fn told(&self) -> string:
+        "native precompile: compiled ${self.compiled}, reused ${self.reused}"
 
 impl Engine:
     fn named(&self, epochs: bool) -> u64:
@@ -113,9 +115,6 @@ impl Engine:
             place,
         }
         salt := self.key(epochs)
-        is_written := match name:
-            .Output(_) => true
-            .Own => false
         key := match name:
             .Output(path) => pack_key("release", salt, &path.to_utf8())
             .Own =>
@@ -141,7 +140,6 @@ impl Engine:
         .Ok(
             Image {
                 bytes: artifact(made.image, wasm.get(), of)?,
-                is_written,
                 threads,
                 compiled: made.compiled,
                 reused: made.hits,

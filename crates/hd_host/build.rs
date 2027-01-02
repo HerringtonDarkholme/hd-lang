@@ -1,7 +1,7 @@
 //! How the runtime stubs are linked.
 //!
 //! Reserves Mach-O load-command header padding in `hd-runtime` on macOS so
-//! `hd_host::standalone::package` always has room to insert the 72-byte `__HD`
+//! `selfhost/src/native/macho.hd` always has room to insert the 72-byte `__HD`
 //! `LC_SEGMENT_64` load command without shifting `__TEXT` sections.
 //!
 //! Puts the functions that a program's start runs next to each other in the
