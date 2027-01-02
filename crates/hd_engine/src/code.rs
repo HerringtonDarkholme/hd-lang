@@ -543,7 +543,7 @@ impl Module {
         }
         meta.start = spec.start;
         meta.rodata = Shape::of(&spec.rodata)?;
-        meta.rodata_fixups = spec.rodata.fixups.clone();
+        meta.rodata_fixups.clone_from(&spec.rodata.fixups);
 
         let vmctx_layout = VmCtxLayout::new(
             meta.globals.len(),
