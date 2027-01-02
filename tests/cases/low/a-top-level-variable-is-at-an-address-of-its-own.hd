@@ -1,0 +1,8 @@
+# @dump: low
+# @build: native release
+# expected: one load, one add and one store, all at the address of `total`.
+let total = +0
+
+fn add(n: i32) -> void:
+    total = total + n
+    #^^^^^^^^^^^^^^^^

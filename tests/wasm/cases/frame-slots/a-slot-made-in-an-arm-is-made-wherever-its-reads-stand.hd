@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: native release
+# @build: v8 release
 # A slot made in one arm of an `if`: its write dominates the rest of the
 # arm, where each read is the frame base plus its offset, and the test of
 # its address before its release holds there, so the release runs bare.

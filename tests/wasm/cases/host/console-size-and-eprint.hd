@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @helpers: std/console/eprint
 # @build: v8 release | native release
 # Size queries and newline-free stderr writes use the existing host-call ABI.

@@ -5,9 +5,3 @@
   ;; skipped app/main/a: no concrete instantiation named by the case
   ;; skipped app/main/z: no concrete instantiation named by the case
 )
-== @build: native
-(module
-  ;; no code from the subject
-  ;; skipped app/main/a: no concrete instantiation named by the case
-  ;; skipped app/main/z: no concrete instantiation named by the case
-)

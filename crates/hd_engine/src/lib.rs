@@ -61,7 +61,7 @@ pub use store::{
     AsContext, AsContextMut, Caller, Store, StoreContext, StoreContextMut, UpdateDeadline,
 };
 pub use trace::{FrameInfo, WasmBacktrace};
-pub use trap::{Trap, TrapTable};
+pub use trap::Trap;
 pub use types::{
     ExportType, ExternType, FuncType, GlobalType, ImportType, MemoryType, MemoryTypeBuilder,
     Mutability, Ref, TableType, V128, Val, ValType,

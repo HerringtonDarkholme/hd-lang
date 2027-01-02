@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release program
 # Release (#3180): every call of `Node.walk` passes a `*mut Node`
 # receiver, which its call loans exclusively, as a trait slot's (#2948).
@@ -16,7 +16,8 @@ impl Node:
         let .Some(left) = self.left else:
             self.n = 1
             return
-        let .Some(right) = self.right else: return
+        let .Some(right) = self.right else:
+            return
         left.walk()
         right.walk()
         self.n = left.n + right.n

@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: dev | native
 # A module of declarations builds, and lists nothing as skipped.
 struct Point:

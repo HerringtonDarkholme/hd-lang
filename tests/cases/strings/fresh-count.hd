@@ -1,0 +1,15 @@
+# @dump: low
+# @build: native release
+# After a literal, a concatenation owns a new buffer. After a string it may lie
+# in that one's, so it keeps the generic count, as the mixed join's view does.
+fn fresh(name: string) -> usize:
+    text := "hello " + name
+    text.len()
+
+fn joined(left: string, right: string) -> usize:
+    text := "$left$right"
+    text.len()
+
+fn mixed(name: string, copy: bool) -> usize:
+    text := if copy: "hello " + name else: name
+    text.len()

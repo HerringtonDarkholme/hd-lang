@@ -1,5 +1,5 @@
 # @dump: wat
-# @build: native release
+# @build: v8 release
 # An optional that leaves the function, is stored, or is passed to a
 # call that is not inlined keeps its tag: no branch tests it here, so
 # the probe's tag is set as before (#2926).

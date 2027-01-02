@@ -3,12 +3,12 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] List[T].push[usize]" (func $"impl[T] List[T].push[usize]" (param i32 i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl[T] Drop for Buffer[T].drop[usize]" (func $"impl[T] Drop for Buffer[T].drop[usize]" (param i32)))
+  (import "fixture" "free_room" (func $free_room (param i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 3 funcref))
-  (func $maybe (param $n i32) (result i32) (local $t1 i32) (local $s i32) (local $t0 i32)
+  (func $maybe (param $n i32) (result i32) (local $t1 i32) (local $xs.buffer.ptr i32) (local $xs.buffer.capacity i32) (local $s i32) (local $t0 i32)
     ;; 10 |     let s: usize = 0
     global.get $stack
     global.get $stack_limit
@@ -29,12 +29,10 @@
     i32.const 3
     i32.gt_u
     if
-    ;; 12 |         let mut xs: List[usize] = []
+    ;; 13 |         grow(&mut xs, n)
       local.get $t0
       i64.const 0
       i64.store $heap
-      i32.const 1
-      local.set $t1
       local.get $t0
       i32.const 4
       i32.store $heap offset=8
@@ -44,23 +42,30 @@
       local.get $t0
       i32.const 0
       i32.store $heap offset=16
-    ;; 13 |         grow(&mut xs, n)
       local.get $t0
       i32.const 8
       i32.add
       local.get $n
       call $"impl[T] List[T].push[usize]"
-    ;; 14 |         s = xs[0]
       local.get $t0
       i32.load $heap offset=16
+      local.set $s
+      local.get $t0
+      i32.load $heap offset=8
+      local.tee $xs.buffer.ptr
+      local.get $t0
+      i32.load $heap offset=12
+      local.set $xs.buffer.capacity
+      i32.const 1
+      local.set $t1
+    ;; 14 |         s = xs[0]
+      local.get $s
       i32.const 0
       i32.le_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $t0
-      i32.load $heap offset=8
       i32.load $heap
       local.set $s
     ;; 15 |     s
@@ -68,10 +73,14 @@
     ;; 10 |     let s: usize = 0
     local.get $t1
     if
-      local.get $t0
-      i32.const 8
-      i32.add
-      call $"impl[T] Drop for Buffer[T].drop[usize]"
+      local.get $xs.buffer.capacity
+      if
+        local.get $xs.buffer.ptr
+        local.get $xs.buffer.capacity
+        i32.const 4
+        i32.mul
+        call $free_room
+      end
     end
     local.get $s
     local.get $t0

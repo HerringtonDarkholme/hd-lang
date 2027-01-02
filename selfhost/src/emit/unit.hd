@@ -654,6 +654,7 @@ fn next_thin(i: &mut In, thin: bool) -> Func?:
         if form == LOW:
             f.packed = .Some(.Low([]))
             f.low_origins = read(i)?
+            f.local_names = read(i)?
         else:
             f.packed = .Some(.Wasm([], read(i)?, read(i)?))
             f.locals = read(i)?
@@ -890,6 +891,7 @@ impl Func:
             .Low(_) =>
                 o.w.u8(LOW)
                 self.low_origins.put(o)
+                self.local_names.put(o)
             .Wasm(_, head, locals) =>
                 o.w.u8(WASM)
                 head.put(o)

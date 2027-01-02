@@ -1,4 +1,4 @@
-# @dump: own tir wat
+# @dump: own tir wat low
 # @build: dev | native release
 # Each function reads the constant that an init stores in a binding, or the constants
 # in it, and no global: the inits store nothing.

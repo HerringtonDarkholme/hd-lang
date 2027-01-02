@@ -1,4 +1,4 @@
-# @dump: wat stdout
+# @dump: wat low stdout
 # @build: std release | std native release | std release checked
 # @helpers: release_ref release_known
 # A box of numbers holds no reference: its descriptor names no glue, so

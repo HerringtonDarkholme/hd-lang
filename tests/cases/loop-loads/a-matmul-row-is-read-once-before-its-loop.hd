@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native release
 # #2935: the rows `a[i]` and `t[j]` change in no iteration of the `k` loop,
 # but each is in bounds only once the loop's test and its own have passed. The

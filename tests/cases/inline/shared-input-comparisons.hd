@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: native release | v8 release
 # The same policy covers a handwritten comparison and a derived one.
 # On `native` the two local references can bind directly. The inliner

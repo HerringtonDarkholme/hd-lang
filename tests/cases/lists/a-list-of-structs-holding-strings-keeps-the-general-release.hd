@@ -1,0 +1,13 @@
+# @dump: low
+# @build: native release
+# @helper: std/collections.list/impl[T] Drop for List[T].drop
+# Neighbour of a-list-of-strings-frees-each-last-count-with-no-drain: an
+# element that is a struct of two strings is no single leaf, so it goes
+# through the release of its type.
+struct Pair:
+    name: string
+    note: string
+
+fn count(text: string) -> usize:
+    pairs := text.split(",").map(fn(s): Pair { name: s, note: s }).collect::[List[Pair]]()
+    pairs.len()
