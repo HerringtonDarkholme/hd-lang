@@ -405,7 +405,8 @@ jumppad(Frag *f, uint a)
 
 /* The windows and the lines that a trip of loop f, whose last jump is end, takes
  * its instructions from, and the pads on its way, for a loop that starts at a.
- * Returns -1 if it is long. O(MaxLoop) */
+ * Returns -1 if it is long, or if another is in it, which has most of the trips and
+ * starts where that one runs best. O(MaxLoop) */
 static int
 loopcost(Frag *f, Frag *end, uint a)
 {
@@ -420,11 +421,14 @@ loopcost(Frag *f, Frag *end, uint a)
 	for (g=f+1; g<=end; g++) {
 		a += g->pos - pos;
 		pos = g->pos;
-		n = 0;
 		if (g->type == FJpad) {
 			n = jumppad(g, a);
 			pads += n != 0;
-		} else if (g->type != FAlign)
+		} else if (g->type == FAlign) {
+			if (g->loop)
+				return -1;
+			n = -a & 15;
+		} else
 			n = fraglen(g);
 		a += n;
 		if (a - a0 > MaxLoop)
@@ -434,7 +438,7 @@ loopcost(Frag *f, Frag *end, uint a)
 }
 
 /* The bytes in front of loop f at address a. A loop starts at a multiple of 16,
- * and a short one where it runs best: decoded instructions come from windows of 32
+ * and a short one with no other in it where it runs best: decoded instructions come from windows of 32
  * bytes on older processors of Intel, and of a line since Ice Lake. That is at the
  * next one, or at the next three behind a jump, as then nothing runs the pad. GCC
  * and LLVM do so for -falign-loops=32, but for all loops, which makes more code. */
