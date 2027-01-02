@@ -102,16 +102,6 @@ pub(super) fn rt(
             caller.data_mut().tell_stop(to)?;
             Ret::void()
         }
-        Rt::Worker => {
-            let file = |i| int_arg(params, i).map(|n| i32::try_from(n).unwrap_or(-1));
-            let (ours, theirs) = (file(0)?, file(1)?);
-            // No program has such a socket on Windows (`Host::scope`).
-            #[cfg(unix)]
-            crate::workers::start(caller.data_mut(), ours, theirs);
-            #[cfg(not(unix))]
-            let _ = (ours, theirs);
-            Ret::void()
-        }
         // A read-only host fact, independent of grants or environment.
         Rt::PathIsWindows => Ret::int(i64::from(cfg!(windows))),
         // The run's map hash key: 64 random bits. The instance asks once

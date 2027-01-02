@@ -1100,8 +1100,6 @@ pub let OWN_PROVIDERS: List[OwnProvider] = [
     OwnProvider { path: "std.http.HttpServer", adapter: "std.http.os_server" },
     OwnProvider { path: "std.net.Net", adapter: "std.net.os_net" },
     OwnProvider { path: "std.process.Process", adapter: "std.process.os_process" },
-    OwnProvider { path: "std.remote.WorkerPort", adapter: "std.remote.os_port" },
-    OwnProvider { path: "std.remote.Workers", adapter: "std.remote.os_workers" },
 ]
 
 ## The handles of those providers whose calls may wait, as host handles' do. Another
@@ -1119,7 +1117,6 @@ pub let OWN_HANDLES: List[string] = [
     "std.process.OsChildOutput",
     "std.process.OsChildStdin",
     "std.process.OsProcess",
-    "std.workers_internal.OwnWorkers",
 ]
 
 ## The key by which a manifest grants the std trait at `path`, the public one of
@@ -1173,8 +1170,6 @@ pub let RUNTIME_IMPORTS: List[string] = [
     # The calls of another instance that a program of std's own serves
     # (`lib/std/served_internal.hd`).
     "served",
-    # The worker that a program of Linux or macOS has (`lib/std/workers_internal.hd`).
-    "worker",
 ]
 
 ## The host primitives, imports of module `hd:prim`: the std intrinsics whose

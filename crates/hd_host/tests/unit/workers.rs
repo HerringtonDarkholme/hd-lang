@@ -1,5 +1,30 @@
 mod tests {
+    use hd_host::internals::runtime::reactor::{Done, Reactor};
     use hd_host::internals::workers::*;
+    use std::sync::Mutex;
+
+    /// A send that was cancelled before its turn is left out, and a thread that finds
+    /// none counts no more.
+    #[test]
+    fn a_send_that_was_cancelled_is_not_taken() {
+        let mut r = Reactor::new(None);
+        let sends = Mutex::new(Sends::default());
+        sends.lock().unwrap().running = 1;
+        let mut ids = Vec::new();
+        for n in 0..3 {
+            let (h, answer) = r.answered(None, |reply: Option<Vec<u8>>| {
+                Done::Test(u32::from(reply.is_some()))
+            });
+            ids.push(h);
+            let frame = vec![n];
+            (sends.lock().unwrap().waiting).push_back(Sent { frame, answer });
+        }
+        drop(r.remove(ids[0]));
+        drop(r.remove(ids[2]));
+        assert_eq!(next(&sends).map(|send| send.frame), Some(vec![1]));
+        assert!(next(&sends).is_none());
+        assert_eq!(sends.lock().unwrap().running, 0);
+    }
 
     /// A cancelled wait for a thread's end wakes its waiter and blocks
     /// until the waiter has left the wait, with no spin: one notify, and

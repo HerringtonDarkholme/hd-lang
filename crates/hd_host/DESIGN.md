@@ -149,7 +149,7 @@ enabled by the default host: `host/profiles.ts` on Node, and on `native`
 | scalars only, never waits | one function with Wasm parameters and results | `hd:Clock` `now() -> i64` |
 | structured values, never waits | `(len: i32) -> i32`: arguments in the exchange buffer, result length back | `hd:Env` `get` |
 | may wait | `name.start(len) -> (i32 status, i32 value)`, then `name.finish(h) -> i32` | `hd:FsRead` `read_text.start`, `read_text.finish` |
-| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish`, `idle(watch) -> i64`, `child`, `names`, `stop`, `served`, `worker(ours, theirs)` (`RUNTIME_IMPORTS` of `selfhost/src/host_abi/table.hd`) | |
+| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish`, `idle(watch) -> i64`, `child`, `names`, `stop`, `served` (`RUNTIME_IMPORTS` of `selfhost/src/host_abi/table.hd`) | |
 | host primitive | `hd:prim` `name`, no receiver, never waits | `string_lower` |
 
 An `i32` argument is unsigned on both hosts: a length, an address, a
@@ -269,14 +269,10 @@ two lookups of a name, would each have a loan on one object and conflict. A prov
 holds a reference may also be in a cycle, which links the cycle collector, 10 KB, into
 the smallest program.
 
-**Workers.** What a program of Linux or macOS sends its worker, and what that replies, is
-hd too (`OwnWorkers` and `OwnPort` of `lib/std/workers_internal.hd`). The two instances
-have a `socketpair` and nothing else: a message is a number, a size and a frame, and a
-send that is cancelled says so by its number, so the worker leaves out what it has not
-begun. Only the host can start an instance (`hd:rt/worker`, `crates/hd_host/src/workers.rs`):
-it has both ends, and closes the worker's once its instance ends, a panic included, by
-which the program learns that the worker is lost. Everywhere else the host serves
-`Workers`, with one instance for each send.
+**Workers.** Each `Workers.send` has a fresh instance of the program
+(`crates/hd_host/src/workers.rs`), with its own top-level bindings, so a panic loses one
+send. As many run at once as the machine has cores, and the others wait in order. A send
+that is cancelled before its turn does not run.
 
 **Calls that another program makes.** A run with a journal or a replay, a REPL session, a
 test case and a Wasm program may not make such a call themselves: what their own heap

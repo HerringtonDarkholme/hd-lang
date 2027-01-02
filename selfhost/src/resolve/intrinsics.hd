@@ -179,7 +179,6 @@ pub let INTRINSICS: Map[string, List[string]] = {
     "host_served": ["0 i32 usize usize -> i64"],
     "host_scope": ["0 string -> string"],
     "host_stop": ["0 i32 -> void"],
-    "host_worker": ["0 i32 i32 -> void"],
     "snapshot_update": ["0 string -> bool"],
     "step_foreign": ["1 -> string"],
     "step_mode": ["0 -> u8"],

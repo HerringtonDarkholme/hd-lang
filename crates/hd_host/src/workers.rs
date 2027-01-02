@@ -1,14 +1,15 @@
 //! The instances that a program has beside its own, each on an OS thread: a worker of
 //! `std.remote` and the threads of `std.thread`. Also a task's wait for such a thread.
 //!
-//! What a worker is sent and replies is hd's (`lib/std/workers_internal.hd`): the host
-//! starts the instance (`hd:rt` `worker`), which runs `hd.init`, then `hd.worker`, and
-//! has the two open files of their socket. Where hd does not make that socket, as for a
-//! program in Wasm memory, on Windows and in a run that the host records, each
-//! `Workers.send` has an instance of its own, which serves the one frame.
+//! Each `Workers.send` has an instance of its own, which runs `hd.init`, then `hd.worker`,
+//! and serves the one frame (`std-remote.workers.host`). As many run at once as the
+//! machine has cores; the other sends wait, in order.
 //!
-//! Cost: one thread and one instance per start.
+//! Cost: one instance per send, on at most one thread per core; one thread and one
+//! instance per start of a thread.
 
+use std::collections::VecDeque;
+use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError, mpsc};
 use std::time::Duration;
@@ -20,7 +21,7 @@ use crate::codec::encode;
 use crate::host::offload::{finished, not_completed};
 use crate::host::{Host, HostIo, Ret, bytes};
 use crate::native::Suspension;
-use crate::runtime::reactor::Done;
+use crate::runtime::reactor::{Answer, Done};
 
 /// What a worker is made of: the parent's engine and module.
 #[derive(Clone)]
@@ -61,9 +62,7 @@ pub(crate) struct State {
     /// [`crate::RunOptions::ends_with_thread`], which each thread's threads share.
     pub(crate) ends_with_thread: Option<u8>,
     pub(crate) port: Port,
-    /// This instance's end of the socket between a program and its worker.
-    #[cfg(unix)]
-    pub(crate) socket: Option<std::os::fd::OwnedFd>,
+    sends: Arc<Mutex<Sends>>,
 }
 
 /// The one frame of an instance that serves one, and its reply (`WorkerPort`).
@@ -71,6 +70,19 @@ pub(crate) struct State {
 pub(crate) struct Port {
     pub(crate) frame: Option<Vec<u8>>,
     pub(crate) reply: Option<Vec<u8>>,
+}
+
+/// A send that has no worker yet.
+pub struct Sent {
+    pub frame: Vec<u8>,
+    pub answer: Answer<Vec<u8>>,
+}
+
+/// The sends of a program that wait for a worker, and how many threads take them.
+#[derive(Default)]
+pub struct Sends {
+    pub waiting: VecDeque<Sent>,
+    pub running: usize,
 }
 
 /// The `List[u8]` argument, as its codec wrote it.
@@ -92,24 +104,13 @@ pub(crate) fn call(
             _ => Err(not_completed()),
         },
         Id::WorkersSend => {
-            let port = Port {
-                frame: Some(frame(caller, params)?),
-                reply: None,
-            };
+            let frame = frame(caller, params)?;
             let host = caller.data_mut();
             let (h, answer) = host.reactor.answered(None, |reply: Option<Vec<u8>>| {
                 Done::Workers(encode(&reply.ok_or(CrossError::Unreachable)))
             });
-            if let Some(spawn) = host.workers.spawn.clone() {
-                // ruled out: a send whose thread does not start has lost its answer.
-                let _ = spawn.worker(
-                    move |host| host.workers.port = port,
-                    |host| {
-                        if let Some(reply) = host.workers.port.reply.take() {
-                            answer.give(reply);
-                        }
-                    },
-                );
+            if let Some(spawn) = &host.workers.spawn {
+                spawn.send(&host.workers.sends, Sent { frame, answer });
             }
             Ok(Ret::pair(1, h))
         }
@@ -123,27 +124,6 @@ pub(crate) fn call(
             Ok(Ret::void())
         }
         _ => Err(crate::host::misrouted(method)),
-    }
-}
-
-/// `hd:rt` `worker` ([`std.rt.sys.host_worker`]): starts the worker that has the open
-/// file `theirs`. The program's own, `ours`, is the host's too.
-///
-/// [`std.rt.sys.host_worker`]: ../../../lib/std/rt/sys.hd
-#[cfg(unix)]
-#[allow(unsafe_code)]
-pub(crate) fn start(host: &mut Host, ours: i32, theirs: i32) {
-    use std::os::fd::{FromRawFd as _, OwnedFd};
-    if ours < 0 || theirs < 0 {
-        return;
-    }
-    // SAFETY: only `std.workers_internal` calls this, with the ends of a socket that it
-    // has made for this call and closes itself no more.
-    let (ours, theirs) = unsafe { (OwnedFd::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs)) };
-    host.workers.socket = Some(ours);
-    if let Some(spawn) = host.workers.spawn.clone() {
-        // ruled out: without a thread the file is closed, which says so.
-        let _ = spawn.worker(move |host| host.workers.socket = Some(theirs), |_| ());
     }
 }
 
@@ -177,31 +157,71 @@ impl Spawn {
             .stack_size(crate::engine::thread_stack(&self.config))
     }
 
-    /// Runs a worker instance to its end on a thread of its own, a trap included.
-    /// `before` gives its host what it serves, and `after` takes what it left there.
+    /// Has a worker serve `send`, or leaves it to one that runs when there is one for each
+    /// core. Without a thread the send has lost its answer.
     ///
-    /// cost: one thread and one instance.
-    fn worker(
-        self,
-        before: impl FnOnce(&mut Host) + Send + 'static,
-        after: impl FnOnce(&mut Host) + Send + 'static,
-    ) -> std::io::Result<()> {
-        let thread = self.thread("hd-worker");
-        // cost: one OS thread per started worker
-        let run = move || {
-            use hd_run::Instance as _;
-            let mut host = self.host();
-            before(&mut host);
-            let (engine, module) = self.instantiator();
-            if let Ok(mut inst) = engine.instantiate_worker(&module, host)
-                && inst.init() == hd_run::RunEnd::Exit(0)
-            {
-                hd_run::drive(&mut inst, usize::MAX);
-                after(inst.store.data_mut());
+    /// cost: at most one thread, which takes the sends that wait after it.
+    fn send(&self, sends: &Arc<Mutex<Sends>>, send: Sent) {
+        let most = std::thread::available_parallelism().map_or(1, usize::from);
+        let mut now = sends.lock().unwrap_or_else(PoisonError::into_inner);
+        now.waiting.push_back(send);
+        if now.running >= most {
+            return;
+        }
+        now.running += 1;
+        drop(now);
+        let (spawn, queue) = (self.clone(), Arc::clone(sends));
+        // cost: one thread, and no more than one for each core.
+        let started = self.thread("hd-worker").spawn(move || {
+            while let Some(send) = next(&queue) {
+                // A panic is the send's alone, whose answer it drops.
+                let _ = std::panic::catch_unwind(AssertUnwindSafe(|| spawn.serve(send)));
             }
-        };
-        thread.spawn(run).map(drop)
+        });
+        if started.is_err() {
+            let mut now = sends.lock().unwrap_or_else(PoisonError::into_inner);
+            now.running -= 1;
+            // Those that run take the rest.
+            let lost = if now.running == 0 {
+                std::mem::take(&mut now.waiting)
+            } else {
+                VecDeque::new()
+            };
+            drop(now);
+            drop(lost);
+        }
     }
+
+    /// Runs a worker instance for `send` to its end, a trap included.
+    ///
+    /// cost: one instance.
+    fn serve(&self, send: Sent) {
+        use hd_run::Instance as _;
+        let mut host = self.host();
+        host.workers.port.frame = Some(send.frame);
+        let (engine, module) = self.instantiator();
+        if let Ok(mut inst) = engine.instantiate_worker(&module, host)
+            && inst.init() == hd_run::RunEnd::Exit(0)
+        {
+            hd_run::drive(&mut inst, usize::MAX);
+            if let Some(reply) = inst.store.data_mut().workers.port.reply.take() {
+                send.answer.give(reply);
+            }
+        }
+    }
+}
+
+/// The next send that still wants its answer, or the end of the thread that asks.
+/// cost: each send is taken once.
+pub fn next(sends: &Mutex<Sends>) -> Option<Sent> {
+    let mut now = sends.lock().unwrap_or_else(PoisonError::into_inner);
+    while let Some(send) = now.waiting.pop_front() {
+        if send.answer.is_wanted() {
+            return Some(send);
+        }
+    }
+    now.running -= 1;
+    None
 }
 
 type Started = (

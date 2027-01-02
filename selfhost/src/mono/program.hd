@@ -247,8 +247,6 @@ pub struct Collected:
     pub drop_glue: Map[u32, Hash128] = {}
     ## `worker_serve` and its instance.
     pub worker: (u32, Hash128)? = .None
-    ## The instance that is behind each key of its row, where one is.
-    pub ports: List[(u32, Hash128)] = []
     ## `step_serve` and its instance at the open row.
     pub step: (u32, Hash128)? = .None
     ## Whether the program starts threads, so its heap is shared.

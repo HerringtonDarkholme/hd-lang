@@ -141,7 +141,6 @@ fn passes(names: Names) -> bool:
                 "names" => true
                 "served" => true
                 "stop" => true
-                "worker" => true
                 _ => false
         _ => false
 
@@ -463,5 +462,5 @@ tests:
         assert_equal(s.site(names("hd:rt", "stderr")), (3, false))
         assert_equal(s.site(names("hd:rt", "thread_spawn")), (1, true))
         # The calls that only tell the host something.
-        for name in ["idle", "child", "names", "served", "stop", "worker"]:
+        for name in ["idle", "child", "names", "served", "stop"]:
             assert(s.site(names("hd:rt", name))._1, name)

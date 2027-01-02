@@ -29,6 +29,11 @@ anything says so with a `Breaking: none (<reason>)` trailer.
 
 ## Unreleased
 
+- On `native`, each `Workers.run!` has a worker of its own, and as many run at once as
+  the machine has cores (`std-remote.workers.host`, #3384). Before, one worker ran all of a
+  program's sends one after another, so a top-level binding that one send changed was so
+  for the next. Send what the next one needs along, and return what it changed. A small
+  send takes longer, 0.14 ms and not 0.03 ms.
 - A `usize` hashes as eight bytes on `wasm64` and `native`, and not as its low
   four (`trait.hash.typed-bytes`, `std-hash.bytes.integer`, #3384). Before, two
   values that differ only past 32 bits had one `Fnv1a` digest, and a `Hasher` that

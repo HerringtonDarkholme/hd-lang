@@ -512,7 +512,7 @@ it("waits for sockets that many tasks share", timeout=5minutes):
     unix("a program opens the sockets of Linux and macOS alone")
     exits(&both!(&alone!("net_waits"), ["main.hd"]), 0)
 
-# A native program sends its workers' frames itself (`lib/std/workers_internal.hd`).
+# The host runs each send in a worker of its own (`crates/hd_host/src/workers.rs`).
 it("sends to a worker from many tasks, and leaves out what is cancelled", timeout=5minutes):
     exits(&both!(&alone!("workers"), ["main.hd"]), 0)
 

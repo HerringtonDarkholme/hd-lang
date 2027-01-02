@@ -110,7 +110,6 @@ functions! {
     sigaddset
     sigemptyset
     socket
-    socketpair
     statx
     strerror_r
     symlinkat
