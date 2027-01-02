@@ -32,14 +32,25 @@ get(char *p, int n)
 	return v;
 }
 
+/* ADD_ABS_LO12_NC, or LDST8_.. to LDST128_ABS_LO12_NC if ins is an access of memory */
+static uint
+lo12(uint32_t ins)
+{
+	static const uint16_t access[] = {278, 284, 285, 286};
+
+	if ((ins & 0x3b000000) != 0x39000000)
+		return 277;
+	return (ins & 0x04800000) == 0x04800000 ? 299 : access[ins >> 30];
+}
+
 void
 elfwrite(QbeObj *o, FILE *f)
 {
 	FILE *mem;
 	QbeRel *r;
-	char *buf, *h, *p;
+	char *buf, *h, *p, *sec;
 	size_t len;
-	uint n, k;
+	uint n, k, t;
 
 	for (r=o->rel; r<&o->rel[o->nrel]; r++) {
 		for (k=0; rels[k].kind != r->kind;)
@@ -58,11 +69,17 @@ elfwrite(QbeObj *o, FILE *f)
 		if (get(h+4, 4) != 4) /* SHT_RELA */
 			continue;
 		p = buf + get(h+24, 8);
+		/* the section that sh_info names */
+		sec = buf + get(buf+40, 8) + 64 * get(h+44, 4);
+		sec = buf + get(sec+24, 8);
 		for (len=get(h+32, 8)/24; len--; p+=24) {
 			for (k=0; rels[k].amd64 != get(p+8, 4); k++)
 				;
-			p[8] = rels[k].arm64;
-			p[9] = rels[k].arm64 >> 8;
+			t = rels[k].arm64;
+			if (t == 277)
+				t = lo12(get(sec + get(p, 8), 4));
+			p[8] = t;
+			p[9] = t >> 8;
 		}
 	}
 	fwrite(buf, 1, h - buf, f);

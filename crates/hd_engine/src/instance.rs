@@ -8,6 +8,7 @@ use crate::code::Module;
 use crate::compile::meta::{self, Constant, Step};
 use crate::layout::{TYPED_ENTRY, is_beside};
 use crate::memory::{Heap, SharedMemory, WASM_PAGE};
+use crate::rodata::Statics;
 use crate::store::{
     AsContext, AsContextMut, ContextBacking, Core, Entry, GlobalData, Inner, InstanceData, Link,
     TableData,
@@ -442,22 +443,11 @@ impl Instance {
         }
     }
 
-    /// Returns the base address of this instance's read-only `.rodata` mapping,
-    /// or `None` if this is a linear-memory Wasm instance.
+    /// The static data of this native-pointer instance, if it is one, for the threads
+    /// that it starts.
     #[must_use]
-    pub fn rodata_base(&self, store: impl AsContext) -> Option<*const u8> {
-        let core = &store.as_context().0.core;
-        self.data(core)
-            .rodata
-            .as_deref()
-            .map(crate::rodata::MappedRodata::base)
-    }
-
-    /// Returns the shared `.rodata` mapping of this native-pointer instance,
-    /// if any, so spawned threads can share the same static data segment.
-    #[must_use]
-    pub fn shared_rodata(&self, store: impl AsContext) -> Option<Arc<crate::rodata::MappedRodata>> {
-        self.data(&store.as_context().0.core).rodata.clone()
+    pub fn statics(&self, store: impl AsContext) -> Option<Arc<Statics>> {
+        self.data(&store.as_context().0.core).statics.clone()
     }
 
     /// Sets the host reply buffer `(ptr, len)` in a native-pointer instance's
@@ -586,7 +576,7 @@ impl Instance {
         core.instances.push(InstanceData {
             module: module.clone(),
             backing: ContextBacking::Heap(heap),
-            rodata: None,
+            statics: None,
             memories,
             tables,
             globals: Vec::new(),
@@ -608,9 +598,8 @@ impl Instance {
         Ok((instance, start.and_then(Extern::into_func)))
     }
 
-    /// Instantiates a native-pointer module with a compact [`VmCtx`] and a
-    /// read-only `.rodata` mapping — **never** reserving a `Heap` or `BELOW`
-    /// guard region.
+    /// Instantiates a native-pointer module with a compact [`VmCtx`] and its
+    /// writable static data, **never** reserving a `Heap` or `BELOW` guard region.
     fn make_native<T: 'static>(
         store: &mut Inner<T>,
         module: &Module,
@@ -671,23 +660,19 @@ impl Instance {
             }
         }
 
-        // Instantiate `.rodata` (or reuse the parent thread's shared mapping),
-        // applying all 64-bit fixups in O(fixups) and protecting read-only
-        // (keeping any writable static tail RW) before publishing `rodata_base`
-        // in `VmCtx`.
-        let rodata = if let Some(shared) = core.shared_rodata.clone() {
+        // A thread has the data of the one that started it.
+        let statics = if let Some(shared) = core.shared_statics.clone() {
             shared
         } else {
-            let mut rodata = inner.map_rodata()?;
-            rodata.segments = Arc::clone(&core.segments);
-            Arc::new(rodata)
+            let mut statics = inner.statics()?;
+            statics.segments = Arc::clone(&core.segments);
+            Arc::new(statics)
         };
-        let rodata_base = rodata.base() as u64;
 
         let vmctx = &core.vmctxs[vmctx_idx as usize];
         vmctx.set(vmctx_layout.instance, index.into());
         vmctx.set(vmctx_layout.records, inner.records());
-        vmctx.set(vmctx_layout.rodata, rodata_base);
+        vmctx.set(vmctx_layout.rodata, statics.base());
 
         // Initialize globals into `VmCtx` slots.
         let mut imported_globals = given.iter().filter_map(|g| match g {
@@ -707,7 +692,7 @@ impl Instance {
                 let value = if let Some(&value) = inner.native_globals.get(k - own) {
                     value
                 } else {
-                    eval_constant(&globals, &inner.meta.starts[k - own], Some(rodata_base))?
+                    eval_constant(&globals, &inner.meta.starts[k - own], Some(&statics))?
                 };
                 // SAFETY: `place` is a 16-byte-aligned slot inside this `VmCtx`.
                 unsafe { write(&value, place) };
@@ -724,7 +709,7 @@ impl Instance {
         core.instances.push(InstanceData {
             module: module.clone(),
             backing: ContextBacking::VmCtx(vmctx_idx),
-            rodata: Some(rodata),
+            statics: Some(Arc::clone(&statics)),
             memories: Vec::new(),
             tables,
             globals,
@@ -755,7 +740,7 @@ impl Instance {
             let offset = match eval_constant(
                 &core.instances[index as usize].globals,
                 offset,
-                Some(rodata_base),
+                Some(&statics),
             )? {
                 Val::I32(k) => u64::from(k.cast_unsigned()),
                 Val::I64(k) => k.cast_unsigned(),
@@ -866,12 +851,12 @@ impl Instance {
     }
 }
 
-/// Evaluates a constant expression against `globals` (and optional
-/// `rodata_base` for native OS-memory `Step::Rodata` initializers).
+/// Evaluates a constant expression against `globals`, and the static data of a
+/// program for the system's memory.
 fn eval_constant(
     globals: &[GlobalData],
     steps: &Constant,
-    rodata_base: Option<u64>,
+    statics: Option<&Statics>,
 ) -> Result<Val> {
     let bad = || Error::msg("a global's first value is no number");
     // The value of a step that takes none.
@@ -883,8 +868,8 @@ fn eval_constant(
             Step::F64(k) => Val::F64(k),
             Step::V128(k) => Val::V128(k.into()),
             Step::Rodata(offset) => {
-                let base = rodata_base.ok_or_else(bad)?;
-                Val::I64(base.wrapping_add(u64::from(offset)).cast_signed())
+                let address = statics.ok_or_else(bad)?.address(offset);
+                Val::I64(address.cast_signed())
             }
             Step::Global(global) => {
                 let data = &globals[global as usize];

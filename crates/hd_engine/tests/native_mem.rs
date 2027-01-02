@@ -62,86 +62,7 @@ fn os_notify_wakes_every_waiter() {
 }
 
 // ---------------------------------------------------------------------------
-// 2. `Rodata` standalone tests
-// ---------------------------------------------------------------------------
-
-#[test]
-fn rodata_patches_sixty_four_bit_fixups_and_rejects_oob() {
-    let mut raw = vec![0u8; 64];
-    raw[0..18].copy_from_slice(b"hello native world");
-    let rodata = Rodata {
-        bytes: raw.into_boxed_slice(),
-        fixups: Box::from([
-            Fixup {
-                offset: 24,
-                target: FixupTarget::Rodata(0),
-            },
-            Fixup {
-                offset: 32,
-                target: FixupTarget::Rodata(6),
-            },
-            Fixup {
-                offset: 40,
-                target: FixupTarget::Func(0),
-            },
-            Fixup {
-                offset: 48,
-                target: FixupTarget::Func(1),
-            },
-        ]),
-    };
-    let mapped = rodata
-        .instantiate(|idx| match idx {
-            0 => Ok(0x0000_7FFF_1234_5678),
-            1 => Ok(0x0000_5555_ABCD_EF00),
-            _ => Err(hd_engine::Error::msg("bad func")),
-        })
-        .expect("rodata instantiate");
-
-    let base = mapped.base() as u64;
-    let slice = mapped.as_bytes();
-    let read_u64 = |off: usize| u64::from_le_bytes(slice[off..off + 8].try_into().unwrap());
-    assert_eq!(read_u64(24), base);
-    assert_eq!(read_u64(32), base + 6);
-    assert_eq!(read_u64(40), 0x0000_7FFF_1234_5678);
-    assert_eq!(read_u64(48), 0x0000_5555_ABCD_EF00);
-
-    // Dereference the patched 64-bit Rodata pointers directly.
-    // SAFETY: `mapped` is live and read-only.
-    unsafe {
-        let s0 = std::slice::from_raw_parts(read_u64(24) as *const u8, 18);
-        let s1 = std::slice::from_raw_parts(read_u64(32) as *const u8, 12);
-        assert_eq!(s0, b"hello native world");
-        assert_eq!(s1, b"native world");
-    }
-
-    // Empty rodata maps nothing.
-    let empty = Rodata::default().instantiate(|_| Ok(0)).expect("empty");
-    assert!(empty.is_empty());
-    assert!(empty.base().is_null());
-
-    // Out-of-bounds fixup offset / target / func index are rejected cleanly.
-    let bad_off = Rodata {
-        bytes: vec![0u8; 8].into_boxed_slice(),
-        fixups: Box::from([Fixup {
-            offset: 4,
-            target: FixupTarget::Rodata(0),
-        }]),
-    };
-    assert!(bad_off.instantiate(|_| Ok(0)).is_err());
-
-    let bad_target = Rodata {
-        bytes: vec![0u8; 16].into_boxed_slice(),
-        fixups: Box::from([Fixup {
-            offset: 0,
-            target: FixupTarget::Rodata(17),
-        }]),
-    };
-    assert!(bad_target.instantiate(|_| Ok(0)).is_err());
-}
-
-// ---------------------------------------------------------------------------
-// 3. End-to-end native-pointer execution: `VmCtx` + `Rodata` (`ReadOnly`) +
+// 2. End-to-end native-pointer execution: `VmCtx` + `Rodata` (`ReadOnly`) +
 //    hardware traps (`ud2` / `udf`)
 // ---------------------------------------------------------------------------
 
@@ -389,9 +310,13 @@ fn native_vmctx_rodata_readonly_traps_and_requests_end_to_end() {
 
     // 1. Verify compact VmCtx, Reply slots, Global slot, and Rodata base.
     let vmctx_ptr = instance.vmctx_ptr(&store).expect("vmctx ptr");
-    let rodata_base = instance.rodata_base(&store).expect("rodata base");
+    let statics = instance.statics(&store).expect("statics");
     assert!(!vmctx_ptr.is_null());
-    assert!(!rodata_base.is_null());
+    assert!(
+        module
+            .image_range()
+            .contains(&(statics.base() as *const u8))
+    );
     assert_eq!((vmctx_ptr as usize) % vmctx::ALIGN, 0);
 
     let mut reply_buf = [0u8; 32];

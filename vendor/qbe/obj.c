@@ -42,6 +42,7 @@ struct Slot {
 enum {
 	FnAlign = 16,
 	Window = 32, /* see looppad() */
+	Line = 64,   /* of the cache: processors fetch code by it */
 	MaxLoop = 4 * Window,
 	SCst = 1 << 8, /* the symbol of a constant in the pool */
 	MaxPass = 16,
@@ -617,11 +618,16 @@ objfnend(Fn *fn)
 	at = alloc(fn->njt * sizeof at[0]);
 	len[0] = tableplaces(fn, end + 4 * nstub, at);
 	t = &sec[QBE_TEXT];
-	/* a loop knows its place in a window only if the function does */
+	/* A loop knows its place in a line and a window only if the function does, so
+	 * that one starts a line: the same loop 32 bytes further on takes up to a tenth
+	 * longer.  Another function does if it would be in one line more elsewhere. */
 	algn = FnAlign;
+	n = -t->n & (FnAlign-1);
+	if ((t->n+n) % Line + len[0] > (len[0] + Line-1) / Line * Line)
+		algn = Line;
 	for (f=frag; f<frag+nfrag; f++)
-		if ((f->type == FAlign || f->type == FJpad) && !T.arm64)
-			algn = Window;
+		if (f->type == FAlign || f->type == FJpad)
+			algn = Line;
 	n = -t->n & (algn-1);
 	need(t, n + len[0]);
 	nops(t->p + t->n, n);
@@ -811,8 +817,7 @@ objfnend(Fn *fn)
 		}
 	assert(p == p0 + len[0]);
 	t->n += len[0];
-	if (secalign[QBE_TEXT] < algn)
-		secalign[QBE_TEXT] = algn;
+	secalign[QBE_TEXT] = Line;
 }
 
 /* data */

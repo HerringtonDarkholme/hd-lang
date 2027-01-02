@@ -115,17 +115,18 @@ pub let GLOBAL: u32 = 3
 pub let SIGNATURE: u32 = 4
 pub let NUMBER: u32 = 5
 pub let HELD: u32 = 6
-## Offset inside the instance's `.rodata` mapping (native OS-memory mode:
-## resolved at runtime as `RODATA_BASE + offset`).
+## A place in the static data of a program with the system's memory, and 1 if the
+## program writes what is there, or else 0.
 pub let RODATA: u32 = 7
 
 ## The kinds of a row of `DATA` in native OS-memory mode, whose two words after
 ## the kind say:
 ## - where in the data a 64-bit address of the data is, and which;
 ## - the same of a function's, by its number;
-## - where the writable data starts, or 0, and how many bytes all of it takes;
-## - where the next bytes of [`BYTES`] are, and how many. The data is zeros but
-##   for these and the addresses.
+## - where the data starts that the program writes, which is the end if it writes none,
+##   and where all ends. [`BYTES`] has what comes before as it is;
+## - where the next bytes of [`BYTES`] are, and how many. What the program writes is zeros
+##   but for these and the addresses.
 pub let FIXUP_RODATA: u32 = 0
 pub let FIXUP_FUNC: u32 = 1
 pub let RODATA_SHAPE: u32 = 2
@@ -164,7 +165,7 @@ pub let CONST_32: u32 = 0x41
 pub let CONST_64: u32 = 0x42
 pub let CONST_F32: u32 = 0x43
 pub let CONST_F64: u32 = 0x44
-## Address inside the instance's `.rodata` mapping (`rodata_base + offset`).
+## The address of a place in the static data.
 pub let CONST_RODATA: u32 = 0x45
 pub let CONST_VECTOR: u32 = 0xFD
 pub let VARIABLE: u32 = 0x23
@@ -295,7 +296,8 @@ pub fn without_code(bytes: &List[u8]) -> List[u8]:
     with_names(bytes, 0, bytes, 0, 0)
 
 ## The same of the program in `bytes` that starts at `at`, whose functions have the
-## `names` in `from[start..end]`.
+## `names` in `from[start..end]`. Its [`BYTES`] are a multiple of 16 before its end, as the
+## static data in them is where the code starts at one (`pkg.native.link`).
 pub fn with_names(
     bytes: &List[u8],
     at: usize,
@@ -303,13 +305,15 @@ pub fn with_names(
     start: usize,
     end: usize,
 ) -> List[u8]:
-    let (kept, _) = program_at(bytes, at).part(NAMES)
-    let mut out = bytes_out(kept - at + up(end - start))
+    program := program_at(bytes, at)
+    let (kept, _) = program.part(NAMES)
+    data := program.part(BYTES)._0 - at
+    let mut out = bytes_out(kept - at + (end - start) + 16)
     out.bytes(bytes, at, kept)
     for part in NAMES..PARTS:
         out.set_u32(12 + 4 * part, if part == NAMES: u32(end - start) else: 0)
     out.bytes(from, start, end)
-    while out.written() & 3 != 0:
+    while (out.written() - data) & 15 != 0:
         out.u8(0)
     out.done()
 
@@ -355,10 +359,12 @@ tests:
         kept := without_code(&all)
         read := program_at(&kept, 0)
         assert_equal(read.words(&kept, EXPORTS), [3, 3, FUNCTION, 7])
-        assert_equal(read.part(CODE), (kept.len(), 0))
+        assert_equal(read.part(CODE)._1, 0)
+        assert_equal((kept.len() - read.part(BYTES)._0) & 15, 0)
         # With the names that the file around it has.
         named := with_names(&all, 0, &"a name".to_utf8(), 2, 6)
         other := program_at(&named, 0)
         let (at, size) = other.part(NAMES)
         assert_equal(named.slice(at, at + size), "name".to_utf8())
-        assert_equal((other.part(CODE)._0, named.len()), (named.len(), kept.len() + 4))
+        assert_equal(other.part(CODE), (at + 4, 0))
+        assert_equal(named.len(), other.part(BYTES)._0 + 16)

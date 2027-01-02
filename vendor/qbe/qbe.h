@@ -31,7 +31,7 @@ enum {
 	QBE_GOTTPOFF, /* address of that offset, +A-P */
 	QBE_AARCH64_CALL26, /* B / BL imm26: (S+A-P)>>2 */
 	QBE_AARCH64_ADRP21, /* ADRP imm21: ((S+A)>>12)-(P>>12) */
-	QBE_AARCH64_ADD12,  /* ADD imm12: (S+A)&0xfff */
+	QBE_AARCH64_ADD12,  /* imm12 of ADD, or of an access by its size: (S+A)&0xfff */
 };
 
 typedef struct QbeSym QbeSym;
@@ -144,7 +144,7 @@ void qbe_done(void);
  * A record starts with its sort and flags, and its length in words
  * (all of it):
  *
- *     QBE_RFUNC | exported<<8 | variadic<<9 | apart<<10 | class<<16,
+ *     QBE_RFUNC | exported<<8 | variadic<<9 | apart<<10 | context<<11 | class<<16,
  *         length, symbol,
  *         parameters, temporaries, blocks (the number of each),
  *         a word for each parameter: class | temporary<<4,
@@ -157,6 +157,10 @@ void qbe_done(void);
  * else.  That part has a symbol without a name, which is not global and
  * has the number of the function's.
  *
+ * If a function has a `context`, `heap` gives the address of one, and only an
+ * address that is made from that is of anything in it: none from memory, from
+ * an argument or from a call is.
+ *
  * Classes: 0 w, 1 l, 2 s, 3 d, 4 v; for parameters, arguments and
  * results also 7 sb, 8 ub, 9 sh, 10 uh; 5 is env and 6 the `...` of a
  * call; 15 is a function without a result.
@@ -164,9 +168,11 @@ void qbe_done(void);
  * An instruction is QBE_INS(op, class, kind, kind, result, lane), then
  * the temporary of its result if result is 1, then the words of its two
  * operands.  A load has QBE_BIT for its lane if its byte is 0 or 1, and
- * QBE_FREE if it may go when unused, though it could trap.  A shuffle has the
- * 16 bytes of its mask after them, and atcas the kind and the words of its
- * third operand.  A kind says what an operand is, and thereby its words:
+ * QBE_FREE if it may go when unused, though it could trap, and QBE_SAME if what
+ * it reads is the same all the time that the function runs, at an address that
+ * is always there.  A shuffle has the 16 bytes of its mask after them, and
+ * atcas the kind and the words of its third operand.  A kind says what an
+ * operand is, and thereby its words:
  */
 enum {
 	QBE_NONE, /* there is none */
@@ -179,6 +185,7 @@ enum {
 
 #define QBE_BIT 1
 #define QBE_FREE 2
+#define QBE_SAME 4
 
 #define QBE_INS(op, cls, a, b, res, lane) \
 	((uint32_t)(op) | (uint32_t)(cls)<<10 | (uint32_t)(a)<<13 \

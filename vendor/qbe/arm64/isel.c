@@ -95,6 +95,55 @@ arm64_fpimm(Con *c, int k)
 	return 0;
 }
 
+/* x with its 16 bits from sh on set to v */
+static uint64_t
+sethalf(uint64_t x, int sh, uint64_t v)
+{
+	return (x & ~((uint64_t)0xffff << sh)) | v << sh;
+}
+
+/* The shortest code found that makes u in a register of class k: MOVZ, MOVN or
+ * ORR, and a MOVK for each 16 bits that differ from what that sets.
+ *
+ * For ORR it tries u, each half of u repeated, and u with one half in the place
+ * of another.  That finds a pattern with another start or end, as a division by
+ * 3 needs.  LLVM's expandMOVImm tries the same.  A write of 32 bits clears the
+ * others, so that serves where it is shorter. */
+ArmMov
+arm64_mov(uint64_t u, int k)
+{
+	ArmMov m;
+	uint64_t try[6], x;
+	int w, a, b, c, n, t;
+
+	if (k == Kw)
+		u = (uint32_t)u;
+	m.n = 5;
+	for (;; k=Kw) {
+		w = k == Kl ? 64 : 32;
+		for (a=0; a<w && m.n>1; a+=16) {
+			x = u >> a & 0xffff;
+			try[0] = x << a;
+			try[1] = sethalf(-(uint64_t)1, a, x);
+			try[2] = u;
+			try[3] = x * 0x0001000100010001;
+			for (n=4, b=(a+16)%w; b!=a && n<6; b=(b+16)%w)
+				try[n++] = sethalf(u, b, x);
+			for (t=0; t<n; t++) {
+				x = k == Kl ? try[t] : (uint32_t)try[t];
+				if (t > 1 && !arm64_logimm(x, k))
+					continue;
+				for (c=1, b=0; b<w; b+=16)
+					c += (x >> b & 0xffff) != (u >> b & 0xffff);
+				if (c < m.n)
+					m = (ArmMov){x, k, c, t > 1 ? 'o' : t ? 'n' : 'z', a};
+			}
+		}
+		if (k == Kw || u >> 32)
+			return m;
+	}
+}
+
 static void
 fixarg(Ref *pr, int k, int phi, Fn *fn)
 {
@@ -422,6 +471,18 @@ blkdef(Blk *b, Ins *cur, Ref r, Fn *fn)
 	return d;
 }
 
+/* whether r is the address of a symbol, which an instruction makes in a register */
+static int
+issymaddr(Ref r, Fn *fn)
+{
+	Con *c;
+
+	if (rtype(r) != RCon)
+		return 0;
+	c = &fn->con[r.val];
+	return c->type == CAddr && !(c->sym.type & SThr);
+}
+
 static int
 seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 {
@@ -517,8 +578,12 @@ seladdr(Ref *pr, int sz, Blk *b, Ins *cur, Fn *fn, int *dead_xblk)
 	}
 
 	/* Mode B: [base, idx, lsl #shift] or [base, idx] */
+	if (issymaddr(a1, fn)) {
+		a0 = def->arg[1];
+		a1 = def->arg[0];
+	}
 	if (def->op != Oadd
-	|| (!iskltmp(a0, fn) && !req(a0, TMP(R28)))
+	|| (!iskltmp(a0, fn) && !req(a0, TMP(R28)) && !issymaddr(a0, fn))
 	|| (!iskltmp(a1, fn) && !req(a1, TMP(R28))))
 		return 0;
 	if (req(a0, TMP(R28)) && req(a1, TMP(R28)))
@@ -713,15 +778,7 @@ alu_shift_other(Fn *fn, Ins *u, Ref sh_ref, int sh_cls, Ref *rn_out)
 static int
 arm64_single_imm(uint64_t u, int cls)
 {
-	if (cls == Kw) {
-		uint32_t w = (uint32_t)u;
-		int64_t nv = (int32_t)w;
-		return (w & ~0xffffu) == 0 || (nv | 0xffff) == -1
-			|| arm64_logimm(w, Kw);
-	}
-	int64_t nv = (int64_t)u;
-	return (u & ~0xffffULL) == 0 || (nv | 0xffff) == -1
-		|| arm64_logimm(u, Kl);
+	return arm64_mov(u, cls).n == 1;
 }
 
 /* Whether ui (an Oadd Kl) will be folded into a single load/store addressing
@@ -2284,19 +2341,7 @@ arm64_hoist_consts(Fn *fn)
 				int single_insn;
 				if (b->hascall)
 					continue;
-				if (i->cls == Kw) {
-					uint32_t u = (uint32_t)c->bits.i;
-					int64_t nv = (int32_t)u;
-					single_insn = ((u & ~0xffffu) == 0
-						|| (nv | 0xffff) == -1
-						|| arm64_logimm(u, Kw));
-				} else {
-					uint64_t u = (uint64_t)c->bits.i;
-					int64_t nv = c->bits.i;
-					single_insn = ((u & ~0xffffULL) == 0
-						|| (nv | 0xffff) == -1
-						|| arm64_logimm(u, Kl));
-				}
+				single_insn = arm64_mov(c->bits.i, i->cls).n == 1;
 				if (pass == 0) {
 					if (single_insn)
 						continue;
@@ -2449,4 +2494,125 @@ arm64_slotpair(Ins *i, uint padding, ArmSlotPair *p)
 		.offset = (uint)off[lo], .slot = sl[lo],
 	};
 	return 1;
+}
+
+/* A store of this function: in which register its base is, and how far from it */
+typedef struct {
+	int64_t off;
+	int base;
+	uchar is; /* 0 for none here */
+} Stored;
+
+enum {
+	Salone = 1, /* one store wrote this place and nothing else */
+	Slow   = 2, /* STP wrote it, and the place after it */
+	Shigh  = 4, /* STP wrote it, and the place before it */
+};
+
+static THREAD Stored *stored;
+static THREAD uint storedn; /* a power of two, or 0 */
+
+static Stored *
+storedat(int base, int64_t off)
+{
+	uint h;
+
+	h = ((uint)off * 31 + (uint)base) * 2654435761u;
+	for (h=(h^h>>16)&(storedn-1); stored[h].is; h=(h+1)&(storedn-1))
+		if (stored[h].base == base && stored[h].off == off)
+			break;
+	return &stored[h];
+}
+
+static void
+notestore(int base, int64_t off, int is)
+{
+	Stored *s;
+
+	s = storedat(base, off);
+	s->base = base;
+	s->off = off;
+	s->is |= is;
+}
+
+/* the size of store i, or 0 if i is none that STP has */
+static int
+pairstore(Ins *i)
+{
+	switch (i->op) {
+	case Ostorew: case Ostores: return 4;
+	case Ostorel: case Ostored: return 8;
+	case Ostorev: return 16;
+	default: return 0;
+	}
+}
+
+/* Notes what the function writes, for arm64_loadspair(): any place of an object, and
+ * of its own frame what a loop writes.  O(I) */
+void
+arm64_notestores(Fn *fn, uint padding)
+{
+	Blk *b;
+	Ins *i, *end;
+	ArmSlotPair p;
+	int64_t o0, o1;
+	uint n;
+	int b0, b1, sz;
+
+	n = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			n += pairstore(i) || (i->op == Ocopy && rtype(i->to) == RSlot);
+	storedn = 0;
+	if (!n)
+		return;
+	for (storedn=8; storedn<2*n; storedn*=2)
+		;
+	stored = alloc(storedn * sizeof stored[0]);
+	for (b=fn->start; b; b=b->link) {
+		end = &b->ins[b->nins];
+		for (i=b->ins; i<end; i++) {
+			if ((i->op == Ocopy && rtype(i->to) == RSlot)
+			|| (pairstore(i) && rtype(i->arg[1]) == RSlot)) {
+				if (b->freq <= 1)
+					continue;
+				if (i+1 < end && arm64_slotpair(i, padding, &p) && !p.load) {
+					o0 = 4 * (int64_t)rsval(p.slot);
+					notestore(FP, o0, Slow);
+					notestore(FP, o0 + (KWIDE(p.cls) ? 8 : 4), Shigh);
+					i++;
+					continue;
+				}
+				o0 = rsval(i->op == Ocopy ? i->to : i->arg[1]);
+				notestore(FP, 4 * o0, Salone);
+				continue;
+			}
+			sz = pairstore(i);
+			if (!sz || !arm64_mem_base_off(i->arg[1], fn, &b0, &o0))
+				continue;
+			if (i+1 < end && i[1].op == i->op
+			&& arm64_mem_base_off(i[1].arg[1], fn, &b1, &o1) && b1 == b0
+			&& (o1 == o0 + sz || o0 == o1 + sz)) {
+				notestore(b0, o0 < o1 ? o0 : o1, Slow);
+				notestore(b0, o0 < o1 ? o1 : o0, Shigh);
+				i++;
+			} else
+				notestore(b0, o0, Salone);
+		}
+	}
+}
+
+/* Are two loads, of the places at off and after it, better one?  Not if this function
+ * writes one of them by itself: a processor gives what it stored just before to a load
+ * of the same bytes, but LDP asks for more, and may wait until the store is in the
+ * cache.  So is a field that a loop or each call counts up, next to one that stays.
+ * Two loads cost one instruction more.  GCC's -mavoid-store-forwarding does the same
+ * in a window of 20 instructions, and does not see what goes around a loop.  O(1) */
+int
+arm64_loadspair(int base, int64_t off, int size)
+{
+	if (!storedn)
+		return 1;
+	return !(storedat(base, off)->is & (Salone|Shigh))
+		&& !(storedat(base, off + size)->is & (Salone|Slow));
 }

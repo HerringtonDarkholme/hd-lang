@@ -1,0 +1,90 @@
+# A test for zero after the instruction that has told it.
+
+# a shift whose result has more uses, and a long
+export function w $class(w %x, l %p) {
+@start
+	%a =w and %x, 1040187392
+	%s =w shr %a, 25
+	%n =w cnew %s, 0
+	storew %s, %p
+	jnz %n, @some, @none
+@some
+	%y =l loadl %p
+	%z =l shr %y, 34
+	%o =w cnel %z, 0
+	jnz %o, @far, @near
+@far
+	storel %z, %p
+	ret 5
+@near
+	ret 4
+@none
+	ret %s
+}
+
+# a shift by a number that may be 0 leaves the flags alone
+export function w $by(w %x, w %n, l %p) {
+@start
+	%s =w shr %x, %n
+	%c =w cnew %s, 0
+	storew %s, %p
+	jnz %c, @some, @none
+@some
+	ret 1
+@none
+	ret 2
+}
+
+# the sign of a sum is not that of what overflowed
+export function w $sign(w %x, w %y, l %p) {
+@start
+	%s =w add %x, %y
+	%c =w cslew %s, 0
+	storew %s, %p
+	jnz %c, @some, @none
+@some
+	ret 1
+@none
+	ret 2
+}
+
+# the low half of a long that is not 0 may be
+export function w $half(l %x, l %y, l %p) {
+@start
+	%s =l or %x, %y
+	%c =w cnew %s, 0
+	storel %s, %p
+	jnz %c, @some, @none
+@some
+	ret 1
+@none
+	ret 2
+}
+
+# >>> driver
+# #include <assert.h>
+# extern int class(unsigned, unsigned long *), by(unsigned, unsigned, unsigned *);
+# extern int sign(int, int, int *), half(unsigned long, unsigned long, unsigned long *);
+# int main(void) {
+# 	unsigned long v;
+# 	unsigned u;
+# 	int i;
+# 	v = 0;
+# 	assert(class(0x40000001, &v) == 0 && v == 0);
+# 	assert(class(0x3e000000, &v) == 4 && v == 31);
+# 	v = 3ul << 34;
+# 	assert(class(0x02000000, &v) == 5 && v == 3);
+# 	assert(by(0, 0, &u) == 2 && by(1, 0, &u) == 1 && by(1, 1, &u) == 2);
+# 	assert(sign(0x7fffffff, 1, &i) == 1 && sign(1, 2, &i) == 2);
+# 	assert(sign(1, -1, &i) == 1 && i == 0);
+# 	assert(half(1ul << 32, 0, &v) == 2 && half(1ul << 32, 1, &v) == 1);
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# class 0 ^(test|cmp)
+# by 1 ^test
+# sign 1 ^test
+# half 1 ^test
+# <<<

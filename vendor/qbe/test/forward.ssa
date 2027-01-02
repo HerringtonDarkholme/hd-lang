@@ -1,0 +1,58 @@
+# A pair is not loaded where one half of it was just stored alone: a processor
+# may not pass on such a store, and waits until it is in the cache.
+
+# the end of an iterator, and its place that the loop has written
+export function l $next(l %p) {
+@start
+@loop
+	%x =l loadl %p
+	%q =l add %p, 8
+	%e =l loadl %q
+	%c =w csltl %x, %e
+	jnz %c, @some, @none
+@some
+	%x1 =l add %x, 1
+	storel %x1, %p
+	%m =l and %x, 3
+	%c1 =w ceql %m, 0
+	jnz %c1, @loop, @end
+@end
+	ret %x
+@none
+	ret -1
+}
+
+# both halves are written at once, or none
+export function l $both(l %p, l %q) {
+@start
+	%p1 =l add %p, 8
+	%a =l loadl %p
+	%b =l loadl %p1
+	storel %b, %p
+	storel %a, %p1
+	%q1 =l add %q, 8
+	%c =l loadl %q
+	%d =l loadl %q1
+	%s =l add %a, %c
+	%t =l sub %b, %d
+	%u =l xor %s, %t
+	ret %u
+}
+
+# >>> driver
+# #include <assert.h>
+# extern long next(long *), both(long *, long *);
+# int main(void) {
+# 	long p[2] = {4, 7}, q[2] = {10, 20};
+# 	assert(next(p) == 5 && p[0] == 6);
+# 	assert(next(p) == 6 && next(p) == -1 && p[0] == 7 && p[1] == 7);
+# 	p[0] = 1;
+# 	assert(both(p, q) == (11 ^ -13) && p[0] == 7 && p[1] == 1);
+# 	return 0;
+# }
+# <<<
+
+# >>> code arm64
+# next 0 ^ldp
+# both 2 ^ldp
+# <<<

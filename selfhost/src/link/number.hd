@@ -413,6 +413,11 @@ pub fn settle(l: &mut Linker, options: &Options) -> Result[Settled, string]:
     match &options.epoch:
         .Some(epoch) if epoch.previous.is_some() =>
             keep = .Some(l.data.reached(&own_data(l, &defined, &objects, &globals, own)))
+        # The file has the constant data as it lies, so what nothing names has no place.
+        .None if l.p.os_memory && !spaced =>
+            let mut roots = own_data(l, &defined, &objects, &globals, own)
+            roots.extend(l.data_roots.clone())
+            keep = .Some(l.data.reached(&roots))
         _ => pass
     let mut layout = if spaced:
         spread_out(l, &mut w, &objects_named)
@@ -546,15 +551,7 @@ fn starts_of(
             # A session's later module may see earlier allocations below its own.
             .HeapFloor =>
                 start.changes = false
-                start.bits = if l.p.os_memory:
-                    u64(STATIC_BASE) + u64(layout.bytes.len())
-                else if later:
-                    1
-                else:
-                    u64(m.heap_base & ~0xFFF)
-            .StaticData =>
-                start.changes = false
-                start.address = true
+                start.bits = if later: 1 else: u64(m.heap_base & ~0xFFF)
             .HeapTop => start.bits = u64(m.heap_base)
             .HeapEnd => start.bits = u64(m.pages) << 16
             .Stack => start.bits = u64(m.heap_base)

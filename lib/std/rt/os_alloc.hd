@@ -190,13 +190,15 @@ G_UNMAPS_OFF := 1992
 G_MAPPED_OFF := 2000
 G_BINS_OFF := 1056
 BINS := 103
-# What is known of each size, a byte: nothing, that a mapping of it went back to
-# the system, or that one was asked for after that.
+# What is known of each size, a byte: nothing, that a mapping of it was asked for
+# and none since, that one was asked for after that, or after one was freed.
 G_SIZES_OFF := 1888
 # After the classes' sizes at `G_CLASS_SIZES_OFF`, a word each.
 G_CLASS_RECIPS_OFF := 2048
-GONE := 1u8
-RECURS := 2u8
+ASKED := 1u8
+AGAIN := 2u8
+GONE := 3u8
+RECURS := 4u8
 
 # The header of a mapping that is kept. Its size is where a huge block has it.
 KEPT_NEWER_OFF := 0
@@ -944,7 +946,10 @@ fn trim(g: usize, all: bool) -> void:
 # one is kept, as jemalloc keeps dirty extents and mimalloc delays its purge, but
 # only if its size was asked for again after one of it was freed, which is how
 # 2Q (Johnson and Shasha, VLDB 1994) admits a page to its cache: the blocks that
-# a growing list leaves are each too small for the next. What is mapped, in use
+# a growing list leaves are each too small for the next. Before one of a size was
+# freed, the second that is asked for says that one will be: a program that makes a
+# list from another holds both. So the first that is freed is kept then, and
+# the others of a size that the program is through with are not. What is mapped, in use
 # or kept, is never more than the most that was in use. That bound goes down by
 # 1/32 of what is over the present use with each mapping taken, so a peak that
 # does not come back is given up.
@@ -958,8 +963,9 @@ fn take_extent(bytes: usize) -> (usize, usize):
     if base == 0 || load_usize(base + KEPT_MAPPED_OFF) < bytes:
         # Any of the next size up fits.
         base = if bin >= 3 && bin + 1 < BINS: load_usize(bin_at(g, bin + 1)) else: 0
-    if load_u8(size_at(g, bin)) == GONE:
-        store_u8(size_at(g, bin), RECURS)
+    known := load_u8(size_at(g, bin))
+    if known != RECURS && known != AGAIN:
+        store_u8(size_at(g, bin), known + 1)
     let size = bytes
     if base != 0:
         size = load_usize(base + KEPT_MAPPED_OFF)
@@ -983,8 +989,10 @@ fn give_extent(g: usize, base: usize, bytes: usize) -> void:
     mutex_lock(g + G_LIST_LOCK_OFF)
     store_usize(g + G_IN_USE_OFF, load_usize(g + G_IN_USE_OFF) - bytes)
     size := size_at(g, bin_of(bytes))
-    if load_u8(size) != RECURS:
+    known := load_u8(size)
+    if known != RECURS:
         store_u8(size, GONE)
+    if known != RECURS && known != AGAIN:
         mutex_unlock(g + G_LIST_LOCK_OFF)
         unmap(g, base, bytes)
         return

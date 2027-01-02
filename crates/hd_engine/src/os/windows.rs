@@ -23,18 +23,20 @@ use windows_sys::Win32::System::LibraryLoader::{
     GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExA,
 };
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEM_COMMIT, MEM_PRESERVE_PLACEHOLDER,
-    MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE, MEM_RESERVE_PLACEHOLDER,
-    MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, MapViewOfFile3, PAGE_EXECUTE_READ, PAGE_GUARD,
-    PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READONLY, PAGE_READWRITE, SEC_RESERVE,
-    UnmapViewOfFile, VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualProtect,
+    CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEM_ADDRESS_REQUIREMENTS, MEM_COMMIT,
+    MEM_EXTENDED_PARAMETER, MEM_EXTENDED_PARAMETER_0, MEM_EXTENDED_PARAMETER_1,
+    MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE,
+    MEM_RESERVE_PLACEHOLDER, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, MapViewOfFile3,
+    MemExtendedParameterAddressRequirements, PAGE_EXECUTE_READ, PAGE_GUARD, PAGE_NOACCESS,
+    PAGE_PROTECTION_FLAGS, PAGE_READONLY, PAGE_READWRITE, SEC_RESERVE, UnmapViewOfFile,
+    VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualProtect,
 };
 use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, INFINITE, WaitOnAddress, WakeByAddressAll, WakeByAddressSingle,
 };
 
-use super::Protect;
+use super::{HEAP_START, Protect};
 use crate::memory::WaitResult;
 use crate::switch::Activation;
 use crate::{Error, Result};
@@ -114,35 +116,92 @@ unsafe impl Send for Map {}
 // SAFETY: as above; who writes to it is its users' concern.
 unsafe impl Sync for Map {}
 
-impl Map {
-    /// `length` bytes, which no access may touch yet.
-    pub fn reserve(length: usize) -> Result<Map> {
-        let length = length.max(1).next_multiple_of(alloc_granularity());
-        // SAFETY: reserves a fresh placeholder region owned by this `Map`.
-        let first = unsafe {
+/// A new region of `length` bytes, where the system likes or, if `low`, below
+/// [`HEAP_START`] where it has a place there.
+fn region(
+    length: usize,
+    how: u32,
+    protection: PAGE_PROTECTION_FLAGS,
+    low: bool,
+) -> Result<*mut u8> {
+    let mut wants = MEM_ADDRESS_REQUIREMENTS {
+        LowestStartingAddress: null_mut(),
+        HighestEndingAddress: std::ptr::without_provenance_mut(HEAP_START - 1),
+        Alignment: 0,
+    };
+    let mut parameter = MEM_EXTENDED_PARAMETER {
+        Anonymous1: MEM_EXTENDED_PARAMETER_0 {
+            _bitfield: MemExtendedParameterAddressRequirements as u64,
+        },
+        Anonymous2: MEM_EXTENDED_PARAMETER_1 {
+            Pointer: (&raw mut wants).cast(),
+        },
+    };
+    let mut new = |parameters: u32| {
+        // SAFETY: a new region, and the parameter outlives the call.
+        unsafe {
             VirtualAlloc2(
                 GetCurrentProcess(),
                 null(),
                 length,
-                MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
-                PAGE_NOACCESS,
-                null_mut(),
-                0,
+                how,
+                protection,
+                if parameters == 0 {
+                    null_mut()
+                } else {
+                    &raw mut parameter
+                },
+                parameters,
             )
-        };
-        if first.is_null() {
-            return Err(io::Error::last_os_error().into());
         }
-        Ok(Map {
-            first: first.cast(),
+    };
+    let mut first = if low { new(1) } else { null_mut() };
+    if first.is_null() {
+        first = new(0);
+    }
+    if first.is_null() {
+        return Err(io::Error::last_os_error().into());
+    }
+    Ok(first.cast())
+}
+
+impl Map {
+    /// `length` bytes, which no access may touch yet.
+    pub fn reserve(length: usize) -> Result<Map> {
+        Map::placeholder(length, false)
+    }
+
+    /// The same below [`HEAP_START`] if the system has a place there.
+    pub fn reserve_low(length: usize) -> Result<Map> {
+        Map::placeholder(length, true)
+    }
+
+    fn placeholder(length: usize, low: bool) -> Result<Map> {
+        let length = length.max(1).next_multiple_of(alloc_granularity());
+        let how = MEM_RESERVE | MEM_RESERVE_PLACEHOLDER;
+        let first = region(length, how, PAGE_NOACCESS, low)?;
+        Ok(Map::with_region(first, length, RegionKind::Placeholder))
+    }
+
+    /// `length` bytes to read and write, below [`HEAP_START`] if the system has a
+    /// place there.
+    fn committed_low(length: usize) -> Result<Map> {
+        let length = length.max(1).next_multiple_of(page_size());
+        let first = region(length, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE, true)?;
+        Ok(Map::with_region(first, length, RegionKind::Private))
+    }
+
+    fn with_region(first: *mut u8, length: usize, kind: RegionKind) -> Map {
+        Map {
+            first,
             length,
             regions: Mutex::new(vec![Region {
                 offset: 0,
                 length,
-                kind: RegionKind::Placeholder,
+                kind,
                 shared: None,
             }]),
-        })
+        }
     }
 
     pub fn first(&self) -> *mut u8 {
@@ -248,28 +307,21 @@ impl Map {
         Ok(())
     }
 
+    /// Runs `write`, which writes pages that were opened for that.
+    #[expect(
+        clippy::unused_self,
+        reason = "macOS keeps some of its mappings from it"
+    )]
+    pub fn written<R>(&self, write: impl FnOnce() -> R) -> R {
+        write()
+    }
+
     /// Maps `bytes` into a fresh mapping ready to be made executable.
     pub fn from_bytes(bytes: &[u8]) -> Result<Map> {
-        let length = bytes.len().max(1).next_multiple_of(page_size());
-        // SAFETY: allocates a fresh committed RW region owned by this `Map`.
-        let first =
-            unsafe { VirtualAlloc(null(), length, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
-        if first.is_null() {
-            return Err(io::Error::last_os_error().into());
-        }
-        let first: *mut u8 = first.cast();
-        // SAFETY: `first` is freshly committed with at least `bytes.len()` bytes.
-        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), first, bytes.len()) };
-        Ok(Map {
-            first,
-            length,
-            regions: Mutex::new(vec![Region {
-                offset: 0,
-                length,
-                kind: RegionKind::Private,
-                shared: None,
-            }]),
-        })
+        let map = Map::committed_low(bytes.len())?;
+        // SAFETY: the mapping has as many bytes as `bytes`, and nothing else has it.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), map.first, bytes.len()) };
+        Ok(map)
     }
 
     /// Makes `[from..from + length]` executable and flushes the instruction cache.
@@ -424,24 +476,8 @@ impl Map {
 
     /// Reads `length` bytes of `file` starting at `offset` into a committed mapping.
     pub fn file_range(file: &File, offset: u64, length: usize) -> Result<Map> {
-        let alloc_len = length.max(1).next_multiple_of(page_size());
-        // SAFETY: allocates a fresh committed RW region owned by this `Map`.
-        let first =
-            unsafe { VirtualAlloc(null(), alloc_len, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) };
-        if first.is_null() {
-            return Err(io::Error::last_os_error().into());
-        }
-        let map = Map {
-            first: first.cast(),
-            length: alloc_len,
-            regions: Mutex::new(vec![Region {
-                offset: 0,
-                length: alloc_len,
-                kind: RegionKind::Private,
-                shared: None,
-            }]),
-        };
-        // SAFETY: `map.first` is uniquely owned and committed for `alloc_len >= length` bytes.
+        let map = Map::committed_low(length)?;
+        // SAFETY: nothing else has the mapping, which has `length` bytes to write.
         let buf = unsafe { std::slice::from_raw_parts_mut(map.first, length) };
         let mut done = 0;
         while done < length {

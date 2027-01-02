@@ -1,0 +1,168 @@
+# A phi that a jump chooses for, in numbering values and in threading jumps.
+
+# The shorter length is found twice, and is no less than itself: one choice for
+# the two, and the text that is at the same place goes on to the lengths at once.
+export function w $order(l %a, l %m, l %b, l %n, l %f) {
+@start
+	%c =w cultl %m, %n
+	jnz %c, @m, @n
+@m
+	jmp @short
+@n
+	jmp @short
+@short
+	%s =l phi @m %m, @n %n
+	%e =w ceql %a, %b
+	jnz %e, @same, @differ
+@same
+	%c1 =w cultl %m, %n
+	jnz %c1, @m1, @n1
+@m1
+	jmp @short1
+@n1
+	jmp @short1
+@short1
+	%s1 =l phi @m1 %m, @n1 %n
+	jmp @at
+@differ
+	%i =l call %f(l %a, l %b)
+	jmp @at
+@at
+	%x =l phi @short1 %s1, @differ %i
+	%k =w cultl %x, %s
+	jnz %k, @inside, @lengths
+@inside
+	ret 7
+@lengths
+	%c2 =w cultl %m, %n
+	jnz %c2, @less, @more
+@less
+	ret 1
+@more
+	ret 2
+}
+
+# the other way round, of another width, and where the first does not dominate
+export function l $others(l %x, l %y, w %z) {
+@start
+	%c =w csltl %x, %y
+	jnz %c, @a, @b
+@a
+	jmp @one
+@b
+	jmp @one
+@one
+	%p =l phi @a %x, @b %y
+	%p32 =w phi @a 3, @b 4
+	jnz %c, @d, @e
+@d
+	jmp @two
+@e
+	jmp @two
+@two
+	%q =l phi @d %y, @e %x
+	%q32 =w phi @d 3, @e 4
+	jnz %z, @f, @end
+@f
+	jnz %c, @g, @h
+@g
+	jmp @three
+@h
+	jmp @three
+@three
+	%r =l phi @g 100, @h 200
+	jmp @end
+@end
+	%t =l phi @two 0, @three %r
+	jnz %c, @i, @j
+@i
+	jmp @last
+@j
+	jmp @last
+@last
+	%u =l phi @i 100, @j 200
+	%s0 =l sub %p, %q
+	%s1 =l extsw %p32
+	%s2 =l extsw %q32
+	%s3 =l mul %s1, 10
+	%s4 =l add %s3, %s2
+	%s5 =l mul %s0, 1000000
+	%s6 =l add %s5, %s4
+	%s7 =l mul %t, 100
+	%s8 =l add %s6, %s7
+	%s9 =l add %s8, %u
+	ret %s9
+}
+
+# in a loop, whose condition is another one each time
+export function l $least(l %p, l %n) {
+@start
+@loop
+	%i =l phi @start 0, @next %i1
+	%m =l phi @start 1000, @next %m2
+	%a =l mul %i, 8
+	%q =l add %p, %a
+	%x =l loadl %q
+	%c =w csltl %x, %m
+	jnz %c, @x1, @m1
+@x1
+	jmp @j1
+@m1
+	jmp @j1
+@j1
+	%m0 =l phi @x1 %x, @m1 %m
+	jnz %c, @x2, @m3
+@x2
+	jmp @next
+@m3
+	jmp @next
+@next
+	%m2 =l phi @x2 %x, @m3 %m
+	%i1 =l add %i, 1
+	%d =w cultl %i1, %n
+	jnz %d, @loop, @end
+@end
+	%z =l sub %m0, %m2
+	%r =l add %z, %m2
+	ret %r
+}
+
+# >>> driver
+# #include <assert.h>
+# extern int order(char *, long, char *, long, long (*)(char *, char *));
+# extern long others(long, long, int);
+# extern long least(long *, long);
+# static int calls;
+# static long at;
+# static long find(char *a, char *b) { calls++; return at; }
+# int main(void) {
+# 	char a[2], b[2];
+# 	long v[4] = {5, 3, 9, 4};
+# 	assert(order(a, 3, a, 3, find) == 2);
+# 	assert(order(a, 3, a, 4, find) == 1);
+# 	assert(order(a, 4, a, 3, find) == 2);
+# 	assert(calls == 0);
+# 	at = 2;
+# 	assert(order(a, 3, b, 4, find) == 7);
+# 	at = 3;
+# 	assert(order(a, 3, b, 4, find) == 1);
+# 	assert(order(a, 4, b, 3, find) == 2);
+# 	assert(calls == 3);
+# 	assert(others(1, 3, 0) == -2 * 1000000l + 33 + 100);
+# 	assert(others(3, 1, 0) == -2 * 1000000l + 44 + 200);
+# 	assert(others(1, 3, 1) == -2 * 1000000l + 33 + 10000 + 100);
+# 	assert(others(3, 1, 9) == -2 * 1000000l + 44 + 20000 + 200);
+# 	assert(least(v, 4) == 3 && least(v, 1) == 5);
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# order 1 ^cmov
+# least 1 ^cmov
+# <<<
+
+# >>> code arm64
+# order 1 ^csel
+# least 1 ^csel
+# <<<

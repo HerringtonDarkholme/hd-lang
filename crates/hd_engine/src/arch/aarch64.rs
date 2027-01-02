@@ -62,17 +62,16 @@ pub fn supported_relocation(kind: u16) -> bool {
     matches!(kind, PC32 | AARCH64_CALL26 | AARCH64_ADRP21 | AARCH64_ADD12)
 }
 
-pub fn apply_relocation(image: &mut [u8], at: usize, to: usize, add: i64, kind: u16) -> Result<()> {
+pub fn apply_relocation(image: &mut [u8], at: usize, to: i64, add: i64, kind: u16) -> Result<()> {
     debug_assert!(supported_relocation(kind));
     let at_i = i64::try_from(at).map_err(bad)?;
-    let to_i = i64::try_from(to).map_err(bad)?;
     match kind {
         PC32 => {
-            let value = i32::try_from(to_i + add - at_i).map_err(bad)?;
+            let value = i32::try_from(to + add - at_i).map_err(bad)?;
             image[at..][..4].copy_from_slice(&value.to_le_bytes());
         }
         AARCH64_CALL26 => {
-            let delta = to_i + add - at_i;
+            let delta = to + add - at_i;
             if delta & 3 != 0 || !(-(1 << 27)..(1 << 27)).contains(&delta) {
                 return Err(Error::msg("arm64 branch target out of 128 MiB range"));
             }
@@ -82,7 +81,7 @@ pub fn apply_relocation(image: &mut [u8], at: usize, to: usize, add: i64, kind: 
             image[at..][..4].copy_from_slice(&insn.to_le_bytes());
         }
         AARCH64_ADRP21 => {
-            let target = (to_i + add).cast_unsigned();
+            let target = (to + add).cast_unsigned();
             let pc_page = (at as u64) & !0xFFF;
             let target_page = target & !0xFFF;
             let pages = (target_page.cast_signed() - pc_page.cast_signed()) >> 12;
@@ -97,9 +96,21 @@ pub fn apply_relocation(image: &mut [u8], at: usize, to: usize, add: i64, kind: 
             image[at..][..4].copy_from_slice(&insn.to_le_bytes());
         }
         AARCH64_ADD12 => {
-            let target = (to_i + add).cast_unsigned();
-            let imm12 = (target & 0xFFF) as u32;
+            let target = (to + add).cast_unsigned();
             let mut insn = u32::from_le_bytes(image[at..][..4].try_into().map_err(bad)?);
+            // A load or a store counts in units of its size.
+            let scale = if insn & 0x3B00_0000 != 0x3900_0000 {
+                0
+            } else if insn & 0x0480_0000 == 0x0480_0000 {
+                4
+            } else {
+                insn >> 30
+            };
+            let low = (target & 0xFFF) as u32;
+            if low & ((1 << scale) - 1) != 0 {
+                return Err(Error::msg("arm64 access to a place without its alignment"));
+            }
+            let imm12 = low >> scale;
             insn = (insn & 0xFFC0_03FF) | (imm12 << 10);
             image[at..][..4].copy_from_slice(&insn.to_le_bytes());
         }

@@ -1983,6 +1983,82 @@ selectreductions(Fn *fn)
 		filluse(fn);
 }
 
+/* An address takes an index times 8 at most.  So the offset of an element of 16
+ * bytes, 24, 32, 40 and so on is 8 times a product that one lea makes, if it is
+ * in sums alone: x * 16 is then lea and no copy and shift.  Each sum has the 8 as
+ * a product of its own, which goes into its lea, or the address of what reads
+ * and writes there.  Requires use.  O(I) and the uses of such products. */
+static void
+eighths(Fn *fn)
+{
+	Blk *b;
+	Ins *i, *ni, t;
+	Ref *of;
+	Tmp *o;
+	Use *u;
+	int64_t v;
+	uint n, nins, old;
+	int odd, sh, any;
+
+	old = fn->ntmp;
+	of = 0;
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if ((i->op != Omul && i->op != Oshl) || i->cls != Kl
+			|| rtype(i->to) != RTmp || isreg(i->to)
+			|| rtype(i->arg[0]) != RTmp || isreg(i->arg[0])
+			|| !isconbits(fn, i->arg[1], &v))
+				continue;
+			if (i->op == Oshl)
+				v = (uint64_t)1 << (v & 63);
+			if (!leatimes(v, Kl, &odd, &sh) || sh < 3 || v == 8)
+				continue;
+			o = &fn->tmp[i->to.val];
+			for (u=o->use; u<&o->use[o->nuse]; u++)
+				if (u->type != UIns || u->u.ins->op != Oadd
+				|| u->u.ins->cls != Kl
+				|| rtype(u->u.ins->arg[0]) != RTmp
+				|| rtype(u->u.ins->arg[1]) != RTmp
+				|| req(u->u.ins->arg[0], u->u.ins->arg[1]))
+					break;
+			if (o->nuse == 0 || u < &o->use[o->nuse])
+				continue;
+			if (!of)
+				of = alloc(old * sizeof of[0]);
+			of[i->to.val] = newtmp("isel", Kl, fn);
+			i->to = of[i->to.val];
+			i->op = v == 16 ? Oadd : Omul;
+			i->arg[1] = v == 16 ? i->arg[0] : getcon(v / 8, fn);
+		}
+	if (!of)
+		return;
+	ni = vnew(0, sizeof ni[0], PHeap);
+	for (b=fn->start; b; b=b->link) {
+		nins = 0;
+		any = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; addins(&ni, &nins, i++)) {
+			if (i->op != Oadd || i->cls != Kl)
+				continue;
+			for (n=0; n<2; n++) {
+				if (rtype(i->arg[n]) != RTmp || i->arg[n].val >= old
+				|| req(of[i->arg[n].val], R))
+					continue;
+				t = (Ins){.op = Omul, .cls = Kl,
+					.to = newtmp("isel", Kl, fn)};
+				t.arg[0] = of[i->arg[n].val];
+				t.arg[1] = getcon(8, fn);
+				addins(&ni, &nins, &t);
+				i->arg[n] = t.to;
+				any = 1;
+			}
+		}
+		if (any)
+			idup(b, ni, nins);
+	}
+	vfree(ni);
+	filluse(fn);
+}
+
 void
 amd64_isel(Fn *fn)
 {
@@ -1996,6 +2072,7 @@ amd64_isel(Fn *fn)
 	AddrNums num;
 
 	selectreductions(fn);
+	eighths(fn);
 
 	/* assign slots to fast allocs */
 	b = fn->start;
@@ -2130,17 +2207,112 @@ innerfirst(const void *a, const void *b)
 	return x->id < y->id ? -1 : x->id > y->id;
 }
 
+static void
+countuse(Ref r, uint *uses, Fn *fn)
+{
+	if (rtype(r) == RTmp)
+		uses[r.val]++;
+	else if (rtype(r) == RMem) {
+		countuse(fn->mem[r.val].base, uses, fn);
+		countuse(fn->mem[r.val].index, uses, fn);
+	}
+}
+
+/* cmp[t] is the constant, of 64 bits, that t is a copy of, if a comparison is all
+ * that takes t and can read it from memory instead.  O(I + P) */
+static void
+cmpconsts(Fn *fn, Ref *cmp)
+{
+	Blk *b;
+	Ins *i;
+	Phi *p;
+	uint *uses, a;
+	Ref r;
+
+	uses = alloc(fn->ntmp * sizeof uses[0]);
+	for (b=fn->start; b; b=b->link) {
+		for (p=b->phi; p; p=p->link)
+			for (a=0; a<p->narg; a++)
+				countuse(p->arg[a], uses, fn);
+		countuse(b->jmp.arg, uses, fn);
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			countuse(i->arg[0], uses, fn);
+			countuse(i->arg[1], uses, fn);
+		}
+	}
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			r = i->arg[0];
+			if (i->op == Ocopy && i->cls == Kl && rtype(i->to) == RTmp
+			&& !isreg(i->to) && fn->tmp[i->to.val].ndef == 1
+			&& rtype(r) == RCon && fn->con[r.val].type == CBits
+			&& noimm(r, fn) && uses[i->to.val] == 1)
+				cmp[i->to.val] = r;
+			else if (i->op == Oxcmp && rtype(r) == RTmp
+			&& uses[r.val] == 1 && rtype(i->arg[1]) == RTmp)
+				uses[r.val] = -1;
+		}
+	for (a=0; a<(uint)fn->ntmp; a++)
+		if (uses[a] != (uint)-1)
+			cmp[a] = R;
+}
+
+/* A constant that only a comparison takes, and that no loop has in a register, is
+ * read from memory, which takes none.  O(I) */
+static void
+poolcmps(Fn *fn, Ref *cmp)
+{
+	Blk *b;
+	Ins *i;
+	Addr a;
+	Ref r;
+
+	for (b=fn->start; b; b=b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++) {
+			if (i->op == Ocopy && rtype(i->to) == RTmp
+			&& !req(cmp[i->to.val], R))
+				*i = (Ins){.op = Onop};
+			if (i->op != Oxcmp || rtype(i->arg[0]) != RTmp)
+				continue;
+			r = cmp[i->arg[0].val];
+			if (req(r, R))
+				continue;
+			memset(&a, 0, sizeof a);
+			a.offset.type = CAddr;
+			a.offset.sym = (Sym){.type = SPool,
+				.id = stashbits(fn->con[r.val].bits.i, 8)};
+			i->arg[0] = MEM(fn->nmem);
+			vgrow(&fn->mem, ++fn->nmem);
+			fn->mem[fn->nmem-1] = a;
+		}
+}
+
+/* Takes constants of 64 bits out of loops, if there are any, and has a comparison
+ * read one from memory elsewhere.  In a loop that compares often a register is
+ * better: a comparison with it and its jump are one operation of the processor.
+ * Comparisons of one loop share it. */
 void
-amd64_hoist_consts(Fn *fn)
+amd64_hoist_consts(Fn *fn, int loops)
 {
 	Blk *b, *d, **order, **outer;
 	Ins *i, ins;
 	Con *c;
 	uint *nhoist;
 	uint k, n, j, pos;
+	Ref *cmp, *same;
+	struct { Ref con, to; } (*held)[3];
 
 	if (fn->nblk == 0)
 		return;
+	cmp = alloc(fn->ntmp * sizeof cmp[0]);
+	cmpconsts(fn, cmp);
+	if (!loops) {
+		poolcmps(fn, cmp);
+		return;
+	}
+	same = alloc(fn->ntmp * sizeof same[0]);
+	held = alloc(fn->nblk * sizeof held[0]);
+	fillfreq(fn);
 	nhoist = alloc(fn->nblk * sizeof *nhoist);
 	order = alloc(fn->nblk * sizeof *order);
 	/* the nearest block that dominates b, or is b, in the fewest loops */
@@ -2185,8 +2357,26 @@ amd64_hoist_consts(Fn *fn)
 				continue;
 
 			d = outer[b->id];
-			if (d == b || nhoist[d->id] >= 3)
+			if (d == b)
 				continue;
+			if (!req(cmp[i->to.val], R)) {
+				if (b->freq < 4 * d->freq)
+					continue;
+				for (pos=0; pos<nhoist[d->id]; pos++)
+					if (req(held[d->id][pos].con, i->arg[0]))
+						break;
+				if (pos < nhoist[d->id]) {
+					same[i->to.val] = held[d->id][pos].to;
+					cmp[i->to.val] = R;
+					*i = (Ins){.op = Onop};
+					continue;
+				}
+			}
+			if (nhoist[d->id] >= 3)
+				continue;
+			held[d->id][nhoist[d->id]].con = i->arg[0];
+			held[d->id][nhoist[d->id]].to = i->to;
+			cmp[i->to.val] = R;
 
 			ins = *i;
 			pos = d->nins;
@@ -2211,6 +2401,12 @@ amd64_hoist_consts(Fn *fn)
 			b->ins[k] = (Ins){.op = Onop};
 		}
 	}
+	for (b = fn->start; b; b = b->link)
+		for (i=b->ins; i<&b->ins[b->nins]; i++)
+			if (i->op == Oxcmp && rtype(i->arg[0]) == RTmp
+			&& !req(same[i->arg[0].val], R))
+				i->arg[0] = same[i->arg[0].val];
+	poolcmps(fn, cmp);
 	for (b = fn->start; b; b = b->link) {
 		if (!nhoist[b->id])
 			continue;

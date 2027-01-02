@@ -321,6 +321,7 @@ struct Op {
 enum {
 	LoadBit = 1, /* of a byte that is 0 or 1 */
 	LoadFree = 2, /* need not trap if unused */
+	LoadSame = 4, /* what is there stays, and a read of it never traps */
 };
 
 struct Ins {
@@ -460,6 +461,7 @@ struct Alias {
 		HBase, /* hd's heap address, which Oheap gives */
 		HPos,  /* the zero-extended word of the base, and more if not 0 */
 		HIn,   /* the sum of the two */
+		HSome, /* in a Fn.context: any other value made from HBase */
 	} heap; /* what the offset is from, if not from the base */
 	int base;
 	int more;    /* what is added to a word that is an object's: an element's
@@ -504,6 +506,7 @@ struct Tmp {
 	uchar width; /* enum Width, how much of cls is not zeros or signs */
 	int visit;
 	int slot; /* -1 for unset */
+	int field; /* fillcost(): the slot to spill to (isfield), or 0 */
 	uint cost;
 	uint gcmbid;
 	char *name;
@@ -555,6 +558,7 @@ struct Lnk {
 	char export;
 	char thread;
 	char common;
+	char context;
 	char align;
 	char *sec;
 	char *secf;
@@ -605,6 +609,7 @@ struct Fn {
 	char split; /* amd64: splitpaths() found what runs without calls */
 	char apart; /* amd64: the cold blocks go to a section of their own */
 	char traps; /* unused loads and divisions stay */
+	char context; /* no address but one from Oheap is of what is there */
 	char *name;
 	uint32_t id; /* its symbol */
 	Lnk lnk;
@@ -702,6 +707,21 @@ static inline Ref mkslot(int s)
 	if (s < -(1 << 28) || s >= (1 << 28))
 		die("qbe: stack slot index out of 29-bit range");
 	return (Ref){RSlot, (uint)s & 0x1fffffffu};
+}
+
+/* The lowest slots are no part of the frame but fields of the context at
+ * T.hreg, by offset / 4: a value that is read from one that never changes
+ * (LoadSame) has it as its slot, and is never stored. */
+enum { FieldSlots = -(1 << 28), NFieldSlot = 1 << 27 };
+
+static inline int isfield(Ref r)
+{
+	return rtype(r) == RSlot && rsval(r) < FieldSlots + NFieldSlot;
+}
+
+static inline int64_t fieldoff(Ref r)
+{
+	return 4 * (int64_t)(rsval(r) - FieldSlots);
 }
 void *emalloc(size_t);
 void *alloc(size_t);
@@ -1226,7 +1246,9 @@ void codejtbl(uint);
 uint32_t wordshash(void);
 int iswords(const char *, size_t);
 int immlanes(int);
+uint loadimms(int);
 char *symname(uint32_t);
+uint symalign(uint32_t);
 void readwords(const uint32_t *, size_t, void (Dat *), void (Fn *));
 int wordspos(void);
 void wordsreset(void);
@@ -1241,7 +1263,7 @@ void elfwrite(QbeObj *, FILE *);
 void arm64_hoist_consts(Fn *);
 
 /* amd64/isel.c */
-void amd64_hoist_consts(Fn *);
+void amd64_hoist_consts(Fn *, int);
 
 /* Shared-table threaded Jjtbl dispatch predicate used by all amd64/arm64 emitters. */
 static inline int

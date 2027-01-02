@@ -65,6 +65,9 @@ One row for each item of `vendor/qbe/README.md`, in its order. With the rewrite 
 | Ends in place of numbers (`loopends`) | `loopend` | `loopend` |
 | The place of a step (`latesteps`) | `loopend` | - its copy is no instruction in the test |
 | The address of a field (`fieldaddrs`) | `heap` | `heap` |
+| Tests for 0 that the flags answer (`droptests`) | `told` | |
+| Equal choices (`dedupchoice`, `cmpself`) | `choice` | `choice` |
+| No pair with a half just stored (`arm64_loadspair`) | | `forward` |
 | The place of a loop and of its jumps (`looppad`, `jumppad`) | `loopjump` | - x86-64's alone |
 | What a constant jump decides (`livephis`) | `deadphi` | `deadphi` |
 | Compile-time speedups | - they change no code; hd's benchmarks measure them | the same |

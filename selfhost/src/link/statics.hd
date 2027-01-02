@@ -15,7 +15,7 @@ use pkg.emit.sym.DataAddr
 use pkg.emit.unit.{LOCAL, Static}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.link.columns.{next_words, put_words}
-use pkg.link.data.{Block, Layout, STATIC_BASE, at_least_one, known_by, laid_out}
+use pkg.link.data.{Block, Layout, STATIC_BASE, at_least_one, known_by, laid_out, with_holders}
 use pkg.link.spread.{Thing, spread_apart}
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE}
 
@@ -234,12 +234,19 @@ impl Statics:
         let mut things: List[Thing] = List::with_capacity(n + self.tables.len())
         let mut ids: List[u32] = List::with_capacity(n)
         let mut writes: List[bool] = List::with_capacity(n + self.tables.len())
+        written := if self.os_memory:
+            with_holders(
+                [for b in &self.blocks => b.is_slot()],
+                &[for (id, _, to) in &self.pointers => (id, to.data)],
+            )
+        else:
+            List::filled(n, false)
         for k in 0..n:
             b := &self.blocks[k]
             if b.asked > 0:
                 ids.push(u32(k))
                 things.push(Thing { key: b.key, size: b.size, align: b.align })
-                writes.push(self.os_memory && b.is_writable())
+                writes.push(written[k])
         kept := ids.len()
         table_align := if self.memory64: 8u32 else: 4
         for t in &self.tables:
@@ -448,6 +455,14 @@ tests:
             ],
             [.Bytes([7, 0, 1, 2, 3, 4, 5], 1), before()[1].clone(), .Slot(8, 8)],
             [before().slice(0, 4)..., record([at(3, 1)]), .Slot(8, 8)],
+            # What holds the address of a slot, and what holds the address of that.
+            [
+                .Slot(8, 8),
+                record([at(0, 0)]),
+                record([at(1, 0), at(1, 1)]),
+                record([at(2, 0)]),
+                .Bytes("a text".to_utf8(), 1),
+            ],
             # Less, and more.
             [.Slot(8, 8)],
             [

@@ -294,7 +294,7 @@ tests:
         assert_equal(live_segment_count(), 0)
         verify_clean_teardown()
 
-    it("empty non-head spans and full empty segments return to os_free with radix cleared"):
+    it("empty non-head spans return to their segment, and an empty segment leaves the directory"):
         start()
         # Allocate 32 pages of 2 KiB (class 27, 31 slots per page -> 31*32 = 992 blocks).
         # A 2 MiB segment has 31 usable pages, so page 32 MUST spill into segment 2!
@@ -311,9 +311,10 @@ tests:
             free_class(p, 27)
         reclaim()
         # Segment 2 had no cached head span (or only 1 head span stays cached),
-        # so at most 1 segment remains live; the freed segment was returned to os_free!
+        # so at most 1 segment remains live. The mapping of the other is kept for the
+        # next: a second was asked for while the first was in use.
         assert_equal(live_segment_count(), 1)
-        assert_equal(mappings()._1, 1)
+        assert_equal(mappings()._1, 0)
         # Purge even the cached small-class head span -> 0 live segments!
         purge_empty_spans()
         assert_equal(live_segment_count(), 0)
@@ -633,6 +634,30 @@ tests:
         free_block(c)
         purge_empty_spans()
         assert_equal(live_huge_count(), 0)
+        verify_clean_teardown()
+
+    it("a list made from another of its size takes its mapping once the other is free"):
+        start()
+        let old = alloc(3 << 20)
+        for _ in 0..4:
+            next := alloc(3 << 20)
+            free_block(old)
+            old = next
+        assert_equal(mappings()._1, 0)
+        assert(mappings()._2 < 9 << 20, "two mappings take turns")
+        free_block(old)
+        purge_empty_spans()
+        verify_clean_teardown()
+
+    it("of many blocks of a size that end together only the first is kept"):
+        start()
+        let mut blocks = Notes.new()
+        for _ in 0..8:
+            blocks.push(alloc(3 << 20))
+        for k in 0..8usize:
+            free_block(blocks.get(k))
+        assert_equal(mappings()._1, 7)
+        purge_empty_spans()
         verify_clean_teardown()
 
     it("TLSF segment buckets demote full segments and promote coalesced free runs in O(1)"):

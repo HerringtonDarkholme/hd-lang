@@ -423,7 +423,7 @@ fn outside(l: &Linker, s: &Settled, previous: (&Session)?) -> List[Outside]:
         let (module, name) = match places.get(global):
             .Some(place) => ("hd:session:${place._0}", place._1.clone())
             .None => ("hd:session", "data")
-        fixed := [Global.SessionData, .HeapFloor, .StaticData].contains(global)
+        fixed := [Global.SessionData, .HeapFloor].contains(global)
         what := What.Variable(global_class(global, l.p.memory64), !fixed)
         out.push(Outside { module, name, what })
     first := fn(name: string, what: What) -> Outside: Outside { module: "hd:session:0", name, what }
@@ -635,6 +635,8 @@ impl Code:
 pub trait Numbered:
     fn memory64(&self) -> bool
     fn os_memory(&self) -> bool
+    ## Whether each instance has its own of the static data at `address`.
+    fn is_written(&self, address: u32) -> bool
     fn function(&self, id: u32) -> u32
     fn global(&self, id: u32) -> u32
     fn ty(&mut self, signature: u32) -> u32
@@ -680,6 +682,9 @@ impl['a] Numbered for Written['a]:
 
     fn os_memory(&self) -> bool:
         self.l.p.os_memory
+
+    fn is_written(&self, address: u32) -> bool:
+        self.s.layout.is_written(address)
 
     fn function(&self, id: u32) -> u32:
         self.s.numbers.index[id]

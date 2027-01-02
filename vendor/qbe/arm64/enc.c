@@ -45,6 +45,7 @@ enum {
 	V31 = 0x1fffffff,
 	REG_IP0 = 16,
 	REG_IP1 = 17,
+	REG_R28 = 28, /* T.hreg */
 	REG_FP  = 29,
 	REG_LR  = 30,
 	REG_SP  = 31,
@@ -221,25 +222,21 @@ e_sub_imm(uint32_t sf, uint32_t rd, uint32_t rn, uint64_t imm)
 static void
 e_mov_imm(uint32_t sf, uint32_t rd, uint64_t u)
 {
-	int64_t n = sf ? (int64_t)u : (int64_t)(int32_t)u;
-	uint32_t sh;
+	ArmMov m = arm64_mov(u, sf ? Kl : Kw);
+	uint32_t sh, half;
 
-	if (!sf)
-		u = (uint32_t)u;
-	if (n >= 0 && n <= 0xffff) {
-		w32((sf << 31) | 0x52800000u | ((uint32_t)n << 5) | rd); /* movz */
-	} else if ((n | 0xffff) == -1) {
-		w32((sf << 31) | 0x12800000u | ((uint32_t)(~n & 0xffff) << 5) | rd); /* movn */
-	} else if (arm64_logimm(u, sf ? Kl : Kw)) {
-		w32((sf << 31) | 0x320003e0u | enc_logimm(u, (int)sf) | rd); /* orr rd, zr, #imm */
-	} else {
-		w32((sf << 31) | 0x52800000u | ((uint32_t)(u & 0xffff) << 5) | rd); /* movz */
-		for (sh = 16; (u >>= 16) != 0; sh += 16) {
-			if ((!sf && sh == 32) || sh == 64)
-				break;
-			w32((sf << 31) | 0x72800000u | ((sh / 16) << 21)
-				| ((uint32_t)(u & 0xffff) << 5) | rd); /* movk */
-		}
+	sf = (uint32_t)(m.k == Kl) << 31;
+	half = m.val >> m.sh & 0xffff;
+	if (m.op == 'o')
+		w32(sf | 0x320003e0u | enc_logimm(m.val, m.k == Kl) | rd);
+	else if (m.op == 'z')
+		w32(sf | 0x52800000u | (uint32_t)m.sh/16 << 21 | half << 5 | rd);
+	else
+		w32(sf | 0x12800000u | (uint32_t)m.sh/16 << 21 | (half ^ 0xffff) << 5 | rd);
+	for (sh=0; sh<(sf ? 64u : 32u); sh+=16) {
+		half = u >> sh & 0xffff;
+		if (half != (m.val >> sh & 0xffff))
+			w32(sf | 0x72800000u | sh/16 << 21 | half << 5 | rd); /* movk */
 	}
 }
 
@@ -255,6 +252,19 @@ e_loadaddr(uint32_t rd, const Con *c)
 	w32(0x90000000u | rd); /* adrp xd, sym@page */
 	coderel(0, QBE_AARCH64_ADD12, sym, c->bits.i);
 	w32(0x91000000u | (rd << 5) | rd); /* add xd, xd, sym@pageoff */
+}
+
+/* adrp xd, sym@page; ldr or str rt, [xd, sym@pageoff] */
+static void
+e_pageoff(const ArmPageoffLs *pl)
+{
+	uint32_t sym = objref(pl->con->sym), rd = gpreg(pl->base_r), rt;
+
+	rt = pl->val_zero ? REG_ZR : pl->val_fp ? fpreg(pl->val_r) : gpreg(pl->val_r);
+	coderel(0, QBE_AARCH64_ADRP21, sym, pl->con->bits.i);
+	w32(0x90000000u | rd);
+	coderel(0, QBE_AARCH64_ADD12, sym, pl->con->bits.i);
+	w32(pl->enc | (rd << 5) | rt);
 }
 
 static void
@@ -355,6 +365,8 @@ slot_off(Ref r, const Enc *e)
 {
 	int s = rsval(r);
 
+	if (isfield(r))
+		return fieldoff(r);
 	if (s == -1)
 		return 16 + e->frame;
 	if (s < 0) {
@@ -446,7 +458,8 @@ e_ldst(int op, int cls, uint32_t rt, Ref memref, const Enc *e)
 		w32(d.uimm | (gpsp(memref) << 5) | rt);
 		break;
 	case RSlot:
-		e_ldst_base_off(d, rt, REG_FP, (int64_t)slot_off(memref, e));
+		e_ldst_base_off(d, rt, isfield(memref) ? REG_R28 : REG_FP,
+			(int64_t)slot_off(memref, e));
 		break;
 	case RMem: {
 		Mem *m = &e->fn->mem[memref.val];
@@ -1900,6 +1913,7 @@ arm64_encfn(Fn *fn)
 
 	objfnstart(fn);
 	framelayout(&e);
+	arm64_notestores(fn, e.padding);
 	live_map = arm64_compute_gpr_out(fn);
 	codeframe(e.frameless ? 0 : (uint)(e.frame + 16));
 	framed = !fn->late && !e.frameless;
@@ -2068,10 +2082,25 @@ arm64_encfn(Fn *fn)
 				}
 			}
 
+			/* adrp + add + ldr/str: the access adds the low bits itself */
+			ArmPageoffLs pl;
+			if (i->op == Ocopy && i + 1 < &b->ins[b->nins]
+			&& i + 1 != cbz_ins && i + 1 != flag_ins && i + 1 != tail
+			&& arm64_pageoff_ls(fn, i, i + 1, &b->ins[b->nins], live_out, &pl)) {
+				e_pageoff(&pl);
+				w32_mask = arm64_w32_mask(i + 1, arm64_w32_mask(i, w32_mask));
+				if (last_cmp && (arm64_clobbers_cmp(i, last_cmp) || arm64_clobbers_cmp(i + 1, last_cmp)))
+					last_cmp = 0;
+				i++;
+				continue;
+			}
+
 			/* Pair adjacent spill-slot loads/stores into ldp/stp */
 			ArmSlotPair pair;
 			if (i + 1 < &b->ins[b->nins] && i + 1 != cbz_ins && i + 1 != flag_ins
-			&& arm64_slotpair(i, e.padding, &pair)) {
+			&& arm64_slotpair(i, e.padding, &pair)
+			&& (!pair.load || arm64_loadspair(FP, 4 * (int64_t)rsval(pair.slot),
+				KWIDE(pair.cls) ? 8 : 4))) {
 				uint32_t rlo = pair.lo < 0 ? REG_ZR
 					: (KBASE(pair.cls) ? fpreg(pair.lo) : gpreg(pair.lo));
 				uint32_t rhi = pair.hi < 0 ? REG_ZR
@@ -2105,7 +2134,8 @@ arm64_encfn(Fn *fn)
 					int desc = (o1 >= mino && o1 <= maxo && o0 == o1 + step);
 					if (asc || desc) {
 						int64_t lo_off = desc ? o1 : o0;
-						if ((lo_off & (step - 1)) == 0) {
+						if ((lo_off & (step - 1)) == 0
+						&& arm64_loadspair(b0, lo_off, (int)step)) {
 							int r_lo = desc ? i1->to.val : i->to.val;
 							int r_hi = desc ? i->to.val : i1->to.val;
 							uint32_t u1 = KBASE(c0) ? fpreg(r_lo) : gpreg(r_lo);

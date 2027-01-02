@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use super::Options;
-use crate::{Caller, Config, Engine, Error, InstancePre, Linker, MappedRodata, Module, Result};
-use crate::{Store, Val};
+use crate::{Caller, Config, Engine, Error, InstancePre, Linker, Module, Result};
+use crate::{Statics, Store, Val};
 
 /// An instance's thread.
 #[derive(Default)]
@@ -20,8 +20,8 @@ struct Talk {
     made: Option<std::result::Result<Vec<u8>, String>>,
     /// What it printed, which is why it stopped.
     printed: String,
-    /// The constants, which its threads read at the same place.
-    rodata: Option<std::sync::Arc<MappedRodata>>,
+    /// Its static data, which its threads share.
+    statics: Option<std::sync::Arc<Statics>>,
 }
 
 /// The image for `engine` of the module `wasm`, which hd's own link wrote for it or
@@ -56,7 +56,7 @@ pub fn image_of(engine: &Engine, wasm: &[u8], is_linked: bool) -> Result<Vec<u8>
     };
     let mut store = Store::new(program.module().engine(), talk);
     let instance = program.instantiate(&mut store)?;
-    store.data_mut().rodata = instance.shared_rodata(&store);
+    store.data_mut().statics = instance.statics(&store);
     let ended = instance
         .get_typed_func::<(), ()>(&mut store, "hd.init")?
         .call(&mut store, ())
@@ -258,16 +258,16 @@ fn lent<'a>(at: usize, length: usize) -> &'a [u8] {
 ///
 /// cost: a thread and an instance.
 fn spawned(talk: &Talk, block: usize) -> bool {
-    let rodata = talk.rodata.clone();
+    let statics = talk.statics.clone();
     let run = move || -> Result<()> {
         let program = program()?;
         let talk = Talk {
-            rodata: rodata.clone(),
+            statics: statics.clone(),
             ..Talk::default()
         };
         let mut store = Store::new(program.module().engine(), talk);
-        if let Some(rodata) = rodata {
-            store.set_shared_rodata(rodata);
+        if let Some(statics) = statics {
+            store.set_shared_statics(statics);
         }
         let instance = program.instantiate(&mut store)?;
         let start = (instance.get_func(&mut store, "hd.thread"))

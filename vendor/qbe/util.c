@@ -884,7 +884,7 @@ slotref(Fn *fn, Ref r, int reg)
 {
 	Mem *m;
 
-	if (rtype(r) == RSlot || (reg >= 0 && req(r, TMP(reg))))
+	if ((rtype(r) == RSlot && !isfield(r)) || (reg >= 0 && req(r, TMP(reg))))
 		return 1;
 	if (rtype(r) == RMem) {
 		m = &fn->mem[r.val];

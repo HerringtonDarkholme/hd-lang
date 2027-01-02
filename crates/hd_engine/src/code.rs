@@ -18,7 +18,7 @@ use crate::compile::{self, Code, Compiled};
 use crate::compile::{FRAMED, INLINED, NO_LOC, SITE_WORDS};
 use crate::layout::{Layout, is_beside, is_given};
 use crate::os::Map;
-use crate::rodata::{MappedRodata, Rodata};
+use crate::rodata::{Fixup, Rodata, Shape, Statics};
 use crate::types::{ExportType, ExternType, FuncType, GlobalType, ImportType, TableType, Val};
 use crate::vmctx::VmCtxLayout;
 use crate::{Engine, Error, OtherEngine, Result};
@@ -31,15 +31,15 @@ pub(crate) struct Inner {
     pub engine: Engine,
     pub meta: Meta,
     pub layout: Layout,
-    /// The module's program without its code.
-    rest: Bytes,
+    /// Where in the mapping the module's program is, without its code.
+    rest: Range<usize>,
     map: Map,
     /// Where in the mapping the code is, without its constants.
     code: Range<usize>,
     /// Where the constants after it end.
     end: usize,
-    /// The tables that say what code is where, as an image has them.
-    numbers: Bytes,
+    /// Where the tables are that say what code is where.
+    numbers: Range<usize>,
     /// Where each table starts in those, in words, and where the last ends.
     tables: [usize; 8],
     /// How often each part of the code ran, if it records that.
@@ -47,7 +47,8 @@ pub(crate) struct Inner {
     /// Compact `VmCtx` layout when this module uses native OS pointers instead
     /// of Wasm linear memory (`None` for linear-memory Wasm modules).
     pub vmctx_layout: Option<VmCtxLayout>,
-    /// Where the bytes of the static data (`Meta::rodata`) are in `rest`.
+    /// Where the bytes of the static data (`Meta::rodata`) are, whose constant part
+    /// the code names.
     rodata: Range<usize>,
     /// Initial values for defined globals in a native-pointer module.
     pub native_globals: Box<[Val]>,
@@ -71,7 +72,10 @@ fn native_parts(meta: &Meta, end: i64, rest: &[u8]) -> Result<(Option<VmCtxLayou
     }
     .ok_or_else(|| Error::msg("native module VmCtx layout overflow"))?;
     let rodata = Program::of(rest)?.place(crate::compile::program::BYTES)?;
-    if rodata.end > rest.len() {
+    // The code comes after `rest`, at a multiple of 16.
+    let apart = rest.len().checked_sub(rodata.start);
+    let is_even = apart.is_some_and(|apart| apart.is_multiple_of(16));
+    if rodata.end > rest.len() || rodata.len() < meta.rodata.stored() || !is_even {
         return Err(crate::compile::program::cut());
     }
     Ok((Some(vmctx_layout), rodata))
@@ -183,12 +187,6 @@ pub(crate) enum Return<'a> {
     Unframed(&'a [u8]),
 }
 
-/// Some bytes, of the module itself or of the mapping of its image.
-enum Bytes {
-    Own(Box<[u8]>),
-    Mapped(Range<usize>),
-}
-
 /// Where the code of every live module ends, with where it starts.
 type Registry = RwLock<BTreeMap<usize, (usize, Weak<Inner>)>>;
 
@@ -230,11 +228,12 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
 }
 
 /// The first bytes of an image, and its version.
-const MAGIC: u64 = u64::from_le_bytes(*b"hdengin8");
+const MAGIC: u64 = u64::from_le_bytes(*b"hdengin9");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
 /// say where they are, one after the other, and the code starts at a multiple of
-/// [`CODE_ALIGN`].
+/// [`CODE_ALIGN`]. The module ends there, so that how far its static data is from
+/// the code depends on nothing else.
 #[derive(Clone, Copy, Default)]
 struct Header {
     magic: u64,
@@ -319,15 +318,15 @@ impl Header {
             .checked_add(self.sites.checked_mul(SITE_WORDS as u64)?)?
             .checked_add(self.frames.checked_mul(2)?)?
             .checked_add(self.traps.checked_mul(2)?)?;
-        let rest = usize::try_from(numbers.checked_mul(4)?)
+        let rest = usize::try_from(self.rest).ok()?;
+        let image = usize::try_from(numbers.checked_mul(4)?)
             .ok()?
-            .checked_add(HEADER)?;
-        let image = rest
-            .checked_add(usize::try_from(self.rest).ok()?)?
+            .checked_add(HEADER)?
+            .checked_add(rest)?
             .checked_next_multiple_of(CODE_ALIGN)?;
         Some([
             HEADER,
-            rest,
+            image - rest,
             image,
             image.checked_add(usize::try_from(self.image).ok()?)?,
         ])
@@ -356,84 +355,79 @@ impl Module {
         let meta = Meta::read(Program::of(&rest)?)?;
         let layout =
             Layout::new(&meta, places, 0).ok_or_else(|| Error::msg("the places are cut"))?;
-        let code = compile::of_words(&meta, parts)?;
-        let made = Compiled {
-            rest,
-            meta,
-            layout,
-            code,
-        };
+        let code = compile::of_words(&meta, &rest, parts)?;
+        let made = Compiled { rest, layout, code };
         Module::of_code(engine, made)
     }
 
     fn of_code(engine: &Engine, made: Compiled) -> Result<Module> {
-        let Compiled {
-            rest,
-            meta,
-            layout,
-            code:
-                Code {
-                    image,
-                    text,
-                    funcs,
-                    entries,
-                    colds,
-                    locs,
-                    sites,
-                    frames,
-                    mut traps,
-                },
-        } = made;
-        traps.sort_stable_by_key(|&(offset, _)| offset);
-        let map = Map::from_bytes(&image)?;
-        let tables = table_starts([
-            funcs.len(),
-            entries.len(),
-            colds.len(),
-            locs.len(),
-            sites.len(),
-            frames.len(),
-            traps.len(),
-        ]);
-        let mut numbers = Vec::with_capacity(tables[7] * 4);
-        numbers.extend(
-            (funcs.iter().chain(&entries).copied())
-                .chain(colds.iter().flat_map(|cold| [cold.offset, cold.func]))
-                .chain(locs.iter().flat_map(|loc| [loc.offset, loc.wasm]))
-                .chain(sites.iter().flat_map(|site| site.words()))
-                .chain(frames.iter().flat_map(|f| [f.offset, f.size]))
-                .chain(traps.iter().flat_map(|&(off, code)| [off, u32::from(code)]))
-                .flat_map(u32::to_le_bytes),
-        );
-        let (vmctx_layout, rodata) = native_parts(&meta, layout.end, &rest)?;
-        let inner = Inner {
-            engine: engine.clone(),
-            meta,
-            layout,
-            rest: Bytes::Own(rest.into()),
-            map,
-            code: 0..text as usize,
-            end: image.len(),
-            numbers: Bytes::Own(numbers.into()),
-            tables,
-            records: None,
-            vmctx_layout,
-            rodata,
-            native_globals: Box::default(),
-            c_functions: OnceLock::new(),
-        };
-        Module::register(inner)
+        let image = image_of(engine, made)?;
+        Module::of_image(engine, Map::from_bytes(&image)?, image.len())
     }
+}
+
+/// The image of a module.
+#[cfg(feature = "compiler")]
+fn image_of(engine: &Engine, made: Compiled) -> Result<Vec<u8>> {
+    let Compiled { rest, layout, code } = made;
+    let Code {
+        image,
+        text,
+        funcs,
+        entries,
+        colds,
+        locs,
+        sites,
+        frames,
+        mut traps,
+    } = code;
+    traps.sort_stable_by_key(|&(offset, _)| offset);
+    let count = |n: usize| n as u64;
+    let header = Header {
+        magic: MAGIC,
+        compatibility: engine.compatibility(),
+        end: layout.end.cast_unsigned(),
+        rest: count(rest.len()),
+        places: count(layout.places.len()),
+        funcs: count(funcs.len()),
+        entries: count(entries.len()),
+        colds: count(colds.len()),
+        locs: count(locs.len()),
+        sites: count(sites.len()),
+        image: count(image.len()),
+        text: u64::from(text),
+        frames: count(frames.len()),
+        traps: count(traps.len()),
+    };
+    let [_, from, code, end] = header
+        .places()
+        .ok_or_else(|| Error::msg("the module is too large"))?;
+    let mut out = Vec::with_capacity(end);
+    out.extend(header.words().iter().flat_map(|word| word.to_le_bytes()));
+    out.extend(layout.places.iter().flat_map(|place| place.to_le_bytes()));
+    out.extend(
+        (funcs.iter().chain(&entries).copied())
+            .chain(colds.iter().flat_map(|cold| [cold.offset, cold.func]))
+            .chain(locs.iter().flat_map(|loc| [loc.offset, loc.wasm]))
+            .chain(sites.iter().flat_map(|site| site.words()))
+            .chain(frames.iter().flat_map(|f| [f.offset, f.size]))
+            .chain(traps.iter().flat_map(|&(off, code)| [off, u32::from(code)]))
+            .flat_map(u32::to_le_bytes),
+    );
+    out.resize(from, 0);
+    out.extend(rest);
+    debug_assert_eq!(out.len(), code);
+    out.extend(image);
+    Ok(out)
 }
 
 impl Module {
     /// Constructs a native-pointer module from pre-linked machine code,
-    /// function/entry offsets, sorted PC-indexed traps, and immutable `.rodata`
-    /// with 64-bit load-time pointer fixups.
+    /// function/entry offsets, sorted PC-indexed traps, and static data that no code
+    /// writes, which is mapped before the code.
     ///
-    /// Instantiating this module allocates a compact [`crate::VmCtx`] and a
-    /// read-only `.rodata` mapping — never a linear-memory `Heap` or `BELOW`
-    /// guard reservation.
+    /// Instantiating this module allocates a compact [`crate::VmCtx`], never a
+    /// linear-memory `Heap` or `BELOW` guard reservation.
     ///
     /// # Safety
     /// `spec.image` must contain valid executable machine code for the host
@@ -546,8 +540,8 @@ impl Module {
             return Err(Error::msg("native module start function out of range"));
         }
         meta.start = spec.start;
-        (meta.rodata, _) = spec.rodata.shape()?;
-        meta.rodata_fixups = std::mem::take(&mut spec.rodata.fixups);
+        meta.rodata = Shape::of(&spec.rodata)?;
+        meta.rodata_fixups.clone_from(&spec.rodata.fixups);
 
         let vmctx_layout = VmCtxLayout::new(
             meta.globals.len(),
@@ -558,7 +552,6 @@ impl Module {
         .ok_or_else(|| Error::msg("native module VmCtx layout overflow"))?;
 
         spec.traps.sort_stable_by_key(|&(offset, _)| offset);
-        let map = Map::from_bytes(&spec.image)?;
         let tables = table_starts([
             spec.funcs.len(),
             spec.entries.len(),
@@ -568,32 +561,32 @@ impl Module {
             0,
             spec.traps.len(),
         ]);
-        let mut numbers = Vec::with_capacity(tables[7] * 4);
-        numbers.extend(
-            spec.funcs
-                .iter()
-                .chain(&spec.entries)
-                .copied()
-                .chain(
-                    spec.traps
-                        .iter()
-                        .flat_map(|&(off, code)| [off, u32::from(code)]),
-                )
-                .flat_map(u32::to_le_bytes),
-        );
+        // As in an image: the tables, the static data, and the code.
+        let traps = spec.traps.iter();
+        let mut bytes: Vec<u8> = (spec.funcs.iter().chain(&spec.entries).copied())
+            .chain(traps.flat_map(|&(off, code)| [off, u32::from(code)]))
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        let (numbers, size) = (0..bytes.len(), spec.rodata.bytes.len());
+        let room = size.next_multiple_of(16);
+        let code = (bytes.len() + room).next_multiple_of(CODE_ALIGN);
+        let rodata = code - room..code - room + size;
+        bytes.resize(code, 0);
+        bytes[rodata.clone()].copy_from_slice(&spec.rodata.bytes);
+        bytes.extend(&spec.image);
         let inner = Inner {
             engine: engine.clone(),
             meta,
             layout: Layout::default(),
-            rodata: 0..spec.rodata.bytes.len(),
-            rest: Bytes::Own(spec.rodata.bytes),
-            map,
-            code: 0..text,
-            end: spec.image.len(),
-            numbers: Bytes::Own(numbers.into()),
+            rest: 0..0,
+            map: Map::from_bytes(&bytes)?,
+            code: code..code + text,
+            end: bytes.len(),
+            numbers,
             tables,
             records: None,
             vmctx_layout: Some(vmctx_layout),
+            rodata,
             native_globals: native_globals.into_boxed_slice(),
             c_functions: OnceLock::new(),
         };
@@ -616,6 +609,15 @@ impl Module {
     fn register(mut inner: Inner) -> Result<Module> {
         if let Some(dir) = &inner.engine.0.config.records {
             inner.records = Some(record_in(dir, inner.layout.counts())?);
+        }
+        // The last of its pages may be the code's first.
+        let constant = inner.meta.rodata.constant();
+        if constant > 0 {
+            let function = |number| inner.function_addr(number);
+            let fixups = inner.fixups()?;
+            inner.map.patch(inner.rodata.start, constant, |data| {
+                (inner.meta.rodata).settle(data, inner.constants(), fixups, function)
+            })?;
         }
         inner
             .map
@@ -641,37 +643,10 @@ impl Module {
                 "synthetic native-pointer module serialization is not supported",
             ));
         }
-        let count = |n: usize| n as u64;
-        let header = Header {
-            magic: MAGIC,
-            compatibility: inner.engine.compatibility(),
-            end: inner.layout.end.cast_unsigned(),
-            rest: count(inner.rest().len()),
-            places: count(inner.layout.places.len()),
-            funcs: count(inner.funcs().len()),
-            entries: count(inner.entries().len()),
-            colds: count(inner.colds().len()),
-            locs: count(inner.rows::<2>(LOCS).len()),
-            sites: count(inner.rows::<SITE_WORDS>(SITES).len()),
-            image: count(inner.end - inner.code.start),
-            text: count(inner.code.len()),
-            frames: count(inner.rows::<2>(FRAMES).len()),
-            traps: count(inner.traps().len()),
-        };
-        let starts = header
-            .places()
-            .ok_or_else(|| Error::msg("the module is too large"))?;
-        let mut out = Vec::with_capacity(starts[3]);
-        out.extend(header.words().iter().flat_map(|word| word.to_le_bytes()));
-        let places = inner.layout.places.iter();
-        out.extend(places.flat_map(|place| place.to_le_bytes()));
-        out.extend(inner.bytes(&inner.numbers));
-        out.extend(inner.rest());
-        out.resize(starts[2], 0);
-        // SAFETY: the code and its constants are mapped to read.
-        out.extend(unsafe {
-            std::slice::from_raw_parts(inner.address(0), inner.end - inner.code.start)
-        });
+        // SAFETY: the mapping holds as many bytes, to read.
+        let bytes = unsafe { std::slice::from_raw_parts(inner.map.first(), inner.end) };
+        let mut out = bytes.to_vec();
+        (inner.meta.rodata).unsettle(&mut out[inner.rodata.clone()], inner.fixups()?)?;
         Ok(out)
     }
 
@@ -686,8 +661,7 @@ impl Module {
         if Header::read(bytes).is_some_and(|of| of.compatibility != engine.compatibility()) {
             return Err(Error::new(OtherEngine));
         }
-        let map = Map::from_bytes(bytes)?;
-        Module::of_image(engine, map, bytes.len())
+        Module::of_other(engine, Map::from_bytes(bytes)?, bytes.len())
     }
 
     /// The module of an image file, whose code is read as it runs.
@@ -722,7 +696,7 @@ impl Module {
         if length < HEADER {
             return Err(Error::msg("the image is cut"));
         }
-        Module::of_image(engine, Map::file_range(&file, offset, length)?, length)
+        Module::of_other(engine, Map::file_range(&file, offset, length)?, length)
     }
 
     /// # Safety
@@ -730,6 +704,20 @@ impl Module {
     pub unsafe fn deserialize_file(engine: &Engine, path: impl AsRef<Path>) -> Result<Module> {
         // SAFETY: the caller's promise.
         unsafe { Module::deserialize_open_file(engine, File::open(path)?) }
+    }
+
+    /// The module of an image that another process may have made.
+    fn of_other(engine: &Engine, map: Map, length: usize) -> Result<Module> {
+        // SAFETY: the mapping holds as many bytes, which only it has.
+        let bytes = unsafe { std::slice::from_raw_parts(map.first().cast_const(), length) };
+        let end = Header::read(bytes).map_or(0, |header| header.end.cast_signed());
+        if is_beside(end) && !is_given(end) {
+            return Err(Error::msg(
+                "the image is of a module that shares another's memory, whose place is another \
+                 process's",
+            ));
+        }
+        Module::of_image(engine, map, length)
     }
 
     fn of_image(engine: &Engine, map: Map, length: usize) -> Result<Module> {
@@ -747,11 +735,6 @@ impl Module {
             .filter(|starts| starts[3] <= length && header.text <= header.image);
         let [numbers, rest, code, end] = starts.ok_or_else(|| refuse("cut"))?;
         let part_end = header.end.cast_signed();
-        if is_beside(part_end) && !is_given(part_end) {
-            return Err(refuse(
-                "of a module that shares another's memory, whose place is another process's",
-            ));
-        }
         let tables = table_starts(
             [
                 header.funcs,
@@ -775,15 +758,16 @@ impl Module {
         let meta = Meta::read(Program::of(&bytes[rest.clone()])?)?;
         let layout = Layout::new(&meta, places, part_end).ok_or_else(|| refuse("cut"))?;
         let (vmctx_layout, rodata) = native_parts(&meta, part_end, &bytes[rest.clone()])?;
+        let rodata = rest.start + rodata.start..rest.start + rodata.end;
         let inner = Inner {
             engine: engine.clone(),
             meta,
             layout,
-            rest: Bytes::Mapped(rest),
+            rest,
             map,
             code: code..code + header.text as usize,
             end,
-            numbers: Bytes::Mapped(numbers),
+            numbers,
             tables,
             records: None,
             vmctx_layout,
@@ -855,26 +839,30 @@ impl Inner {
         self.bytes(&self.rest)
     }
 
-    fn bytes<'a>(&'a self, of: &'a Bytes) -> &'a [u8] {
-        match of {
-            Bytes::Own(bytes) => bytes,
-            // SAFETY: the mapping holds the range, to read, as long as `self`.
-            Bytes::Mapped(range) => unsafe {
-                std::slice::from_raw_parts(self.map.first().add(range.start), range.len())
-            },
-        }
+    fn bytes(&self, range: &Range<usize>) -> &[u8] {
+        // SAFETY: the mapping holds the range, to read, as long as `self`.
+        unsafe { std::slice::from_raw_parts(self.map.first().add(range.start), range.len()) }
     }
 
-    /// The static data of a program for the system's memory, in a mapping of its own.
-    pub fn map_rodata(&self) -> Result<MappedRodata> {
-        let bytes = &self.rest()[self.rodata.clone()];
-        let functions = |func| self.function_addr(func);
-        let meta = &self.meta;
-        let own = meta.rodata_fixups.iter().copied();
+    /// The address of the static data that never changes.
+    fn constants(&self) -> u64 {
+        self.map.first() as u64 + self.rodata.start as u64
+    }
+
+    /// The fixups of the static data, as the mapping has them.
+    fn fixups(&self) -> Result<impl Iterator<Item = Fixup>> {
+        let own = self.meta.rodata_fixups.iter().copied();
         // A module that its parts made has no linked program.
         let linked = Program::of(self.rest()).ok();
         let linked = linked.map(crate::compile::meta::fixups).transpose()?;
-        (meta.rodata).instantiate(bytes, own.chain(linked.into_iter().flatten()), functions)
+        Ok(own.chain(linked.into_iter().flatten()))
+    }
+
+    /// The static data of a new instance.
+    pub fn statics(&self) -> Result<Statics> {
+        let (bytes, constants) = (self.bytes(&self.rodata), self.constants());
+        let function = |number| self.function_addr(number);
+        (self.meta.rodata).instantiate(bytes, constants, self.fixups()?, function)
     }
 
     /// The bytes of a data segment.

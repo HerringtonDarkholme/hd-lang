@@ -126,6 +126,13 @@ impl<'a> Program<'a> {
     pub fn names(self) -> Result<&'a [u8]> {
         self.part(NAMES)
     }
+
+    /// How far a part's start is from the end of all, as a negative number: the code
+    /// of an image comes there, and names the static data so.
+    #[cfg(feature = "compiler")]
+    pub fn before_end(self, part: usize) -> Result<i64> {
+        Ok(i64::try_from(self.place(part)?.start)? - i64::try_from(self.0.len())?)
+    }
 }
 
 #[cfg(test)]

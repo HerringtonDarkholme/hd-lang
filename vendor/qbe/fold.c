@@ -355,12 +355,25 @@ foldflt(Con *res, int op, int w, Con *cl, Con *cr)
 	return 0;
 }
 
+/* A function with a context is hd's, which takes an address below 2^36 for one of
+ * static data (`HEAP_START` in selfhost/src/low/counted.hd).  A symbol is that
+ * wherever the system puts it. */
+static int
+isstatic(Fn *fn, int op, Con *cl, Con *cr)
+{
+	return fn->context && op == Ocultl && cl->type == CAddr
+		&& cl->sym.type == SGlo && cr->type == CBits
+		&& cr->bits.i == (int64_t)1 << 36;
+}
+
 static Ref
 opfold(int op, int cls, Con *cl, Con *cr, Fn *fn)
 {
 	Ref r;
 	Con c;
 
+	if (isstatic(fn, op, cl, cr))
+		return getcon(1, fn);
 	if (cls == Kw || cls == Kl) {
 		if (foldint(&c, op, cls == Kl, cl, cr))
 			return R;

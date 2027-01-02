@@ -6,3 +6,4 @@ config.h
 *~
 tools/threads
 tools/forms
+qbe-arm64

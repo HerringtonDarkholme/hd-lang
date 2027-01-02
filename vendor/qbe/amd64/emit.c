@@ -187,6 +187,8 @@ amd64_slot(Ref r, E *e)
 {
 	int s;
 
+	if (isfield(r))
+		return fieldoff(r);
 	s = rsval(r);
 	assert(s <= e->fn->slot);
 	/* specific to NAlign == 3 */
@@ -358,7 +360,7 @@ Next:
 		case RSlot:
 			fprintf(e->f, "%d(%%%s)",
 				amd64_slot(ref, e),
-				regtoa(e->fp, SLong)
+				regtoa(isfield(ref) ? T.hreg : e->fp, SLong)
 			);
 			break;
 		case RMem:
@@ -415,7 +417,7 @@ Next:
 		case RSlot:
 			fprintf(e->f, "%d(%%%s)",
 				amd64_slot(ref, e),
-				regtoa(e->fp, SLong)
+				regtoa(isfield(ref) ? T.hreg : e->fp, SLong)
 			);
 			break;
 		case RCon:
@@ -1157,6 +1159,81 @@ emittail(Ins *i, int framed, E *e, int *rclob, int nclr)
 	emitf("jmpq *%L0", &to, e);
 }
 
+/* whether the flags that i sets say if its result in r, of class k, is 0 */
+static int
+saysz(Ins *i, Ref r, int k, Fn *fn)
+{
+	Con *c;
+
+	if (!req(i->to, r) || KBASE(i->cls) != 0 || (KWIDE(i->cls) && !KWIDE(k)))
+		return 0;
+	switch (i->op) {
+	case Oadd: case Osub: case Oneg: case Oand: case Oor: case Oxor:
+		return 1;
+	case Oshl: case Oshr: case Osar:
+		/* a shift by 0 leaves the flags as they were */
+		if (rtype(i->arg[1]) != RCon)
+			return 0;
+		c = &fn->con[i->arg[1].val];
+		return c->type == CBits
+			&& (c->bits.i & (KWIDE(i->cls) ? 63 : 31)) != 0;
+	}
+	return 0;
+}
+
+/* A test of a register against 0 goes where the instruction that set the
+ * register has said so, and only that is asked of it.  As isel's flagi(), but it
+ * also sees what folds and copies since then have left: a shift whose result has
+ * more uses, a long, a select.  O(instructions): what is between the two is
+ * passed once more */
+static void
+droptests(Blk *b, Fn *fn)
+{
+	Ins *i, *j, *end;
+	Ref r;
+	int c;
+
+	end = &b->ins[b->nins];
+	for (i=b->ins; i<end; i++) {
+		if (KBASE(i->cls) != 0)
+			continue;
+		if (i->op == Oxtest && req(i->arg[0], i->arg[1]))
+			r = i->arg[0];
+		else if (i->op == Oxcmp && rtype(i->arg[0]) == RCon
+		&& fn->con[i->arg[0].val].type == CBits
+		&& (KWIDE(i->cls) ? fn->con[i->arg[0].val].bits.i
+			: (int32_t)fn->con[i->arg[0].val].bits.i) == 0)
+			r = i->arg[1];
+		else
+			continue;
+		if (!isreg(r))
+			continue;
+		for (j=i; j-->b->ins;)
+			if (!amd64_op[j->op].lflag || req(j->to, r))
+				break;
+		if (j < b->ins || !saysz(j, r, i->cls, fn))
+			continue;
+		for (j=i+1; j<end; j++) {
+			if (INRANGE(j->op, Oflag, Oflag1))
+				c = j->op - Oflag;
+			else if (isxsel(j->op))
+				c = j->op - Oxsel;
+			else if (amd64_op[j->op].lflag)
+				continue;
+			else
+				break;
+			if (c != Cieq && c != Cine)
+				break;
+		}
+		if (j < end && (INRANGE(j->op, Oflag, Oflag1) || isxsel(j->op)))
+			continue;
+		if (j == end && INRANGE(b->jmp.type, Jjf, Jjf1)
+		&& b->jmp.type != Jjf+Cieq && b->jmp.type != Jjf+Cine)
+			continue;
+		*i = (Ins){.op = Onop};
+	}
+}
+
 static void
 emitblks(E *e, int *rclob, int nclr)
 {
@@ -1206,6 +1283,7 @@ emitblks(E *e, int *rclob, int nclr)
 			else if (b->frame == FrTrap)
 				emittrapframe(e);
 		}
+		droptests(b, fn);
 		/* an add can be a lea, and a 0 an xor, if the flags
 		 * are not used */
 		live = b->jmp.type >= Jjf && b->jmp.type <= Jjf1;

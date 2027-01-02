@@ -389,7 +389,7 @@ fill(Opd *x, TOpd *o, Ins *i, E *e)
 		break;
 	case RSlot:
 		x->k = XMem;
-		x->base = regno[e->fp];
+		x->base = regno[isfield(r) ? T.hreg : e->fp];
 		x->v = amd64_slot(r, e);
 		break;
 	case RMem:

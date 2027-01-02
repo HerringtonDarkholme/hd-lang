@@ -322,7 +322,7 @@ pub fn call(f: &mut Func, function: usize, tail: bool, stops: bool) -> Result[vo
     env := f.env
     of := env.module.types[env.module.functions[function]]
     if function < env.module.imported_functions:
-        callee := f.field(env.layout.functions[function])
+        callee := f.fixed(env.layout.functions[function])
         match env.module.c_functions.get(function):
             .Some(fixed) => f.c_call(callee, of, fixed)
             .None => f.call(callee, of)
@@ -408,7 +408,7 @@ fn call_at(f: &mut Func, index: Arg, table: usize, of: *Signature, tail: bool) -
 # The address of a global.
 fn global(f: &mut Func, index: usize) -> Arg:
     place := f.env.layout.globals[index]
-    if index < f.env.module.imported_globals: f.field(place) else: f.place(place)
+    if index < f.env.module.imported_globals: f.fixed(place) else: f.place(place)
 
 fn global_get(f: &mut Func, index: usize) -> void:
     ty := f.env.module.globals[index].ty

@@ -66,9 +66,9 @@ pub fn supported_relocation(kind: u16) -> bool {
     matches!(kind, PC32 | PLT32)
 }
 
-pub fn apply_relocation(image: &mut [u8], at: usize, to: usize, add: i64, kind: u16) -> Result<()> {
+pub fn apply_relocation(image: &mut [u8], at: usize, to: i64, add: i64, kind: u16) -> Result<()> {
     debug_assert!(supported_relocation(kind));
-    let value = i64::try_from(to).map_err(bad)? + add - i64::try_from(at).map_err(bad)?;
+    let value = to + add - i64::try_from(at).map_err(bad)?;
     let value = i32::try_from(value).map_err(bad)?;
     image[at..][..4].copy_from_slice(&value.to_le_bytes());
     Ok(())

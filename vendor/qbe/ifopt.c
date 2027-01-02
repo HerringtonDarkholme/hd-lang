@@ -82,21 +82,48 @@ truth(Fn *fn, Phi *p, Blk *thenb, Blk *elseb)
 	return t ? Ocnew : Oceqw;
 }
 
+/* Takes the comparison that i0..i1 ends with and r is the result of, if nothing
+ * takes r in the blocks that come after it.  A processor's flags do not outlive a
+ * sum between the two. */
+static int
+takecmp(Ins *ins, uint *nins, Ref r, Blk *ifb, Blk *thenb, Blk *elseb, Ins *cmp)
+{
+	Blk *b;
+	Ins *i;
+	int k, c;
+
+	if (!*nins || !req(ins[*nins-1].to, r) || !iscmp(ins[*nins-1].op, &k, &c))
+		return 0;
+	for (b=thenb;; b=elseb) {
+		if (b != ifb)
+			for (i=b->ins; i<&b->ins[b->nins]; i++)
+				if (req(i->arg[0], r) || req(i->arg[1], r))
+					return 0;
+		if (b == elseb)
+			break;
+	}
+	*cmp = ins[--*nins];
+	return 1;
+}
+
 static void
 convert(Fn *fn, Blk *ifb, Blk *thenb, Blk *elseb, Blk *joinb)
 {
-	Ins *ins, sel;
+	Ins *ins, sel, cmp;
 	Phi *p;
 	uint nins;
-	int op, n;
+	int op, n, late;
 
 	ins = vnew(0, sizeof ins[0], PHeap);
 	nins = 0;
 	addbins(&ins, &nins, ifb);
+	late = takecmp(ins, &nins, ifb->jmp.arg, ifb, thenb, elseb, &cmp);
 	if (thenb != ifb)
 		addbins(&ins, &nins, thenb);
 	if (elseb != ifb)
 		addbins(&ins, &nins, elseb);
+	if (late)
+		addins(&ins, &nins, &cmp);
 	assert(joinb->npred == 2);
 	n = 0;
 	for (p=joinb->phi; p; p=p->link) {

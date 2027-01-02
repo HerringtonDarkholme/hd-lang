@@ -189,6 +189,8 @@ slot(Ref r, E *e)
 {
 	int s;
 
+	if (isfield(r))
+		return fieldoff(r);
 	s = rsval(r);
 	if (s == -1)
 		return 16 + e->frame;
@@ -307,7 +309,8 @@ emitf(char *s, Ins *i, E *e)
 				fprintf(e->f, "[%s]", rname(r.val, Kl));
 				break;
 			case RSlot:
-				fprintf(e->f, "[x29, %"PRIu64"]", slot(r, e));
+				fprintf(e->f, "[%s, %"PRIu64"]",
+					isfield(r) ? "x28" : "x29", slot(r, e));
 				break;
 			case RMem: {
 				Mem *m = &e->fn->mem[r.val];
@@ -482,9 +485,10 @@ loadcon(Con *c, int r, int k, E *e)
 {
 	char *rn, buf[64];
 	int64_t n;
-	int w, sh;
+	uint half;
+	ArmMov m;
+	int sh;
 
-	w = KWIDE(k);
 	rn = rname(r, k);
 	n = c->bits.i;
 	if (c->type == CAddr) {
@@ -513,26 +517,23 @@ loadcon(Con *c, int r, int k, E *e)
 		fprintf(e->f, "\tfmov\t%s, #%s\n", rn, buf);
 		return;
 	}
-	if (!w)
-		n = (int32_t)n;
-	if (n >= 0 && n <= 0xffff) {
-		fprintf(e->f, "\tmov\t%s, #%"PRIi64"\n", rn, n);
-	} else if ((n | 0xffff) == -1) {
-		/* `mov w, #-65536` may assemble as movz. */
-		fprintf(e->f, "\tmovn\t%s, #%u\n", rn, (uint)(~n & 0xffff));
-	} else if (arm64_logimm(n, k)) {
-		/* A mov alias may assemble as a different move-wide instruction. */
+	m = arm64_mov(n, k);
+	rn = rname(r, m.k);
+	half = m.val >> m.sh & 0xffff;
+	/* A mov alias may assemble as another instruction. */
+	if (m.op == 'o')
 		fprintf(e->f, "\torr\t%s, %s, #0x%"PRIx64"\n", rn,
-			w ? "xzr" : "wzr", w ? (uint64_t)n : (uint32_t)n);
-	} else {
-		fprintf(e->f, "\tmov\t%s, #%d\n",
-			rn, (int)(n & 0xffff));
-		for (sh=16; n>>=16; sh+=16) {
-			if ((!w && sh == 32) || sh == 64)
-				break;
-			fprintf(e->f, "\tmovk\t%s, #0x%x, lsl #%d\n",
-				rn, (uint)(n & 0xffff), sh);
-		}
+			m.k == Kl ? "xzr" : "wzr", m.val);
+	else if (m.op == 'n')
+		fprintf(e->f, "\tmovn\t%s, #%u, lsl #%d\n", rn, half ^ 0xffff, m.sh);
+	else if (m.sh)
+		fprintf(e->f, "\tmovz\t%s, #%u, lsl #%d\n", rn, half, m.sh);
+	else
+		fprintf(e->f, "\tmov\t%s, #%u\n", rn, half);
+	for (sh=0; sh<(m.k == Kl ? 64 : 32); sh+=16) {
+		half = (uint64_t)n >> sh & 0xffff;
+		if (half != (m.val >> sh & 0xffff))
+			fprintf(e->f, "\tmovk\t%s, #0x%x, lsl #%d\n", rn, half, sh);
 	}
 }
 
@@ -1309,6 +1310,8 @@ arm64_pageoff_ls(Fn *fn, Ins *i, Ins *ls, Ins *end, uint64_t live_out, ArmPageof
 	if ((!store && !isload(ls->op)) || !req(ls->arg[store], i->to))
 		return 0;
 	k = ls->cls;
+	if (k == Kv)
+		return 0;
 	if (ls->op == Oload)
 		a = load[k];
 	else if (k == Kl && ls->op == Oloadsb)
@@ -1319,7 +1322,8 @@ arm64_pageoff_ls(Fn *fn, Ins *i, Ins *ls, Ins *end, uint64_t live_out, ArmPageof
 		a = (struct Access){"ldrsw", 0xb9800000u, 4, Kl};
 	else
 		a = access[ls->op];
-	if (a.sz > 1 && (getalign(c->sym.id) < (uint)a.sz
+	/* words name no symbol, and hd's static data has the alignment that il.hd says */
+	if (a.sz > 1 && ((fn->context ? 8 : symalign(c->sym.id)) < (uint)a.sz
 	|| ((uint64_t)c->bits.i & (a.sz-1))))
 		return 0;
 	val = store ? ls->arg[0] : ls->to;
@@ -1674,6 +1678,7 @@ arm64_emitfn(Fn *fn, FILE *out)
 		e->fn->lnk.align = 4;
 	emitfnlnk(e->fn->name, &e->fn->lnk, e->f);
 	framelayout(e);
+	arm64_notestores(fn, e->padding);
 	if (T.windows) {
 		winprologue(e);
 		goto Body;
@@ -1900,7 +1905,9 @@ Body:
 			}
 			ArmSlotPair pair;
 			if (i+1 < b->ins+b->nins && i+1 != cbz_ins && i+1 != flag_ins
-			&& arm64_slotpair(i, e->padding, &pair)) {
+			&& arm64_slotpair(i, e->padding, &pair)
+			&& (!pair.load || arm64_loadspair(FP, 4 * (int64_t)rsval(pair.slot),
+				KWIDE(pair.cls) ? 8 : 4))) {
 				char lo[8], hi[8];
 				assert(pair.offset == slot(pair.slot, e));
 				strcpy(lo, pair_rname(pair.lo, pair.cls));
@@ -1935,7 +1942,8 @@ Body:
 					int desc = (o1 >= mino && o1 <= maxo && o0 == o1 + step);
 					if (asc || desc) {
 						int64_t lo_off = desc ? o1 : o0;
-						if ((lo_off & (step - 1)) == 0) {
+						if ((lo_off & (step - 1)) == 0
+						&& arm64_loadspair(b0, lo_off, (int)step)) {
 							int r_lo = desc ? i1->to.val : i->to.val;
 							int r_hi = desc ? i->to.val : i1->to.val;
 							char r1[8], r2[8], rb[8];

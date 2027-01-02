@@ -22,9 +22,9 @@
 # Where a room may start: past any alignment that a thing has.
 let ROOM_ALIGN: u32 = 16
 
-## Where data that a program writes starts, apart from what it only reads: the
-## largest page of a system that hd runs on.
-pub let PART_ALIGN: u32 = 65536
+## Where data that a program writes starts, apart from what it only reads, is a
+## multiple of the largest alignment that data has.
+pub let PART_ALIGN: u32 = 16
 
 ## A thing to place: its key, which says what it is and not where it was asked
 ## for, its size, and its alignment, a power of two.
@@ -69,8 +69,8 @@ pub fn spread(things: &List[Thing]) -> Places:
     Places { at, order, end: u32(end) }
 
 ## Places `things` as [`spread`] does, but those that `writes` names apart: after
-## the others, from an address on that is a multiple of `PART_ALIGN`, so a system
-## can keep the others read-only. Gives the offset of that too, or 0 where there
+## the others, from an address on that is a multiple of `PART_ALIGN`, so that the
+## others are the same for each instance. Gives the offset of that too, or 0 where there
 ## are none. Offset 0 is at the address `from`.
 pub fn spread_apart(things: &List[Thing], writes: &List[bool], from: u32) -> (Places, u32):
     if !writes.contains(&true):
@@ -80,7 +80,9 @@ pub fn spread_apart(things: &List[Thing], writes: &List[bool], from: u32) -> (Pl
     let mut out = Places { at: List::filled(things.len(), 0), order: [], end: 0 }
     let mut base: u32 = 0
     for (ids, align) in [(first, 1), (apart, PART_ALIGN)]:
-        base = u32(up(u64(from + out.end), align)) - from
+        # No address of the others, one past their end among them, is one of these.
+        past := if align == 1: 0u32 else: 1
+        base = u32(up(u64(from + out.end + past), align)) - from
         places := spread(&[for k in &ids => things[*k].clone()])
         for k in &places.order:
             out.at[ids[*k]] = base + places.at[*k]

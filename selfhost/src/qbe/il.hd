@@ -13,6 +13,7 @@
 ## its incremental cache.
 ##
 ## Cost: about four words an instruction, and nothing is read back.
+use std.cmp.max
 use std.mem.replace
 use pkg.qbe.layout.REQUESTS
 use pkg.qbe.ops
@@ -37,10 +38,21 @@ pub enum Arg:
     Entry(index: u32)
     ## The code that makes a request of the engine.
     Request(index: u32)
+    ## What is at an offset in the static data that never changes, which is so far from
+    ## the code.
+    Static(offset: u32)
+
+## The bit of a symbol's number in the module that says that the rest is such an offset.
+pub let DATA: u32 = 1 << 31
 
 # The first word of all, a function's record, and what is no operation.
 let WORDS: u32 = 0x57454251
 let FUNCTION: u32 = 1
+# What is said of a function: other parts of the module call it, what of it seldom
+# runs is apart (`QBE_COLD` in `vendor/qbe/qbe.h`), and it has a context.
+let EXPORTED: u32 = 1 << 8
+let APART: u32 = 1 << 10
+let CONTEXT: u32 = 1 << 11
 let LABEL: u32 = 1000
 let CALL: u32 = 1002
 let BLIT: u32 = 1003
@@ -61,9 +73,10 @@ let DOTS: u32 = 6
 # Whether an instruction has a result, and where its lane is.
 let RESULT: u32 = 1 << 19
 let LANE: u32 = 20
-# What a load has there, `QBE_BIT` and `QBE_FREE` of `vendor/qbe/qbe.h`.
+# What a load has there, `QBE_BIT`, `QBE_FREE` and `QBE_SAME` of `vendor/qbe/qbe.h`.
 pub let BIT: u32 = 1
 let FREE: u32 = 2
+pub let SAME: u32 = 4
 # A function of no result.
 let VOID: u32 = 15
 
@@ -96,6 +109,11 @@ pub struct Il:
     # and by such a number which of them it is, from 1 on, or 0 if none.
     symbols: List[u32]
     known: List[u32]
+    # The same of the function's static data, where a probe for its offset ends: a power of
+    # two of places, at least half of them empty. No `Map`, whose seed the engine's own
+    # program has nobody to ask for.
+    data: List[u32]
+    statics: usize
     # Where the function's record starts, and the code of its first block.
     record: usize
     first: usize
@@ -105,23 +123,29 @@ pub struct Il:
     # The symbols of the entries and the requests, after those of functions.
     entries: u32
     requests: u32
+    # What each function's record starts with, but for its class.
+    flags: u32
     ## How often the next block runs, as its label says it
     ## (`QBE_LABEL` in `vendor/qbe/qbe.h`), or 0 if nobody knows.
     pub weight: u32
 
 ## An empty one for a module of so many functions, of which the outside knows
-## `known`.
-pub fn il(functions: usize, known: usize) -> Il:
+## `known`. In `context` the address that `heap` gives is that of an instance's
+## context (`QBE_RFUNC` in `vendor/qbe/qbe.h`).
+pub fn il(functions: usize, known: usize, context: bool) -> Il:
     entries := u32(functions)
     Il {
         out: bytes_out(0),
         symbols: [],
         known: List::filled(functions + known + REQUESTS.len(), 0),
+        data: [],
+        statics: 0,
         record: 0,
         first: 0,
         frames: [],
         entries,
         requests: entries + u32(known),
+        flags: FUNCTION | EXPORTED | APART | (if context: CONTEXT else: 0),
         weight: 0,
     }
 
@@ -154,6 +178,9 @@ impl Il:
             .Func(index) => index
             .Entry(index) => self.entries + index
             .Request(index) => self.requests + index
+            .Static(offset) =>
+                # QBE takes a symbol for one aligned to 8 bytes, so what is not says so.
+                return self.pair(self.place_of(offset & ~7), offset & 7)
         number := self.symbol(symbol)
         self.pair(number, 0)
 
@@ -165,6 +192,33 @@ impl Il:
         self.symbols.push(symbol)
         self.known[usize(symbol)] = u32(self.symbols.len())
         u32(self.symbols.len() - 1)
+
+    # The same of the static data at `offset`. Each place has a symbol of its own, so that
+    # the words say nothing of where it is.
+    fn place_of(&mut self, offset: u32) -> u32:
+        if 2 * (self.statics + 1) > self.data.len():
+            self.data = List::filled(max(8, 2 * self.data.len()), 0)
+            for (number, symbol) in self.symbols.iter().enumerate():
+                if symbol & DATA != 0:
+                    at := self.probe(*symbol)
+                    self.data[at] = u32(number) + 1
+        at := self.probe(DATA | offset)
+        known := self.data[at]
+        if known != 0:
+            return known - 1
+        self.symbols.push(DATA | offset)
+        self.statics += 1
+        self.data[at] = u32(self.symbols.len())
+        u32(self.symbols.len() - 1)
+
+    # Where `symbol` is in `data`, or the empty place for it.
+    fn probe(&self, symbol: u32) -> usize:
+        last := self.data.len() - 1
+        # The high bits of a product with the golden ratio (Knuth, 6.4).
+        let at = usize(symbol.wrapping_mul(0x9E3779B1) >> 7) & last
+        while self.data[at] != 0 && self.symbols[usize(self.data[at] - 1)] != symbol:
+            at = (at + 1) & last
+        at
 
     # The word that starts an instruction: `more` is its operands' kinds.
     fn sets(&mut self, to: u32, ty: u8, op: u32, more: u32) -> void:
@@ -178,9 +232,7 @@ impl Il:
         given := match result:
             .Some(ty) => class(ty)
             .None => VOID
-        # Exported, as other parts of the module call it, and what of it
-        # seldom runs is apart (`QBE_COLD` in `vendor/qbe/qbe.h`).
-        self.pair(FUNCTION | (1 << 8) | (1 << 10) | (given << 16), 0)
+        self.pair(self.flags | (given << 16), 0)
         symbol := match name:
             .Entry(index) => self.entries + index
             .Request(index) => self.requests + index
@@ -236,9 +288,12 @@ impl Il:
         self.pair(u32(self.symbols.len()), u32(sites.len()))
         for k in 0..self.symbols.len():
             symbol := self.symbols[k]
-            self.known[usize(symbol)] = 0
+            if symbol & DATA == 0:
+                self.known[usize(symbol)] = 0
             self.word(symbol)
         self.symbols.clear()
+        self.data = []
+        self.statics = 0
         for site in sites:
             self.pair(site.place, site.body)
             self.pair(site.function, site.caller)
@@ -255,7 +310,7 @@ impl Il:
         self.lane(to, ty, op, a, b, 0)
 
     ## A load from `a` that may go if nothing reads what it gives. `more` is
-    ## [`BIT`] for a byte that is 0 or 1, or else 0.
+    ## [`BIT`] for a byte that is 0 or 1, [`SAME`] for what never changes, or else 0.
     pub fn load(&mut self, to: u32, ty: u8, op: u32, a: Arg, more: u32) -> void:
         self.sets(to, ty, op, (kind(a) << 13) | ((FREE | more) << LANE))
         self.arg(a)
@@ -403,8 +458,15 @@ impl Il:
 tests:
     use std.testing.assert_equal
 
+    it("gives each place of the static data one symbol, by its multiple of 8"):
+        let mut il = il(1, 0, true)
+        for _ in 0..2:
+            for k in 0..1000u32:
+                assert_equal(il.place_of(k * 8), k)
+        assert_equal(il.symbols[999], DATA | 7992)
+
     it("says where the arguments of C's `...` start"):
-        let mut il = il(1, 0)
+        let mut il = il(1, 0, false)
         args := [(I32, Arg.Const(7)), (I64, Arg.Tmp(3))]
         il.c_call(.Some((9, I32)), .Tmp(1), &args, .Some(1))
         # No zeros are promised above the result: its lane is 0.

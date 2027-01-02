@@ -1,0 +1,71 @@
+# The offset of an element that is larger than 8 bytes, in an address on amd64.
+
+# each row is read at two places, and the index goes on
+export function l $pairs(l %p, l %i) {
+@start
+	%o =l mul %i, 16
+	%a =l add %p, %o
+	%x =l loadl %a
+	%b =l add %a, 8
+	%y =l loadl %b
+	%s =l sub %x, %y
+	%r =l mul %s, %i
+	ret %r
+}
+
+export function l $threes(l %p, l %i) {
+@start
+	%o =l mul %i, 24
+	%a =l add %p, %o
+	%x =l loadl %a
+	%r =l add %x, %i
+	ret %r
+}
+
+# the product is a number too, which has no eighth
+export function l $number(l %p, l %i) {
+@start
+	%o =l shl %i, 5
+	%a =l add %p, %o
+	%x =l loadl %a
+	%r =l xor %x, %o
+	ret %r
+}
+
+# the address is a value too, and in another block
+export function l $both(l %p, l %i) {
+@start
+	%o =l mul %i, 16
+	%a =l add %p, %o
+	%x =l loadl %a
+	%y =l xor %x, %a
+	jnz %x, @b, @c
+@b
+	%d =l add %a, 24
+	ret %d
+@c
+	ret %y
+}
+
+# >>> driver
+# #include <assert.h>
+# extern long pairs(long *, long), threes(long *, long), number(long *, long), both(long *, long);
+# int main(void) {
+# 	long p[32], k;
+# 	for (k=0; k<32; k++)
+# 		p[k] = k * k;
+# 	assert(pairs(p, 3) == 3 * (36 - 49) && pairs(p+4, -1) == -1 * (4 - 9));
+# 	assert(threes(p, 5) == 225 + 5 && threes(p+6, -2) == -2);
+# 	assert(number(p, 7) == (784 ^ 224));
+# 	assert(both(p, 2) == (long)(p + 7) && both(p, 0) == (long)p);
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# pairs 0 ^(shl|mov %)
+# threes 1 ^lea
+# threes 0 ^(shl|imul)
+# number 1 ^shl
+# both 0 ^(shl|mov %)
+# <<<

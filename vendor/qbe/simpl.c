@@ -1,7 +1,27 @@
 #include "all.h"
 
+/* the address of byte off of what r points to, and the sum to emit for it */
+static Ref
+byteaddr(Ref r, int off, Ins *add, Fn *fn)
+{
+	Con c;
+	Ref to;
+
+	if (rtype(r) == RCon && fn->con[r.val].type == CAddr) {
+		c = fn->con[r.val];
+		c.bits.i += off;
+		*add = (Ins){.op = Onop};
+		return newcon(&c, fn);
+	}
+	to = newtmp("blt", Kl, fn);
+	*add = (Ins){Oadd, .cls = Kl, .to = to, .arg = {r, getcon(off, fn)}};
+	return to;
+}
+
+/* amd64 reads and writes at the address of a symbol; arm64 takes that to a register
+ * first, which one does for all parts */
 static void
-blit(Ref sd[2], int sz, Fn *fn)
+blit(Ref arg[2], int sz, Fn *fn)
 {
 	struct { int st, ld, cls, size; } *p, tbl[] = {
 		{ Ostorel, Oload,   Kl, 8 },
@@ -9,9 +29,12 @@ blit(Ref sd[2], int sz, Fn *fn)
 		{ Ostoreh, Oloaduh, Kw, 2 },
 		{ Ostoreb, Oloadub, Kw, 1 }
 	};
-	Ref r, r1, ro;
-	int off, fwd, n;
+	Ins add[2];
+	Ref r, sd[2], at[2];
+	int off, fwd, n, k;
 
+	for (k=0; k<2; k++)
+		sd[k] = T.arm64 && rtype(arg[k]) == RCon ? newtmp("blt", Kl, fn) : arg[k];
 	fwd = sz >= 0;
 	sz = abs(sz);
 	off = fwd ? sz : 0;
@@ -19,15 +42,19 @@ blit(Ref sd[2], int sz, Fn *fn)
 		for (n=p->size; sz>=n; sz-=n) {
 			off -= fwd ? n : 0;
 			r = newtmp("blt", Kl, fn);
-			r1 = newtmp("blt", Kl, fn);
-			ro = getcon(off, fn);
-			emit(p->st, 0, R, r, r1);
-			emit(Oadd, Kl, r1, sd[1], ro);
-			r1 = newtmp("blt", Kl, fn);
-			emit(p->ld, p->cls, r, r1, R);
-			emit(Oadd, Kl, r1, sd[0], ro);
+			for (k=0; k<2; k++)
+				at[k] = byteaddr(sd[k], off, &add[k], fn);
+			emit(p->st, 0, R, r, at[1]);
+			if (add[1].op != Onop)
+				emiti(add[1]);
+			emit(p->ld, p->cls, r, at[0], R);
+			if (add[0].op != Onop)
+				emiti(add[0]);
 			off += fwd ? 0 : n;
 		}
+	for (k=0; k<2; k++)
+		if (!req(sd[k], arg[k]))
+			emit(Ocopy, Kl, sd[k], arg[k], R);
 }
 
 static int

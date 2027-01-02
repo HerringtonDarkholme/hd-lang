@@ -2419,6 +2419,53 @@ splitjumps(Fn *fn)
 	return any;
 }
 
+/* Whether an unsigned value is below 2^k says whether any of its bits from k on is
+ * set.  arm64 has a test with such a mask (`tst`), which takes no register, and a
+ * comparison with 2^k only up to 2^23.  O(I) */
+static void
+highbits(Fn *fn)
+{
+	Blk *b;
+	Con *con;
+	Ins *i, *ni, t;
+	uint64_t v;
+	uint n, nins;
+	int k, c, any;
+
+	ni = vnew(0, sizeof ni[0], PHeap);
+	for (b=fn->start; b; b=b->link) {
+		nins = 0;
+		any = 0;
+		for (i=b->ins; i<&b->ins[b->nins]; addins(&ni, &nins, i++)) {
+			if (!iscmp(i->op, &k, &c) || KBASE(k) != 0)
+				continue;
+			n = rtype(i->arg[1]) == RCon;
+			if (rtype(i->arg[n]) != RCon || rtype(i->arg[1-n]) != RTmp)
+				continue;
+			if (!n)
+				c = cmpop(c);
+			con = &fn->con[i->arg[n].val];
+			if ((c != Ciult && c != Ciuge) || con->type != CBits)
+				continue;
+			v = k == Kw ? (uint32_t)con->bits.i : (uint64_t)con->bits.i;
+			if (v < 1 << 24 || (v & (v-1)))
+				continue;
+			v = -v;
+			t = (Ins){.op = Oand, .cls = k, .to = newtmp("high", k, fn)};
+			t.arg[0] = i->arg[1-n];
+			t.arg[1] = getcon(k == Kw ? (int32_t)v : (int64_t)v, fn);
+			addins(&ni, &nins, &t);
+			i->op = (k == Kw ? Ocmpw : Ocmpl) + (c == Ciult ? Cieq : Cine);
+			i->arg[0] = t.to;
+			i->arg[1] = CON_Z;
+			any = 1;
+		}
+		if (any)
+			idup(b, ni, nins);
+	}
+	vfree(ni);
+}
+
 static int cmplast(Fn *);
 
 /* returns 0 if fn and its uses are as they were */
@@ -2438,6 +2485,8 @@ hdopt(Fn *fn)
 	bitops(fn);
 	zext(fn);
 	heap(fn);
+	if (T.arm64)
+		highbits(fn);
 	filluse(fn);
 	return cmplast(fn);
 }
@@ -3269,7 +3318,7 @@ framerefs(Fn *fn, Blk *b)
 				if (!req(m->index, R) && n < 6)
 					r[n++] = m->index;
 			}
-			if (rtype(r[k]) == RSlot
+			if ((rtype(r[k]) == RSlot && !isfield(r[k]))
 			|| (isreg(r[k]) && saved & BIT(r[k].val)))
 				return 1;
 		}
@@ -3495,6 +3544,15 @@ chains(Fn *fn, Blk **o, char *st)
 	return m;
 }
 
+/* Ends the function early: of a test's two ways, the one that goes on is the
+ * likelier one (the return heuristic of Ball and Larus, "Branch prediction for
+ * free", 1993, and GCC's "early return").  An error that `?` hands on ends so. */
+static int
+ends(Blk *b)
+{
+	return b->jmp.type == Jret0;
+}
+
 void
 hdlayout(Fn *fn)
 {
@@ -3563,7 +3621,9 @@ hdlayout(Fn *fn)
 				if (f1 && f2)
 					f1 = b->s1->loop > b->s2->loop
 						|| (b->s1->loop == b->s2->loop
-						 && b->s1->id < b->s2->id);
+						 && (ends(b->s1) != ends(b->s2)
+						  ? ends(b->s2)
+						  : b->s1->id < b->s2->id));
 				b = f1 ? b->s1 : f2 ? b->s2 : 0;
 			}
 		}
