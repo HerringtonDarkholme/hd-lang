@@ -130,6 +130,8 @@ type Answered = Result<Value, String>;
 enum Answer {
     Now(Answered),
     Later(Box<dyn FnOnce() -> Answered + Send>),
+    /// None: the program is done, with this status.
+    Ended(u8),
 }
 
 /// An open lock file; none once the program has disposed of it.
@@ -158,6 +160,7 @@ fn launcher(asked: Asked, desk: &Arc<Desk>) -> Answer {
             crate::asked::Dispatch::Later(wait) => {
                 Answer::Later(Box::new(move || wait().map(Value::Bytes)))
             }
+            crate::asked::Dispatch::Ended(status) => Answer::Ended(status),
         },
         Asked::Prompt(said) => Answer::Later(Box::new(move || desk.prompt(said).map(Value::Bytes))),
         asked => Answer::Now(told(&asked)),

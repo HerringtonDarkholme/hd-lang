@@ -64,6 +64,9 @@ pub enum Failure {
     Rejected(HostError),
     /// The companion's codec or the host's own check failed.
     Host(HostError),
+    /// The program said that it is done, with this status: the run ends with it here, as
+    /// though the program had returned it, and frees nothing of the program's.
+    Ended(u8),
 }
 
 impl From<HostError> for Failure {
@@ -83,6 +86,7 @@ impl Failure {
                 format!("package host: provider {label} rejected: {why}")
             }
             Self::Host(HostError(why)) => format!("{label}: {why}"),
+            Self::Ended(status) => format!("{label}: ended with status {status}"),
         }
     }
 }

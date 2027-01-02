@@ -94,8 +94,9 @@ pub enum Stop {
     Interrupted,
     /// A bug in std or the host.
     Internal(String),
-    /// Property exhaustion is successful early termination, not a panic.
-    EndCase,
+    /// The program ends with this status where it is, which is no panic: a property has no
+    /// more cases, or its provider says so (`native::Failure::Ended`).
+    Ended(u8),
     /// A replayed input asked the host for what its record does not hold;
     /// the replay keeps the message.
     Diverged,
@@ -125,7 +126,7 @@ impl std::fmt::Display for Stop {
             Stop::HeapExhausted => f.write_str(messages::EXCHANGE),
             Stop::TimeLimit => f.write_str(messages::TIME_LIMIT),
             Stop::Interrupted => f.write_str("stopped"),
-            Stop::EndCase => f.write_str("the property has no remaining cases"),
+            Stop::Ended(status) => write!(f, "ended with status {status}"),
             Stop::Diverged => f.write_str("the replay diverged from its record"),
         }
     }

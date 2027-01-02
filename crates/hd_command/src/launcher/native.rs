@@ -196,6 +196,7 @@ fn ask_launcher(
     let answered = match launcher(asked, desk) {
         Answer::Now(answered) => answered,
         Answer::Later(wait) => return answer(NativeCall::Pending(later(wait)), handles),
+        Answer::Ended(status) => return Err(Failure::Ended(status)),
     };
     let mut out = Encoder::new(handles);
     let handle = |out: &mut Encoder<'_>, held| {
@@ -246,6 +247,7 @@ fn ask_file(
         // An abandoned wait ends with the lock's holder, and its file with
         // it.
         Answer::Later(wait) => NativeCall::Pending(later(wait)),
+        Answer::Ended(status) => return Err(Failure::Ended(status)),
     };
     answer(call, handles)
 }

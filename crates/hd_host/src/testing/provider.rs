@@ -48,7 +48,7 @@ pub(crate) fn call(
         Id::TestRunnerSkip => {
             let state = runner(caller)?;
             state.skip(text(caller, params, 0)?);
-            return Err(Stop::EndCase.into());
+            return Err(Stop::Ended(0).into());
         }
         Id::TestExecutionRequest => {
             caller.data().check_deadline()?;
@@ -60,7 +60,7 @@ pub(crate) fn call(
             }
             let case = state.start(counts[0], counts[1], counts[2]);
             caller.data().check_deadline()?;
-            Ret::value(&case.map_err(Stop::Internal)?.ok_or(Stop::EndCase)?)
+            Ret::value(&case.map_err(Stop::Internal)?.ok_or(Stop::Ended(0))?)
         }
         Id::TestExecutionBuffer => {
             let state = runner(caller)?;

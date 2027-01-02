@@ -556,8 +556,8 @@ impl NativeInstance {
     /// or with 130 for a run the host may cancel that a request stopped
     /// while Wasm ran (`cancel.rs`).
     pub(crate) fn trapped(&mut self, e: &hd_engine::Error) -> RunEnd {
-        if matches!(e.downcast_ref::<Stop>(), Some(Stop::EndCase)) {
-            return self.end(0);
+        if let Some(Stop::Ended(status)) = e.downcast_ref::<Stop>() {
+            return self.end(i32::from(*status));
         }
         // A resume that diverged from its journal is no panic of the
         // program: it says where, and ends with status 1.
@@ -979,7 +979,7 @@ pub(crate) fn report_stop(host: &mut Host, e: &hd_engine::Error) -> bool {
             }
             Stop::Internal(m) => host.err(&format!("internal error: {m}\n")),
             Stop::Deadlock | Stop::Diverged => {}
-            Stop::EndCase => unreachable!("handled before panic reporting"),
+            Stop::Ended(_) => unreachable!("handled before panic reporting"),
         }
     } else if let Some(Trap::StackOverflow) = e.downcast_ref::<Trap>() {
         host.report_panic(messages::STACK_CATEGORY, messages::STACK);

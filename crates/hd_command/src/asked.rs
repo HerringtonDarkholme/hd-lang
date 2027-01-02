@@ -73,6 +73,8 @@ const DOC_TEMPLATES: [(&str, &str); 30] = doc_templates!(
 pub(crate) enum Dispatch {
     Now(Result<Vec<u8>, String>),
     Later(Box<dyn FnOnce() -> Result<Vec<u8>, String> + Send>),
+    /// The program `hd` is done, with this status.
+    Ended(u8),
 }
 
 /// The next event of a trace.
@@ -142,6 +144,16 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
                 }
                 Vec::new()
             }))
+        }
+        // The last that the program `hd` does. Its memory goes with the process, which
+        // takes a tenth of the time that it takes to free each thing of it. Before the
+        // user's program runs in this process it frees what it has.
+        "done" => {
+            let status = r.u8();
+            match whole(&r) {
+                Ok(()) if !run::waits() => Dispatch::Ended(status),
+                done => Dispatch::Now(done.map(|()| Vec::new())),
+            }
         }
         "paths" => Dispatch::Now(build::paths(&mut r)),
         "exec" => run::dispatch_exec(&mut r),

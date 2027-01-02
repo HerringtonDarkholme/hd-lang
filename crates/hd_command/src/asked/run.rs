@@ -156,6 +156,11 @@ fn exec_ready(
 /// The program that the launcher runs once the program `hd` has ended.
 static NEXT: Mutex<Option<Next>> = Mutex::new(None);
 
+/// Whether the command has a program to run last.
+pub(super) fn waits() -> bool {
+    crate::lock(&NEXT).is_some()
+}
+
 /// What the command runs last, if it runs a program.
 pub(crate) fn next() -> Option<Next> {
     crate::lock(&NEXT).take()

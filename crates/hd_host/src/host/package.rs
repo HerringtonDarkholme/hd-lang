@@ -31,7 +31,7 @@ use super::reply::{bytes, handle, int_arg, int_val, usize_arg};
 use super::{Host, Stop};
 use crate::native::c::{CTable, Library, Provider};
 use crate::native::c_trampoline::{CType, Sig, Trampoline};
-use crate::native::{Answer, Bindings, Dispatch, HostError, Unregistered};
+use crate::native::{Answer, Bindings, Dispatch, Failure, HostError, Unregistered};
 use hd_host_abi::c::{Num, Param, Ret, Table};
 use std::sync::Arc;
 
@@ -131,6 +131,14 @@ impl Package {
 pub(crate) struct Native {
     provider: Box<dyn Any>,
     dispatch: Dispatch,
+}
+
+/// What a failed call of the method `label` does to the program.
+fn stop(failure: Failure, label: &str) -> Stop {
+    match failure {
+        Failure::Ended(status) => Stop::Ended(status),
+        failure => Stop::Contract(failure.message(label)),
+    }
 }
 
 fn refused(message: String) -> StartError {
@@ -1200,7 +1208,7 @@ pub(crate) fn define(
                         host.reactor
                             .finish_native(h, call, &mut host.handles)
                             .ok_or_else(|| fail("a finish of an operation that is not pending"))?
-                            .map_err(|failure| Stop::Contract(failure.message(&label)))?
+                            .map_err(|failure| stop(failure, &label))?
                     }
                     Part::Call | Part::Start => {
                         let args = match input {
@@ -1251,7 +1259,7 @@ pub(crate) fn define(
                                 &mut host.handles,
                             )
                         }
-                        .map_err(|failure| Stop::Contract(failure.message(&label)))?;
+                        .map_err(|failure| stop(failure, &label))?;
                         match (part, answer) {
                             (_, Answer::Ready(value)) => value,
                             (Part::Start, Answer::Pending(pending)) => {
