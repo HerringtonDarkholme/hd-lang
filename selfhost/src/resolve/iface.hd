@@ -411,7 +411,7 @@ pub fn write_iface(
         parts,
         renamed: renamed_of(store, world, unit.path, exports),
         names: finish(&both),
-        reports: !built.diags.rows.is_empty(),
+        reports: !built.diags.rows.is_empty() || !world.by_width.is_empty(),
         implements: items.any(fn(it): it.of_trait()),
         values,
         closers: units_of(store, world, unit.path, &owners),

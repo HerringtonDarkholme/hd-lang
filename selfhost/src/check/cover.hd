@@ -6,12 +6,12 @@
 ## Cost: that of the pass, within its limit, and one visit of the matched
 ## type's variants for a match that leaves a value.
 use pkg.check.body.{Ck, Declined, PAST_FUEL, value_bits}
-use pkg.check.decide.Pattern
+use pkg.check.decide.{Pattern, What}
 use pkg.check.report.report
 use pkg.check.useful.{Domain, Gaps, MATCH_WORK, Verdict, counted, usefulness, values_of}
 use pkg.tir.body.word
 use pkg.types.intern.NONE
-use pkg.types.pool.{BOOL, CHAR, POISON, is_integer, is_unsigned}
+use pkg.types.pool.{BOOL, CHAR, POISON, USIZE, is_integer, is_unsigned}
 use pkg.types.unify.GENERAL
 
 ## An arm: its pattern, whether it has a guard, the pattern's node, and
@@ -22,14 +22,18 @@ pub struct Row:
     pub at: usize
     pub rejected: bool = false
 
-# The values of the type `open` that literals name.
-fn domain(ck: &mut Ck, open: u32) -> Domain:
+# The values of the type `open` that literals name, for the literal or range
+# `what`. The widths of `usize` differ over one that takes the last value of
+# the narrowest, or one past it.
+fn domain(ck: &mut Ck, open: u32, what: &What) -> Domain:
     t := ck.infer.resolve(&mut ck.names.pool, open)
     if t == u32(BOOL):
         return .Named(2)
     if t >= u32(CHAR) || !is_integer(u8(t)):
         return .Named(0)
     prim := u8(t)
+    if prim == USIZE && values_of(what, 64, false).is_some_and(fn(span): span._1 >= 0xFFFF_FFFF):
+        ck.width_decides()
     signed := !is_unsigned(prim)
     width := value_bits(prim, ck.m.u.r.world.usize_bits)
     .Integer(if signed: width + 1 else: width, signed)
@@ -44,7 +48,7 @@ pub fn spans(ck: &mut Ck, patterns: &List[Pattern]) -> Map[u32, (u64, u64)]:
             .Literal(_, t) => t
             .Range(_, _, _, t) => t
             _ => continue
-        match domain(ck, t):
+        match domain(ck, t, what):
             .Integer(bits, signed) =>
                 for span in values_of(what, bits, signed):
                     out[word(k)] = span
@@ -68,7 +72,7 @@ fn verdict(
         if ck.class(t) == GENERAL:
             # A literal of another type than its value's is one more value.
             if ck.infer.resolve(&mut ck.names.pool, t) != POISON:
-                values[t] = domain(ck, t)
+                values[t] = domain(ck, t, &p.what)
     left := ck.fuel.left()
     limit := if left < MATCH_WORK: left else: MATCH_WORK
     let (found, work) = match usefulness(patterns, rows, &values, limit):
@@ -123,7 +127,7 @@ fn outside(ck: &mut Ck, p: &Pattern) -> bool:
         .Literal(key, t) => ([key], t)
         .Range(lo, hi, _, t) => ([lo, hi], t)
         _ => return false
-    match domain(ck, t):
+    match domain(ck, t, &p.what):
         .Integer(bits, signed) =>
             keys.any(
                 fn(key: &string) -> bool: !key.is_empty() && counted(*key, bits, signed)._1 != 0

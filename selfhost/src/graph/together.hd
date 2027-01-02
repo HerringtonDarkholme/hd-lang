@@ -32,8 +32,9 @@ pub let PART: u8 = 16
 pub let PLACES: u8 = 32
 ## That it has an initialization, which a program runs.
 pub let INITIALIZES: u8 = 64
-## That something of it was reported, by its check or of its uses: the text of
-## a report may name what the module does not.
+## That something of it was reported, by its check or of its uses, whose text may
+## name what the module does not; or that the width of `usize` decides something
+## of it. Its check is known by its strict key ([`pkg.graph.keys`]).
 pub let REPORTS: u8 = 128
 
 ## What a job judges.
@@ -122,7 +123,8 @@ impl Together:
                 k.len(parts.len())
                 for part in &parts:
                     k.str(g.modules[*part].path)
-                    k.hash(keys[*part].expect("a check that found a part has its keys")._0)
+                    let (key, strict) = keys[*part].expect("a check that found a part has its keys")
+                    k.hash(if self.found[*part] & REPORTS != 0: strict else: key)
                 out.push(
                     Judge { what: .Unit(u), line: line("unit", &parts), key: .Some(finish(&k)) },
                 )

@@ -298,9 +298,7 @@ it("builds the import index of all of std for a REPL input", timeout=5minutes):
     let (session, _) = counted!(&at, ["--repl", "session.in"])
     assert(session.stderr.contains("`missing` is not defined"), session.stderr)
     at.write!([("src/main.hd", program!("selfhost/hint_homes.hd"))])
-    # A session is for `native` unless asked, and the `hd` of a debug build
-    # checks for Node's target; no entry is shared between two targets.
-    let (ran, work) = counted!(&at, ["check", "--target", "native"])
+    let (ran, work) = counted!(&at, ["check"])
     homes := "`max` has several public std homes: `std.cmp`, `std.validate`"
     assert(ran.stderr.contains(homes), ran.stderr)
     # It read the input's index and made none.

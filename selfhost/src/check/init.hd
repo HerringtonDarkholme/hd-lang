@@ -31,7 +31,7 @@ use pkg.types.few.Few
 use pkg.types.pool.OpenBody
 use pkg.check.unknown.{Role, names_global, unknown_name}
 use pkg.check.writable.write_elsewhere
-use pkg.resolve.const_eval.{ConstName, ConstScope, const_initializer}
+use pkg.resolve.const_eval.{ConstName, ConstScope, Width, const_initializer}
 use pkg.resolve.heads.{FN as FN_HEAD, Head, IMPL as IMPL_HEAD, body_nodes}
 use pkg.resolve.item.Field
 use pkg.resolve.scope.ITEM
@@ -897,7 +897,12 @@ fn const_scalar(ck: &mut Ck, n: usize, want: u8) -> Result[u64?, Declined]:
     m := ck.m
     let mut scope = Constants { src: m.src, tops: m.constants }
     read := m.u.const_read(m.path)
-    match const_initializer(&mut scope, m.src, n, want, m.u.r.world.usize_bits, read):
+    world := &mut m.u.r.world
+    let mut width = Width { bits: world.usize_bits }
+    value := const_initializer(&mut scope, m.src, n, want, &mut width, read)
+    if width.decides:
+        world.by_width[m.path] = true
+    match value:
         .Ok(bits) => .Ok(bits)
         .Err(e) =>
             let at = n

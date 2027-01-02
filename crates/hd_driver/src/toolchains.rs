@@ -50,18 +50,21 @@ pub struct Toolchains {
 }
 
 impl Toolchains {
-    /// Those of a run for Wasm target `target` with `options`. The target's
-    /// name is in each, as rustc puts the target triple in every crate's hash,
-    /// so no stage's output is shared between targets.
+    /// Those of a run for `target` with `options`. The target's name is in those
+    /// of the stages that lay out values. `front` reads one thing of a target,
+    /// how wide `usize` is, and the few entries that this decides hold it in
+    /// their own keys (`selfhost/src/graph/keys.hd`). So a build for one target
+    /// takes the checks that `hd check` made for another. rustc puts the target
+    /// triple in every crate's hash, so there `cargo check` and a build for
+    /// another target check the program twice.
     ///
     /// cost: three hashes of a line, for each run.
     pub(crate) fn of(target: WasmTarget, options: &str) -> Toolchains {
-        let key = |compiler: &str| toolchain_key(compiler, target.name(), options);
-        let runs = |until| key(&named(RUNS_STAGES, until));
+        let key = |compiler: &str, target: &str| toolchain_key(compiler, target, options);
         Toolchains {
-            front: runs(Until::Front),
-            bodies: runs(Until::Opt),
-            program: key(&compiler()),
+            front: key(&named(RUNS_STAGES, Until::Front), ""),
+            bodies: key(&named(RUNS_STAGES, Until::Opt), target.name()),
+            program: key(&compiler(), target.name()),
         }
     }
 
