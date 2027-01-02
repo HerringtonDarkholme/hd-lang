@@ -25,12 +25,21 @@ pub fn opened!(at: &Place, text: string) -> Server $ Env + FsRead + FsWrite + Pr
     let mut server = Server {
         input: child.take_stdin().expect("standard input"),
         output: BufReader::new(child.take_stdout().expect("standard output")),
-        root: "file://" + canonicalize!(at.root).expect("the package").to_string(),
+        root: uri(canonicalize!(at.root).expect("the package").to_string()),
         child,
     }
     _ := server.ask!("initialize", "{\"capabilities\": {}}")
     server.open!("src/lib.hd", text)
     server
+
+# The URI of an absolute path, as an editor writes it: on Windows with `/` for
+# each separator, and with the drive's `:` encoded.
+fn uri(path: string) -> string:
+    path := path.strip_prefix("\\\\?\\").unwrap_or(path)
+    if path.starts_with("/"):
+        "file://$path"
+    else:
+        "file:///${path.replace("\\", "/").replace(":", "%3A")}"
 
 # The parameters of a request at a place of `src/lib.hd`.
 fn at(line: u64, character: u64, more: string = "") -> string:

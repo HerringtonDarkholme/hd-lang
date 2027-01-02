@@ -1,7 +1,7 @@
 use std.http.{Http, HttpError, Request, get}
 use std.io.{BufReader, IoError, Read}
 use std.net.{Net, NetError, TcpListener, TcpStream, bind_udp, connect, listen}
-use std.task.{apply, join, timeout}
+use std.task.{Receiver, Sender, apply, channel, join, race, timeout}
 use std.url.Url
 use std.time.{Clock, ms, s, sleep}
 
@@ -138,11 +138,17 @@ fn gather!(listener: *mut dyn TcpListener, count: usize) -> void:
         stream.write!((OK + "ok").to_utf8()).unwrap()
         _ := stream.close()
 
-# A server that never ends its answer `begun`, or never begins it: how much
-# its client sent before it left, or that it left.
-fn silent!(listener: *mut dyn TcpListener, secure: bool, begun: string) -> bool:
+# A server that never ends its answer `begun`, or never begins it: whether its
+# client left. It tells `waits` once the client has only to wait.
+fn silent!(
+    listener: *mut dyn TcpListener,
+    secure: bool,
+    begun: string,
+    waits: Sender[bool],
+) -> bool:
     let stream = if secure: listener.accept!().unwrap() else: asked!(listener)._0
     stream.write!(begun.to_utf8()).unwrap()
+    waits.send!(true)
     while true:
         match stream.read!(4096):
             .Ok(bytes) =>
@@ -177,11 +183,13 @@ fn requests!() -> void $ Clock + Console + Http + Net:
         ("handshake", true, "", http.tls_handshake_timeout(ms(50))),
     ]:
         to := if secure: "https://$at/" else: url
-        let (answer, left) = join!(limits(limited, to), silent(listener, secure, begun))
+        let (waits, _) = channel(1)
+        let (answer, left) = join!(limits(limited, to), silent(listener, secure, begun, waits))
         println("$phase: ${said(answer)}, the client left $left")
         # As does a request that its caller gives up on.
-        let (answer, left) = join!(gives_up(to), silent(listener, secure, begun))
-        println("$phase given up: ${said(answer)}, the client left $left")
+        let (waits, waiting) = channel(1)
+        let (answer, left) = join!(gives_up(to, waiting), silent(listener, secure, begun, waits))
+        println("$phase given up: $answer, the client left $left")
 
     let (answer, _) = join!(asks(url), broken(listener))
     println(said(answer))
@@ -190,8 +198,14 @@ fn limits!(http: *mut dyn Http, url: string) -> Result[string, HttpError]:
     $.with(Http=http):
         asks!(url)
 
-fn gives_up!(url: string) -> Result[string, HttpError] $ Clock + Http:
-    apply!(timeout(ms(50)), fn!() -> Result[string, HttpError] $ Http: asks!(url))
+# A request that its caller gives up on once the server says that it waits: after a
+# time, it may not have reached the server yet.
+fn gives_up!(url: string, waiting: Receiver[bool]) -> string $ Http:
+    answers := fn!() -> string $ Http: said(asks!(url))
+    leaves := fn!() -> string:
+        _ := waiting.recv!()
+        "no answer"
+    race!(answers(), leaves())
 
 fn broken!(listener: *mut dyn TcpListener) -> void:
     stream := asked!(listener)._0

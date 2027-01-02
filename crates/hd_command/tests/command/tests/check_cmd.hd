@@ -116,9 +116,12 @@ it("gives the same results over a cache that is no directory", timeout=10minutes
 # A linked directory that leads back above itself (`src/loop -> ..`) is
 # skipped, not walked again until the path runs out (#285).
 it("skips a cycle of links under src", timeout=3minutes):
-    unix("a symbolic link needs a right that a user lacks")
     shop := place!("shop", [("hd.toml", prints("shop")), ("src/main.hd", program!("prints_ok.hd"))])
-    symlink!(Path(".."), shop.root.join("src/loop")).unwrap()
+    match symlink!(Path(".."), shop.root.join("src/loop")):
+        .Ok(_) => pass
+        .Err(error) =>
+            unix("this user has no right to make a symbolic link")
+            panic("$error")
     ran := shop.hd!(["check"])
     assert_equal((ran.status, ran.stderr, ran.stdout), (0, "check result: ok.\n", ""))
 
