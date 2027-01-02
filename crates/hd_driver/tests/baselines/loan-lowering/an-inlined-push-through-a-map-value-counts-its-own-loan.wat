@@ -356,7 +356,7 @@
   (func $push_one (param $children i32) (local $size i32)
     ;; 8 |     children[&7].push(1)
     local.get $children
-    i32.const 628 ;; &bytes[4]
+    i32.const 684 ;; &bytes[4]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[u32, *mut List[u32]]"
     i32.load $heap
     local.tee $children

@@ -55,21 +55,19 @@
       end
     end
     local.get $t1
-    i64.extend_i32_u
-    local.tee $jumps
-    i64.eqz
+    i32.eqz
     if (result i32)
       i32.const 1
     else
-      local.get $jumps
+      local.get $t1
+      i64.extend_i32_u
       i64.const 4294836224
       i64.gt_u
       if
         call $rt:panic'2
         unreachable
       end
-      local.get $jumps
-      i32.wrap_i64
+      local.get $t1
       i32.const 8
       i32.add
       call $alloc

@@ -398,11 +398,11 @@ fn room_bytes_match_std() {
         .lines()
         .skip(1)
         .take_while(|l| l.is_empty() || l.starts_with(' '))
-        .filter_map(|l| l.trim().strip_prefix("if bytes > "))
+        .filter_map(|l| l.trim().strip_prefix("if u64(capacity) > "))
         .collect();
     assert_eq!(
         tests,
-        ["room_bytes():"],
+        ["room_bytes() / u64(size):"],
         "`room` must refuse more than room_bytes() bytes, in one test"
     );
 }

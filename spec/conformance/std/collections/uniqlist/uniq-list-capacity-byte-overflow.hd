@@ -1,7 +1,8 @@
 # test: Buffer checks capacity times element size before narrowing
-# fixture-target: wasm32
 # Spec std-collections.list.reserve-overflow and flow.panic.heap-exhausted.
 
+use std.num.Integer
+
 pub fn main() -> void $ Console:
-    items := List::[u64].with_capacity(0x20000000) # panic: heap-exhausted
+    items := List::[u64].with_capacity(usize::max_value() / 8 + 1) # panic: heap-exhausted
     println(items.len())

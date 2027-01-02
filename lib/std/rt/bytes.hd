@@ -213,7 +213,7 @@ impl TextBuffer:
         if capacity == 0:
             capacity = 4
         while capacity < minimum:
-            if capacity > 0x7fff0000:
+            if capacity > ~usize(0) / 2:
                 capacity = minimum
                 break
             capacity *= 2
@@ -256,7 +256,7 @@ impl TextRoom:
         if capacity == 0:
             capacity = 64
         while capacity < minimum:
-            if capacity > 0x7fff0000:
+            if capacity > ~usize(0) / 2:
                 capacity = minimum
                 break
             capacity *= 2

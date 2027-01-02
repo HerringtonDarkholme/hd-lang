@@ -107,7 +107,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1260 ;; &"a"
+    i32.const 1312 ;; &"a"
     i32.const 1
     local.get $t2
     i32.const 1
@@ -116,7 +116,7 @@
     local.get $t0
     i32.const 8
     i32.add
-    i32.const 1261 ;; &"b"
+    i32.const 1313 ;; &"b"
     i32.const 1
     local.get $t3
     i32.const 1
@@ -197,7 +197,7 @@
     local.get $self
     ;; 13 |     println(m[&"b"][0].n)
     local.get $self
-    i32.const 1252 ;; &bytes[8]
+    i32.const 1304 ;; &bytes[8]
     call $"impl[K < Eq & Hash, V] Index[&K] for Map[K, V].index[string, List[*mut Item]]"
     local.tee $self
     i32.load $heap offset=8

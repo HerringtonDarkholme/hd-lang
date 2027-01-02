@@ -73,4 +73,3 @@ pub fn main() -> void $ Console:
 >   release std.rt_tests.stage_case.Names (last use)
 >   release string (last use)
     println("${longest(["x".repeat(2), "y"])} ${plain(2)}")
->   release string (last use)

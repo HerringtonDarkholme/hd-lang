@@ -415,6 +415,13 @@ pub fn most_values[T]() -> u64:
     size := size_of::[T]()
     if size == 0: u64(~usize(0)) else: room_bytes() / u64(size)
 
+## The bytes that `count` values of `size` bytes take, or the largest `u64` when that is less than they take: no room has so many. Two counts below 2^32 have a product that fits, so only a larger one takes the division.
+@inline(.Always)
+pub fn total_bytes(count: usize, size: usize) -> u64:
+    if (u64(count) | u64(size)) >> 32 != 0 && size != 0 && u64(count) > ~u64(0) / u64(size):
+        return ~u64(0)
+    u64(count) * u64(size)
+
 # A new room for `capacity` values of `size` bytes. A zero-byte room is
 # its type alignment: non-null and aligned, with no allocation to free. Its
 # block starts with an 8-byte header that no reference counts (#1336
@@ -428,11 +435,16 @@ pub fn most_values[T]() -> u64:
 ## A new room for `capacity` values of `size` bytes. A zero-byte room returns the supplied type alignment without allocating; `free_room` leaves it alone.
 @allocator(.Fresh)
 pub fn room(capacity: usize, size: usize, alignment: usize) -> usize:
-    bytes := u64(capacity) * u64(size)
-    if bytes == 0:
+    # Two tests, and not one of the product, which can wrap to zero.
+    if capacity == 0:
         return alignment
-    if bytes > room_bytes():
+    if size == 0:
+        return alignment
+    # Nor is the product's own size the test. The size is a constant wherever a
+    # type gives it, so the quotient is one too.
+    if u64(capacity) > room_bytes() / u64(size):
         panic_with("heap-exhausted", "a buffer does not fit the heap")
+    bytes := u64(capacity) * u64(size)
     block := alloc(usize(bytes) + 8)
     store_u32(block, 1)
     store_u32(block + 4, 0)
