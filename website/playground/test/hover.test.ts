@@ -3,31 +3,20 @@
 // `hd lsp` answers them, from the files the request carries.
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
 import { before, test } from "node:test";
 
-import { COMPILER_WASM } from "../../../host/web-build.ts";
-import { readCompilerStd } from "../../src/std-assets.ts";
-import { instantiateCompiler } from "../src/compiler-host.ts";
-import type { CompilerExports } from "../src/compiler-wire.ts";
+import { ensureCompiler } from "../../../host/web-build.ts";
+import { readCompiler } from "../../src/std-assets.ts";
+import { loadCompiler } from "../src/compiler-host.ts";
+import type { Compiler } from "../src/compiler-wire.ts";
 import { answer, resolved } from "../src/lsp-host.ts";
 
-let compiler: Promise<CompilerExports>;
+let compiler: Promise<Compiler>;
 
-before(async () => {
-  // The compiler wasm is a build output; build it when a fresh checkout
-  // has none (as runner.test.ts does).
-  if (!existsSync(COMPILER_WASM)) {
-    const script = join(import.meta.dirname, "../../../scripts/hd-tools.sh");
-    execFileSync("bash", [script, "build-web-compiler"], {
-      stdio: "inherit",
-      timeout: 40 * 60_000,
-    });
-  }
-  const { instance } = await instantiateCompiler(readFileSync(COMPILER_WASM), readCompilerStd());
-  compiler = Promise.resolve(instance.exports as unknown as CompilerExports);
+before(() => {
+  ensureCompiler();
+  const { module, std } = readCompiler();
+  compiler = loadCompiler(module, std);
 });
 
 const MAIN = [

@@ -107,12 +107,7 @@ fn awkward() -> Table {
 fn a_generated_header_compiles_and_a_library_fills_its_tables() {
     let traits = [("main.Disk", "hd_disk"), ("main.Dätä", "hd_disk")];
     let tables = encode(&[disk(), awkward()]);
-    let mut stage = hd_stages::testing::host_abi();
-    let mut header = || {
-        stage
-            .c_header("disk-sdk", &traits, &tables)
-            .expect("a header")
-    };
+    let header = || hd_testkit::stage::c_header("disk-sdk", &traits, &tables).expect("a header");
     let text = header();
     assert_eq!(text, header());
     assert!(text.contains("const hd_Disk *hd_disk_Disk(void);"));
@@ -210,9 +205,7 @@ fn generated_module_is_executable_data_safe_and_signature_specific() {
     let mut c = sample();
     // Raw names cannot inject module code, alter prototypes, or break strings.
     c.interfaces[0].methods[0].name = "__proto__\"\\\n\u{2028}".into();
-    let glue = hd_stages::testing::host_abi()
-        .javascript(&c.encode(), &encode(&[]))
-        .expect("glue");
+    let glue = hd_testkit::stage::javascript(&c.encode(), &encode(&[])).expect("glue");
     let script = format!(
         r"
 const exports = await import('data:text/javascript,' + encodeURIComponent({:?}));

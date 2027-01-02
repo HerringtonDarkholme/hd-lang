@@ -10,26 +10,21 @@ use hd_run::RunEnd;
 use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-#[cfg(not(feature = "native"))]
-use std::sync::atomic::{AtomicU32, Ordering};
 
-#[cfg(not(feature = "native"))]
-use hd_base::json::quote;
+mod job;
+mod process;
 
-use hd_stages::node::{HOST, NODE_ENGINE, NodeChild, no_node, spawn};
+use job::{NodeChild, spawn};
+use process::{HOST, NODE_ENGINE, no_node};
 
 /// `node` with the stack of the programs it runs.
 pub(crate) fn node_command() -> Command {
-    hd_stages::node::command(node_program())
+    process::command(node_program())
 }
 
 /// The library of one C-bound root trait, selected from its declaring
 /// package's `native/<target-triple>/` folder (`cli.host.c.file`).
 #[derive(Clone, Debug)]
-#[cfg_attr(
-    not(feature = "native"),
-    expect(dead_code, reason = "only that engine opens a library")
-)]
 pub struct CLibrary {
     pub module: String,
     pub path: PathBuf,
@@ -58,7 +53,7 @@ pub(crate) fn site(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     crate::asked::put_text(&mut out, launcher().as_deref());
     out.u8(cfg!(unix).into());
     out.str(NODE_ENGINE);
-    crate::asked::put_texts(&mut out, hd_stages::node::flags());
+    crate::asked::put_texts(&mut out, process::flags());
     Ok(out.bytes)
 }
 
@@ -86,86 +81,10 @@ fn launcher() -> Option<String> {
 /// A directory with the host's files, removed on drop.
 pub(crate) struct Scratch(pub(crate) PathBuf);
 
-#[cfg(not(feature = "native"))]
-impl Scratch {
-    pub(crate) fn new() -> Result<Self, String> {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("hd-run-{}-{n}", std::process::id()));
-        let s = Scratch(dir);
-        write_host(&s.0)?;
-        Ok(s)
-    }
-
-    fn write(&self, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-        let path = self.0.join(name);
-        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(path)
-    }
-}
-
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
-}
-
-/// Runs the program `hd`, whose one host trait `root` is the launcher's
-/// (`host/launcher.ts`), through its `glue`. `handed` is the file for what the
-/// command runs last.
-#[cfg(not(feature = "native"))]
-pub(crate) fn run_program(
-    wasm: &[u8],
-    host: &hd_run::HostSetup,
-    root: &hd_host_abi::schema::Interface,
-    glue: &str,
-    handed: &Path,
-) -> Result<RunEnd, String> {
-    let dir = Scratch::new()?;
-    dir.write("main.wasm", wasm)?;
-    dir.write("main.host.mjs", glue.as_bytes())?;
-    let hd = std::env::current_exe().map_err(|e| format!("the path of hd: {e}"))?;
-    let mut flags = quote(&handed.to_string_lossy());
-    if crate::CACHE_WARNED.is_completed() {
-        flags.push_str(", \"--cache-warned\"");
-    }
-    // The command's own words name its run record (`run_record_name`).
-    flags.push_str(", \"--\"");
-    // cost: one word for each of the command line.
-    for word in &host.args {
-        flags.push_str(", ");
-        flags.push_str(&quote(word));
-    }
-    let provider = format!(
-        "import {{ launcher }} from \"./launcher.js\";\nexport default launcher({}, {}, {}, [{flags}]);\n",
-        quote(&hd.to_string_lossy()),
-        quote(crate::disk::TOOLCHAIN),
-        crate::default_jobs(),
-    );
-    let path = |name: &str| quote(&dir.0.join(name).to_string_lossy());
-    // The host's files that the program `hd` names for the user's program
-    // (`selfhost/src/command/node.hd`).
-    let signals = if cfg!(unix) {
-        format!(
-            ",\"signalFile\":{},\"childGroups\":{}",
-            path("signals.bin"),
-            path("groups.bin")
-        )
-    } else {
-        String::new()
-    };
-    let config = format!(
-        "{{\"program\":{},\"grants\":{{}},\"processLauncher\":{},\"endFile\":{}{signals},\"hostProviders\":[{{\"module\":{},\"grantPath\":{},\"path\":{}}}]}}",
-        quote(&host.program),
-        quote(&hd.to_string_lossy()),
-        path("end.json"),
-        quote(&root.module),
-        quote(root.selectors.first().map_or("", String::as_str)),
-        path("provider.mjs"),
-    );
-    dir.write("provider.mjs", provider.as_bytes())?;
-    dir.write("config.json", config.as_bytes())?;
-    Ok(run(dir, &host.args))
 }
 
 /// Runs the program in `dir` with `args` in one Node process, with our
@@ -511,14 +430,6 @@ fn interrupted(status: std::process::ExitStatus) -> bool {
     }
 }
 
-/// Ends `hd` as `hd run` does when there is no Node, or one too old:
-/// nothing it compiles can go on, and it is no compiler bug to report.
-pub(crate) fn exit_unusable(why: &str) {
-    let _ = crate::fail(why);
-    crate::selfhost::finish();
-    std::process::exit(crate::HD_FAILURE.into());
-}
-
 /// The Node every host process starts: `node` from PATH. `hd_command`'s own unit
 /// tests check its version first, so an older one fails them once.
 pub(crate) fn node_program() -> &'static std::ffi::OsStr {
@@ -669,40 +580,6 @@ mod tests {
     use std::path::Path;
 
     use super::HOST;
-    use hd_base::SliceSort as _;
-
-    /// The program `hd` finds each method of its host trait in the launcher of
-    /// a build without the native engine, and the launcher has no others.
-    #[test]
-    fn the_launcher_has_the_methods_of_its_trait() -> Result<(), String> {
-        let wasm = crate::selfhost::stages()?.read(hd_stages::Program::Hd)?;
-        let contract = hd_host_abi::schema::from_wasm(&wasm)?.unwrap_or_default();
-        let root = contract.interfaces.iter().find(|i| !i.handle);
-        let mut asked: Vec<&str> = root
-            .ok_or("the program `hd` has no host trait")?
-            .methods
-            .iter()
-            .map(|method| method.member.as_str())
-            .collect();
-        let (_, text) = HOST
-            .iter()
-            .find(|(name, _)| *name == "launcher.js")
-            .ok_or("no launcher is shipped")?;
-        let (_, made) = text
-            .split_once("export function launcher(")
-            .ok_or("the launcher is made by another function")?;
-        // The keys of the one object that it returns.
-        let mut has: Vec<&str> = made
-            .lines()
-            .filter_map(|line| line.strip_prefix("    ")?.split_once(": "))
-            .map(|(key, _)| key)
-            .filter(|key| key.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'))
-            .collect();
-        asked.sort_stable();
-        has.sort_stable();
-        assert_eq!(has, asked);
-        Ok(())
-    }
 
     /// The embedded host is plain JavaScript (#1697): its entry points are
     /// shipped, and no shipped module names a relative `.ts` module, which

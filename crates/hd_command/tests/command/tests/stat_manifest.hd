@@ -1,6 +1,6 @@
 ## A warm `hd check` trusts a file's stamp (size, modification and change
 ## times, inode) only once both times are settled, and then reads no
-## unchanged file (`crates/hd_cache/DESIGN.md` §5.5, #1503). This case waits
+## unchanged file (`docs/compiler/cache.md` §5.5, #1503). This case waits
 ## for the stamps to settle, so each check below runs on trusted stamps: an
 ## edit that keeps the size and the modification time, a file replaced the
 ## way `git checkout` replaces it, and a renamed folder are each seen.

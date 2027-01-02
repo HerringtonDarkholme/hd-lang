@@ -1,0 +1,95 @@
+## `pkg.unified.sync` for a compiler that has one thread: the one that stage0
+## builds (`selfhost/STAGES`). stage0 is a release older, and refuses to start a
+## thread that reads a top-level `let`; and a collection of its std drops an
+## `Arc` that a box in a cycle holds.
+##
+## What threads would share is in a box here, and a lock is its plain use.
+use std.ops.FnMut
+pub use std.sync.{Atomic}
+
+pub struct Arc[T]:
+    value: *T
+
+impl[T] !Copy for Arc[T]
+
+impl[T] Clone for Arc[T]:
+    fn clone(&self) -> Self:
+        Arc { value: self.value }
+
+impl[T] Arc[T]:
+    pub fn new(value: T) -> Arc[T]:
+        Arc { value: box(value) }
+
+    pub fn get(&self) -> &T:
+        &*self.value
+
+    pub fn ptr_eq(a: &Arc[T], b: &Arc[T]) -> bool:
+        a.value is b.value
+
+pub struct Mutex[T]:
+    value: *mut T
+
+impl[T] Mutex[T]:
+    pub fn new(value: T) -> Mutex[T]:
+        Mutex { value: box(value) }
+
+    pub fn lock[R](&self, body: fn(&mut T) -> R) -> R:
+        let mut value = self.value
+        body(&mut *value)
+
+pub struct Condvar:
+    pass
+
+impl Condvar:
+    pub fn new() -> Condvar:
+        Condvar {}
+
+    ## Calls `body`. What it would wait for no other thread can bring.
+    pub fn wait_while[T, R](
+        &self,
+        mutex: &Mutex[T],
+        condition: fn(&mut T) -> bool,
+        body: fn(&mut T) -> R,
+    ) -> R:
+        mutex.lock(fn(value):
+            if condition(value):
+                panic("a wait for another thread, and there is none")
+            body(value)
+        )
+
+    pub fn notify_one(&self) -> void:
+        pass
+
+    pub fn notify_all(&self) -> void:
+        pass
+
+pub struct OnceLock[T]:
+    value: *mut Option[T]
+
+impl[T] OnceLock[T]:
+    pub fn new() -> OnceLock[T]:
+        OnceLock { value: box::[Option[T]](.None) }
+
+    pub fn get(&self) -> (&T)?:
+        (*self.value).as_ref()
+
+    pub fn set(&self, value: T) -> Result[void, T]:
+        if (*self.value).is_some():
+            return .Err(value)
+        let mut cell = self.value
+        *cell = .Some(value)
+        .Ok(())
+
+pub struct Scope['s]:
+    pass
+
+impl['s] Scope['s]:
+    pub fn spawn[T](&mut self, _code: fn() -> T) -> void:
+        panic("a compiler with one thread starts no other")
+
+pub fn scope['s, R](mut code: impl FnMut(&mut Scope['s]) -> R) -> R:
+    let mut none = Scope {}
+    code(&mut none)
+
+pub fn background![T](_code: fn() -> T) -> T:
+    panic("a compiler with one thread starts no other")

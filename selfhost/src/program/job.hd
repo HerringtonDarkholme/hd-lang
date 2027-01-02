@@ -1,6 +1,5 @@
 ## One job of the optimizer's stage: a body in, and the body the passes make
-## of it out (`crates/hd_driver/src/opt_stage.rs` writes the one and reads
-## the other).
+## of it out.
 ##
 ## Cost: the body's passes, one read and one write of its wire form, and the
 ## questions no earlier job of the instance asked (`pkg.program.build`).

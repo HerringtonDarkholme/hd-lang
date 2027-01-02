@@ -1,0 +1,107 @@
+## Calls of a host's asynchronous methods, awaited, driven and dropped, on the
+## JavaScript host as an embedder starts it, without JSPI too, in each kind of build.
+## Which slots a program keeps is `host_slots.hd` of the command's tests.
+##
+## Cost: a build and a process of Node for each kind of build.
+use pkg.cases.build.Ran
+use pkg.cases.wanted.Wanted
+use pkg.checks.bench.{Bench, checkout, module_of, text}
+use pkg.host_abi.javascript.javascript
+use pkg.host_abi.module.said
+use pkg.host_abi.sections.{EXPORTS, IMPORTS, sections_of}
+use std.testing.{assert, assert_equal}
+
+pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
+    [
+        ("a package's host trait has the slots of its supertrait", supertraits),
+        ("arguments outlive a pending call of a blocking one", transferred),
+        ("a borrowed collection outlives a pending call", borrowed),
+        ("a call drops its arguments once however it ends", dropped),
+        ("a profile's host trait has the slots of its supertrait", profile),
+        ("a program does on a shared host what it does alone", alone),
+        ("a program that overruns its time fails alone", overrun),
+    ]
+
+fn package_host(bench: &dyn Bench, source: string, provider: string, jspi: string) -> void:
+    for build in ["dev", "dev checked", "release", "release checked"]:
+        wasm := module_of(
+            bench,
+            Wanted { files: [("main.hd", source)], build, hosts: ["main.Child"] },
+        )
+        named := ["hd.capabilities", "hd.c", "hd.build"]
+        told := said(&sections_of(&wasm, &[IMPORTS, EXPORTS], &named).unwrap()).unwrap()
+        assert_equal(told.contract.interfaces.len(), 1)
+        interface := &told.contract.interfaces[0]
+        assert_equal(interface.identity.trait_path, "main.Child")
+        assert_equal(interface.methods.len(), 2, "its own methods and the inherited one")
+        files := [
+            ("main.wasm", wasm),
+            ("main.host.mjs", javascript(&told.contract, &told.tables).to_utf8()),
+        ]
+        script := "selfhost/tests/checks/package-host.ts"
+        wrote := bench.node([script, "{}", provider, interface.module, jspi], files)
+        assert_equal(wrote, .Ok("35 7 35\n"), build)
+
+let FIXTURE: string = "spec/conformance/cli/host-supertrait-drive"
+
+fn supertraits(bench: &dyn Bench) -> void:
+    source := checkout(bench, "$FIXTURE/src/main.hd")
+    package_host(bench, source, "$FIXTURE/provider.ts", "")
+
+fn transferred(bench: &dyn Bench) -> void:
+    source := text(bench, "cold_blocking_host_arguments.hd")
+    package_host(bench, source, "$FIXTURE/provider.ts", "jspi")
+
+fn borrowed(bench: &dyn Bench) -> void:
+    source := text(bench, "cold_opaque_host_collection.hd")
+    package_host(bench, source, "selfhost/tests/checks/borrowed-provider.ts", "")
+
+fn profiled(bench: &dyn Bench, wanted: Wanted, which: string) -> void:
+    build := wanted.build
+    script := "selfhost/tests/checks/profile-host.ts"
+    ran := bench.node([script, "{}/main.wasm", which], [("main.wasm", module_of(bench, wanted))])
+    assert(ran.is_ok(), "$build: ${ran.err().unwrap_or("")}")
+
+# A record of std with a `Drop` goes to the host's call, which runs its hooks.
+fn dropped(bench: &dyn Bench) -> void:
+    files := [("main.hd", text(bench, "host_drop.hd"))]
+    for build in ["std", "std checked", "std release", "std release checked"]:
+        profile := ["std.rt_tests.stage_case.Child"]
+        profiled(bench, Wanted { files: files.clone(), build, profile }, "drops")
+
+fn profile(bench: &dyn Bench) -> void:
+    files := [("main.hd", text(bench, "supertraits.hd"))]
+    for build in ["dev", "release"]:
+        profiled(
+            bench,
+            Wanted { files: files.clone(), build, profile: ["app.main.Child"] },
+            "supertraits",
+        )
+
+fn program(bench: &dyn Bench, name: string) -> List[u8]:
+    source := bench.file("programs/stages/$name")
+    module_of(bench, Wanted { files: [("main.hd", source)], build: "dev" })
+
+fn shared(bench: &dyn Bench, wasm: List[u8], limit_ms: u64) -> Ran:
+    let (run, blob) = bench.brought(wasm)
+    bench.ran(run, blob, false, limit_ms)
+
+fn ended(exit: u8, stdout: string, stderr: string) -> Ran:
+    .Ended(exit, stdout.to_utf8(), stderr.to_utf8())
+
+# The second run of one program has globals of its own.
+fn alone(bench: &dyn Bench) -> void:
+    for (name, exit, stdout, stderr) in [
+        ("panics.hd", 3u8, "before\n", "panic: explicit-panic: stopped here\n"),
+        ("prints.hd", 0, "one\n", "two\n"),
+        ("global.hd", 0, "3\n", ""),
+        ("global.hd", 0, "3\n", ""),
+    ]:
+        wasm := program(bench, name)
+        assert_equal(shared(bench, wasm.clone(), 60_000), ended(exit, stdout, stderr), name)
+        lone := bench.node(["host/run.ts", "{}/main.wasm"], [("main.wasm", wasm)])
+        assert_equal(lone, if exit == 0: .Ok(stdout) else: .Err(stderr), name)
+
+fn overrun(bench: &dyn Bench) -> void:
+    assert_equal(shared(bench, program(bench, "spin.hd"), 500), .Overran)
+    assert_equal(shared(bench, program(bench, "prints.hd"), 60_000), ended(0, "one\n", "two\n"))

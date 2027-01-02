@@ -24,7 +24,7 @@ spec/conformance/lang/lexical/physical-and-logical-lines/bare-carriage-return-in
 spec/conformance/lang/lexical/processing-model/utf8-bom.hd -text
 
 # Prefixed string raw parts exercise physical CRLF before interpolation.
-crates/hd_driver/tests/cases/literal-lines/*-crlf.hd -text whitespace=cr-at-eol
+tests/cases/literal-lines/*-crlf.hd -text whitespace=cr-at-eol
 spec/conformance/lang/lexical/literals/prefixed-string-crlf-raw-parts.hd -text whitespace=cr-at-eol
 
 # `hd fmt`'s inputs and expected texts hold trailing spaces and blank lines

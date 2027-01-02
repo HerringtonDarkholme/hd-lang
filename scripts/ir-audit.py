@@ -11,7 +11,7 @@ a static site, not a measured cost, and V8 may already remove it. Vet this scrip
 against measurements (scripts/ir-audit-verify.py checks it finds what it claims,
 not that what it finds matters).
 
-With no DIR it reads the stage baselines of hd_driver. A DIR may
+With no DIR it reads the stage baselines under tests/. A DIR may
 also hold modules `hd build` printed: `HD_WAT=1 hd build --release --format wasm`
 writes `build/release/NAME.wat` beside the `.wasm`, every function by hd's name. It
 simulates the Wasm stack inside each basic block, so a finding is a fact about
@@ -28,7 +28,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT = ["crates/hd_driver/tests/baselines", "crates/hd_driver/tests/wasm/baselines"]
+DEFAULT = ["tests/baselines", "tests/wasm/baselines"]
 
 DESCRIBE = {
     # WAT

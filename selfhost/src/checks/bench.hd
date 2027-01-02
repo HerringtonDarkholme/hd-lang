@@ -1,14 +1,13 @@
 ## What a check asks of the program that runs it, and the runs that it makes.
-use pkg.cases.asks.Asks
-use pkg.cases.build.Goal
+use pkg.cases.build.{Goal, Ran}
 use pkg.cases.builds.{Drive, Driver, Made, Store, function_index, request, run}
 use pkg.cases.case.{Build, Program}
+use pkg.cases.wanted.{Wanted, built}
 use pkg.driver.counts.{Counts, counts}
 use pkg.driver.request.{CmdReq, F_VERIFY_HITS, F_VERIFY_OWN, Probe}
-use std.encoding.{Deserialize, Serialize}
 
 ## An entry of a store.
-@derive(Deserialize, Eq, Clone, Debug)
+@derive(Eq, Clone, Debug)
 pub struct Entry:
     pub kind: string
     pub key: string
@@ -21,8 +20,6 @@ pub trait Bench < Driver:
     ## How many entries of `kind` a run found in the store, and how many it did
     ## not.
     fn looked(&self, run: u32, kind: string) -> (u32, u32)
-    ## How many requests of each opcode ([`pkg.driver.protocol`]) a run made.
-    fn calls(&self, run: u32) -> List[u32]
     ## The files that a run read of each package, std last.
     fn files(&self, run: u32) -> List[List[string]]
     ## The entries that runs wrote to `store` since the last call, in the order
@@ -31,61 +28,21 @@ pub trait Bench < Driver:
     ## Writes the entries of the kinds `kinds` that runs wrote to `from`, or all, to
     ## `to`.
     fn copy(&self, from: &Store, to: &Store, kinds: List[string]) -> void
-    fn entry(&self, store: &Store, kind: string, key: string) -> List[u8]
-    fn put(&self, store: &Store, kind: string, key: string, bytes: List[u8]) -> void
+    ## The sections of an entry.
+    fn entry(&self, store: &Store, kind: string, key: string) -> List[List[u8]]
+    ## Puts an entry in place of one that the store has.
+    fn put(&self, store: &Store, kind: string, key: string, sections: List[List[u8]]) -> void
+    ## What Node writes to standard output for a script of the checkout with its
+    ## arguments, `args`, where `{}` stands for a folder with `files`; or to standard
+    ## error when it fails.
+    fn node(&self, args: List[string], files: List[(string, List[u8])]) -> Result[string, string]
+    ## The run and the blob of `bytes`, which no run made.
+    fn brought(&self, bytes: List[u8]) -> (u32, u32)
+    ## What a program does on hd's own engine or on Node, when it ends within
+    ## `limit_ms` milliseconds.
+    fn ran(&self, run: u32, blob: u32, native: bool, limit_ms: u64) -> Ran
     ## The status of a program run on Node, a colon, and what it wrote.
     fn output(&self, run: u32, blob: u32) -> string
-
-# What only a check asks.
-@derive(Serialize)
-enum Ask:
-    ## The JSON of how many entries of a kind a run found in the store, and how
-    ## many it did not.
-    Looked(run: u32, kind: string)
-    ## The JSON of how many requests of each opcode a run made.
-    Calls(run: u32)
-    ## The JSON of the files that a run read of each package, std last.
-    Files(run: u32)
-    ## The JSON of each [`Entry`] that runs wrote to a store since the last ask.
-    Stored(store: Store)
-    ## Writes the entries of the kinds `kinds` that runs wrote to `from`, or all,
-    ## to `to`.
-    Copy(from: Store, to: Store, kinds: List[string])
-    Entry(store: Store, kind: string, key: string)
-    ## Writes the bytes that follow.
-    Put(store: Store, kind: string, key: string)
-
-impl Bench for Asks:
-    fn file(&self, path: string) -> string:
-        self.read(path).unwrap().expect(path)
-
-    fn looked(&self, run: u32, kind: string) -> (u32, u32):
-        self.known(Ask.Looked(run, kind))
-
-    fn calls(&self, run: u32) -> List[u32]:
-        self.known(Ask.Calls(run))
-
-    fn files(&self, run: u32) -> List[List[string]]:
-        self.known(Ask.Files(run))
-
-    fn stored(&self, store: &Store) -> List[Entry]:
-        self.known(Ask.Stored(store.clone()))
-
-    fn copy(&self, from: &Store, to: &Store, kinds: List[string]) -> void:
-        _ := self.given(Ask.Copy(from.clone(), to.clone(), kinds)).unwrap()
-
-    fn entry(&self, store: &Store, kind: string, key: string) -> List[u8]:
-        self.given(Ask.Entry(store.clone(), kind, key)).unwrap()
-
-    fn put(&self, store: &Store, kind: string, key: string, bytes: List[u8]) -> void:
-        _ := self.given(Ask.Put(store.clone(), kind, key), bytes).unwrap()
-
-    fn output(&self, run: u32, blob: u32) -> string:
-        match self.execute(run, blob, false, .None).unwrap():
-            .Ended(exit, stdout, stderr) =>
-                "$exit:${string::from_utf8_lossy(stdout)}${string::from_utf8_lossy(stderr)}"
-            .Overran => panic("it overran its time")
-            .Failed(why) => panic(why)
 
 ## The text of `programs/checks/NAME` in the folder of the tests.
 pub fn text(bench: &dyn Bench, name: string) -> string:
@@ -93,7 +50,7 @@ pub fn text(bench: &dyn Bench, name: string) -> string:
 
 ## The text of a file of the checkout.
 pub fn checkout(bench: &dyn Bench, path: string) -> string:
-    bench.file("../../../$path")
+    bench.file("../$path")
 
 ## The package of `files`, by path, whose first one has `main`.
 pub fn package(files: List[(string, string)]) -> Program:
@@ -139,6 +96,13 @@ impl Job:
         for report in &made.built.reports:
             panic("a build reports ${report.message}")
         made
+
+## The module that `of` builds, which reports nothing.
+pub fn module_of(bench: &dyn Bench, of: Wanted) -> List[u8]:
+    let (run, reports, wasm, _) = built(bench, of).unwrap()
+    for report in reports:
+        panic("a build reports $report")
+    bench.blob(run, wasm).unwrap()
 
 ## The module of `made`.
 pub fn wasm(bench: &dyn Bench, made: &Made) -> List[u8]:

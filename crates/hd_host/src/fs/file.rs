@@ -74,9 +74,9 @@ impl Access {
 }
 
 /// The most bytes one read of a special file asks of the OS: the buffer
-/// a pipe or device read fills at once, as `net::CHUNK` is for a socket.
+/// a pipe or device read fills at once, as it is for a socket.
 /// A shorter chunk is a valid `read!` result (`std-io.read.at-most`).
-const SPECIAL_CHUNK: usize = crate::net::CHUNK;
+const SPECIAL_CHUNK: usize = crate::runtime::native_io::CHUNK;
 
 /// An open file and whether it is special.
 struct Open {
@@ -309,13 +309,11 @@ pub(crate) fn call(
     if !special {
         return Ret::ready(chunk(read_regular(&file, max)));
     }
-    let work = async move {
-        let read = tokio::task::spawn_blocking(move || read_once(&file, max)).await;
-        Done::Read(read.unwrap_or_else(|error| Err(std::io::Error::other(error.to_string()))))
-    };
+    let work = move || Done::Read(read_once(&file, max));
+    let lost = || Done::Read(Err(std::io::Error::other("the read failed")));
     pending(
         host.reactor
-            .offload_for(Some(owner(number, Access::Read)), work),
+            .block(Some(owner(number, Access::Read)), work, lost),
         |error| {
             encode(&Err::<Vec<u8>, _>(IoError::Other {
                 message: error.to_owned(),
@@ -343,14 +341,10 @@ fn write(
         });
         return Ret::ready(wrote(result));
     }
-    let work = async move {
-        let result = tokio::task::spawn_blocking(move || (&*file).write_all(&chunk)).await;
-        Done::Fs(wrote(result.unwrap_or_else(|error| {
-            Err(std::io::Error::other(error.to_string()))
-        })))
-    };
+    let work = move || Done::Fs(wrote((&*file).write_all(&chunk)));
+    let lost = || Done::Fs(wrote(Err(std::io::Error::other("the write failed"))));
     pending(
-        host.reactor.offload_for(Some(owner(number, access)), work),
+        host.reactor.block(Some(owner(number, access)), work, lost),
         |error| {
             encode(&Err::<(), _>(IoError::Other {
                 message: error.to_owned(),

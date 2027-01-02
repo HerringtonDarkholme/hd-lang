@@ -1,7 +1,7 @@
-# The durable stage (#3384): the journal of a durable run, what it records and
-# replays, and the directory that holds it (`docs/compiler/durable-runs.md`).
-# The process that runs the program asks it before and after each host call
-# (`crates/hd_stages/src/durable.rs`).
+# The durable stage (#3384): the engine of durable runs and the record of a
+# REPL's session as a program of its own, which only the tests of the native
+# host run (`crates/hd_host/tests/unit/durable_stage.rs`); `hd` has both in its
+# own process (`pkg.command.durable_run`).
 #
 # One instance holds one run to its end. It asks for its next job
 # (`pkg.durable.jobs`), and gives its answer in column 1, or in column 2 why
@@ -11,14 +11,15 @@ use pkg.durable.jobs.jobs
 use pkg.durable.machine.Host
 use pkg.host.Compiler
 
-pub fn main() -> void $ Compiler:
+pub fn main!() -> void $ Compiler:
     let compiler: *mut dyn Compiler = $.use(Compiler)
-    let mut jobs = jobs(box(Host { compiler }))
+    host := box(Host { compiler })
+    let mut jobs = jobs(host, host)
     while true:
         let mut job = List::filled(compiler.ask(&"next".to_utf8()), u8(0))
         if job.is_empty():
             return
         compiler.answer(&mut job)
-        match jobs.answer(job):
+        match jobs.answer!(job):
             .Ok(answer) => compiler.bytes(1, &answer)
             .Err(why) => compiler.bytes(2, &why.to_utf8())

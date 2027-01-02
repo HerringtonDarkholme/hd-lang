@@ -1,0 +1,41 @@
+## The source sets that the compiler runs over are the files that a request
+## names, by their places: `pkg.command` writes the one, and `pkg.unified` has the
+## other.
+use std.sync.Arc
+use std.testing.{assert, assert_equal}
+use pkg.command.compile.{DriverProgram, content_stamp}
+use pkg.driver.request.{RegSet, SetRef}
+use pkg.unified.package_sources.{Package, Packages}
+use pkg.unified.sources.source_set
+
+it("a set has the files that the request of its program names, in its order"):
+    # The order of a walk by name.
+    paths := ["src/a/deep.hd", "src/a-b.hd", "src/lib.hd", "tasks/t.hd", "tests/a.hd"]
+    files := paths.map(fn(p): (*p, content_stamp(&p.to_utf8())))
+    let mut all = Packages::new()
+    at := all.add(Package { directory: "/w", files: files.clone() })
+    std := Arc::new(source_set([]))
+    program := DriverProgram { root_files: files }
+    edit := fn(path: string) -> (string, List[u8]): (path, "new".to_utf8())
+    let edits: List[List[(string, List[u8])]] = [
+        [],
+        [edit("src/lib.hd"), edit("hd.toml")],
+        [edit("src/a.hd"), edit("src/lib.hd"), edit("src/a.hd")],
+        [edit("repl#1"), edit("tests/\$doc/x.hd"), edit("notes")],
+    ]
+    for library_only in [false, true]:
+        for without in [[], ["src/lib.hd"], ["src/none.hd", "tests/a.hd", "src/a-b.hd"]]:
+            for overlays in &edits:
+                set := RegSet {
+                    id: u64(at),
+                    library_only,
+                    partial: true,
+                    without: without.clone(),
+                    overlays: overlays.clone(),
+                }
+                got := all.resolved(&[SetRef.Registered(set), SetRef.Std], &std).unwrap()
+                assert_equal(
+                    [for f in &got[0].get().files => (f.name(), f.stamp)],
+                    program.filtered_root(library_only, &without, overlays)._0,
+                )
+                assert(Arc::ptr_eq(&got[1], &std))

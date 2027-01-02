@@ -48,6 +48,8 @@ case "${1:-}" in
     export HD=hd HD_STD="$PWD/target/tools-bootstrap/lib/std"
     bash scripts/hd-tools.sh std-assets native target/ci-build.json target/release/lib/std
     bash scripts/hd-tools.sh std-assets native target/ci-build.json target/tools/lib/std
+    # The compiler's suites, whose program some tests in Rust ask too.
+    cp "$(HD="$PWD/target/release/hd" bash scripts/hd-suites.sh --program)" target/tools/
     # Everything but the test binaries, which the job packs by shard.
     {
       cut -f3 target/ci-build.tsv | sort -u | comm -23 - target/ci-test-files.txt
@@ -56,7 +58,7 @@ case "${1:-}" in
       echo target/release/lib/std
       echo target/stages/hd-stages.manifest
       printf '%s\n' target/stages/*.wasm
-      bash scripts/hd-tools.sh std-assets artifacts target/ci-build.json
+      bash scripts/hd-tools.sh std-assets artifact target/ci-build.json
     } > target/ci-files.txt
     touch "$ready"
     unset HD_STD

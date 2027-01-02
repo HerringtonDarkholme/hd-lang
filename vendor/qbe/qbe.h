@@ -112,6 +112,21 @@ const char *qbe_error(void);
 int qbe_compile_words(const char *target, const uint32_t *il, size_t n,
 	QbeObj *obj);
 
+/* As qbe_compile_words for this machine, for a caller that reads no structure
+ * of C's.  Returns 0 and gives in out the address and the bytes of one block, which
+ * lives until the thread's next call: eight words, which are how many bytes of
+ * text, of cold code and of constants there are, what the text's address is a multiple
+ * of, and how many symbols, relocations, locations in the text and locations in
+ * the cold code; then those, and then the bytes.
+ *
+ *     symbol: id, sec<<1 | global, off, frame
+ *     relocation: sym<<1 | whether the field is in cold code, off, kind,
+ *         add (its low word, its high word)
+ *     location: off, loc
+ *
+ * Returns another value for an error, whose text out has in the same way. */
+int qbe_code(const uint32_t *il, size_t n, uint64_t out[2]);
+
 /* Free what this thread keeps between calls.  Call it before the
  * thread ends. */
 void qbe_done(void);

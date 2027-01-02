@@ -5,7 +5,7 @@ use std.path.Path
 use std.process.{Command, Process}
 use std.text.r
 
-CORE := ["hd_base", "hd_driver"]
+CORE := ["hd_base"]
 
 @derive(Debug, Eq)
 pub struct Report:
@@ -480,11 +480,9 @@ fn check_price!(context: &mut Context) -> Result[void, ToolError] $ Process:
             continue
         fields := [for split_piece in line.split("\t") => split_piece]
         changes.push(Change { status: fields[0], path: fields[fields.len() - 1] })
-    emitter := pattern(r"^crates/hd_driver/src/(wasm|tir/own|opt)[/.]|^lib/std/")?
+    emitter := pattern(r"^selfhost/src/(emit|opt|own)[/.]|^lib/std/")?
     wat := pattern(r"/baselines/.*\.wat$")?
-    program := pattern(
-        r"^spec/conformance/cli/|^crates/[^/]+/tests/(\w+/)?cases/|^crates/hd_driver/tests/std_rt/",
-    )?
+    program := pattern(r"^spec/conformance/cli/|^crates/[^/]+/tests/(\w+/)?cases/|^tests/std_rt/")?
     emits := changes.any(
         fn(change):
             change.status != "D" && emitter.is_match(change.path) && !change.path.ends_with(".md")

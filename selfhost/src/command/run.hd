@@ -5,8 +5,9 @@
 ##
 ## Cost: the compiler's build, and what that reports.
 use pkg.command.build.{Wanted, artifact, unless_failed, unless_reported}
-use pkg.command.compile.{Builds, Durable, Features, How, Module, Start, exec, module, prebuilt}
+use pkg.command.compile.{Builds, Features, How, Module, Start, exec, module, prebuilt}
 use pkg.command.denied.{Needs, denied}
+use pkg.command.durable_run.{Durable, start as start_durable}
 use pkg.command.engine.{Choice, chosen, for_module}
 use pkg.command.help
 use pkg.command.limits.{Limits, limits}
@@ -26,6 +27,7 @@ use std.console.{ConsoleInput, eprintln, read_all}
 use std.fs.{FsRead, FsWrite, stat}
 use std.host.{Env, Sys}
 use std.path.Path
+use std.process.Process
 use std.time.Clock
 
 ## The program that a command runs, beside what its command line says.
@@ -45,7 +47,7 @@ pub fn start!(
     ready: Ready,
     options: Options,
     reporter: &mut Reporter,
-) -> u8 $ Console + Env + FsRead + FsWrite + Launcher + Sys:
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Process + Sys:
     contract := &ready.module.contract
     needs := Needs {
         host: ready.module.needs.clone(),
@@ -97,31 +99,27 @@ pub fn start!(
                 .any(fn(l): l.module == i.module) =>
             i.identity.text()]
             .Some(Durable { ...run, providers: bound, cwd })
-    started := exec!(
-        &Start {
-            module: ready.module.number,
-            name: ready.name,
-            args: options.args,
-            engine,
-            limits,
-            consent,
-            libraries: providers.libraries,
-            site,
-            time_limit: options.time_limit,
-            profile: options.profile,
-            here: ready.here,
-            durable,
-            json: options.json,
-            errors: reporter.errors,
-            warnings: reporter.warnings,
-        },
-    )
-    match started:
-        .Ok(run) =>
-            for id in run:
-                eprintln(started_run(id, options.json))
-            0
-        .Err(why) => reporter.fail(why)
+    start := Start {
+        module: ready.module.number,
+        name: ready.name,
+        args: options.args,
+        engine,
+        limits,
+        consent,
+        libraries: providers.libraries,
+        site,
+        time_limit: options.time_limit,
+        profile: options.profile,
+        here: ready.here,
+        json: options.json,
+        errors: reporter.errors,
+        warnings: reporter.warnings,
+    }
+    ran := match &durable:
+        .Some(run) => start_durable!(&start, run)
+        .None =>
+            exec!(&start).map(fn(_started): 0)
+    ran.unwrap_or_else(fn(why): reporter.fail(why))
 
 ## What the program may do. A path of `--cap` is relative to the directory that
 ## the program starts in, and one of a file of its own to that too.
@@ -135,13 +133,6 @@ fn limits_of!(ready: &Ready, options: &Options) -> Result[Limits, string] $ Env 
         &[for cap in &options.caps => (cap.key, cap.grant.clone())],
         here,
     )
-
-## How a durable run says its id, before its program does anything.
-fn started_run(id: string, json: bool) -> string:
-    if json:
-        "{\"kind\":\"run\",\"id\":\"$id\"}"
-    else:
-        "durable run $id; continue it with `hd resume $id`"
 
 fn ended(result: Result[u8, u8]) -> u8:
     match result:
@@ -176,7 +167,7 @@ fn runnable_file(word: string) -> string?:
 ## `hd run [NAME]`.
 pub fn run!(
     args: List[string],
-) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     options := match options(.Run, args):
         .Ok(options) => options
         .Err(why) => return fail(why)
@@ -186,7 +177,7 @@ pub fn run!(
 fn named!(
     options: Options,
     reporter: &mut Reporter,
-) -> Result[u8, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+) -> Result[u8, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     if options.words.len() > 1:
         return .Err(reporter.fail("`hd run` takes at most one NAME"))
     name := options.words.first()
@@ -313,7 +304,7 @@ pub fn with_dev(base: &List[(string, Grant)], dev: &List[(string, Grant)]) -> Li
 ## `hd FILE`, or the usage for a command line that names none.
 pub fn file!(
     args: List[string],
-) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     let mut kinds: List[string] = []
     for word in args.iter().take_while(fn(word): *word != "--"):
         for kind in runnable_file(*word):
@@ -337,7 +328,8 @@ pub fn file!(
 
 ## Standard input as a program of one file. Only `HD_ENGINE` says anything of
 ## its run.
-pub fn stdin!() -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Sys:
+pub fn stdin!(
+) -> u8 $ Clock + Console + ConsoleInput + Env + FsRead + FsWrite + Launcher + Process + Sys:
     text := match read_all!():
         .Ok(text) => text
         .Err(why) => return fail("standard input: $why")
@@ -360,7 +352,7 @@ fn source!(
     text: string?,
     options: Options,
     reporter: &mut Reporter,
-) -> Result[u8, u8] $ Console + Env + FsRead + FsWrite + Launcher + Sys:
+) -> Result[u8, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Process + Sys:
     path := Path(file)
     if path.extension() != .Some("hd"):
         return .Err(reporter.fail("$file: not an .hd file"))
@@ -387,7 +379,7 @@ fn written!(
     file: string,
     options: Options,
     reporter: &mut Reporter,
-) -> Result[u8, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
+) -> Result[u8, u8] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     if options.durable:
         return .Err(
             reporter.fail(
@@ -463,6 +455,25 @@ tests:
             ],
         )
 
+    # Runs `line`, which ends well. A durable run is then below `/work`, and
+    # says its id.
+    fn told!(
+        world: &World,
+        command: fn!(List[
+            string,
+        ]) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys,
+        line: string,
+    ) -> void:
+        said := world.run!(command, line)
+        if !line.contains("--durable"):
+            assert_equal(said, (0, "", ""))
+            return
+        id := said._2.slice(12, 44)
+        assert_equal(said, (0, "", "durable run $id; continue it with `hd resume $id`\n"))
+        pins := world.text!("/work/.hd/runs/$id/run.json")
+        entry := if line.starts_with("a.hd"): "/work/a.hd" else: "src/main.hd"
+        assert(pins.contains("\"entry\": \"$entry\""), pins)
+
     it_each("a run asks for one module and its start", [
         (
             "",
@@ -500,16 +511,12 @@ tests:
             "--release --engine native --durable",
             [
                 "driver module 0 entry=main target=native release native own",
-                "exec 7 shop() native durable=/work of=/work:src/main.hd limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
+                "durable 7 shop() native in=/work limits: FsRead:/work/a Net:deny consent: Clock:1 Net:0 0/0",
             ],
         ),
     ], body=fn!(row: (string, List[string])):
         world := shop!(both())
-        said := if row._0.contains("--durable"):
-            "durable run abc; continue it with `hd resume abc`\n"
-        else:
-            ""
-        assert_equal(world.run!(run, row._0), (0, "", said))
+        told!(&world, run, row._0)
         assert_equal(world.compiler.lines().into_iter().skip(1).collect(), row._1)
     )
 
@@ -537,7 +544,7 @@ tests:
             [
                 "single jobs=0 file=a.hd holds=",
                 "driver module 0 entry=a target=native release native own",
-                "exec 7 a.hd() native durable=/work:/work/a.hd limits: consent: 0/0",
+                "durable 7 a.hd() native in=/work limits: consent: 0/0",
             ],
         ),
         (
@@ -557,11 +564,7 @@ tests:
         ),
     ], body=fn!(row: (string, List[string])):
         world := shop!()
-        said := if row._0.contains("--durable"):
-            "durable run abc; continue it with `hd resume abc`\n"
-        else:
-            ""
-        assert_equal(world.run!(file, row._0), (0, "", said))
+        told!(&world, file, row._0)
         assert_equal(world.compiler.lines(), row._1)
     )
 

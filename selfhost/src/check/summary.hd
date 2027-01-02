@@ -215,13 +215,23 @@ fn bindings(m: *Module, bodies: &List[Checked]) -> (List[Binding], List[Set[u32]
         for d in &f.writes:
             _ := written.insert(*d)
     names := m.u.names
+    # hd's own compiler binds its constants with `let` until the release that builds it
+    # knows a better form; those that no code assigns count as bound with `:=`
+    # (`module.rt.own-compiler.let`).
+    let mut kept: Set[string] = Set::new()
+    if m.u.r.world.own_compiler:
+        for (name, _) in &m.tops:
+            if !m.mutable_tops.contains(name) && !written.contains(&names.item(m.path, *name)):
+                _ := kept.insert(*name)
     for x in &mut out:
         if written.contains(&x.def):
             x.flags += WRITTEN
+        else if m.u.r.world.own_compiler && x.flags & MUTABLE == 0:
+            x.flags |= SHORT
         if x.flags & OWN == 0 && !shared(m, x.ty):
             let known = false
             for value in bound_value(m, gathered.stmts[x.stmt]._1):
-                known = written_out(m, value, x.ty)
+                known = written_out(m, value, x.ty, &kept)
             if !known:
                 x.flags += UNSHARED
     out.sort_by_key(fn(x): (x.stmt, names.path(x.def)))

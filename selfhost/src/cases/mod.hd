@@ -22,6 +22,6 @@
 ## - `diff`: the lines that differ.
 ## - `run`: which cases run, one case, and the baselines that no case has.
 ##
-## `src/bin/cases_stage.hd` is the program, which `hd_testkit::stages` runs.
+## `pkg.suites.cases` runs them, and compiles the cases.
 ## Blessing writes baselines, never a case.
-pub use self.{asks, build, builds, case, reasons, run, spans, suite, views, wanted}
+pub use self.{build, builds, case, reasons, run, spans, suite, views, wanted}

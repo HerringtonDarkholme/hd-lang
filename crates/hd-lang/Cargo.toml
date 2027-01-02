@@ -39,12 +39,9 @@ path = "src/bin/hd_runtime_offline.rs"
 [dependencies]
 hd_command = { workspace = true, features = ["dist"] }
 hd_host = { workspace = true }
-# Only for `build.rs`: published crates pass their std, stage, and built-in
-# native stage metadata as `DEP_*`.
-hd_driver = { workspace = true }
-hd_native = { workspace = true }
-hd_stages = { workspace = true }
-hd_stages_code = { workspace = true }
+# Only for `build.rs`: a published crate passes its std and its programs as
+# `DEP_HD_PROGRAM_*`.
+hd_program = { workspace = true }
 
 [lints]
 workspace = true

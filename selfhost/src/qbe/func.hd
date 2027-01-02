@@ -15,6 +15,7 @@ use pkg.qbe.rows
 use pkg.qbe.il.{Arg, F32, F64, I32, I64, Il, Site, V128, il}
 use pkg.qbe.layout.{
     GO_ON,
+    INLINED,
     Layout,
     MEMORY_BOUNDS,
     PAST_64,
@@ -26,6 +27,7 @@ use pkg.qbe.layout.{
     REL_RAN,
     REL_RESULTS,
     STORE,
+    TRAP_LOC,
     TRAPS,
     result_places,
 }
@@ -116,16 +118,6 @@ pub struct Outer:
     site: usize
     ran: f64
     scale: f64
-
-## The least place of an instruction that is written in place of a call. QBE
-## keeps 29 bits of a place, of which the module and these have half each.
-pub let INLINED: u32 = 0x10000000
-
-## Marker `Odbgloc` base for PC-indexed hardware traps in native OS-memory mode
-## (`TRAP_LOC | trap_code` precedes `Jhlt`, consumed by `hd_engine::compile::link`
-## to populate `Code::traps` / patch ARM64 `udf` without touching `BELOW`).
-## Fits in QBE's 29-bit `Odbgloc` payload (`< 0x2000_0000`).
-pub let TRAP_LOC: u32 = 0x1fffff00
 
 # How much of its stack a program has free for a C function that it calls there. None
 # that std calls takes more: glibc's `realpath` takes a tenth of it.

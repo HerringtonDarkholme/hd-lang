@@ -98,6 +98,7 @@ pub(crate) struct Site {
 pub(crate) struct Delivery {
     pub(crate) payload: Option<Vec<u8>>,
     pub(crate) directory: Option<Box<crate::fs::temp::Directory>>,
+    #[cfg(windows)]
     pub(crate) server: Option<Box<crate::server::provider::Publication>>,
 }
 
@@ -169,7 +170,7 @@ where
                             return Ok(());
                         }
                         #[cfg(feature = "compiler")]
-                        crate::stage::count_fuel(&mut caller);
+                        crate::engine::count_fuel(&mut caller);
                         park().await;
                     }
                 })
@@ -209,6 +210,7 @@ pub(crate) fn deliver(caller: &mut Caller<'_, Host>, delivery: Delivery) -> hd_e
     if let Some(bytes) = delivery.payload {
         put_bytes(caller, &bytes)?;
     }
+    #[cfg(windows)]
     if let Some(server) = delivery.server {
         server.publish();
     }
@@ -718,14 +720,12 @@ pub fn put_heap(
         }
         Some(hd_engine::Extern::SharedMemory(memory)) => {
             let cells = memory.data().get(start..end).ok_or_else(past_heap)?;
-            for (cell, byte) in cells.iter().zip(bytes) {
-                // SAFETY: as `reply::shared_heap_bytes`' load: `cell` is a
-                // byte of the mapped heap, and `AtomicU8` has `u8`'s size
-                // and alignment; a relaxed store is what the engine
-                // documents beside guest threads.
-                unsafe { std::sync::atomic::AtomicU8::from_ptr(cell.get()) }
-                    .store(*byte, std::sync::atomic::Ordering::Relaxed);
-            }
+            // SAFETY: as `reply::shared_heap_bytes`' load: the cells are bytes of the mapped
+            // heap, as many as `bytes` has, and a relaxed atomic store is what the engine
+            // documents beside guest threads.
+            unsafe {
+                super::shared_copy::store(std::cell::UnsafeCell::raw_get(cells.as_ptr()), bytes);
+            };
         }
         _ => return Err(past_heap()),
     }

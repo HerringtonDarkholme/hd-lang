@@ -191,9 +191,7 @@ fn native_zero_copy_guest_read_and_large_reply_buf_vmctx_delivery() {
 
     // Verify `instantiate_native_os` refuses a linear-memory Wasm module.
     let linear_wasm = minimal_linear_wasm();
-    let linear_mod = native_engine
-        .load(&linear_wasm, &hd_cache::MemoryStore::default())
-        .expect("load linear wasm");
+    let linear_mod = native_engine.load(&linear_wasm).expect("load linear wasm");
     let (io_lin, _, _) = captured_io();
     assert!(
         native_engine

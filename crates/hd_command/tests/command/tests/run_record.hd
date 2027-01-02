@@ -4,7 +4,7 @@
 ## after its declarations changed; the first directory's record still names
 ## the old bytes. Their reader checks the declarations they were made under,
 ## so the stale location costs a recompute and the build is a clean build's.
-use pkg.{Place, exits, place, prints, program, reported}
+use pkg.{Place, exits, place, prints, program}
 use std.fs.{FsRead, FsWrite}
 use std.testing.TestRunner
 
@@ -13,7 +13,6 @@ fn shop!(name: string, inner: string, main: string) -> Place $ FsRead + FsWrite 
     place!(name, [("hd.toml", prints("shop")), ("src/main.hd", main), ("src/inner.hd", inner)])
 
 it("makes a form again that another directory stored at a new place"):
-    reported()
     main := program!("run_record/main.hd")
     drops := program!("run_record/inner_drop.hd")
     first := shop!("first", program!("run_record/inner_copy.hd"), main)

@@ -135,7 +135,7 @@ it("wakes a join inside another"):
 # That a program without paths does not ask at all is a stage case
 # (`intrinsics/unused-host-path-dialect-has-no-import.hd`).
 it("asks once for the form of the host's paths, when it first needs it", timeout=5minutes):
-    cases := checkout!().join("crates/hd_driver/tests/cases/stdlib")
+    cases := checkout!().join("tests/cases/stdlib")
     methods := read_text!(cases.join("host-path-methods-follow-the-runtime-dialect.hd"))
         .expect("it")
     entries := read_text!(cases.join("entry-names-preserve-provider-dialects.hd")).expect("it")

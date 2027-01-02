@@ -1,6 +1,6 @@
 ## A run of one part of the suite: what it takes, what each item of it does, and
 ## what the run comes to. Each of the three is a job of its own, so the items run
-## beside each other (`src/bin/conformance_stage.hd`).
+## beside each other (`pkg.suites.conformance`).
 use pkg.conformance.case.{Case, Phase, index}
 use pkg.conformance.examples.{Example, Expect, examples, run_example}
 use pkg.conformance.headers.runs_on
@@ -20,7 +20,7 @@ use std.collections.Set
 use std.encoding.{Deserialize, Serialize}
 use std.text.StringBuilder
 
-## A part of the suite, a test of `crates/hd_driver/tests/conformance.rs` each.
+## A part of the suite, a test of `suites conformance` each.
 @derive(Eq, Debug, Serialize, Deserialize)
 pub enum Part:
     ## The indexed cases.
@@ -55,7 +55,7 @@ pub struct Plan:
     pub native: bool = false
 
 ## What a run comes to.
-@derive(Debug, Serialize)
+@derive(Debug, Serialize, Deserialize)
 pub struct Report:
     ## Lines that only a failure or `--nocapture` shows.
     pub notes: List[string] = []
@@ -120,7 +120,7 @@ fn plan_cases!(settings: &Settings) -> Result[Plan, string] $ Suite:
         .Some(share) =>
             total := cases.len()
             table := if share.count == 2:
-                measured(text!("crates/hd_driver/tests/data/conformance-shards.tsv")?)?
+                measured(text!("tests/data/conformance-shards.tsv")?)?
             else:
                 {}
             cases = shard(cases, share, &table)
@@ -339,8 +339,6 @@ fn runtime!(
     report.notes.push(
         "conformance ${settings.engines.name()}, ${settings.pipeline()} pipeline: selected suite wall ${seconds:.3}s (including compilation; ${settings.jobs} workers), $differing output/status differences",
     )
-    if settings.engines != .Node:
-        report.notes.push($.use(Suite).code_cache!())
     for tier in ["lang", "std"]:
         let mut tally = Tally {}
         let mut all = Counts {}

@@ -18,8 +18,7 @@ use std.fs.{FsRead, canonicalize, read_bytes, read_text}
 use std.ops.Fn
 use std.path.Path
 
-## What a file has, which says what its tests take
-## (`hd_driver::SourceFlags`).
+## What a file has, which says what its tests take.
 pub struct Flags:
     ## As the package lists it.
     pub file: string

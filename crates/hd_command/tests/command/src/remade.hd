@@ -28,7 +28,7 @@ pub struct Made:
 
 impl Made:
     ## How often the build did what the trace calls `what`: a counter of
-    ## `crates/hd_driver/src/report.rs`, or `miss KIND` for the entries of a kind
+    ## `selfhost/src/unified/trace.hd`, or `miss KIND` for the entries of a kind
     ## that it looked for and did not find.
     pub fn count(&self, what: string) -> usize:
         self.counts.get(&what).copied().unwrap_or(0)

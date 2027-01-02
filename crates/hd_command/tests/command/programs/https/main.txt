@@ -1,0 +1,11 @@
+no root: no TLS
+a chain: 3000000 bytes
+an address: 3000000 bytes
+an RSA key: 3000000 bytes
+another name: no TLS
+an old one: no TLS
+no identity: no TLS
+TLS 1.2: 3000000 bytes
+a large body: 3000001 bytes
+many at once: true
+an identity: 3000000 bytes

@@ -7,7 +7,7 @@
 use pkg.hash.stable.{ZERO, stable}
 use pkg.hash.xxh3.Hash128
 use pkg.modules.paths.package_ident
-use pkg.types.wire.{Writer, writer}
+use pkg.types.wire.{Reader, Writer, writer}
 
 ## Top-level `DriverRequest` goal tags.
 pub let REQ_GOAL_PROGRAM: u8 = 0
@@ -38,6 +38,9 @@ pub let F_ARM_PRICES: u32 = 1 << 14
 pub let F_TRACE_ON: u32 = 1 << 15
 ## Native code over the system's own memory, whose addresses have 64 bits.
 pub let F_OS_MEMORY: u32 = 1 << 16
+## The root package is hd's own compiler (`module.rt.own-compiler`), which
+## [`COMP_BOOTSTRAP`] says.
+pub let F_BOOTSTRAP: u32 = 1 << 17
 pub let F_MAP_INSTRUCTIONS: u32 = 1 << 19
 pub let F_HAS_SESSION: u32 = 1 << 20
 pub let F_SESSION_LINKED: u32 = 1 << 21
@@ -111,6 +114,11 @@ pub let COMP_WAT: u8 = 1 << 1
 pub let COMP_PROFILE: u8 = 1 << 2
 pub let COMP_DEBUG: u8 = 1 << 3
 pub let COMP_TRACE: u8 = 1 << 4
+## hd's own build script runs the compiler (`HD_BOOTSTRAP`), as rustc's does with
+## `RUSTC_BOOTSTRAP`.
+pub let COMP_BOOTSTRAP: u8 = 1 << 5
+## It counts its work, for `HD_WORK`.
+pub let COMP_COUNT: u8 = 1 << 6
 
 ## One package's host provider entry in `open_packages_wire`.
 pub struct HostProvWire:
@@ -184,6 +192,34 @@ pub fn put_set_refs(w: &mut Writer, sets: &List[SetRef]) -> void:
     for s in sets:
         put_set_ref(w, s)
 
+## The sets that [`put_set_refs`] wrote.
+pub fn read_set_refs(r: &mut Reader) -> Result[List[SetRef], string]:
+    let mut sets: List[SetRef] = []
+    for _ in 0..r.count():
+        tag := r.u8()
+        if tag == SET_STD:
+            sets.push(.Std)
+        else if tag == SET_MEM:
+            sets.push(.Mem(read_files(r)))
+        else if tag == SET_REGISTERED:
+            sets.push(
+                .Registered(
+                    RegSet {
+                        id: r.u64(),
+                        library_only: r.u8() == 1,
+                        partial: r.u8() == 1,
+                        without: [for _ in 0..r.count() => r.str()],
+                        overlays: read_files(r),
+                    },
+                ),
+            )
+        else:
+            return .Err("unknown source set tag $tag")
+    .Ok(sets)
+
+fn read_files(r: &mut Reader) -> List[(string, List[u8])]:
+    [for _ in 0..r.count() => (r.str(), r.blob())]
+
 ## Encodes `packages` into `(pkgs_wire, hosts_wire)` (without `std`, which
 ## `driver_stage` splices in when `F_APPEND_STD` is set).
 pub fn encode_pkgs_and_hosts(packages: &List[PkgWire]) -> (List[u8], List[u8]):
@@ -233,7 +269,7 @@ pub fn fallback_set_id(identity: string) -> Hash128:
     h.str(identity)
     h.finish()
 
-## Computes `pipeline` key matching `hd_driver::pipeline_key`.
+## The key of a pipeline.
 pub fn pipeline_key(
     native: bool,
     optimized: bool,

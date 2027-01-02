@@ -3,7 +3,7 @@
 ## so. The tests of `hd_engine` and the conformance suite judge what its machine
 ## code does.
 use pkg.durable.{held, refused}
-use pkg.{Place, exits, has_native, native, place, prints, program}
+use pkg.{Place, exits, place, prints, program}
 use std.fs.{FsRead, FsWrite, read_bytes, write_bytes}
 use std.host.{Env, Sys}
 use std.process.{Process, ProcessOutput}
@@ -23,7 +23,6 @@ fn ended!(
     (ran.status, ran.stdout, ran.stderr)
 
 it("does what Node does in each profile and for each target", timeout=5minutes):
-    native()
     at := shop!(program!("native_engine/mean.hd"))
     # cost: six runs.
     for how in [[], ["--release"], ["--target", "wasm64"]]:
@@ -33,13 +32,11 @@ it("does what Node does in each profile and for each target", timeout=5minutes):
         assert_equal(ended!(&at, "native", args.clone()), node, args.join(" "))
 
 it("runs a file that has no `main` and only stores constants", timeout=2minutes):
-    native()
     at := place!("lone", [("one.hd", "let log = \"\"\n\nfn said() -> string:\n    log\n")])
     for args in [["one.hd"], ["--release", "one.hd"]]:
         assert_equal(ended!(&at, "native", args.clone()), (0, "", ""), args.join(" "))
 
 it("runs its native image, and no other engine does", timeout=5minutes):
-    native()
     at := shop!("pub fn main() -> void $ Console:\n    println(\"shop\")\n")
     image := "build/release/shop.native"
     run := fn!(engine: string) -> ProcessOutput $ Env + FsRead + FsWrite + Process:
@@ -69,7 +66,6 @@ it("runs its native image, and no other engine does", timeout=5minutes):
     assert_equal((installed.status, installed.stdout), (0, "shop\n"), installed.stderr)
 
 it("runs tests and durable steps", timeout=5minutes):
-    native()
     text := "tests:\n    it(\"adds\"):\n        assert_equal(1 + 1, 2)\n\n    it(\"fails\"):\n        assert_equal(1, 2)\n"
     at := place!("tests", [("main.hd", text)])
     # cost: three runs of two cases.
@@ -81,7 +77,6 @@ it("runs tests and durable steps", timeout=5minutes):
 # Each case runs in the same instance: a full stack leaves it able to run the next, and
 # what then says so writes over no frame.
 it("goes on after a stack that is full, and has its frames", timeout=5minutes):
-    native()
     at := place!("full", [("deep.hd", program!("native_engine/deep.hd"))])
     # cost: two runs.
     for how in [[], ["--release"]]:
@@ -109,7 +104,6 @@ it("goes on after a stack that is full, and has its frames", timeout=5minutes):
         )
 
 it("stops a durable run that goes on with hd resume", timeout=5minutes):
-    native()
     at := place!("waits", [("main.hd", program!("native_engine/waits.hd"))])
     # One whose program is a Wasm module, as those that hd 0.0.16 started: the program
     # of a run on the machine's memory goes on with no engine but `native`.
@@ -129,7 +123,6 @@ it("stops a durable run that goes on with hd resume", timeout=5minutes):
     assert_equal((ran.status, ran.stdout), (0, "after\n"), ran.stderr)
 
 it("builds standalone native executables in release and .wasm in debug", timeout=5minutes):
-    native()
     at := shop!("pub fn main() -> void $ Console:\n    println(\"standalone\")\n")
     windows := $.use(Sys).os() == .Ok("windows")
     ext := if windows: ".exe" else: ""
@@ -148,11 +141,3 @@ it("builds standalone native executables in release and .wasm in debug", timeout
         .run!()
         .expect("run standalone exe")
     assert_equal((ran.status, ran.stdout, ran.stderr), (0, "standalone\n", ""))
-
-it("is an error in a build without it"):
-    if has_native():
-        skip("this hd has it")
-    at := place!("none", [("main.hd", program!("native_engine/waits.hd"))])
-    ran := at.hd!(["--engine", "native", "main.hd"])
-    assert_equal((ran.status, ran.stdout), (101, ""))
-    assert(ran.stderr.contains("this build of hd has no native engine"), ran.stderr)

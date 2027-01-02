@@ -23,8 +23,7 @@ pub use ops::Done;
 
 pub(crate) use socket::connect_attempts;
 
-/// The most bytes one read takes, and the receive buffer.
-pub(crate) const CHUNK: usize = 65536;
+pub(crate) use crate::runtime::native_io::CHUNK;
 pub const CONNECT_ATTEMPT_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// A `Net`, `TcpStream`, `TcpListener` or `UdpSocket` call: its one import,

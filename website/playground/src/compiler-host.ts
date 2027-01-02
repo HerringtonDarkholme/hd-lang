@@ -1,173 +1,142 @@
-import { decompress } from "fzstd";
-import { startStage } from "../../../host/stage.ts";
-import type { ResidentStage, StageCaller } from "../../../host/stage.ts";
-import type { CompilerExports } from "./compiler-wire.ts";
+// The host of the playground's compiler, `bin/page_stage.hd` of selfhost/: one hd
+// program, which waits for a job, does it and waits for the next
+// (website/playground/DESIGN.md). It asks its host for nothing but the next job.
 
-type Ask = NonNullable<StageCaller["ask"]>;
+import { startStage } from "./stage.ts";
+import type { ResidentStage } from "./stage.ts";
+import { STATUS, type Compiled, type Compiler, type WireResponse } from "./compiler-wire.ts";
 
-/** What a stage gave while `work` ran: a status byte, 0, and each column as
- * its tag and its length in bytes, `u32`s, and its bytes;
- * or 1 and why the stage failed. `hd_web`'s `stage.rs` reads it. */
-class Answers {
-  readonly #parts: Uint8Array[] = [];
+/** The last byte of a job (`KIND_*` of selfhost/src/lsp/web_session.hd). */
+const WIRE = 0;
+const ENGINE = 1;
+const WAT = 2;
 
-  /** The caller of a stage whose columns these are. */
-  caller(ask: Ask): StageCaller {
-    return {
-      ask,
+/** The columns of an answer (selfhost/src/bin/page_stage.hd). */
+const STATUS_COLUMN = 0;
+const TEXT_COLUMN = 1;
+const CHECKED_COLUMN = 3;
+
+/** A job: `request` and its kind. */
+function jobOf(kind: number, request: Uint8Array): Uint8Array {
+  const job = new Uint8Array(request.length + 1);
+  job.set(request);
+  job[request.length] = kind;
+  return job;
+}
+
+/** The parts one after another; a part that is alone is not copied. */
+function joined(parts: Uint8Array<ArrayBuffer>[]): Uint8Array<ArrayBuffer> {
+  if (parts.length === 1) {
+    return parts[0]!;
+  }
+  const all = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    all.set(part, at);
+    at += part.length;
+  }
+  return all;
+}
+
+/**
+ * An instance of the compiler, over the bundle of std `std`. Throws when the
+ * bundle does not read.
+ *
+ * A request that panics or overflows the stack ends the instance. Its answer is a
+ * refusal that says why, and the next request starts an instance again, which has
+ * no entries and no REPL session.
+ */
+export function startCompiler(module: WebAssembly.Module, std: BufferSource): Compiler {
+  const bundle = ArrayBuffer.isView(std)
+    ? new Uint8Array(std.buffer, std.byteOffset, std.byteLength)
+    : new Uint8Array(std);
+  let status: number = STATUS.ok;
+  let text = "";
+  let checked = "";
+  let memoryBytes = 0;
+  let programs: Uint8Array<ArrayBuffer>[] = [];
+  const start = (): ResidentStage => {
+    const started = startStage(module, {
+      ask: () => {
+        throw new Error("the page's compiler asks its host for nothing");
+      },
       column: (tag, bytes) => {
-        const head = new DataView(new ArrayBuffer(8));
-        head.setUint32(0, tag, true);
-        head.setUint32(4, bytes.length, true);
-        // The view is the stage's memory, valid during this call only.
-        this.#parts.push(new Uint8Array(head.buffer), bytes.slice());
+        // The view is the program's memory, valid during this call only.
+        memoryBytes = bytes.buffer.byteLength;
+        if (tag === STATUS_COLUMN) {
+          status = bytes[0]!;
+        } else if (tag === TEXT_COLUMN) {
+          text = new TextDecoder().decode(bytes);
+        } else if (tag === CHECKED_COLUMN) {
+          checked = new TextDecoder().decode(bytes);
+        } else {
+          programs.push(bytes.slice() as Uint8Array<ArrayBuffer>);
+        }
       },
       hashSeed: () => crypto.getRandomValues(new BigInt64Array(1))[0]!,
-    };
+    });
+    started.run(bundle);
+    return started;
+  };
+  let running: ResidentStage | undefined;
+  try {
+    running = start();
+  } catch (error) {
+    throw new Error(`cannot initialize compiler std: ${reason(error)}`, { cause: error });
   }
-
-  of(work: () => void): Uint8Array<ArrayBuffer> {
-    const parts = this.#parts;
-    parts.splice(0, parts.length, Uint8Array.of(0));
+  /** Does a job, whose answer the columns above have. Throws when it ends the instance. */
+  const run = (job: Uint8Array): void => {
+    programs = [];
+    checked = "";
     try {
-      work();
+      running ??= start();
+      running.run(job);
     } catch (error) {
-      const why = error instanceof Error ? error.message : String(error);
-      parts.splice(0, parts.length, Uint8Array.of(1), new TextEncoder().encode(why));
+      running = undefined;
+      throw error;
     }
-    const answer = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-    let at = 0;
-    for (const part of parts.splice(0)) {
-      answer.set(part, at);
-      at += part.length;
-    }
-    return answer;
-  }
-}
-
-// The compiler's web host operations, over its own exports.
-//
-// The stages, which are written in hd: Rust lends their modules, which its own
-// data holds packed in one frame (`scripts/pack-stage.ts`), and names one by
-// its place in the unpacked frame. The first call unpacks the frame, about
-// 0.15 s, and the first call with a module compiles it. `start_stage` names an
-// instance that lives until `end_stage` and does a job in each `run_job`,
-// which starts it if none did, so a stage that cannot start fails its job.
-// What a job asks is answered by the compiler, whose call the job is in:
-// `hd_ask` is called inside it. An answer waits here until Rust takes it into
-// a buffer of its length.
-export function compilerImports(
-  getExports: () => Pick<CompilerExports, "memory" | "hd_ask_input" | "hd_ask" | "hd_ask_output">,
-): WebAssembly.Imports {
-  // The unpacked frame, and its modules by where they start in it. The page
-  // keeps it: which stages a compile needs is not known before.
-  let frame: Uint8Array<ArrayBuffer> | undefined;
-  const modules = new Map<number, WebAssembly.Module>();
-  const residents = new Map<number, (job: Uint8Array) => Uint8Array>();
-  let started = 0;
-  let answer: Uint8Array = new Uint8Array(0);
-  // Rust's memory may grow in any call, so each view is a fresh one.
-  const view = (at: number, bytes: number) =>
-    new Uint8Array(getExports().memory.buffer, at >>> 0, bytes >>> 0);
-  // A copy: a stage runs, and asks, while the compiler's memory changes.
-  const lent = (at: number, bytes: number) => view(at, bytes).slice();
-  const compiled = (packed: number, packedLength: number, at: number, length: number) => {
-    let module = modules.get(at);
-    if (module === undefined) {
-      // It allocates what it returns, which its type does not say.
-      frame ??= decompress(lent(packed, packedLength)) as Uint8Array<ArrayBuffer>;
-      module = new WebAssembly.Module(frame.subarray(at, at + length));
-      modules.set(at, module);
-    }
-    return module;
   };
-  const ask: Ask = (request) => {
-    const compiler = getExports();
-    view(compiler.hd_ask_input(request.length), request.length).set(request);
-    const length = compiler.hd_ask();
-    return view(compiler.hd_ask_output(), length);
+  const answer = (job: Uint8Array): Compiled => {
+    try {
+      run(job);
+    } catch (error) {
+      return {
+        status: STATUS.malformed,
+        json: { error: reason(error) },
+        wasm: new Uint8Array(0),
+        checked: [],
+      };
+    }
+    return {
+      status,
+      json: JSON.parse(text) as WireResponse,
+      wasm: joined(programs),
+      checked: checked === "" ? [] : checked.split("\n"),
+    };
   };
   return {
-    hd_web: {
-      start_stage(packed: number, packedLength: number, at: number, length: number): number {
-        const code = compiled(packed, packedLength, at, length);
-        const answers = new Answers();
-        let stage: ResidentStage | undefined;
-        started += 1;
-        residents.set(started, (job) =>
-          answers.of(() => {
-            stage ??= startStage(code, answers.caller(ask));
-            stage.run(job);
-          }),
-        );
-        return started;
-      },
-      run_job(stage: number, job: number, length: number): number {
-        answer = residents.get(stage)!(lent(job, length));
-        return answer.length;
-      },
-      end_stage(stage: number): void {
-        residents.delete(stage);
-      },
-      take_answer(output: number): void {
-        view(output, answer.length).set(answer);
-        answer = new Uint8Array(0);
-      },
-    },
-  };
-}
-
-function linker() {
-  let exports: CompilerExports | undefined;
-  return {
-    imports: compilerImports(() => {
-      if (exports === undefined) {
-        throw new Error("the compiler called its host before it was ready");
+    memoryBytes: () => memoryBytes,
+    compile: (request) => answer(jobOf(WIRE, request)),
+    engine() {
+      const built = answer(jobOf(ENGINE, new Uint8Array(0)));
+      if (built.status !== STATUS.ok) {
+        throw new Error(`the property engine did not build: ${built.json.error}`);
       }
-      return exports;
-    }),
-    attach(instance: WebAssembly.Instance): void {
-      exports = instance.exports as unknown as CompilerExports;
+      return built.wasm;
+    },
+    wat(wasm) {
+      run(jobOf(WAT, wasm));
+      if (status !== STATUS.ok) {
+        throw new Error(text);
+      }
+      return text;
     },
   };
 }
 
-/** Loads a compiler over the same imports in a worker and in Node tests. */
-export async function instantiateCompiler(bytes: BufferSource, std: BufferSource) {
-  const host = linker();
-  const loaded = await WebAssembly.instantiate(bytes, host.imports);
-  host.attach(loaded.instance);
-  initializeStd(loaded.instance, std);
-  return loaded;
-}
+const reason = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** The website's synchronous syntax checker already has a compiled module. */
-export function instantiateCompilerModule(
-  module: WebAssembly.Module,
-  std: BufferSource,
-): WebAssembly.Instance {
-  const host = linker();
-  const instance = new WebAssembly.Instance(module, host.imports);
-  host.attach(instance);
-  initializeStd(instance, std);
-  return instance;
-}
-
-export function initializeStd(instance: WebAssembly.Instance, source: BufferSource): void {
-  const exports = instance.exports as unknown as CompilerExports;
-  const bytes = ArrayBuffer.isView(source)
-    ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
-    : new Uint8Array(source);
-  const pointer = exports.hd_input(bytes.byteLength) >>> 0;
-  new Uint8Array(exports.memory.buffer, pointer, bytes.byteLength).set(bytes);
-  if (exports.hd_std() !== 0) {
-    const error = new TextDecoder().decode(
-      new Uint8Array(
-        exports.memory.buffer,
-        exports.hd_output(0) >>> 0,
-        exports.hd_output_len(0) >>> 0,
-      ),
-    );
-    throw new Error(`cannot initialize compiler std: ${error}`);
-  }
+/** Compiles the module `bytes` and starts it. */
+export async function loadCompiler(bytes: BufferSource, std: BufferSource): Promise<Compiler> {
+  return startCompiler(await WebAssembly.compile(bytes), std);
 }

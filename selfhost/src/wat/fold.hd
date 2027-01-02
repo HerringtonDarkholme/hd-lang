@@ -1,0 +1,181 @@
+## The folded form of a run of instructions: each has those that give its operands
+## inside it
+## ([WebAssembly core, 6.5.9](https://webassembly.github.io/spec/core/text/instructions.html#folded-instructions)),
+## as `wasm-tools print -p` writes them.
+##
+## The folded form opens an instruction before its operands and closes it where the
+## instruction itself is, so an instruction is a range that ends at its place. As the
+## instructions come, each finds where its range starts, from how many values those
+## before it give: the operands are the expressions at the end of the block, as long
+## as each gives no more than is still missing. The ranges nest, so one pass over them
+## writes them in order, without a tree and without recursion.
+##
+## Cost: a few words for each instruction, and one copy of its text.
+use pkg.types.bytes_out.BytesOut
+
+let NONE: u32 = 0xFFFF_FFFF
+## How deep the lines move to the right. A deeper one stays there: the text of a
+## body whose blocks nest `n` deep has `n` times as many spaces otherwise.
+pub let DEEPEST: usize = 50
+
+## Starts a line, `depth` levels to the right.
+pub fn line(out: &mut BytesOut, depth: usize) -> void:
+    out.str_raw("\n")
+    for _ in 0..(if depth < DEEPEST: depth else: DEEPEST):
+        out.str_raw("  ")
+
+# What an instruction does to the blocks that are open.
+enum Shape:
+    Plain
+    Opens(branches: bool)
+    Else
+    End
+
+# An instruction: where its own text is, the ranges that start at it, the first of
+# which is the widest, and the one after it in the same place.
+struct Step:
+    from: usize
+    to: usize
+    shape: Shape
+    first: u32 = NONE
+    after: u32 = NONE
+
+# A block that is open: how many expressions are before it, where its own starts,
+# how many values it gives, and how many a branch to it takes.
+struct Frame:
+    below: usize
+    start: usize
+    gives: usize
+    label: usize
+
+## The instructions of a run that gives some values.
+pub struct Run:
+    steps: List[Step] = []
+    # The expressions that the open blocks have so far: where each starts, and how
+    # many values it gives.
+    ready: List[(usize, usize)] = []
+    frames: List[Frame]
+
+pub fn new_run(gives: usize) -> Run:
+    Run { frames: [Frame { below: 0, start: 0, gives, label: gives }] }
+
+impl Run:
+    ## How many instructions it has.
+    pub fn len(&self) -> usize:
+        self.steps.len()
+
+    ## How many blocks are open.
+    pub fn depth(&self) -> usize:
+        self.frames.len() - 1
+
+    ## How many values a branch over `over` blocks takes. One to no block takes none.
+    pub fn label(&self, over: usize) -> usize:
+        if over < self.frames.len(): self.frames[self.frames.len() - 1 - over].label else: 0
+
+    ## How many values the run gives.
+    pub fn gives(&self) -> usize:
+        self.frames[0].gives
+
+    # Starts the range of the last instruction before its `takes` operands.
+    fn range(&mut self, takes: usize) -> usize:
+        at := self.steps.len() - 1
+        below := self.frames[self.frames.len() - 1].below
+        let (start, missing) = (at, takes)
+        while missing > 0 && self.ready.len() > below:
+            let (from, gives) = self.ready[self.ready.len() - 1]
+            if gives == 0 || gives > missing:
+                break
+            _ := self.ready.pop()
+            missing -= gives
+            start = from
+        self.steps[at].after = self.steps[start].first
+        self.steps[start].first = u32(at)
+        start
+
+    ## An instruction whose text is from `from` to `to`.
+    pub fn plain(&mut self, from: usize, to: usize, takes: usize, gives: usize) -> void:
+        self.steps.push(Step { from, to, shape: .Plain })
+        start := self.range(takes)
+        self.ready.push((start, gives))
+
+    ## The start of a block that gives `gives` values: one that `branches` takes a
+    ## condition, and a branch to a block takes `label`.
+    pub fn opens(
+        &mut self,
+        from: usize,
+        to: usize,
+        branches: bool,
+        takes: usize,
+        gives: usize,
+        label: usize,
+    ) -> void:
+        self.steps.push(Step { from, to, shape: .Opens(branches) })
+        # What another block takes has no place inside it in the text.
+        start := self.range(if branches: takes + 1 else: 0)
+        self.frames.push(Frame { below: self.ready.len(), start, gives, label })
+
+    pub fn turns(&mut self) -> void:
+        self.steps.push(Step { from: 0, to: 0, shape: .Else })
+        self.ready.truncate(self.frames[self.frames.len() - 1].below)
+
+    ## The end of the last block. Gives whether it was the run's.
+    pub fn ends(&mut self) -> bool:
+        if self.frames.len() == 1:
+            return true
+        self.steps.push(Step { from: 0, to: 0, shape: .End })
+        for frame in self.frames.pop():
+            self.ready.truncate(frame.below)
+            self.ready.push((frame.start, frame.gives))
+        false
+
+    ## Writes the run, whose instructions' own texts are in `held`: each on a line,
+    ## `depth` levels to the right, or all after one another if there is no depth.
+    pub fn write(&self, out: &mut BytesOut, held: &List[u8], depth: usize?) -> void:
+        let mut printer = Printer { out, depth, started: false }
+        # The blocks that are open, each with whether it is an `if`.
+        let mut open: List[bool] = []
+        for step in &self.steps:
+            let one = step.first
+            while one != NONE:
+                inner := &self.steps[usize(one)]
+                printer.start()
+                printer.out.bytes(held, inner.from, inner.to)
+                one = inner.after
+            match step.shape:
+                .Opens(branches) =>
+                    open.push(branches)
+                    if branches:
+                        printer.start()
+                        printer.out.str_raw("then")
+                .Else =>
+                    printer.close()
+                    printer.start()
+                    printer.out.str_raw("else")
+                .End =>
+                    if open.pop() == .Some(true):
+                        printer.close()
+                    printer.close()
+                .Plain => printer.close()
+
+struct Printer['a]:
+    out: &'a mut BytesOut
+    depth: usize?
+    # Whether something is before the next one in the same line.
+    started: bool
+
+impl['a] Printer['a]:
+    fn start(&mut self) -> void:
+        match self.depth:
+            .Some(depth) =>
+                line(self.out, depth)
+                self.depth = .Some(depth + 1)
+            .None =>
+                if self.started:
+                    self.out.str_raw(" ")
+        self.started = true
+        self.out.str_raw("(")
+
+    fn close(&mut self) -> void:
+        self.out.str_raw(")")
+        for depth in self.depth:
+            self.depth = .Some(depth - 1)

@@ -11,8 +11,8 @@ use pkg.types.pool.TyData
 
 ## The most bytes that a room holds on Wasm32, which bounds a list's length:
 ## its block's pages, with the 128 KiB that the allocator keeps, fit a 4 GiB
-## heap (`module.rt.memory.pages.wasm32`). A test of `hd_driver` compares it
-## with std's.
+## heap (`module.rt.memory.pages.wasm32`). `tests/constants.hd` compares
+## it with std's.
 pub let ROOM_BYTES: u64 = 0xFFFE_0000
 
 ## [`ROOM_BYTES`], or what bounds a room so on Wasm64

@@ -1,6 +1,6 @@
 # The Unicode tables against the Rust crates' answers (#3387). The
 # fixtures are `tests/data/unicode-scalars.txt`, which
-# `cargo test -p hd_driver --test all unicode_fixture` writes from
+# `cargo test -p hd_testkit --test unicode_fixture` writes from
 # `unicode-ident` and `unicode-normalization`, and Unicode's
 # `NormalizationTest.txt` of the same version, `tests/data/normalization.txt`.
 use pkg.unicode.{

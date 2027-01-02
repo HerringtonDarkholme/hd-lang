@@ -1,0 +1,68 @@
+# The image of one module ([`pkg.native.compile`]), for `crates/hd_engine`, which starts
+# this program where no program `hd` runs yet: for the image of `hd` itself after a build of
+# its sources, and for the modules of tests. `hd` makes every other image in its own process.
+#
+# The engine answers `next` with the job: a byte whose bits say that hd's link wrote the
+# module, that its code looks at the time, that it counts, that it records, and that the
+# processor is an AArch64; how many threads may compile, a `u32`;
+# what the image names as its engine, a `u64`; and the module. To any other request it
+# answers with the place of a module that shares another's memory (`place beside` of
+# `pkg.unified.images`), a `u64`. The image is column 1, and why there is none column 2.
+#
+# Cost: [`compiled`]'s, and a copy of the module and of the image.
+use pkg.hash.le.{u32_at, u64_at}
+use pkg.host.Compiler
+use pkg.native.arch.Target
+use pkg.native.compile.{Asked, compiled, place_wanted}
+use pkg.native.module.wants_place
+use pkg.qbe.jobs.program_of
+use pkg.types.bytes_out.{byte_slice, bytes_out}
+use std.sync.Arc
+
+let LINKED: u8 = 1
+let EPOCHS: u8 = 2
+let COUNTS: u8 = 4
+let RECORDS: u8 = 8
+let ARM64: u8 = 16
+
+# The bytes of a job before the module.
+let HEAD: usize = 13
+
+pub fn main() -> void $ Compiler:
+    let compiler: *mut dyn Compiler = $.use(Compiler)
+    match image(compiler, answered(compiler, &"next".to_utf8())):
+        .Ok(image) => compiler.bytes(1, &image)
+        .Err(why) => compiler.bytes(2, &why.to_utf8())
+
+fn answered(compiler: *mut dyn Compiler, request: &List[u8]) -> List[u8]:
+    let mut answer = List::filled(compiler.ask(request), u8(0))
+    compiler.answer(&mut answer)
+    answer
+
+fn image(compiler: *mut dyn Compiler, job: List[u8]) -> Result[List[u8], string]:
+    choices := job[0]
+    module := byte_slice(&job, HEAD, job.len())
+    linked := choices & LINKED != 0
+    # What is beside another is known of the program, which a Wasm file has to become.
+    wanted := if linked: place_wanted(&module) else: wants_place(&program_of(module.clone())?, 0)
+    let place: i64? = .None
+    for (os_memory, count) in wanted:
+        let mut request = bytes_out(9)
+        request.u8(if os_memory: 1 else: 0)
+        request.u64(u64(count))
+        place = .Some(i64(u64_at(&answered(compiler, &request.done()), 0)))
+    made := compiled(
+        Asked {
+            module: Arc::new(module),
+            linked,
+            epochs: choices & EPOCHS != 0,
+            counts: choices & COUNTS != 0,
+            records: choices & RECORDS != 0,
+            target: Target { arm64: choices & ARM64 != 0 },
+            compatibility: u64_at(&job, 5),
+            threads: usize(u32_at(&job, 1)),
+            place,
+        },
+        .None,
+    )?
+    .Ok(made.image)

@@ -1,28 +1,20 @@
 # hd Playground
 
 A browser playground for hd-lang. It edits, checks, tests, and runs hd
-programs entirely in the browser with the Rust compiler: the
-[`hd_web`](../../crates/hd_web) crate built for `wasm32-unknown-unknown`,
-the same front end, checker, and RC emitter as `hd`. It is part of
-the website: the website build emits it as static files at `playground/`,
+programs entirely in the browser with hd's own compiler, built as one
+WebAssembly module ([`DESIGN.md`](DESIGN.md)): the same front end, checker and
+emitter as `hd`. It is part of the website: the website build emits it as static files at `playground/`,
 and the site's **Playground** page (`playground.html`) frames it.
 
 ```sh
-pnpm run build:web-compiler   # writes compiler and content-addressed std assets (not committed)
+pnpm run build:web-compiler   # writes the compiler and std to assets/ (not committed)
 pnpm run website:build        # writes website/dist/, with the playground at playground/
 pnpm run website:dev          # serves http://localhost:4173/playground/, rebuilt on change
 pnpm run website:e2e          # after a build: drives the site, then the playground
 ```
 
-The build needs `assets/hd_web.wasm`, `assets/hd-std.json`, and the
-content-addressed std bundle it names. `pnpm run build:web-compiler` builds
-them with the `web` cargo profile and pinned Binaryen's `-O1` plus duplicate
-function elimination. The worker fetches compiler and std in parallel;
-the bundle is cacheable independently of compiler code. Optimized compiler
-outputs are cached under `CARGO_TARGET_DIR` by linked input and tool options.
-
-With `HD_WEB_SIZE_REPORT=DIR`, attribution describes the pre-Binaryen link
-and records final download sizes separately. Every URL in the playground build is
+`pnpm run build:web-compiler` takes about a minute, with this checkout's `hd`.
+Every URL in the playground build is
 relative, so it works at `/` and under a sub-path such as
 `/hd-lang/playground/`. The e2e run serves the site under `/hd-lang/`, the
 GitHub Pages base. It needs a local Chrome, Edge, or Chromium; `CHROME_PATH`
@@ -56,7 +48,7 @@ selects one. The playground steps are in [`e2e.ts`](e2e.ts). The browser needs W
 - Hovering a name shows what it refers to: an item's signature and doc, or
   a local's type. Typing `.` offers the receiver's fields and methods, and
   a begun name (or Ctrl+Space) the names in scope. The answers come from
-  `hd lsp`'s server inside the compiler wasm ([`selfhost/src/lsp/web_session.hd`](../../selfhost/src/lsp/web_session.hd),
+  `hd lsp`'s server inside the compiler ([`selfhost/src/lsp/web_session.hd`](../../selfhost/src/lsp/web_session.hd),
   [`src/lsp-host.ts`](src/lsp-host.ts)).
 - **Test** runs the test cases, as `hd test` does, whether or not the entry
   module declares `main`: the `tests:` blocks, `*_test.hd` test modules, and
@@ -66,8 +58,8 @@ selects one. The playground steps are in [`e2e.ts`](e2e.ts). The browser needs W
   Node runner). `ignore`, `expect_panic`, and `timeout` apply. The output
   lists each case that did not pass as `hd test` prints it.
 - **WAT**, beside **Output** in the output pane, shows the WebAssembly text
-  of the module Run instantiates. The compiler wasm prints it with
-  `wasmprinter` (the `wat` goal of `hd_web`), so the text is the binary the
+  of the module Run instantiates. The compiler prints it
+  ([`selfhost/src/wat`](../../selfhost/src/wat/mod.hd)), so the text is the binary the
   runtime executes, with the names of its name section. A file without
   `main` shows the script's module. When compilation fails, the view shows
   the diagnostics, which jump to their source positions, instead of an old
@@ -116,14 +108,15 @@ Web Worker, so a long compile or an endless loop never blocks the page.
 Stopping a run terminates the worker. `src/compiler-client.ts` is the page
 side of the worker, shared with the website's tour.
 
-The worker fetches `hd_web.wasm.zst`, which sits beside `worker.js`, unpacks
-it, and loads it once. [`src/rust-runner.ts`](src/rust-runner.ts) holds the pipeline:
+The worker fetches the compiler, which sits beside `worker.js` as a Zstandard
+file, and std's sources, and loads them once
+([`src/compiler-host.ts`](src/compiler-host.ts)).
+[`src/project-runner.ts`](src/project-runner.ts) holds the pipeline:
 
 1. [`src/compiler-wire.ts`](src/compiler-wire.ts) encodes the project's
-   files, the entry path, and a goal (run, check, test, or wat) into one
-   request to the wasm's exports, and decodes the JSON answer: diagnostics,
-   test cases, and the program's bytes or WebAssembly text. The standard
-   library is inside the wasm.
+   files, the entry path, and a goal (run, check or test) into one job of the
+   compiler, and decodes the JSON answer: diagnostics, test cases, and the
+   program's bytes.
 2. Run instantiates the program with the browser host,
    [`host/web.ts`](../../host/web.ts), the browser layer over the same
    host core `hd run` uses on Node. Before it instantiates a program, it
@@ -134,14 +127,14 @@ it, and loads it once. [`src/rust-runner.ts`](src/rust-runner.ts) holds the pipe
 The results are `RunResult` and `WatResult`
 ([`src/runner.ts`](src/runner.ts)), which the output panel, the WAT view,
 and the tour show. The worker bundle holds only this glue and the REPL's
-session and journal code, about 50 KB raw and 19 KB gzip; the compiler is
-the separate `hd_web.wasm`, about 6.6 MB, served as 3.6 MB of Zstandard.
+session and journal code, about 50 KB raw and 19 KB gzip; the compiler is a
+file of its own, 15.6 MB, served as 3.6 MB of Zstandard.
 
 ## The REPL
 
 The playground's **REPL** view and the website's docked panel (**›\_ REPL**
 at the bottom of every docs page, or Ctrl+\`) are one panel,
-[`src/repl-panel.ts`](src/repl-panel.ts), over a REPL session on the Rust
+[`src/repl-panel.ts`](src/repl-panel.ts), over a REPL session on the
 compiler (`cli.repl.*` in the spec, `f1c55020:future-work/compiler/repl-plan.md` job W5):
 
 - Input: Enter runs an input; a line that ends in `:`, an open bracket, a
@@ -178,7 +171,7 @@ How the pieces fit:
 
 - The session runs in a playground compiler worker
   ([`src/worker.ts`](src/worker.ts)): the compiler's REPL session (the
-  `repl*` goals of `hd_web`) and the JS session that runs each input's
+  `repl*` goals of `src/compiler-wire.ts`) and the JS session that runs each input's
   module ([`host/web.ts`](../../host/web.ts) `createWebSession`) sit side
   by side in [`src/repl-host.ts`](src/repl-host.ts). The playground's REPL
   view has its own worker, so Run and its Stop never end the session.

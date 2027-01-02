@@ -3,9 +3,9 @@
 //! gets a handle and completes later, when its time comes (`Clock.sleep`,
 //! `Console.write` and `write_error`) or when another thread delivers its result into
 //! the inbox: a chunk of standard input (`ConsoleInput.read_line` and
-//! `read_all`), or the `Done` of an operation offloaded to the
-//! `hd-io` runtime (`io.rs`). So the program never blocks inside a
-//! host call. The driver and `hd:rt` `block` wait here for the next
+//! `read_all`), or the `Done` of an operation that another thread answers
+//! ([`Answer`]) or, on Windows, a task of the
+//! `hd-io` runtime (`io.rs`). So the program never blocks inside a host call. The driver and `hd:rt` `block` wait here for the next
 //! completion: a timer's deadline or a delivery, whichever comes first.
 //! Standard input has a reader thread, but a wait that only input can end
 //! reads it itself ([`Reactor::read_here`]): a program that reads, works
@@ -14,19 +14,38 @@
 
 use hd_base::SliceSort as _;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+#[cfg(windows)]
 use std::future::Future;
 use std::io::BufRead;
+#[cfg(windows)]
 use std::pin::Pin;
+#[cfg(not(unix))]
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
+#[cfg(windows)]
+use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+#[cfg(windows)]
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use tokio::task::AbortHandle;
+
+/// Nanoseconds on the system's clock that only goes on, which `OsClock` of
+/// `lib/std/time.hd` reads too: a program may compare the two.
+#[cfg(unix)]
+#[must_use]
+pub fn now_ns() -> i128 {
+    let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    i128::from(now.tv_sec) * 1_000_000_000 + i128::from(now.tv_nsec)
+}
 
 /// Nanoseconds since the host first started, the clock of
 /// `performance.now()`.
+#[cfg(not(unix))]
+#[must_use]
 pub fn now_ns() -> i128 {
     static START: OnceLock<Instant> = OnceLock::new();
     i128::try_from(START.get_or_init(Instant::now).elapsed().as_nanos()).unwrap_or(i128::MAX)
@@ -50,22 +69,25 @@ pub enum Want {
 }
 
 /// What an offloaded operation delivers, for its `.finish` to encode.
-/// Each capability that moves onto the `hd-io` runtime adds its variant.
+/// Each capability whose calls do not end at once has its variant.
 pub enum Done {
     /// A `WireServer` reply owns an undelivered listener or admitted lease.
+    #[cfg(windows)]
     Server(crate::server::provider::Reply),
     /// Executable lookup's encoded optional path or error.
+    #[cfg(windows)]
     ProcessLookup(crate::codec::Enc),
     /// A spawn's resolved request, before it owns any child.
+    #[cfg(windows)]
     ProcessPrepared(crate::process::spawned::Prepared),
     /// `Process.run!`: how the child's run ended.
+    #[cfg(windows)]
     Process(crate::process::native::Ran),
-    /// `Process.run!` of a test case's named child, run on a thread of its
-    /// own: the encoded result, or `None` for the time-limit trap.
-    Child(Option<crate::codec::Enc>),
     /// A `Net` operation's result.
+    #[cfg(windows)]
     Net(crate::net::Done),
     /// `Http.send!`: the response or the failure.
+    #[cfg(windows)]
     Http(crate::http::client::Sent),
     /// An `Fs` call on a special file: its encoded result.
     Fs(crate::codec::Enc),
@@ -78,6 +100,9 @@ pub enum Done {
     ),
     /// `File.read` of a special file: the bytes read.
     Read(std::io::Result<Vec<u8>>),
+    /// A call that another instance served: its encoded result.
+    #[cfg(unix)]
+    Served(crate::served::Reply),
     /// `Workers.send!`: the encoded reply or `CrossError`.
     Workers(crate::codec::Enc),
     /// `hd:rt` `step`: how the step instance ended.
@@ -113,8 +138,8 @@ pub enum Work {
     Signal {
         _subscription: hd_run::signals::Subscription,
     },
-    /// An operation offloaded to the `hd-io` runtime: its result, once
-    /// its task delivers it.
+    /// An operation that something else than this thread does: its result,
+    /// once that delivers it.
     Offloaded(Option<Done>),
     /// A native provider's pending call, of the root method at `method`
     /// (interface and method index in the contract), until its `.finish`
@@ -138,8 +163,8 @@ pub struct Op {
     /// (`prewake`): its completion wakes no one, and its `.finish` waits
     /// for it (`complete`).
     woken: bool,
-    /// An offloaded operation's task, until it delivers: aborted when the
-    /// operation ends first.
+    /// What does an offloaded operation, until it delivers: aborted when
+    /// the operation ends first.
     task: Option<Task>,
     /// The resource whose handle this operation is on, so closing it can
     /// end its pending operations (`dispose_owned`).
@@ -150,17 +175,34 @@ pub struct Op {
 /// resource's handle.
 pub type Owner = (&'static str, i64);
 
-/// An offloaded operation's running task.
-struct Task {
-    abort: AbortHandle,
-    /// Disconnected once the task's work is dropped, when it ends or is
-    /// aborted.
-    ended: Receiver<()>,
+/// What does an offloaded operation.
+enum Task {
+    /// Whoever has the [`Answer`], which learns from this that one is wanted.
+    Answer { _wanted: Arc<()> },
+    #[cfg(windows)]
+    Io {
+        abort: AbortHandle,
+        /// Disconnected once the task's work is dropped, when it ends or is
+        /// aborted.
+        ended: Receiver<()>,
+    },
+    /// The call `h` of an instance that another serves.
+    #[cfg(unix)]
+    Served {
+        by: Arc<crate::served::Shared>,
+        h: i32,
+    },
 }
 
 impl Task {
     fn abort(&self) {
-        self.abort.abort();
+        match self {
+            Task::Answer { .. } => {}
+            #[cfg(windows)]
+            Task::Io { abort, .. } => abort.abort(),
+            #[cfg(unix)]
+            Task::Served { .. } => {}
+        }
     }
 
     /// Waits until the aborted task's work is dropped, so whatever its drop
@@ -168,22 +210,70 @@ impl Task {
     /// The `hd-io` thread never waits on a program thread, so this cannot
     /// deadlock.
     fn ended(&self) {
-        let _ = self.ended.recv();
+        match self {
+            // A call that blocks cannot be ended, and its answer comes too late.
+            Task::Answer { .. } => {}
+            #[cfg(windows)]
+            Task::Io { ended, .. } => {
+                let _ = ended.recv();
+            }
+            #[cfg(unix)]
+            Task::Served { by, h } => by.abort(*h),
+        }
     }
 }
 
 /// A task's work, then the sender that `Task::ended` waits on: fields drop
 /// in order, so the sender goes only after the work.
+#[cfg(windows)]
 struct Tracked<F> {
     work: Pin<Box<F>>,
     _ended: Sender<()>,
 }
 
+#[cfg(windows)]
 impl<F: Future> Future for Tracked<F> {
     type Output = F::Output;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
         self.work.as_mut().poll(cx)
+    }
+}
+
+/// What gives an operation its result, once, from any thread. An operation whose
+/// answer is dropped ends without one.
+pub struct Answer<T> {
+    wanted: Weak<()>,
+    to: Option<Box<dyn FnOnce(Option<T>) + Send>>,
+}
+
+impl<T> Answer<T> {
+    /// What gives `to` the answer, which is wanted while `wanted` is there.
+    pub fn new(wanted: &Arc<()>, to: impl FnOnce(Option<T>) + Send + 'static) -> Answer<T> {
+        Answer {
+            wanted: Arc::downgrade(wanted),
+            to: Some(Box::new(to)),
+        }
+    }
+
+    /// Whether the operation still waits for it.
+    #[must_use]
+    pub fn is_wanted(&self) -> bool {
+        self.wanted.strong_count() != 0
+    }
+
+    pub fn give(mut self, answer: T) {
+        if let Some(to) = self.to.take() {
+            to(Some(answer));
+        }
+    }
+}
+
+impl<T> Drop for Answer<T> {
+    fn drop(&mut self) {
+        if let Some(to) = self.to.take() {
+            to(None);
+        }
     }
 }
 
@@ -197,12 +287,32 @@ pub struct Deliveries {
     pub done: Vec<(i32, Done)>,
     /// The native pending calls whose completion arrived, by handle.
     woken: Vec<i32>,
+    /// The open file that the program's own wait watches ([`Reactor::idle`]),
+    /// until something is written to it.
+    #[cfg(unix)]
+    watched: Option<i32>,
 }
 
 impl Deliveries {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.chunks.is_empty() && self.done.is_empty() && self.woken.is_empty()
+    }
+}
+
+impl Deliveries {
+    /// Ends the program's own wait, if it is in one: the 8 bytes that Linux's
+    /// `eventfd` takes, or so many in a pipe. At most one write a wait.
+    #[cfg(unix)]
+    #[allow(unsafe_code)]
+    fn end_idle(&mut self) {
+        if let Some(file) = self.watched.take() {
+            // SAFETY: the program keeps the file open until it has called
+            // `hd:rt` `idle` again, which needs the lock that this holds.
+            let file = unsafe { rustix::fd::BorrowedFd::borrow_raw(file) };
+            // A full pipe wakes as well, so a failed write loses nothing.
+            let _ = rustix::io::write(file, &1_u64.to_ne_bytes());
+        }
     }
 }
 
@@ -215,6 +325,27 @@ pub struct Inbox {
     parked: AtomicBool,
 }
 
+impl Inbox {
+    /// The result of the operation `h`, from the thread that did its work.
+    #[cfg(unix)]
+    pub(crate) fn deliver(&self, h: i32, done: Done) {
+        let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        queue.done.push((h, done));
+        self.announce(&mut queue);
+    }
+
+    /// Wakes whoever waits for a delivery, which `queue` has now.
+    #[cfg_attr(
+        not(unix),
+        expect(unused_variables, reason = "no program waits itself there")
+    )]
+    fn announce(&self, queue: &mut Deliveries) {
+        self.ready.notify_all();
+        #[cfg(unix)]
+        queue.end_idle();
+    }
+}
+
 /// Wakes a reactor's wait from another thread, for a session's stop
 /// request: the waiter then reads the request's flag, which `wait_until`
 /// checks under the same lock, so the wake is never lost.
@@ -223,8 +354,8 @@ pub struct Waker(Arc<Inbox>);
 
 impl Waker {
     pub fn wake(&self) {
-        let _queue = self.0.queue.lock().unwrap_or_else(PoisonError::into_inner);
-        self.0.ready.notify_all();
+        let mut queue = self.0.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        self.0.announce(&mut queue);
     }
 
     /// Whether the reactor's thread sleeps in `wait_until` now, so a wake
@@ -253,7 +384,7 @@ impl Wake {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         queue.woken.push(self.handle);
-        self.inbox.ready.notify_all();
+        self.inbox.announce(&mut queue);
     }
 }
 
@@ -333,8 +464,6 @@ pub struct Reactor {
     /// every pending operation.
     ready: Vec<(i128, i32)>,
     pub inbox: Arc<Inbox>,
-    /// Embedded named children own signals independently of the host OS process.
-    pub(crate) signal_domain: Option<hd_run::signals::Domain>,
     /// Standard input, until a reader thread takes it.
     input: Option<Box<dyn BufRead + Send>>,
     /// Asks the reader thread for one more chunk.
@@ -361,7 +490,6 @@ impl Reactor {
             timers: BTreeSet::new(),
             ready: Vec::new(),
             inbox: Arc::default(),
-            signal_domain: None,
             at_end: input.is_none(),
             input,
             requests: None,
@@ -534,10 +662,7 @@ impl Reactor {
             inbox: Arc::clone(&self.inbox),
             handle: self.next(),
         };
-        let subscription = match &self.signal_domain {
-            Some(domain) => domain.wait(kind, move || wake.wake()),
-            None => hd_run::signals::wait(kind, move || wake.wake())?,
-        };
+        let subscription = hd_run::signals::wait(kind, move || wake.wake())?;
         Ok(self.start(
             None,
             Work::Signal {
@@ -546,12 +671,53 @@ impl Reactor {
         ))
     }
 
+    /// An operation on `owner`, if it has one, that ends with what `done` makes of
+    /// the answer, or of none if that is dropped.
+    pub fn answered<T: 'static>(
+        &mut self,
+        owner: Option<Owner>,
+        done: impl FnOnce(Option<T>) -> Done + Send + 'static,
+    ) -> (i32, Answer<T>) {
+        let h = self.start(None, Work::Offloaded(None));
+        let wanted = Arc::new(());
+        let inbox = Arc::clone(&self.inbox);
+        let answer = Answer::new(&wanted, move |answer| {
+            let done = done(answer);
+            let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
+            queue.done.push((h, done));
+            inbox.announce(&mut queue);
+        });
+        if let Some(op) = self.ops.get_mut(&h) {
+            op.owner = owner;
+            op.task = Some(Task::Answer { _wanted: wanted });
+        }
+        (h, answer)
+    }
+
+    /// An operation whose `work` blocks, on a thread of its own (`pool.rs`), and ends
+    /// with `lost` if that panics. Ending the operation first leaves the thread to
+    /// the end of its call, whose result is dropped.
+    pub fn block(
+        &mut self,
+        owner: Option<Owner>,
+        work: impl FnOnce() -> Done + Send + 'static,
+        lost: impl FnOnce() -> Done + Send + 'static,
+    ) -> Result<i32, String> {
+        let (h, answer) = self.answered(owner, move |done: Option<Done>| done.unwrap_or_else(lost));
+        if let Err(why) = super::pool::run(move || answer.give(work())) {
+            self.remove(h);
+            return Err(why);
+        }
+        Ok(h)
+    }
+
     /// An operation whose work is `work`, run as a task on the `hd-io`
     /// runtime, which starts on the first call. The task delivers its
     /// `Done` into the inbox, to complete at the next `due`; ending the
     /// operation first (`remove`, `drop_all`) aborts the task, and a
     /// result it delivered too late is dropped. An abort returns once the
     /// task's work is dropped.
+    #[cfg(windows)]
     pub fn offload<F>(&mut self, work: F) -> Result<i32, String>
     where
         F: Future<Output = Done> + Send + 'static,
@@ -560,6 +726,7 @@ impl Reactor {
     }
 
     /// `offload` for an operation on the resource `owner`.
+    #[cfg(windows)]
     pub fn offload_for<F>(&mut self, owner: Option<Owner>, work: F) -> Result<i32, String>
     where
         F: Future<Output = Done> + Send + 'static,
@@ -576,17 +743,33 @@ impl Reactor {
                 let done = work.await;
                 let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
                 queue.done.push((h, done));
-                inbox.ready.notify_all();
+                inbox.announce(&mut queue);
             }),
             _ended: sender,
         });
         if let Some(op) = self.ops.get_mut(&h) {
-            op.task = Some(Task {
+            op.task = Some(Task::Io {
                 abort: task.abort_handle(),
                 ended,
             });
         }
         Ok(h)
+    }
+
+    /// An operation that the instance behind `by` serves, whose result it
+    /// puts in [`Self::inbox`].
+    #[cfg(unix)]
+    pub(crate) fn served(&mut self, by: Arc<crate::served::Shared>) -> i32 {
+        let h = self.start(None, Work::Offloaded(None));
+        if let Some(op) = self.ops.get_mut(&h) {
+            op.task = Some(Task::Served { by, h });
+        }
+        h
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn inbox(&self) -> Arc<Inbox> {
+        Arc::clone(&self.inbox)
     }
 
     /// A native provider's pending call of the root method `method`,
@@ -747,7 +930,7 @@ impl Reactor {
                     let chunk = read_chunk(&mut *input);
                     let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
                     queue.chunks.push_back(chunk);
-                    inbox.ready.notify_all();
+                    inbox.announce(&mut queue);
                 }
             });
             self.requests = Some(tx);
@@ -961,6 +1144,61 @@ impl Reactor {
         self.inbox.parked.store(false, Ordering::SeqCst);
         drop(queue);
         true
+    }
+
+    /// What the host has for a program that is about to wait for the system
+    /// itself (`lib/std/rt/reactor.hd`): 0 if something is there now, else the
+    /// nanoseconds until its next deadline, or -1 for none. A delivery or a stop
+    /// request from then on writes to the open file `watch`, once, or to none if
+    /// that is negative, as the program has it before it closes the file.
+    ///
+    /// Something is there only if the program hears of it: the late result of
+    /// an aborted operation is dropped here, as `due` does, or a wait for
+    /// nothing else would be taken for a deadlock.
+    ///
+    /// cost: a lock for each batch of deliveries and one more, and one clock
+    /// reading if there is a deadline.
+    #[cfg(unix)]
+    pub fn idle(
+        &mut self,
+        watch: i32,
+        limit: Option<Instant>,
+        interrupt: Option<&AtomicBool>,
+    ) -> i64 {
+        // The program waits for more than the input here, or it had called `hd:rt/block`.
+        if watch >= 0 && self.unasked() {
+            self.request();
+        }
+        let inbox = Arc::clone(&self.inbox);
+        let mut queue = loop {
+            let mut queue = inbox.queue.lock().unwrap_or_else(PoisonError::into_inner);
+            queue.watched = None;
+            if queue.is_empty() {
+                break queue;
+            }
+            drop(queue);
+            self.take_delivered();
+        };
+        let ops = &self.ops;
+        self.ready.retain(|(_, h)| ops.contains_key(h));
+        if !self.ready.is_empty() || interrupt.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return 0;
+        }
+        let timer = self.timers.first().map(|&(at, _)| (at - now_ns()).max(0));
+        let limit = limit.map(|limit| {
+            i128::try_from(limit.saturating_duration_since(Instant::now()).as_nanos())
+                .unwrap_or(i128::MAX)
+        });
+        let left = match (timer, limit) {
+            (Some(timer), Some(limit)) => timer.min(limit),
+            (Some(left), None) | (None, Some(left)) => left,
+            (None, None) => -1,
+        };
+        if left != 0 && watch >= 0 {
+            queue.watched = Some(watch);
+            inbox.parked.store(true, Ordering::SeqCst);
+        }
+        i64::try_from(left).unwrap_or(i64::MAX)
     }
 
     /// Ends an operation at its `.finish` or `abort`. A pending offloaded

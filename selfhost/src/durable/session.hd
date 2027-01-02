@@ -415,7 +415,7 @@ pub fn join_journals(chunks: &List[List[u8]]) -> Result[List[u8], string]:
             next += 1
     .Ok(out.bytes)
 
-## Wire codecs for `Value` and `End`, shared between Rust (`hd_run`, `hd_stages`)
+## Wire codecs for `Value` and `End`, shared between Rust (`hd_run`)
 ## and `selfhost/src/durable/jobs.hd`.
 pub fn read_wire_value(r: &mut WireReader) -> Value:
     tag := r.u8()

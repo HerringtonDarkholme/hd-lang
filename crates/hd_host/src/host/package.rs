@@ -1096,7 +1096,8 @@ pub(crate) fn define(
         // `.start` and a plain call take one argument length when the
         // method takes any argument, after the handle a handle method is
         // called on; `.finish` and `$release` take a handle. A plain call
-        // has one result length unless it returns `()` or never returns,
+        // has one result length unless it returns `()`, never returns, or the
+        // program is one of OS pointers,
         // `.start` a status and its length or handle, `.finish` a length,
         // `$release` nothing.
         let on_handle = declared.handle && matches!(part, Part::Call | Part::Start);
@@ -1127,6 +1128,9 @@ pub(crate) fn define(
             (Part::Start, _) => Some(2),
             (_, Value::Never) => None,
             (Part::Call, Value::Void) => Some(0),
+            // With OS pointers a plain call finds its result in the exchange
+            // buffer and takes no length.
+            (Part::Call, _) => Some(usize::from(!native_mem)),
             _ => Some(1),
         };
         if ty.params().len() != takes || gives.is_some_and(|g| ty.results().len() != g) {

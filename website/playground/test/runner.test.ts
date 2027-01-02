@@ -1,12 +1,10 @@
-import { readCompilerStd } from "../../src/std-assets.ts";
+import { readCompiler } from "../../src/std-assets.ts";
 // Runs the compile-and-run pipelines the worker uses, bundled for the browser
 // with the same esbuild options as the playground build. Run,
-// Check and Test go through the Rust compiler's wasm (rust-runner.ts), which
+// Check and Test go through the compiler's wasm (project-runner.ts), which
 // the test builds first when it is missing, and so does the WAT view.
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -15,17 +13,17 @@ import { pathToFileURL } from "node:url";
 
 import * as esbuild from "esbuild";
 
+import { ensureCompiler } from "../../../host/web-build.ts";
 import { editedCode, loadTour, tourProject } from "../../src/tour-pages.ts";
-import { buildOptions, COMPILER_WASM } from "../build.ts";
+import { buildOptions } from "../build.ts";
 import type { Example } from "../src/examples.ts";
-import { formatRunDiagnostic, type RunResult } from "../src/runner.ts";
-import type * as RustRunnerModule from "../src/rust-runner.ts";
-import type { RustMode } from "../src/rust-runner.ts";
+import { formatRunDiagnostic, type RunMode, type RunResult } from "../src/runner.ts";
+import type * as ProjectRunnerModule from "../src/project-runner.ts";
 import type { Project } from "../src/project.ts";
 
 const playground = resolve(import.meta.dirname, "..");
 let directory: string;
-let rust: RustRunnerModule.RustRunner;
+let runner: ProjectRunnerModule.ProjectRunner;
 
 /** Bundles `entry` (under src/) as the playground build does and imports it. */
 async function bundled<Module>(entry: string): Promise<Module> {
@@ -47,26 +45,18 @@ async function bundled<Module>(entry: string): Promise<Module> {
 
 before(async () => {
   directory = await mkdtemp(join(tmpdir(), "hd-playground-"));
-  // The compiler wasm is a build output (not committed); build it when a
-  // fresh checkout has none.
-  if (!existsSync(COMPILER_WASM) || !existsSync(join(playground, "assets/hd_wat.wasm"))) {
-    execFileSync("bash", [join(playground, "../../scripts/hd-tools.sh"), "build-web-compiler"], {
-      stdio: "inherit",
-      timeout: 40 * 60_000,
-    });
-  }
-  const { createRustRunner } = await bundled<typeof RustRunnerModule>("rust-runner.ts");
-  rust = createRustRunner(await readFile(COMPILER_WASM), readCompilerStd(), () =>
-    readFile(join(playground, "assets/hd_wat.wasm")),
-  );
+  ensureCompiler();
+  const { createProjectRunner } = await bundled<typeof ProjectRunnerModule>("project-runner.ts");
+  const { module, std } = readCompiler();
+  runner = createProjectRunner(module, std);
 });
 
 /** Run, Check or Test, as the worker serves them. */
 const run = (
   project: Project,
-  mode: RustMode,
+  mode: RunMode,
   onStdout?: (line: string, debug?: boolean) => void,
-): Promise<RunResult> => rust.runProject(project, mode, onStdout);
+): Promise<RunResult> => runner.runProject(project, mode, onStdout);
 
 after(async () => {
   await rm(directory, { recursive: true, force: true });
@@ -139,7 +129,7 @@ test("a type error is reported at its line and column", async () => {
 });
 
 // The panic report names its category and message; its source position
-// comes later (crates/hd_web/DESIGN.md §5, item 2).
+// comes later (website/playground/DESIGN.md §5, item 2).
 test("a runtime panic is reported after the output before it", async () => {
   const result = await run(
     single(
@@ -414,7 +404,7 @@ test("a two-file project with a package use compiles and runs", async () => {
 
 // Without `main`, Run builds the file as a script: its top-level statements
 // run as its initialization, and a bare expression prints nothing
-// (crates/hd_web/DESIGN.md §5, item 1).
+// (website/playground/DESIGN.md §5, item 1).
 test("without main, Run runs the top-level statements as a script", async () => {
   const source = [
     "# no main: each top-level statement runs in order",
@@ -518,7 +508,7 @@ test("Test runs the test cases, with or without main", async () => {
 });
 
 // The summaries name no source line: a panic's position needs the source
-// positions the playground does not have yet (crates/hd_web/DESIGN.md §5).
+// positions the playground does not have yet (website/playground/DESIGN.md §5).
 test("Test judges it_each rows, expected panics, and ignored cases as hd test does", async () => {
   const test = async (lines: readonly string[]) => {
     const result = await run(single(lines.join("\n")), "test");
@@ -904,12 +894,12 @@ test("the bundled examples run and check", async () => {
 });
 
 /**
- * Tour edits the Rust compiler does not reject yet, by page. Empty while
+ * Tour edits the compiler does not reject yet, by page. Empty while
  * every documented edit breaks as its page says.
  */
 const EDITS_ACCEPTED = new Set<string>([]);
 
-// The tour pages name each edit's error as the Rust compiler words it
+// The tour pages name each edit's error as the compiler words it
 // (website/src/learn-check.ts checks the words); this test checks the code.
 test("each tour snippet runs and tests as its page says; each edit breaks it as named", async () => {
   const pages = loadTour(resolve(playground, "../.."));
@@ -948,7 +938,7 @@ test("each tour snippet runs and tests as its page says; each edit breaks it as 
 });
 
 test("the WAT of a program is the module the compiler printed", async () => {
-  const shown = await rust.watProject(
+  const shown = await runner.watProject(
     single('pub fn main() -> void $ Console:\n    println("hi")\n'),
   );
   assert.equal(shown.status, "ok", shown.summary);
@@ -959,11 +949,11 @@ test("the WAT of a program is the module the compiler printed", async () => {
 });
 
 test("the WAT view shows diagnostics when compilation fails", async () => {
-  const shown = await rust.watProject(single('pub fn main() -> void:\n    let x: i32 = "no"\n'));
+  const shown = await runner.watProject(single('pub fn main() -> void:\n    let x: i32 = "no"\n'));
   assert.equal(shown.status, "compile-error");
   assert.equal(shown.module, undefined);
   assert.deepEqual(located(shown), ["src/main.hd:2:18:type-mismatch"]);
-  const unlinked = await rust.watProject({
+  const unlinked = await runner.watProject({
     files: { "src/main.hd": "use pkg.gone.{X}\n" },
     main: "src/main.hd",
   });
@@ -973,7 +963,7 @@ test("the WAT view shows diagnostics when compilation fails", async () => {
 test("the WAT of every example is a module, or the errors that stop it", async () => {
   const { EXAMPLES } = await bundled<{ EXAMPLES: readonly Example[] }>("examples.ts");
   for (const { id, project } of EXAMPLES) {
-    const shown = await rust.watProject(project);
+    const shown = await runner.watProject(project);
     const ran = await run(project, "run");
     if (ran.status === "compile-error") {
       assert.equal(shown.status, "compile-error", id);
@@ -986,30 +976,7 @@ test("the WAT of every example is a module, or the errors that stop it", async (
 });
 
 test("without main, the WAT is the script's module", async () => {
-  const shown = await rust.watProject(single('x := 20\nprintln("start")\nx + 1\nx * 2\n'));
+  const shown = await runner.watProject(single('x := 20\nprintln("start")\nx + 1\nx * 2\n'));
   assert.equal(shown.status, "ok", shown.summary);
   assert.match(shown.module!.wat, /^\(module/);
-});
-
-test("ordinary compiler modes do not load WAT, including a failed WAT compile", async () => {
-  const { createRustRunner } = await bundled<typeof RustRunnerModule>("rust-runner.ts");
-  let loads = 0;
-  const runner = createRustRunner(await readFile(COMPILER_WASM), readCompilerStd(), async () => {
-    loads += 1;
-    throw new Error("printer offline");
-  });
-  const project = single("pub fn main() -> void:\n    pass\n");
-  for (const mode of ["check", "run", "test"] as const) {
-    await runner.compileProject(project, mode);
-  }
-  assert.equal(loads, 0);
-  const broken = await runner.watProject(single('pub fn main() -> void:\n    let x: i32 = "no"\n'));
-  assert.equal(broken.status, "compile-error");
-  assert.equal(loads, 0);
-  const failed = await runner.watProject(project);
-  assert.equal(failed.status, "failure");
-  assert.match(failed.summary, /printer offline/);
-  assert.equal(loads, 1);
-  await runner.compileProject(project, "check");
-  assert.equal(loads, 1);
 });

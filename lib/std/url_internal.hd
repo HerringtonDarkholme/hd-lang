@@ -2,6 +2,7 @@
 
 # URI and form implementation shared by std.url and std.http.
 # This module is private to std's root; it adds no public user API.
+use std.ip_internal.ipv6
 use std.text.{Parse, StringBuilder}
 use std.encoding.{Deserialize, Serialize, Serializer, Deserializer, ValueKind, member_name}
 use std.meta.{Facts, VariantInfo, Member}
@@ -482,7 +483,7 @@ pub fn url_host_valid(host: &string) -> bool:
                 if !url_unreserved(byte) && !url_subdelimiter(byte) && byte != 58:
                     return false
             return true
-        return url_ipv6(&address)
+        return ipv6(&address).is_some()
     let at = 0
     while at < bytes.len():
         byte := bytes[at]
@@ -498,57 +499,6 @@ pub fn url_host_valid(host: &string) -> bool:
             if !url_unreserved(byte) && !url_subdelimiter(byte):
                 return false
             at += 1
-    true
-
-# An IPv6 address as RFC 3986 writes it inside brackets, without them.
-pub fn url_ipv6(address: &string) -> bool:
-    match address.split_once("::"):
-        .Some((left, right)) =>
-            if right.contains("::"):
-                return false
-            before := match url_ipv6_groups(&left, false):
-                .Some(count) => count
-                .None => return false
-            after := match url_ipv6_groups(&right, true):
-                .Some(count) => count
-                .None => return false
-            before + after < 8
-        .None => url_ipv6_groups(address, true) == .Some(8)
-
-fn url_ipv6_groups(text: &string, ipv4: bool) -> usize?:
-    if text.is_empty():
-        return .Some(0)
-    parts := text.split(":").collect::[List[string]]()
-    let count = 0
-    for at in 0..parts.len():
-        part := parts[at]
-        if ipv4 && at + 1 == parts.len() && part.contains("."):
-            if !url_ipv4(&part):
-                return .None
-            count += 2
-        else:
-            if part.is_empty() || part.len() > 4:
-                return .None
-            for byte in part.to_utf8():
-                if url_hex(byte).is_none():
-                    return .None
-            count += 1
-    .Some(count)
-
-pub fn url_ipv4(text: &string) -> bool:
-    parts := text.split(".").collect::[List[string]]()
-    if parts.len() != 4:
-        return false
-    for part in parts:
-        if part.is_empty() || part.len() > 3 || (part.len() > 1 && part.starts_with("0")):
-            return false
-        let value = 0
-        for byte in part.to_utf8():
-            if byte < 48 || byte > 57:
-                return false
-            value = value * 10 + usize(byte - 48)
-        if value > 255:
-            return false
     true
 
 pub trait UrlWire:
@@ -646,7 +596,7 @@ pub fn redirect_url(base: string, location: string) -> string:
 
 # RFC 3986 section 5.2.4. Each byte is visited once; each segment is
 # pushed/popped once. Avoid repeated suffix copies and output-prefix scans.
-fn client_url_path(path: string) -> string:
+pub fn client_url_path(path: string) -> string:
     bytes := path.to_utf8()
     let mut segments: List[string] = []
     let at = 0

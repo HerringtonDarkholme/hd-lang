@@ -1,8 +1,4 @@
 rule	crate	ceiling
 ban-unsupported	hd_base	2
-ban-unsupported	hd_driver	2
 sloppy-catchall-empty	hd_base	1
-sloppy-catchall-empty	hd_driver	2
 sloppy-expect	hd_base	4
-sloppy-expect	hd_driver	6
-sloppy-unreachable	hd_driver	1

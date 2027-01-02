@@ -1,7 +1,7 @@
 ## The work of a map (#124, `docs/compiler/back-half.md` §13.12), counted in the
 ## program that runs: keys chosen to collide take linear work, and a map with room
 ## for what comes never grows. The order, removal, growth and cursors are stage
-## cases (`crates/hd_driver/tests/cases/map-run/`).
+## cases (`tests/cases/map-run/`).
 use pkg.counting.{Sites, count}
 use pkg.{Place, place, prints, program}
 use std.fs.{FsRead, FsWrite}

@@ -115,7 +115,7 @@ it("reports an edited module of std"):
 # once the module is back, the same cache gives a clean check.
 it("checks again once an edited module is back"):
     at := copied!()
-    probe := "crates/hd_driver/tests/cases/std-regex/capture-names-keep-group-indices.hd"
+    probe := "tests/cases/std-regex/capture-names-keep-group-indices.hd"
     file := checkout!().join(probe).to_string()
     exits(&check!(&at, "valid", file), 0)
     regex := at.root.join("std/regex.hd")

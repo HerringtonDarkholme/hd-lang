@@ -46,11 +46,11 @@ pub mod vmctx;
 pub use call::{Func, TypedFunc, WasmParams, WasmResults};
 pub use code::{Module, NativeExport, NativeModuleSpec};
 #[cfg(feature = "compiler")]
-pub use compile::{StageFiles, keep_stage, stage_image};
-pub use engine::{CodeStore, Config, Engine, Profiler};
-pub use error::{Error, OutOfMemory, Result};
+pub use compile::{StageFiles, check, keep_stage};
+pub use engine::{Config, Engine, Profiler};
+pub use error::{Error, OtherEngine, OutOfMemory, Result};
 pub use instance::{Export, Extern, Global, Instance, Memory, MemoryAccessError, Table};
-pub use layout::{REQUEST, Request};
+pub use layout::{REQUEST, Request, beside};
 pub use linker::{DirectImport, InstancePre, Linker};
 pub use memory::{SharedMemory, WaitResult};
 pub use os::{os_notify, os_wait_u32};

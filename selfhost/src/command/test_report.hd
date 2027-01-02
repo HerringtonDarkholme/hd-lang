@@ -326,7 +326,6 @@ tests:
         Case { file: "tests/props.hd", line: 3, name, kind, expect_panic }
 
     it("a property has a base seed from its name"):
-        # What `TestCase::base_seed` of `hd_driver` gives.
         named := a_case("sorts any list", "it_prop")
         seed := base_seed(&named, .None).unwrap()
         assert_equal(seed, 3487090728875479506)

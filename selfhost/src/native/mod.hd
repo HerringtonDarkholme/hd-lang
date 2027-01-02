@@ -1,0 +1,26 @@
+## A module to machine code: bytes in, the image that an engine runs out. Nothing else makes
+## machine code: the program `hd` calls this in its own process, and the engine
+## (`crates/hd_engine`) runs `src/bin/image_stage.hd` for a module that it gets as Wasm.
+##
+## - `compile.hd`: the whole way, on threads, with what a store keeps of earlier modules.
+##   The translation is a call of `pkg.qbe.jobs`.
+## - `module.hd`: the sections of a module, and where an instance's part of the heap ends.
+## - `kept.hd`: what a store keeps of the last module, to translate only what an edit changed.
+## - `unit.hd`: the key of a function's code, and what its code refers to.
+## - `object.hd`: a function's machine code as QBE gives it, which is read where it is.
+## - `qbe.hd`: QBE, the backend (`crates/hd_engine/qbe`): all of it that the compiler calls.
+## - `sha256.hd`: the hash of a key, by a C function beside QBE.
+## - `link.hd`: the code and tables of all functions to one image (`code.rs` loads it).
+## - `arch.hd`: what a relocation and a trap are on each processor.
+## - `pack.hd`: the file that holds a program's code over its edits.
+## - `artifact.hd`: the container of an image that outlives its process, and what it imports.
+##
+## Rust keeps what loads and runs an image: `Module::deserialize` and the mapping of its code,
+## `Meta::read`, the instances and their memory, and the trap handler. It also gives
+## `compatibility`, a hash of its own sources, its target and its options, which a load
+## compares, and it gives a module that shares another's memory its place
+## ([`compile.Asked.place`]), so that the image of one is for its process alone. A module that
+## hd did not link is checked by `wasmparser` before it comes here.
+##
+## Only hd's own build may compile this (`module.rt.own-compiler`): `HD_BOOTSTRAP=1 hd check`.
+pub use self.{absent, arch, artifact, compile, kept, link, module, object, pack, qbe, sha256, unit}

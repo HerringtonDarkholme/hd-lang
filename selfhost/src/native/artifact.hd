@@ -1,0 +1,121 @@
+## The file `NAME.native` of a program: the image of its module, then what the host reads
+## of the module itself, then 40 bytes that say where that is
+## (`crates/hd_run/src/artifact.rs`, which opens it).
+##
+## That is a Wasm file of the module's imports, its exports and its own sections, without
+## code. What only the report of a panic reads comes last, so that a start reads none of it.
+##
+## Cost: a step for each section and for each function in Wasm, and a copy of the sections
+## that are kept.
+use pkg.hash.xxh3.Hash128
+use pkg.link.write.STARTS
+use pkg.native.compile.PROGRAM
+use pkg.native.module.{CODE_SECTION, CUSTOM, Section, sections}
+use pkg.types.bytes_out.{BytesOut, bytes_out}
+use pkg.types.wire.{Writer, cursor, writer}
+
+let MAGIC: string = "HDNATIV2"
+let IMPORTS: u8 = 2
+let EXPORTS: u8 = 7
+# What no start reads (`pkg.diag.line_table`).
+let COLD: List[string] = ["hd.c.functions", STARTS, "hd.lines", "hd.positions", "hd.names", "name"]
+
+## The file of `image`, which is that of `module`. `key` is of what the module was made of.
+pub fn artifact(image: List[u8], module: &List[u8], key: Hash128) -> Result[List[u8], string]:
+    let .Some(all) = sections(module) else:
+        return .Err("the module ends early")
+    image_size := image.len()
+    let mut out = bytes_out(image_size + 4096)
+    out.bytes(&image, 0, image_size)
+    out.bytes(module, 0, 8)
+    for section in &all:
+        if is_kept(section, module) && !is_cold(section, module):
+            out.bytes(module, section.start, section.end)
+    cold := out.written()
+    for section in &all:
+        if section.id == CODE_SECTION:
+            starts := starts_of(section, module)
+                .ok_or("a function body ends after the code section")?
+            out.bytes(&starts, 0, starts.len())
+        else if is_cold(section, module):
+            out.bytes(module, section.start, section.end)
+    end := out.written()
+    out.pair(key.lo, key.hi)
+    out.pair(u64(cold - image_size), u64(end - cold))
+    out.str_raw(MAGIC)
+    .Ok(out.done())
+
+fn is_cold(section: &Section, module: &List[u8]) -> bool:
+    for name in &COLD:
+        if section.after(module, *name).is_some():
+            return true
+    false
+
+fn is_kept(section: &Section, module: &List[u8]) -> bool:
+    if section.id == CUSTOM:
+        return section.after(module, PROGRAM).is_none()
+    section.id == IMPORTS || section.id == EXPORTS
+
+# The section that says where the bodies of the section `code` start in the module, each as
+# the distance from the one before, or none if `code` is cut.
+fn starts_of(code: &Section, module: &List[u8]) -> List[u8]?:
+    let mut body = writer()
+    body.small(u64(STARTS.len()))
+    body.raw(&STARTS.to_utf8())
+    let mut at = cursor(code.at, code.end)
+    count := at.small(module)
+    body.small(count)
+    let last: usize = 0
+    for _ in 0..count:
+        size := usize(at.small(module))
+        body.small(u64(at.pos() - last))
+        last = at.pos()
+        at.skip(size)
+        if !at.ok():
+            return .None
+    let mut out = writer()
+    out.u8(CUSTOM)
+    out.small(u64(body.bytes.len()))
+    out.raw(&body.bytes)
+    .Some(out.bytes)
+
+tests:
+    use std.testing.assert_equal
+    use pkg.hash.le.u64_at
+
+    # A section, whose number and size come first.
+    fn part(id: u8, body: List[u8]) -> List[u8]:
+        [id, u8(body.len()), body...]
+
+    fn named(name: string, body: List[u8]) -> List[u8]:
+        part(0, [u8(name.len()), name.to_utf8()..., body...])
+
+    it("keeps what a host reads, and last what only a panic does"):
+        head := "\0asm\u{1}\0\0\0".to_utf8()
+        name := named("name", [1])
+        facts := named("hd.facts", [2, 3])
+        code := part(10, [2, 2, 0, 11, 3, 0, 1, 11])
+        imports := part(2, [0])
+        module := [
+            head.clone()...,
+            part(1, [0])...,
+            imports.clone()...,
+            name.clone()...,
+            code...,
+            named(PROGRAM, [9, 9])...,
+            facts.clone()...,
+        ]
+        made := artifact([5, 6], &module, Hash128 { lo: 7, hi: 9 }).unwrap()
+        first := 11 + imports.len() + name.len() + 4
+        starts := named(STARTS, [2, u8(first), 3])
+        startup := [head..., imports..., facts...]
+        want := [5, 6, startup.clone()..., name.clone()..., starts.clone()...]
+        at := want.len()
+        assert_equal(made.slice(0, at), want)
+        tail := [for k in 0..4 => u64_at(&made, at + 8 * k)]
+        assert_equal(tail, [7, 9, u64(startup.len()), u64(name.len() + starts.len())])
+        assert_equal(made.slice(at + 32, made.len()), MAGIC.to_utf8())
+        assert_equal(
+            artifact([], &module.slice(0, module.len() - 1), Hash128 { lo: 0, hi: 0 }).is_err(),
+            true,
+        )

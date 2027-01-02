@@ -305,7 +305,7 @@ impl Items:
     fn impl_of(&self, def: u32) -> &Impl?:
         self.impls.get(&self.paths.def_module(def))?.iter().find(fn(i): i.def == def)
 
-    # The unit of each module that `r` names a module hash of, as `hd_driver`
+    # The unit of each module that `r` names a module hash of, as the driver
     # answers "impls"; none is found by no name of a goal.
     fn units(&mut self, r: &mut Reader, out: &mut Writer) -> void:
         let mut modules: List[u32] = []

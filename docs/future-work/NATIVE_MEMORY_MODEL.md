@@ -33,14 +33,14 @@ After (native on 64-bit OS pointers):
 ### 1. Target Model
 - `Target::Native` (default on the `native` engine): 64-bit `usize`, direct OS pointers, no linear memory.
 - `Target::Wasm32` / `Target::Wasm64`: explicit Wasm linear-memory targets (`--target wasm32|wasm64`, `[build] target`).
-- Toolchain cache keys (`crates/hd_driver/src/toolchains.rs`) include the target name (`"native"`, `"wasm32"`, `"wasm64"`), so native and Wasm cache entries never collide.
+- Toolchain cache keys (`selfhost/src/driver/request.hd`) include the target name (`"native"`, `"wasm32"`, `"wasm64"`), so native and Wasm cache entries never collide.
 
 ### 2. Aligned-Segment OS Allocator & Lock-Free Radix Directory (`lib/std/rt/`)
 - Four minimal OS primitives in `std.rt.sys` (Linux, macOS, Windows), which calls the system's C functions. The engine only holds a list of what a program has mapped: `std` says each change to it by one call (`hd_segment`), and the end of the program or the session gives back what is left.
   - `os_alloc(bytes, align) -> usize`: zeroed RW pages (`mmap` + slack trim on Unix; `VirtualAlloc2` with `AddressRequirements.Alignment` on Windows).
   - `os_free(ptr, bytes)`: `munmap` on Unix; `VirtualFree(ptr, 0, MEM_RELEASE)` on Windows.
   - `os_wait_u32(addr, expected, timeout_ns)` / `os_notify(addr, count)`: direct futex / striped condvar / `WaitOnAddress` on any aligned 64-bit address.
-- **2 MiB aligned segments** (`SEG_SIZE = 1 << 21`): small/medium objects (`<= 32 KiB`, same 32 size classes) live inside 2 MiB segments with a 32-entry 64-KiB page descriptor table at segment offset 0. Large runs (`> 32 KiB`) use multi-page runs inside segments or direct `os_alloc` for huge blocks (`>= 1.5 MiB`).
+- **2 MiB aligned segments** (`SEG_SIZE = 1 << 21`): small/medium objects (`<= 32 KiB`, 39 size classes: by 8 bytes up to 128, where the linear heap has 32 by 16, and the same above) live inside 2 MiB segments with a 32-entry 64-KiB page descriptor table at segment offset 0. Large runs (`> 32 KiB`) use multi-page runs inside segments or direct `os_alloc` for huge blocks (`>= 1.5 MiB`).
 - **3-level 4 KiB lock-free radix directory (`9 + 9 + 9 = 27` bits over `ptr >> 21`, 48-bit VA = 256 TiB)**:
   - Each level is 512 × 8B = 4 KiB (12 KiB total for small programs). Leaves are allocated lazily under a mutex and read lock-free with atomic loads.
   - Entry `0` = not heap (static `.rodata`, OS stack, foreign/arbitrary integer) -> `block_of` / `owner_of` / `checked_report::block_at` return `0` in O(1) without ever faulting. This replaces `address < HeapFloor`, `page_number >= known`, `owner_entry`, and `pages()`.
@@ -97,9 +97,10 @@ What grows is each reference in a payload. What does not:
 
 - the 8-byte header, and numbers and bytes in a list, a map or a string;
 - an object whose references fit in the room that its size class leaves. Each
-  block is a multiple of 16 bytes, so a box of two references takes 16 bytes
-  with 4-byte pointers and 32 with 8-byte ones, and a box of one takes 16 with
-  both.
+  block is a multiple of 8 bytes here and of 16 with 4-byte pointers, so a box
+  of two references, 16 bytes there, takes 24, and a box of one takes 16 with
+  both. A node of `binary-trees` is such a box of two: 8 bytes of header and 16
+  of references, and no rounding.
 
 No program lands slower without the owner's yes.
 
@@ -150,19 +151,19 @@ The review is right: a dead object's own words hold the link, and there is no
 second structure. This is built in `selfhost/src/emit/rt/object.hd`.
 
 ```text
- block + 0   count        bit 0         1: the next block is in the same 32 GiB
-                          bits 1 to 31  bits 4 to 34 of the next block's address
+ block + 0   count        bit 0         1: the next block is in the same 16 GiB
+                          bits 1 to 31  bits 3 to 33 of the next block's address
  block + 4   descriptor   kept whole, but when the next block is further off:
                           bits 0 to 15  release glue, kept
-                          bits 16 to 28 bits 35 to 47 of that address
+                          bits 16 to 29 bits 34 to 47 of that address
                           bit 30        in the collector's buffer, kept
 ```
 
-- **It fits.** A block starts on 16 bytes, and std's page directory refuses an
-  address of 2^48 or above, so 44 bits are the whole address. This holds for a
+- **It fits.** A block starts on 8 bytes, and std's page directory refuses an
+  address of 2^48 or above, so 45 bits are the whole address. This holds for a
   block in a segment, for a huge block and for another thread's block alike.
 - **Nearly always one store.** Two blocks that wait after each other nearly always
-  lie in one 32 GiB, which one shift and one branch tell. Then the count word holds
+  lie in one 16 GiB, which one shift and one branch tell. Then the count word holds
   the whole link, and the descriptor keeps the size class, by which the code frees
   the block without a call.
 - **The bits are free.** Bits 16 to 21 count loans, and a loan holds a count, so
@@ -268,9 +269,9 @@ it after the free.
 1. **ASLR pointers in `block_of` / `checked_report::block_at` (static `.rodata`, OS stack, arbitrary integers).**
    - *Adversarial case:* `str_append` calls `owner_of` on a string literal in `.rodata`; `checked_report` passes arbitrary integers (e.g., `0xDEAD_BEEF_0000` or `16`) to `block_at`. Under ASLR, `.rodata` or the OS stack can sit numerically *above* or *below* `mmap` segments, breaking `address < heap`.
    - *What happens & fix:* `block_of` first checks `ptr < (1 << 48)` (or `57` on LA57) and walks the 3-level radix tree (`root[l1] -> l2 -> l3`). Unmapped, static, stack, and garbage integers hit a `0` entry at L1, L2, or L3 and return `0` without ever dereferencing `ptr`.
-2. **Deep RC drop chain past 32 GiB (`rt:release_drain`).**
+2. **Deep RC drop chain past 16 GiB (`rt:release_drain`).**
    - *Adversarial case:* Dropping a linked list of 1,000,000 nodes allocated at `0x0000_6000_0000_0000` (standard macOS/Linux mmap range).
-   - *What happens & fix:* Today `packed(block)` does `u32(block >> 3)`, truncating the upper 29 bits and corrupting memory on the first drain. The dead header holds the whole link instead: `address >> 4` is 44 bits, the count word takes 31 of them and, for a block in another 32 GiB, the descriptor the other 13. So a drop is O(1) for each object, with no recursion and no memory, and `HEADER` stays 8 bytes.
+   - *What happens & fix:* Today `packed(block)` does `u32(block >> 3)`, truncating the upper 29 bits and corrupting memory on the first drain. The dead header holds the whole link instead: `address >> 3` is 45 bits, the count word takes 31 of them and, for a block in another 16 GiB, the descriptor the other 14. So a drop is O(1) for each object, with no recursion and no memory, and `HEADER` stays 8 bytes.
 3. **macOS Apple Silicon `MAP_JIT` distance to `.rodata`.**
    - *Adversarial case:* On macOS arm64, `code.image` is mapped with `MAP_JIT` while writable-then-RO `.rodata` is a normal `MAP_ANON` mapping. The kernel routinely places them > 4 GiB apart, so `ADRP` from `code.image` to `.rodata` fails with `"arm64 adrp target out of 4 GiB range"`.
    - *What happens & fix:* Code never uses PC-relative `ADRP` from `code.image` to `.rodata`. Instead, `VmCtx` stores `RODATA_BASE` at a fixed offset from `x28`/`r15`; code loads `RODATA_BASE + offset` (which QBE CSE/LICM hoists out of loops). Pure-byte QBE float constants with no pointers stay in `code.image` as today.

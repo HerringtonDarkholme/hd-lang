@@ -8,7 +8,7 @@ Part of the [compiler design](ARCHITECTURE.md).
 
 A run has two halves. The front half is a graph of jobs that is not known
 when the run starts, and its loop is hd (`selfhost/src/front/coordinator.hd`). The
-back half is three tasks in a row, which `Run::goes` of `hd_driver` does:
+back half is three tasks in a row, which `selfhost/src/driver/run.hd` does:
 `PackageResult`, `Collect` and `Link`.
 
 The loop is one job of the front stage, `graph run`, that ends when the
@@ -61,7 +61,7 @@ front half does. Its jobs, as a trace and the task counts name them:
   `PackageResult` starts after the front half, and `Collect` after
   `PackageResult`, so no program is built over an unchecked header. Its
   findings and use diagnostics are a `graph` entry keyed by `hdr_key`
-  (crates/hd_cache/DESIGN.md §5.2), looked up before it runs.
+  (docs/compiler/cache.md §5.2), looked up before it runs.
 - **Closures and impl universes.** A unit's closure is a fold over
   the module graph's unit edges (`Reaches` of `selfhost/src/graph/reach.hd`):
   each unit's reach is computed once, as a bitmap in chunks that shares
@@ -78,7 +78,7 @@ front half does. Its jobs, as a trace and the task counts name them:
   package's modules. A module's closure is the fold over
   its own unit, and in the test role also the
   unit of each module its `tests:` block uses, dev dependencies and
-  `std.testing` included (crates/hd_cache/DESIGN.md §5.3). The check
+  `std.testing` included (docs/compiler/cache.md §5.3). The check
   key, the body check and its impl universe all read it, so a `tests:`
   block solves over the argument-owned impls of units only test code
   reaches. The role's `check` entry holds the `tests:` block's items. A
@@ -102,7 +102,7 @@ that run now, where those are fewer.
   ([testing the compiler](testing-the-compiler.md)).
 - **Several threads.** Each worker is a thread with an instance of its own,
   and the loop has one more, which does no long job. A worker's mailbox holds
-  the one job that it does next (`crates/hd_driver/src/host/pool.rs`). The
+  the one job that it does next (`selfhost/src/unified/board.hd`). The
   loop fills the boxes of idle workers, waits until a job ended, and takes the
   answers of all that did. The jobs and answers are bytes, so nothing
   but the driver's tables is shared. Precedent: rustc's codegen coordinator.

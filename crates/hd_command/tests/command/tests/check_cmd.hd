@@ -49,12 +49,12 @@ it("checks nothing again in a second run", timeout=3minutes):
     assert(checked(cold.stdout) > 0, cold.stdout)
     assert_equal(checked(warm.stdout), 0, warm.stdout)
 
-# `crates/hd_cache/DESIGN.md` §5.4: a cache directory that cannot be written
+# `docs/compiler/cache.md` §5.4: a cache directory that cannot be written
 # gives one warning, and the check still succeeds without it.
 it("warns once of a cache that it cannot write, and succeeds", timeout=5minutes):
     unix("a folder refuses its owner through its mode")
     shop := shop!(program!("prints_ok.hd"))
-    own_images!(&shop, ["front", "hd"])
+    own_images!(&shop)
     folders := [shop.cache, shop.cache.join("native/stages")]
     for folder in &folders:
         set_permissions!(*folder, 0o555).unwrap()
@@ -146,7 +146,7 @@ it("checks only the modules that a file reaches", timeout=3minutes):
     assert(other.stdout.contains("\"code\":\"unknown-name\""), other.stdout)
     assert_equal(checked(other.stdout), 1, other.stdout)
 
-# Print, then publish (`crates/hd_cache/DESIGN.md` §5.4, #250): after a warm
+# Print, then publish (`docs/compiler/cache.md` §5.4, #250): after a warm
 # edit, `hd check` writes its report before any new cache entry. The report is
 # larger than a pipe holds, so `hd` waits in it until the rest is read, and the
 # packs of entries that `paused` sees meanwhile are the ones from before.

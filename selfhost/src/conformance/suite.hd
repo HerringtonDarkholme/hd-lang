@@ -115,7 +115,7 @@ impl Built:
         [for d in &self.diagnostics if d.error && d.code != "unsupported" => *d]
 
 ## What a run executes on a module.
-@derive(Debug, Serialize)
+@derive(Debug, Serialize, Deserialize)
 pub enum Work:
     ## The entry, or with a scenario its own steps.
     Entry(scenario: string?)
@@ -123,7 +123,7 @@ pub enum Work:
     Tests(cases: List[TestCase])
 
 ## A run of a built module.
-@derive(Debug, Serialize)
+@derive(Debug, Serialize, Deserialize)
 pub struct Run:
     pub module: usize
     ## `node` or `native`.
@@ -133,7 +133,7 @@ pub struct Run:
 
 ## What a run did. Test cases write a JSON line each to `stdout`
 ## (`hd_run::case::CaseRun`).
-@derive(Debug, Deserialize)
+@derive(Debug, Serialize, Deserialize)
 pub struct Done:
     pub status: i32 = 0
     pub stdout: string = ""
@@ -162,8 +162,6 @@ pub trait Suite:
     fn log!(&mut self, line: string) -> void
     ## The seconds since the job began.
     fn clock!(&self) -> f64
-    ## What the native engine's code cache did.
-    fn code_cache!(&self) -> string
 
 ## The text of a file that must be there.
 pub fn text!(path: string) -> Result[string, string] $ Suite:

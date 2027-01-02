@@ -1,0 +1,74 @@
+## A job of the specification's conformance suite, std's own tests or the examples
+## of the specification and the docs ([`pkg.conformance`]).
+##
+## Cost: a job is one case, so it takes what the case's builds and runs do, and
+## about ten requests. The first job reads the index and each case that it names,
+## and the last has a record of each.
+use pkg.cases.builds.Driver
+use pkg.conformance.builds.{cases, made}
+use pkg.conformance.judge.Ran
+use pkg.conformance.run.{Item, Part, Plan, finish, plan, run}
+use pkg.conformance.settings.Given
+use pkg.conformance.suite.{Build, Built, Done, Module, Run, Suite}
+use pkg.hash.xxh3.xxh3_128
+use pkg.suites.asks.{Asks, json, read}
+use std.encoding.{Deserialize, Serialize}
+
+@derive(Serialize, Deserialize)
+pub enum Job:
+    ## What to run of a part: a `Result`, of a [`Plan`].
+    Plan(part: Part, given: Given)
+    ## Runs an item of the plan: a [`Ran`].
+    Run(item: Item, given: Given)
+    ## What the items did, in the order of the plan, and the seconds that they
+    ## took: a `Result`, of a `Report`.
+    Finish(part: Part, given: Given, plan: Plan, ran: List[Ran], seconds: f64)
+
+struct Host:
+    asks: Asks
+    # The run and the blob of each module that the job made.
+    modules: List[(u32, u32)] = []
+
+impl Suite for Host:
+    fn read!(&self, path: string) -> Result[string?, string]:
+        self.asks.read(path)
+
+    fn list!(&self, path: string) -> Result[List[(string, bool)]?, string]:
+        self.asks.list(path)
+
+    fn write!(&mut self, path: string, text: string) -> Result[void, string]:
+        self.asks.write(path, text)
+
+    fn build!(&mut self, build: Build) -> Result[Built, string]:
+        started := self.clock!()
+        gave := made(&self.asks, &build)?
+        let mut built = Built { cases: cases(&gave)?, seconds: self.clock!() - started }
+        for (run, blob) in gave.wasm:
+            digest := if build.digests: xxh3_128(&self.asks.runs.blob(run, blob)?).hex() else: ""
+            built.module = .Some(Module { number: self.modules.len(), digest })
+            self.modules.push((run, blob))
+        built.diagnostics = gave.diagnostics
+        built.rendered = gave.rendered
+        .Ok(built)
+
+    fn run!(&mut self, run: Run) -> Result[Done, string]:
+        let (made, blob) = self.modules[run.module]
+        .Ok(read(self.asks.given(.Run(run), self.asks.runs.blob(made, blob)?)?))
+
+    fn warm!(&mut self) -> void:
+        _ := self.asks.given(.Warm)
+
+    fn log!(&mut self, line: string) -> void:
+        _ := self.asks.given(.Log(line))
+
+    fn clock!(&self) -> f64:
+        read(self.asks.given(.Clock).expect("the suite has a clock"))
+
+## The answer of `job`, both JSON.
+pub fn answer!(asks: Asks, job: List[u8]) -> List[u8]:
+    $.with(Suite=box(Host { asks })):
+        match read::[Job](job):
+            .Plan(part, given) => json(plan!(part, &given))
+            .Run(item, given) => json(run!(&given, item))
+            .Finish(part, given, plan, ran, seconds) =>
+                json(finish!(part, &given, plan, ran, seconds))

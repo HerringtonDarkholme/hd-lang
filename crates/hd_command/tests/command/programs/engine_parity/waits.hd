@@ -1,0 +1,60 @@
+# Waits for times, with waits that the host ends, and with a clock of the program's own.
+use std.console.{Console, println}
+use std.host.{Signal, Signals}
+use std.process.{Command, Process}
+use std.task.{TimedOut, apply, join, map_join, race, timeout}
+use std.thread
+use std.time.{Clock, Duration, ManualClock, Timestamp, elapsed, monotonic, ms, now, s, sleep}
+
+fn nap!(name: string, time: Duration) -> string $ Clock + Console:
+    sleep!(time)
+    println(name)
+    name
+
+fn child!(time: string) -> string $ Process + Console:
+    ended := Command::new("sh").args(["-c", "sleep $time; echo child"]).run!()
+    println("child ended: ${debug(ended.map(fn(o): o.stdout))}")
+    "child"
+
+fn interrupt!() -> string $ Signals:
+    _ := $.use(Signals).wait!(Signal.Interrupt)
+    "interrupt"
+
+fn bounded!() -> Result[string, TimedOut] $ Clock + Console:
+    apply!(timeout(20ms)):
+        late!()
+
+fn late!() -> Result[string, TimedOut] $ Clock + Console:
+    .Ok(nap!("never", 100s))
+
+fn hour!() -> string $ Clock:
+    sleep!(3600s)
+    now().to_rfc3339()
+
+fn brief!(n: i64) -> i64 $ Clock:
+    sleep!(Duration::from_micros(n * 7919 % 2000))
+    n
+
+pub fn main!() -> void $ Clock + Console + Process + Signals:
+    start := monotonic()
+    wall := now()
+    _ := join!(nap("third", 90ms), nap("first", 10ms), nap("second", 50ms))
+    println("raced: ${race!(nap("slow", 100s), nap("fast", 10ms))}")
+    println("raced a child: ${race!(nap("slow", 100s), child("0.05"))}")
+    println("raced by a child: ${race!(nap("quick", 10ms), child("100"))}")
+    println("raced a signal: ${race!(nap("sleep", 10ms), interrupt())}")
+    println("bounded: ${debug(bounded!())}")
+    other := join!(thread.background(fn() -> i64: +5), nap("beside a thread", 20ms), child("0.05"))
+    println("${other._0}")
+    many := map_join!([for n in 0..2000i64 => n], 500, brief)
+    println("${many.len()} ${many[1999]}")
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    $.with(Clock=clock):
+        println("${debug(join!(hour(), hour()))}")
+        println("raced an hour: ${race!(hour(), child("0.01"))}")
+    for _ in 0..300:
+        sleep!(0ms)
+    took := elapsed(start)
+    println(
+        "${took >= 250ms} ${took < 50s} ${now().unix_milliseconds() >= wall.unix_milliseconds() + 250}",
+    )

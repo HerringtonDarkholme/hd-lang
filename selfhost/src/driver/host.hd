@@ -1,5 +1,5 @@
 ## Typed RPC client (`DriverHost`) over the unified domain-agnostic host
-## boundary (`pkg.driver.protocol`, `crates/hd_driver/src/host/`).
+## boundary (`pkg.driver.protocol`).
 ##
 ## Used by coordinators and workers across compiler stages without coupling
 ## Rust host primitives to any compiler domain type.

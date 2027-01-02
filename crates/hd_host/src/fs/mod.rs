@@ -7,7 +7,7 @@
 //! A regular file or a directory runs inline on the program thread, with
 //! the deadline checked before and after (`api::start`). A special file (a
 //! FIFO, a device, a named pipe) can wait on another process, so its call
-//! runs blocking `std::fs` on the `hd-io` blocking pool and `.finish`
+//! runs blocking `std::fs` on a thread for that (`runtime/pool.rs`) and `.finish`
 //! delivers the result (`std-fs.special-file`). Aborting it only drops the
 //! result: the spec gives a special file no deadline guarantee beyond "the
 //! program is not blocked" (`std-fs.special-file.deadline`).
@@ -84,7 +84,14 @@ pub(crate) fn call(
         api::Start::Opened(opened, access, path) => {
             Ret::ready(file::issue(host, opened, false, access, path))
         }
-        api::Start::Run(job) => pending(host.reactor.offload(job.run()), api::not_run),
+        api::Start::Run(job) => pending(
+            host.reactor.block(
+                None,
+                move || job.run(),
+                || Done::Fs(api::not_run("the file operation failed")),
+            ),
+            api::not_run,
+        ),
     }
 }
 

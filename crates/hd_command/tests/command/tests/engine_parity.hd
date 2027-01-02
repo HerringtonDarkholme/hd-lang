@@ -6,7 +6,7 @@
 ## `native` alone has: its compiled images, and the panics of its limits.
 use pkg.report.names
 use pkg.talk.{Talk, talk}
-use pkg.{Place, checkout, exits, native, place, prints, program, start, std_lines, unix}
+use pkg.{Place, checkout, exits, place, prints, program, start, std_lines, unix}
 use std.fs.{
     FileId,
     FsRead,
@@ -24,17 +24,15 @@ use std.fs.{
 use std.host.{Env, Sys}
 use std.process.{Process, ProcessOutput}
 use std.testing.TestRunner
-use std.time.{Timestamp, minutes}
+use std.time.{Timestamp, elapsed, minutes, monotonic, s}
 
 # `main.hd`, the program `name` of `programs/engine_parity`, in a directory
 # of its own.
 fn alone!(name: string) -> Place $ Env + FsRead + FsWrite + TestRunner:
-    native()
     place!(name, [("main.hd", program!("engine_parity/$name.hd"))])
 
 # The package that the CLI case `name` of the conformance suite has.
 fn case!(name: string, at: string) -> Place $ Env + FsRead + FsWrite + TestRunner:
-    native()
     folder := checkout!().join("spec/conformance/cli/$name")
     let mut files = []
     for path in ["hd.toml", "src/main.hd"]:
@@ -80,13 +78,14 @@ fn traced!(
     (ran, names!(trace))
 
 it("compiles one module on the threads that it was given", timeout=10minutes):
-    at := case!("wasm-run-built", "jobs")
-    at.own_objects!()
-    exits(&on!(&at, "native", ["build"]), 0)
     test := read_text!(checkout!().join("spec/conformance/cli/release-test-checked/main.hd"))
     # cost: three commands for each number of threads.
     for jobs in ["1", "2"]:
         compiled := "native compile jobs=$jobs"
+        # Each number has a cache of its own, in which nothing is compiled yet.
+        at := case!("wasm-run-built", "jobs-$jobs")
+        at.own_objects!()
+        exits(&on!(&at, "native", ["build"]), 0)
         for args in [["run"], ["build/debug/greeter.wasm"]]:
             let (ran, events) = traced!(&at, args, [("HD_JOBS", jobs)])
             assert_equal((ran.status, ran.stdout), (0, "hello\n"), ran.stderr)
@@ -101,7 +100,8 @@ it("compiles one module on the threads that it was given", timeout=10minutes):
 
 # The property engine's module (`std.testing.engine`) is built once per
 # toolchain, so a warm `hd test` loads its image and translates none of it: the
-# run's only compile is the test module's.
+# run's only compile is the test module's, if that is one: a compiler that is `hd`
+# itself loads that image too.
 it("loads the image of the property engine in a warm run", timeout=5minutes):
     at := alone!("a_warm_property_run_loads_the_engine_image")
     # A cache of its own, so the first run is cold.
@@ -114,7 +114,8 @@ it("loads the image of the property engine in a warm run", timeout=5minutes):
             events.filter(fn(event): event.starts_with(prefix)).len()
         (count("native compile"), count("native load image"))
     assert_equal(phases!(), (2, 0), "the test module and the engine compile")
-    assert_equal(phases!(), (1, 1), "a warm run's compiles and image loads")
+    let (compiles, loads) = phases!()
+    assert(compiles <= 1 && compiles + loads == 2, "a warm run's compiles and image loads")
 
 it("runs a native artifact without translating and reuses it", timeout=10minutes):
     at := case!("wasm-build-profile", "native")
@@ -160,7 +161,6 @@ it("runs a native artifact without translating and reuses it", timeout=10minutes
 # changed to machine code (#2826): every other function's code comes from the
 # last build of the same output, and the image is the one a cold cache builds.
 it("compiles only the edited function in a release rebuild", timeout=10minutes):
-    native()
     source := program!("engine_parity/a_release_rebuild_compiles_only_the_edited_function.hd")
     at := place!("rebuild", [("hd.toml", prints("rebuild")), ("src/main.hd", source)])
     at.own_objects!()
@@ -196,7 +196,6 @@ it("compiles only the edited function in a release rebuild", timeout=10minutes):
     assert_equal(ran.stdout, "0\n9\n18\n", ran.stderr)
 
 it("runs the samples as Node does", timeout=10minutes):
-    native()
     at := place!("samples", [])
     samples := "crates/hd_command/tests/cases/samples"
     # cost: two runs of each program listed here and below.
@@ -221,7 +220,6 @@ it("runs the samples as Node does", timeout=10minutes):
         exits(&both!(&Place { root: checkout!().join(package), cache: at.cache }, ["run"]), 0)
 
 it("reports an error that main returns with status 1", timeout=5minutes):
-    native()
     at := place!("err", [])
     file := checkout!().join("crates/hd_command/tests/cases/samples/err_exit/main.hd")
     ran := both!(&at, [file.to_string()])
@@ -339,7 +337,7 @@ it("serves the calls of one provider that wait at once", timeout=5minutes):
     at := alone!("side_by_side")
     ran := both!(&at, ["--cap", "Process=sh", "main.hd"])
     exits(&ran, 0)
-    assert_equal(ran.stdout, "a\nb\ntrue\ntrue true\ntrue true\n")
+    assert_equal(ran.stdout, "a\nb\ntrue\ntrue true\ntrue true\ntrue true\n")
 
 it("reads the lines of the console", timeout=5minutes):
     ran := both!(&alone!("input"), ["main.hd"], "one\r\ntwo\n\nlast")
@@ -402,6 +400,14 @@ it("keeps the ending of each line", timeout=5minutes):
         ran.stdout,
         "[97, 98, 13, 10]\n[99, 100, 101, 102, 103, 10]\n[10]\n[108, 97, 115, 116, 13]\nend\n",
     )
+
+# The system reads the bytes at their address, which is no use of the list or the
+# text that has them: an optimized program must hold that until the call is done.
+it("writes bytes that nothing else holds", timeout=5minutes):
+    at := alone!("held_writes")
+    ran := both!(&at, ["--release", "main.hd"])
+    exits(&ran, 0)
+    assert_equal(ran.stdout, ["100", "5000", "3000000"].map(fn(n): "$n true\n".repeat(3)).join(""))
 
 # `open!` reads a file larger than any whole read may be, 3 GiB, one chunk at a
 # time, and stops after 1 MiB and 16 bytes: those are the only bytes that cross
@@ -492,11 +498,40 @@ it("answers each file call alike, whoever makes it", timeout=5minutes):
     at := alone!("files")
     exits(&both!(&at, ["main.hd"]), 0)
 
+it("keeps the bytes of a write until the system has them", timeout=5minutes):
+    ran := both!(&alone!("large_write"), ["--release", "main.hd"])
+    assert_equal((ran.status, ran.stdout), (0, "true\n40000000 true\n"))
+# A native program sleeps itself (`lib/std/rt/reactor.hd`), and hears of what the host
+# has meanwhile.
+it("waits for times and for the host together", timeout=5minutes):
+    unix("a program waits itself on Linux and macOS alone")
+    at := alone!("waits")
+    exits(&both!(&at, ["main.hd"]), 0)
+
+# A native program reads and writes its sockets itself (`lib/std/rt/socket.hd`).
+it("waits for sockets that many tasks share", timeout=5minutes):
+    unix("a program opens the sockets of Linux and macOS alone")
+    exits(&both!(&alone!("net_waits"), ["main.hd"]), 0)
+
+# A native program starts its children itself (`lib/std/rt/process.hd`), and the host
+# kills those that it leaves (std-process.child.panic).
+it("starts children that many tasks share, and leaves none", timeout=5minutes):
+    unix("a program starts the processes of Linux and macOS alone")
+    at := alone!("processes")
+    exits(&both!(&at, ["main.hd"]), 0)
+    # The reader of its output would wait for the child.
+    start := monotonic()
+    exits(&both!(&at, ["main.hd", "--", "end"]), 0)
+    exits(&both!(&at, ["main.hd", "--", "panic"]), 3)
+    assert(elapsed(start) < 200s, "a child outlived its program")
+    # Node starts a process more for each of them.
+    brief := at.hd!(["--engine", "native", "main.hd", "--", "brief"])
+    assert_equal(brief.stdout, "4000 true\n", brief.stderr)
+
 it("leaves the calls that a grant limits to the host", timeout=5minutes):
     unix("a program makes the file calls of Linux and macOS alone")
     program := program!("engine_parity/fs.hd")
     manifest := "[package]\nname = \"limited\"\n\n[capabilities]\nConsole = true\nFsRead = [\"inside/\"]\n"
-    native()
     at := place!("limited_files", [("hd.toml", manifest), ("src/main.hd", program)])
     ran := both!(&at, ["run"])
     assert(ran.stdout.contains("grant"), ran.stdout)
@@ -512,7 +547,6 @@ fn wasm_name(text: string) -> List[u8]:
 # Startup refuses every totally denied native provider on either engine,
 # including Random, whose methods have no per-call scope checks.
 it("refuses each provider that is denied", timeout=5minutes):
-    native()
     # A start of a call takes an address, and gives a token and a state.
     starts := [1, 0x7f, 2, 0x7f, 0x7f]
     # cost: two runs for each capability.
@@ -586,7 +620,6 @@ it("wraps a panic that the host raises in a fact", timeout=5minutes):
 # engine it was tuned for. A module of one target runs on every engine, so Node
 # runs it too.
 it("builds for `native` what every engine runs", timeout=5minutes):
-    native()
     at := place!(
         "shop",
         [
@@ -650,7 +683,6 @@ it("compiles no function in a warm run", timeout=10minutes):
     assert_equal(code_packs!(&at).len(), last)
 
 it("compiles only what an edit changed in a run and in a run of a .wasm file", timeout=10minutes):
-    native()
     main := program!("engine_parity/code_cache.hd")
     at := place!("edited", [("hd.toml", prints("shop")), ("src/main.hd", main.clone())])
     at.own_objects!()
@@ -696,7 +728,6 @@ it("starts a child in its command's environment and directory", timeout=5minutes
 # reads the command's pairs and its relative paths are from the command's
 # directory.
 it("starts a test's child in its command's environment and directory", timeout=5minutes):
-    native()
     at := place!(
         "child",
         [
@@ -726,24 +757,26 @@ it("starts a test's child in its command's environment and directory", timeout=5
 # socket, and a `using!` binding of a reference disposes the socket it refers
 # to.
 it("reaches one socket through each reference to it", timeout=5minutes):
-    ran := both!(&alone!("net_refs"), ["--cap", "Net=127.0.0.1", "main.hd"])
-    assert_equal(
-        (ran.status, ran.stdout, ran.stderr),
-        (
-            0,
-            "same true\nread [112, 105, 110, 103]\nResult.Ok(())\n"
-            + "Result.Err(NetError.Closed)\nResult.Ok([104, 105])\nResult.Ok([])\n",
-            "",
-        ),
-    )
+    at := alone!("net_refs")
+    # A grant that limits `Net` has the host open them, and no limit the program.
+    for args in [["--cap", "Net=127.0.0.1", "main.hd"], ["main.hd"]]:
+        ran := both!(&at, args)
+        assert_equal(
+            (ran.status, ran.stdout, ran.stderr),
+            (
+                0,
+                "same true\nread [112, 105, 110, 103]\nResult.Ok(())\n"
+                + "Result.Err(NetError.Closed)\nResult.Ok([104, 105])\nResult.Ok([])\n",
+                "",
+            ),
+        )
 
 # The stage case that looks a program up, given one to find: `which!`, `run!`,
 # `status!` and `spawn!` search the command's own `PATH`, in order, and never
 # the working directory, with no grant of the environment.
 it("looks up a command in the PATH that it is given", timeout=3minutes):
     unix("the program that it finds is a shell script")
-    native()
-    case := "crates/hd_driver/tests/cases/stdlib/executable-lookup-and-command-search.hd"
+    case := "tests/cases/stdlib/executable-lookup-and-command-search.hd"
     at := place!(
         "lookup",
         [

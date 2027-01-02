@@ -3,7 +3,7 @@
 ## look at what a transcript cannot: the text of diagnostics and of panics, the
 ## standard error stream, a session that starts below the package root, its
 ## standard input, and a terminal's keys.
-use pkg.{Place, manifest, native, place, program, unix}
+use pkg.{Place, manifest, place, program, unix}
 use pkg.session.{engines, outside, session}
 use pkg.terminal.terminal
 use std.fs.FsWrite
@@ -495,7 +495,6 @@ it("calls a saved provider in later inputs, waiting or not"):
 # the prompt drops the lines typed so far.
 it("stops an input on Ctrl-C and goes on"):
     unix("`script` makes a Unix terminal")
-    native()
     let mut hd = terminal!(&outside!("stop"))
     _ := hd.enter!("use std.time.{sleep, minutes}")
     _ := hd.enter!("use std.ops.defer")
@@ -532,7 +531,6 @@ it("stops an input on Ctrl-C and goes on"):
 # first inputs.
 it("keeps an input's values, functions and text in the system's memory"):
     unix("`script` makes a Unix terminal")
-    native()
     let mut hd = terminal!(&outside!("memory"))
     _ := hd.enter!("usize(4294967295) + 5")
     let shown = hd.enter!("let mut names = [\"one\", \"two\"]")
@@ -562,7 +560,6 @@ it("keeps an input's values, functions and text in the system's memory"):
 # receiver's, also where brackets are still open (`grammar.recovery.unclosed`).
 it("completes the names of the session at Tab"):
     unix("`script` makes a Unix terminal")
-    native()
     at := shop!(
         [
             ("src/lib.hd", "pub fn libname() -> i32: 1\n"),
@@ -607,7 +604,6 @@ it("completes the names of the session at Tab"):
 
 it("colors a line and recalls the one before it"):
     unix("`script` makes a Unix terminal")
-    native()
     let mut hd = terminal!(&outside!("colors"), color=true)
     _ := hd.until!("hd> ")
     hd.press!("1")

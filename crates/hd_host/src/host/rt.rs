@@ -66,6 +66,43 @@ pub(super) fn rt(
             caller.data_mut().abort(handle(h));
             Ret::void()
         }
+        // No program waits, starts a child or hears of its stop itself on Windows
+        // (`Host::ambient`, `Host::scope`).
+        #[cfg(not(unix))]
+        Rt::Idle | Rt::Child | Rt::Stop => Ret::int(0),
+        #[cfg(unix)]
+        Rt::Idle => {
+            let watch = i32::try_from(int_arg(params, 0)?).unwrap_or(-1);
+            Ret::int(caller.data_mut().idle(watch))
+        }
+        #[cfg(unix)]
+        Rt::Child => {
+            let process = i32::try_from(int_arg(params, 0)?).unwrap_or(0);
+            let runs = int_arg(params, 1)? != 0;
+            caller.data_mut().own_child(process, runs)?;
+            Ret::void()
+        }
+        Rt::Names => {
+            let name = text(caller, params, 0)?;
+            let to = i32::try_from(int_arg(params, 2)?).unwrap_or(-1);
+            // No program looks one up itself on Windows (`Host::scope`).
+            #[cfg(unix)]
+            super::names::look_up(name, to);
+            #[cfg(not(unix))]
+            let _ = (name, to);
+            Ret::void()
+        }
+        #[cfg(unix)]
+        Rt::Served => Ret::int(crate::served::served(caller, params)?),
+        // No run serves another's calls: an ordinary one is told so.
+        #[cfg(not(unix))]
+        Rt::Served => Ret::int(-2),
+        #[cfg(unix)]
+        Rt::Stop => {
+            let to = i32::try_from(int_arg(params, 0)?).unwrap_or(-1);
+            caller.data_mut().tell_stop(to)?;
+            Ret::void()
+        }
         // A read-only host fact, independent of grants or environment.
         Rt::PathIsWindows => Ret::int(i64::from(cfg!(windows))),
         // The run's map hash key: 64 random bits. The instance asks once
@@ -93,12 +130,20 @@ pub(super) fn rt(
                         std::sync::Arc::clone(&host.workers.threaded),
                         host.workers.rodata.clone(),
                         block,
+                        host.workers.ends_with_thread,
                     )
                 })
             } else {
                 (host.workers.spawn.as_ref())
                     .zip(host.workers.heap.clone())
-                    .is_some_and(|(spawn, heap)| crate::workers::start_thread(spawn, heap, block))
+                    .is_some_and(|(spawn, heap)| {
+                        crate::workers::start_thread(
+                            spawn,
+                            heap,
+                            block,
+                            host.workers.ends_with_thread,
+                        )
+                    })
             };
             Ret::int(i64::from(started))
         }

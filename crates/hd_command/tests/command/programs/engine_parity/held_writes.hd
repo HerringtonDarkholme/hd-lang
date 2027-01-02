@@ -1,0 +1,22 @@
+use std.fs.{FsRead, FsWrite, create, read_bytes, write_bytes, write_text}
+use std.path.Path
+
+fn made(n: usize) -> List[u8]:
+    let mut out: List[u8] = []
+    for k in 0..n:
+        out.push(u8(k % 251))
+    out
+
+fn by_file!(path: Path, n: usize) -> void $ FsWrite:
+    let file = create!(path).unwrap()
+    file.write!(made(n)).unwrap()
+
+pub fn main!() -> void $ Console + FsRead + FsWrite:
+    for n in [100usize, 5_000, 3_000_000]:
+        by_file!(Path("by-file"), n)
+        write_bytes!(Path("bytes"), made(n)).unwrap()
+        write_text!(Path("text"), "ab".repeat(n / 2)).unwrap()
+        want := made(n)
+        println("$n ${read_bytes!(Path("by-file")).unwrap() == want}")
+        println("$n ${read_bytes!(Path("bytes")).unwrap() == want}")
+        println("$n ${read_bytes!(Path("text")).unwrap() == "ab".repeat(n / 2).to_utf8()}")

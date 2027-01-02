@@ -11,7 +11,6 @@ use crate::support;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use hd_cache::MemoryStore;
 use hd_host::native::{self, CallContext, Completion, HostError, HostResult, NativeCall, Serde};
 use hd_host::{EngineConfig, HostIo, NativeEngine};
 use hd_run::{Grants, HostSetup, Instance, Limits, Outcome, StartError};
@@ -293,7 +292,7 @@ fn setup() -> HostSetup {
 fn instantiation_takes_the_registry_by_value() {
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
     let (wasm, _) = support::Program::new().finish(5);
-    let module = engine.load(&wasm, &MemoryStore::default()).unwrap();
+    let module = engine.load(&wasm).unwrap();
     let mut instance = engine
         .instantiate_with_bindings(
             &module,
@@ -690,9 +689,7 @@ fn run_values(
     made: values::ValuesMakeResult,
 ) -> (Outcome, String, Taken) {
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine
-        .load(&values_module(body), &MemoryStore::default())
-        .unwrap();
+    let module = engine.load(&values_module(body)).unwrap();
     let taken = Taken::default();
     let bindings = values::Bindings::builder()
         .values(Codecs {
@@ -840,7 +837,7 @@ fn run_handles(body: &[wasm_encoder::Instruction<'static>]) -> (Outcome, String,
     wasm.push(0);
     wasm.extend_from_slice(&support::Enc(Vec::new()).bytes(&payload).0);
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine.load(&wasm, &MemoryStore::default()).unwrap();
+    let module = engine.load(&wasm).unwrap();
     let disk = Rc::<Disk>::default();
     let bindings = handles::Bindings::builder()
         .files(Files(Rc::clone(&disk)))

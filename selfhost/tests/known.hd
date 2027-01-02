@@ -15,7 +15,7 @@ fn declared!(module: string) -> List[string] $ FsRead:
     let mut names = [for s in seeds(module) => s.name]
     folder := "../lib/${module.replace(".", "/")}"
     # The generated entry module's source is the driver's.
-    file := if module == "std.rt.entry": "../crates/hd_driver/src/rt_entry.hd" else: "$folder.hd"
+    file := if module == "std.rt.entry": "../lib/rt_entry.hd" else: "$folder.hd"
     text := match read_text!(Path(file)):
         .Ok(text) => text
         .Err(_) => read_text!(Path("$folder/mod.hd")).expect("the module $module")

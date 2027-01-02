@@ -739,6 +739,9 @@ tests:
                     units.push("${ids.first().unwrap_or(0)} $root")
                     w.u8(1)
                 "test run" =>
+                    # What the run has of programs and other modules.
+                    _ := [for _ in 0..r.count() => r.u32()]
+                    _ := [for _ in 0..r.count() => r.u64()]
                     # Neither `--durable` nor a time limit.
                     _ := (r.u8(), r.u8())
                     # What the grants say of package host traits.

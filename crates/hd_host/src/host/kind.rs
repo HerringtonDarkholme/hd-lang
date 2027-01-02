@@ -40,6 +40,18 @@ pub(crate) enum Rt {
         finish: bool,
     },
     PathIsWindows,
+    /// What the host has for a native program that is about to wait for the
+    /// system itself (`Host::idle`).
+    Idle,
+    /// What a native program says of a child process that it starts itself
+    /// (`process::own::Children`).
+    Child,
+    /// A name that a native program looks up itself (`names::look_up`).
+    Names,
+    /// The calls of another instance, which this one serves (`crate::served`).
+    Served,
+    /// The file to close once the program is to stop (`names::tell_stop`).
+    Stop,
     /// Whether this host runs a step in an instance of its own.
     StepMode,
     /// A step's run in an instance of its own: its `.start`, or its
@@ -109,7 +121,16 @@ impl Kind {
         match self {
             Self::Prim(_)
             | Self::Rt(
-                Rt::Fact | Rt::Heap | Rt::ThreadSpawn | Rt::ThreadWatch { .. } | Rt::StepMode,
+                Rt::Fact
+                | Rt::Heap
+                | Rt::ThreadSpawn
+                | Rt::ThreadWatch { .. }
+                | Rt::StepMode
+                | Rt::Idle
+                | Rt::Child
+                | Rt::Names
+                | Rt::Served
+                | Rt::Stop,
             ) => Record::Skip,
             Self::Rt(Rt::Step { finish: true }) => Record::Finish,
             Self::Rt(Rt::Block) => Record::Block,
@@ -180,9 +201,16 @@ impl Kind {
                 Output::Int => int_or_native_buf(),
             },
             Self::Host { finish: true, .. } => int_or_native_buf(),
-            Self::Rt(Rt::Abort | Rt::Stderr | Rt::Stdout | Rt::Panic | Rt::Fact) => {
-                results.is_empty()
-            }
+            Self::Rt(
+                Rt::Abort
+                | Rt::Stderr
+                | Rt::Stdout
+                | Rt::Panic
+                | Rt::Fact
+                | Rt::Child
+                | Rt::Names
+                | Rt::Stop,
+            ) => results.is_empty(),
             Self::Rt(Rt::ThreadWatch { finish: false } | Rt::Step { finish: false }) => pair(),
             Self::Fixture { method, finish } if !finish && method.is_waiting() => pair(),
             Self::Fixture { .. } => int_or_native_buf(),
@@ -303,7 +331,7 @@ impl Kind {
 
 /// The imports no host trait owns (`rt.rs`).
 #[rustfmt::skip]
-const RUNTIME: [(&str, &str, Kind); 19] = [
+const RUNTIME: [(&str, &str, Kind); 24] = [
     ("hd:rt", "block", Kind::Rt(Rt::Block)),
     ("hd:rt", "abort", Kind::Rt(Rt::Abort)),
     ("hd:rt", "stderr", Kind::Rt(Rt::Stderr)),
@@ -319,6 +347,11 @@ const RUNTIME: [(&str, &str, Kind); 19] = [
     ("hd:rt", "step_mode", Kind::Rt(Rt::StepMode)),
     ("hd:rt", "step.start", Kind::Rt(Rt::Step { finish: false })),
     ("hd:rt", "step.finish", Kind::Rt(Rt::Step { finish: true })),
+    ("hd:rt", "idle", Kind::Rt(Rt::Idle)),
+    ("hd:rt", "child", Kind::Rt(Rt::Child)),
+    ("hd:rt", "names", Kind::Rt(Rt::Names)),
+    ("hd:rt", "served", Kind::Rt(Rt::Served)),
+    ("hd:rt", "stop", Kind::Rt(Rt::Stop)),
     ("hd:prim", "string_lower", Kind::Prim(Prim::Lower)),
     ("hd:prim", "string_upper", Kind::Prim(Prim::Upper)),
     ("hd:prim", "snapshot_update", Kind::Prim(Prim::SnapshotUpdate)),

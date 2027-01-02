@@ -132,7 +132,9 @@ pub fn run!(
             }
             match checked!(&wanted):
                 .Ok(found) => found
-                .Err(why) => return fail(why)
+                # Std is opened when a module asks for it, so this can be an
+                # installation at fault (`cli.command.std-version`).
+                .Err(why) => (0, [error(why)])
         .Err(why) => (0, [error(why)])
     let errors: u64 = 0
     for report in &reports:

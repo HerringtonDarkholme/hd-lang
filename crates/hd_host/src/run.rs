@@ -92,15 +92,6 @@ pub fn run_captured_with_profile(
 }
 
 /// What a run adds to the plain one. `Default` is a plain run.
-/// Where to write the Firefox samples of a run, and what names the functions
-/// in their text, which has each by its place among those with a body.
-#[cfg(feature = "compiler")]
-#[derive(Clone, Copy)]
-pub struct Sample<'a> {
-    pub path: &'a Path,
-    pub named: &'a (dyn Fn(Vec<u8>) -> Result<Vec<u8>, String> + Sync),
-}
-
 #[derive(Clone, Copy, Default)]
 pub struct RunOptions<'a> {
     /// The conformance fixture providers to bind.
@@ -110,8 +101,10 @@ pub struct RunOptions<'a> {
     /// bound after that cancel, abandons it; while Wasm runs it stops it
     /// (`cancel.rs`).
     pub cancel: Option<(&'a HostInterrupt, Duration)>,
+    /// Where to write the Firefox samples of a run. They name a function by its
+    /// place among those with a body, as `<wasm function N>`.
     #[cfg(feature = "compiler")]
-    pub sample: Option<Sample<'a>>,
+    pub sample: Option<&'a Path>,
     /// The providers of `Http`, `HttpServer` and `Net`; all, unless the
     /// executable is one without them (`network.rs`).
     pub network: crate::Network,
@@ -126,14 +119,19 @@ pub struct RunOptions<'a> {
     /// Makes the native providers of the module's other root traits, on the
     /// run's own thread (`cli.host.package.native-registration`).
     pub bindings: Option<&'a (dyn Fn() -> crate::native::Bindings + Sync)>,
-    /// What names the program over its edits, if anything does: a run then
-    /// compiles only the functions that changed since the last run of that
-    /// name (`code_cache.rs`).
-    pub program: Option<hd_base::Hash128>,
     /// Whether the image is a program of hd itself, as a stage's is
     /// ([`crate::precompile_stage`]): `HD_PROFILE` asks about the user's
     /// program, so this one runs without that profiler.
     pub of_hd: bool,
+    /// The status that the process ends with as soon as a thread of the program
+    /// stops before its closure returns. Without one the others go on, and the
+    /// program learns of it where it waits for that thread's end
+    /// (`std-thread.scope.stopped`): one that waits for what the thread was to do
+    /// instead waits for ever.
+    pub ends_with_thread: Option<u8>,
+    /// The calls of another instance, if this run serves them (`served.rs`).
+    #[cfg(unix)]
+    pub serving: Option<&'a std::sync::Arc<crate::served::Shared>>,
 }
 
 /// Runs `wasm` to its end on a thread with the stack it needs, its
@@ -267,15 +265,15 @@ fn run_image_here(
 ) -> Result<RunEnd, String> {
     let (engine, module) = match image {
         #[cfg(feature = "compiler")]
-        hd_run::artifact::Image::Wasm(wasm) | hd_run::artifact::Image::Linked(wasm) => {
+        hd_run::artifact::Image::Wasm(wasm) => {
             let engine = NativeEngine::new_with_profile(config, options.profile)?;
-            let module = engine.load_of(options.program, wasm).map_err(|e| match e {
+            let module = engine.load(wasm).map_err(|e| match e {
                 LoadError::NotHd(m) | LoadError::Engine(m) => m,
             })?;
             (engine, module)
         }
         #[cfg(not(feature = "compiler"))]
-        hd_run::artifact::Image::Wasm(_) | hd_run::artifact::Image::Linked(_) => {
+        hd_run::artifact::Image::Wasm(_) => {
             let _ = config;
             return Err("runtime-only host cannot compile Wasm".into());
         }
@@ -294,7 +292,7 @@ fn run_image_here(
     #[cfg(feature = "compiler")]
     let sampling = options
         .sample
-        .map(|sample| crate::sampling::Sampling::start(&engine, &module, &setup.program, sample))
+        .map(|path| crate::sampling::Sampling::start(&engine, &module, &setup.program, path))
         .transpose()?;
     let started = engine.instantiate_run(
         &module,
@@ -318,6 +316,10 @@ fn run_image_here(
     };
     if options.engine.is_some() {
         inst.end_durable(&outcome)?;
+    }
+    if engine.engine.counts() {
+        crate::engine::count_fuel(&mut inst.store);
+        crate::workers::all_counted();
     }
     #[cfg(feature = "compiler")]
     if let Some(sampling) = sampling {

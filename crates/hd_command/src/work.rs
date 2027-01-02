@@ -3,59 +3,13 @@
 //! `hd_base::work` before the command and writes one JSON object of each
 //! counter's total to FILE when the command ends. Without it, nothing is
 //! counted and nothing is written.
-//!
-//! The allocator below counts allocations and their bytes into that
-//! signal: a clone, rebuild or format per item shows up as allocation
-//! work even where no named counter sits.
-
-use std::alloc::{GlobalAlloc, Layout};
 
 use mimalloc::MiMalloc;
 
-use hd_base::work::{Counter, add};
-
-/// mimalloc, counting each allocation and reallocation and its bytes while
-/// the work signal is on. Cost while off: one relaxed load and a branch
-/// per allocation. Against the system allocator, a cold check at 2,000
-/// files uses 11% less CPU (#1802 draft 07).
-struct Counting;
-
-// SAFETY: every method forwards to `MiMalloc` with its own arguments, so
-// its guarantees hold; the count touches only atomics and never
-// allocates.
-#[allow(unsafe_code)]
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count(layout.size());
-        // SAFETY: the caller's contract for `alloc` is `MiMalloc`'s.
-        unsafe { MiMalloc.alloc(layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        count(layout.size());
-        // SAFETY: as `alloc`.
-        unsafe { MiMalloc.alloc_zeroed(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        // SAFETY: `ptr` came from `MiMalloc` with `layout`.
-        unsafe { MiMalloc.dealloc(ptr, layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        count(new_size);
-        // SAFETY: as `dealloc`, and the caller's `new_size` contract.
-        unsafe { MiMalloc.realloc(ptr, layout, new_size) }
-    }
-}
-
+/// Against the system allocator, a cold check at 2,000 files uses 11% less CPU
+/// (#1802 draft 07).
 #[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-fn count(bytes: usize) {
-    add(Counter::Allocs, 1);
-    add(Counter::AllocBytes, bytes as u64);
-}
+static ALLOCATOR: MiMalloc = MiMalloc;
 
 /// Has mimalloc take each segment of 32 MiB from the system, and give it back
 /// when it is empty, in place of one arena of 1 GiB that keeps what is freed:
@@ -155,7 +109,7 @@ pub(crate) fn finish_trace(file: Option<std::ffi::OsString>) {
     }
 }
 
-/// Writes the report to `file`, as `{"allocs":N,...}`. A write that fails
+/// Writes the report to `file`, as `{"entry_lookups":N,...}`. A write that fails
 /// is reported on stderr and does not change the exit status.
 pub(crate) fn finish(file: Option<std::ffi::OsString>) {
     let Some(file) = file else { return };
@@ -171,45 +125,35 @@ pub(crate) fn finish(file: Option<std::ffi::OsString>) {
 }
 
 /// The scale check's self-test (a build with `--features plant-quadratic`):
-/// a quadratic loop over the lines of the package's sources, hashing every
-/// pair, which the check must flag on any shape. It runs only with both
+/// counts an instruction for every pair of bytes of the package's sources, which
+/// the check must flag on any shape. It runs only with both
 /// `HD_WORK` and `HD_PLANT_QUADRATIC` set, so CI's one all-features build
 /// runs the scale check and its self-test.
 #[cfg(feature = "plant-quadratic")]
 mod plant {
-    use std::hash::{BuildHasher as _, Hash as _, Hasher as _};
-
     pub(super) fn run() {
         if std::env::var_os("HD_PLANT_QUADRATIC").is_none() {
             return;
         }
-        let mut lines = Vec::new();
+        let mut bytes = 0u64;
         let mut dirs = vec![std::path::PathBuf::from("src")];
         while let Some(dir) = dirs.pop() {
-            // cost: one listing per folder of the package's `src/`, in the
-            // self-test build only; the pair loop below is the planted n².
+            // cost: one listing per folder of the package's `src/`.
             let Ok(entries) = std::fs::read_dir(&dir) else {
                 continue;
             };
             for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    dirs.push(path);
-                } else if let Ok(text) = std::fs::read_to_string(&path) {
-                    lines.extend(text.lines().map(str::to_owned));
+                match entry.metadata() {
+                    Ok(data) if data.is_dir() => dirs.push(entry.path()),
+                    Ok(data) => bytes += data.len(),
+                    // ruled out: a file that is gone plants nothing.
+                    Err(_) => {}
                 }
             }
         }
-        let state = hd_base::FixedState::default();
-        let mut sink = 0u64;
-        for a in &lines {
-            for b in &lines {
-                let mut h = state.build_hasher();
-                a.hash(&mut h);
-                b.hash(&mut h);
-                sink ^= h.finish();
-            }
-        }
-        std::hint::black_box(sink);
+        hd_base::work::add(
+            hd_base::work::Counter::StageFuel,
+            bytes.saturating_mul(bytes),
+        );
     }
 }

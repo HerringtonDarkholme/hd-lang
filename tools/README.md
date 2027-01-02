@@ -23,7 +23,7 @@ bash scripts/hd-tools.sh release-workflow gate
 bash scripts/hd-tools.sh release-workflow pack TARGET
 bash scripts/hd-tools.sh release-workflow smoke-native BUILD_JSON
 bash scripts/hd-tools.sh release-workflow publish
-bash scripts/hd-tools.sh count-operations --compiler /absolute/path/to/count_ops
+bash scripts/hd-tools.sh count-operations --compiler /absolute/path/to/suites
 bash scripts/hd-tools.sh conservative-sites --input /path/to/corpus/reports
 bash scripts/hd-tools.sh check-bench-packages --hd /absolute/path/to/compiler
 bash scripts/hd-tools.sh check-metrics-fixtures --hd /absolute/path/to/compiler
@@ -41,8 +41,6 @@ bash scripts/hd-tools.sh cli-conformance [--hd /path/to/hd]
 The launcher selects `HD` when set, then `target/release/hd`,
 `target/debug/hd`, and `hd` on PATH. It uses the in-process engine and optimized guest
 code by default, with two jobs and a ten-minute command limit.
-`build-web-compiler` has a forty-minute overall limit for its two
-fifteen-minute Cargo links and bounded optimizer.
 `fuzz-programs` keeps its debug profile and one-hour limit, and
 `cli-conformance` has an hour too.
 `HD_CACHE` selects a cache; the default is
@@ -59,13 +57,12 @@ release mode, matching the task launcher.
 `cli-conformance` runs the CLI cases of the conformance suite
 (`spec/conformance/cli-cases.tsv`) against the launcher's compiler, or the one
 that `--hd` names, and applies the rule of `KNOWN_FAILURES.tsv`. The tested
-`hd` needs the `testing` feature for the native release cases, and
-`--features native` for the cases of that engine. The head of
+`hd` needs the `testing` feature for the native release cases. The head of
 `src/conformance/cli_suite.hd` lists the variables that choose cases, engines
 and jobs; name the cases in a local run:
 
 ```sh
-cargo build -p hd_command --features native,testing
+cargo build -p hd_command --features testing
 HD_CONFORMANCE_ONLY=dep-add,fmt HD=hd \
   bash scripts/hd-tools.sh cli-conformance --hd target/debug/hd
 ```
@@ -348,10 +345,8 @@ checks with eight concurrent copies and an offline second pass. Its temporary
 trees retry removal with the writable-tree walk when cached entries
 are read-only. Local Git setup is shared with the diagnostic dependency check.
 
-`build-web-compiler` runs Cargo once for `hd_web` and once for `hd_wat`
-with the web profile, and publishes the compiler, std bundle and property
-engine using the `build-web-compiler` task. `CARGO_TARGET_DIR` selects Cargo and
-optimizer output. `HD_WEB_SIZE_REPORT=DIR` adds linked-module attribution;
-`LLVM_CXXFILT` selects its demangler. HD owns orchestration, content keys,
-link-map parsing, attribution and reports. `host/web-build.ts` supplies
-Node package resolution, zlib gzip and WebAssembly loading. Table rendering lives in hd.
+`build-web-compiler` builds the playground's compiler with the launcher's `hd` and
+writes it, std's bundle and the property engine to the playground's `assets` folder
+([design](../website/playground/DESIGN.md)). It needs current stages
+(`scripts/build-stages.sh`), whose `std.files` has the bundle. `host/web-build.ts`
+runs the compiler in Node for the property engine.

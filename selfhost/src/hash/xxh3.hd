@@ -190,7 +190,15 @@ pub fn xxh3_128_prefix(input: &List[u8], n: usize) -> Hash128:
             pair = mix32(pair, input, 32 * k, 32 * k + 16, 3 + 32 * (k - 4), 0)
         pair = mix32(pair, input, n - 16, n - 32, SECRET_SIZE_MIN - 17 - 16, 0)
         return finish(pair._0, pair._1, len)
-    long(input, n)
+    long(input, 0, n)
+
+## The XXH3 128-bit hash of `input[start..end]`.
+pub fn xxh3_128_range(input: &List[u8], start: usize, end: usize) -> Hash128:
+    if start == 0:
+        return xxh3_128_prefix(input, end)
+    if end - start > 240:
+        return long(input, start, end - start)
+    xxh3_128(&input.slice(start, end))
 
 # The accumulators: the reference's 8, two in each.
 struct Lanes:
@@ -233,7 +241,7 @@ fn merge(acc: Lanes, secret: usize, start: u64) -> u64:
 
 # Inputs over 240 bytes: blocks of stripes, the accumulators scrambled
 # after each block, then the last partial block and the last stripe.
-fn long(input: &List[u8], n: usize) -> Hash128:
+fn long(input: &List[u8], start: usize, n: usize) -> Hash128:
     let acc = Lanes {
         a: Simd::from_list([PRIME32_3, PRIME64_1]),
         b: Simd::from_list([PRIME64_2, PRIME64_3]),
@@ -246,7 +254,12 @@ fn long(input: &List[u8], n: usize) -> Hash128:
     keys := SECRET_SIZE - STRIPE_LEN
     for b in 0..blocks:
         for s in 0..stripes:
-            acc = accumulate(acc, input, b * block + s * STRIPE_LEN, s * SECRET_CONSUME_RATE)
+            acc = accumulate(
+                acc,
+                input,
+                start + b * block + s * STRIPE_LEN,
+                s * SECRET_CONSUME_RATE,
+            )
         acc = Lanes {
             a: scrambled(acc.a, keys),
             b: scrambled(acc.b, keys + 16),
@@ -255,8 +268,13 @@ fn long(input: &List[u8], n: usize) -> Hash128:
         }
     last := ((n - 1) - block * blocks) / STRIPE_LEN
     for s in 0..last:
-        acc = accumulate(acc, input, blocks * block + s * STRIPE_LEN, s * SECRET_CONSUME_RATE)
-    acc = accumulate(acc, input, n - STRIPE_LEN, keys - SECRET_LASTACC_START)
+        acc = accumulate(
+            acc,
+            input,
+            start + blocks * block + s * STRIPE_LEN,
+            s * SECRET_CONSUME_RATE,
+        )
+    acc = accumulate(acc, input, start + n - STRIPE_LEN, keys - SECRET_LASTACC_START)
     len := u64(n)
     lo := merge(acc, SECRET_MERGEACCS_START, len.wrapping_mul(PRIME64_1))
     hi := merge(acc, keys - SECRET_MERGEACCS_START, ~len.wrapping_mul(PRIME64_2))
@@ -295,3 +313,10 @@ tests:
         assert_equal(hash_of(1025), "c89d767cdacc7c7643f869a83769a435")
         assert_equal(hash_of(2100), "23037b7c13657df517d7316fc279998a")
         assert_equal(hash_of(5000), "5ecbf80121973a82ce29a19460ee1bfc")
+
+    it("hashes a part of a list as it hashes that part alone"):
+        bytes := [for i in 0..3000usize => u8(i * 31 % 253)]
+        for start in [0usize, 1, 16, 63]:
+            for n in [0usize, 5, 100, 240, 241, 1100, 2900]:
+                alone := xxh3_128(&bytes.slice(start, start + n))
+                assert_equal(xxh3_128_range(&bytes, start, start + n), alone)

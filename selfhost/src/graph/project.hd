@@ -16,6 +16,7 @@ pub use pkg.graph.flags.{
     ASKS_NAMES,
     ASKS_NOTHING,
     ASKS_USES,
+    BOOTSTRAP,
     INTERFACES,
     LINTS,
     NARROWED,
@@ -483,6 +484,7 @@ impl Project:
             deps: package.deps.clone(),
             dev: package.dev.clone(),
             access: module.access,
+            own_compiler: self.has(BOOTSTRAP) && module.package == 0,
             doc_test: module.path.contains(".\$tests.\$doc"),
         }
 

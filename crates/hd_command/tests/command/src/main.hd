@@ -1,7 +1,9 @@
 ## Runs the program that its first argument names with the arguments after it,
 ## in this program's directory and environment. An integration test starts only
 ## the programs of its own package (`cli.test.process`): it starts `hd`, and a
-## system's own commands, through this one.
+## system's own commands, through this one. Each `NAME=VALUE` before the program is for
+## that one's environment alone, as with `env`: this one runs on hd's engine too, which
+## reads some of them.
 use std.cli.{Args, args}
 use std.console.{Console, ConsoleInput, read_all}
 use std.host.Env
@@ -9,8 +11,12 @@ use std.process.{Command, ExitCode, Process}
 
 pub fn main!() -> ExitCode $ Args + Console + ConsoleInput + Env + Process:
     named := args()
-    program := named[0]
-    command := Command::new(program).args([for arg in named.iter().skip(1) => *arg])
+    sets := named.iter().take_while(fn(arg): arg.contains("=")).count()
+    program := named[sets]
+    command := Command::new(program).args([for arg in named.iter().skip(sets + 1) => *arg])
+    for set in named.iter().take(sets):
+        for (name, value) in set.split_once("="):
+            _ := command.env(name, value)
     ran := command.stdin(read_all!().expect("the input")).output_bytes!().expect(program)
     console := $.use(Console)
     console.stdout().write!(ran.stdout).expect("the output")

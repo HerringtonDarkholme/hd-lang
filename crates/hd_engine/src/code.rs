@@ -10,24 +10,18 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 
 use hd_base::SliceSort as _;
-#[cfg(feature = "compiler")]
-use sha2::{Digest as _, Sha256};
 
-#[cfg(feature = "compiler")]
-use crate::CodeStore;
 use crate::compile::meta::{Extern, Import, Meta};
 use crate::compile::program::Program;
 #[cfg(feature = "compiler")]
-use crate::compile::units::Units;
-#[cfg(feature = "compiler")]
 use crate::compile::{self, Code, Compiled};
 use crate::compile::{FRAMED, INLINED, NO_LOC, SITE_WORDS};
-use crate::layout::{Layout, is_beside};
-use crate::os::{Map, page_size};
-use crate::rodata::Rodata;
+use crate::layout::{Layout, is_beside, is_given};
+use crate::os::Map;
+use crate::rodata::{MappedRodata, Rodata};
 use crate::types::{ExportType, ExternType, FuncType, GlobalType, ImportType, TableType, Val};
 use crate::vmctx::VmCtxLayout;
-use crate::{Engine, Error, Result};
+use crate::{Engine, Error, OtherEngine, Result};
 
 /// A compiled module.
 #[derive(Clone)]
@@ -53,24 +47,19 @@ pub(crate) struct Inner {
     /// Compact `VmCtx` layout when this module uses native OS pointers instead
     /// of Wasm linear memory (`None` for linear-memory Wasm modules).
     pub vmctx_layout: Option<VmCtxLayout>,
-    /// Immutable `.rodata` bytes and load-time 64-bit pointer fixups.
-    pub rodata: Rodata,
-    /// Byte offset where writable static slots begin inside `.rodata`, or 0 if
-    /// all `.rodata` pages are read-only.
-    pub rodata_rw_offset: usize,
+    /// Where the bytes of the static data (`Meta::rodata`) are in `rest`.
+    rodata: Range<usize>,
     /// Initial values for defined globals in a native-pointer module.
     pub native_globals: Box<[Val]>,
     /// Where C's functions are (`Meta::c_functions`), once an instance asked.
     c_functions: OnceLock<Box<[usize]>>,
 }
 
-fn native_parts(
-    meta: &Meta,
-    end: i64,
-    rest: &[u8],
-) -> Result<(Option<VmCtxLayout>, Rodata, usize)> {
+/// The `VmCtx` layout of a module for the system's memory, and where the bytes
+/// of its static data are in `rest`.
+fn native_parts(meta: &Meta, end: i64, rest: &[u8]) -> Result<(Option<VmCtxLayout>, Range<usize>)> {
     if !meta.native_mem {
-        return Ok((None, Rodata::default(), 0));
+        return Ok((None, 0..0));
     }
     let (globals, tables) = (meta.globals.len(), meta.tables.len());
     let functions = meta.imported_funcs as usize;
@@ -81,14 +70,11 @@ fn native_parts(
         VmCtxLayout::new(globals, tables, functions, typed)
     }
     .ok_or_else(|| Error::msg("native module VmCtx layout overflow"))?;
-    let bytes = Program::of(rest)?
-        .part(crate::compile::program::BYTES)?
-        .into();
-    let rodata = Rodata {
-        bytes,
-        fixups: meta.rodata_fixups.clone(),
-    };
-    Ok((Some(vmctx_layout), rodata, meta.rodata_rw_offset))
+    let rodata = Program::of(rest)?.place(crate::compile::program::BYTES)?;
+    if rodata.end > rest.len() {
+        return Err(crate::compile::program::cut());
+    }
+    Ok((Some(vmctx_layout), rodata))
 }
 
 /// Export target in a [`NativeModuleSpec`].
@@ -247,7 +233,8 @@ fn record_in(dir: &Path, sites: usize) -> Result<Map> {
 const MAGIC: u64 = u64::from_le_bytes(*b"hdengin8");
 
 /// What an image starts with, each a little-endian word: the parts' lengths
-/// say where they are, one after the other, and the code starts a page.
+/// say where they are, one after the other, and the code starts at a multiple of
+/// [`CODE_ALIGN`].
 #[derive(Clone, Copy, Default)]
 struct Header {
     magic: u64,
@@ -268,6 +255,14 @@ struct Header {
 }
 
 const HEADER: usize = 14 * 8;
+
+/// What the code's place in an image is a multiple of: the pages that `AArch64`'s
+/// `adrp` counts in, and not those of the system that wrote the image. So an image
+/// is as long on every system, and one with pages of 16 or 64 KiB runs it too: the
+/// page that the code starts in is then executable with the tables before it, which
+/// nothing writes. `ld -z noseparate-code` puts an ELF file's code beside its tables
+/// alike.
+const CODE_ALIGN: usize = 4096;
 
 impl Header {
     fn words(&self) -> [u64; 14] {
@@ -329,7 +324,7 @@ impl Header {
             .checked_add(HEADER)?;
         let image = rest
             .checked_add(usize::try_from(self.rest).ok()?)?
-            .checked_next_multiple_of(page_size())?;
+            .checked_next_multiple_of(CODE_ALIGN)?;
         Some([
             HEADER,
             rest,
@@ -341,28 +336,12 @@ impl Header {
 
 #[cfg(feature = "compiler")]
 impl Module {
-    /// Compiles `wasm`.
+    /// Compiles `wasm`, which it checks if hd's own link did not write it for this engine.
+    #[expect(unsafe_code, reason = "it runs the code of an image")]
     pub fn new(engine: &Engine, wasm: impl AsRef<[u8]>) -> Result<Module> {
-        Module::compile(engine, wasm.as_ref(), None)
-    }
-
-    /// Compiles `wasm`, but for the functions that `store` has.
-    pub fn with_store(engine: &Engine, wasm: &[u8], store: &mut dyn CodeStore) -> Result<Module> {
-        Module::compile(engine, wasm, Some(store))
-    }
-
-    fn compile(engine: &Engine, wasm: &[u8], store: Option<&mut dyn CodeStore>) -> Result<Module> {
-        let store = store.map(|store| Units {
-            store,
-            engine: engine.compatibility(),
-            // A module that one engine takes, another may refuse.
-            module: Sha256::new_with_prefix([engine.0.config.options.linked.into()])
-                .chain_update(wasm)
-                .finalize()
-                .into(),
-        });
-        let made = compile::compile(wasm, engine.0.config.options, store)?;
-        Module::of_code(engine, made)
+        let image = engine.precompile_module(wasm.as_ref())?;
+        // SAFETY: the image was made just now, for this engine.
+        unsafe { Module::deserialize(engine, &image) }
     }
 
     /// The module of the words that the translation made of `program`, and of
@@ -426,7 +405,7 @@ impl Module {
                 .chain(traps.iter().flat_map(|&(off, code)| [off, u32::from(code)]))
                 .flat_map(u32::to_le_bytes),
         );
-        let (vmctx_layout, rodata, rodata_rw_offset) = native_parts(&meta, layout.end, &rest)?;
+        let (vmctx_layout, rodata) = native_parts(&meta, layout.end, &rest)?;
         let inner = Inner {
             engine: engine.clone(),
             meta,
@@ -440,7 +419,6 @@ impl Module {
             records: None,
             vmctx_layout,
             rodata,
-            rodata_rw_offset,
             native_globals: Box::default(),
             c_functions: OnceLock::new(),
         };
@@ -568,6 +546,8 @@ impl Module {
             return Err(Error::msg("native module start function out of range"));
         }
         meta.start = spec.start;
+        (meta.rodata, _) = spec.rodata.shape()?;
+        meta.rodata_fixups = std::mem::take(&mut spec.rodata.fixups);
 
         let vmctx_layout = VmCtxLayout::new(
             meta.globals.len(),
@@ -605,7 +585,8 @@ impl Module {
             engine: engine.clone(),
             meta,
             layout: Layout::default(),
-            rest: Bytes::Own(Box::default()),
+            rodata: 0..spec.rodata.bytes.len(),
+            rest: Bytes::Own(spec.rodata.bytes),
             map,
             code: 0..text,
             end: spec.image.len(),
@@ -613,8 +594,6 @@ impl Module {
             tables,
             records: None,
             vmctx_layout: Some(vmctx_layout),
-            rodata: spec.rodata,
-            rodata_rw_offset: 0,
             native_globals: native_globals.into_boxed_slice(),
             c_functions: OnceLock::new(),
         };
@@ -657,7 +636,7 @@ impl Module {
     #[cfg(feature = "compiler")]
     pub fn serialize(&self) -> Result<Vec<u8>> {
         let inner = &*self.0;
-        if inner.vmctx_layout.is_some() && inner.rest().is_empty() {
+        if inner.vmctx_layout.is_some() && !inner.meta.native_mem {
             return Err(Error::msg(
                 "synthetic native-pointer module serialization is not supported",
             ));
@@ -703,6 +682,10 @@ impl Module {
     /// [`Engine::precompile_module`] returned: the code in them runs.
     pub unsafe fn deserialize(engine: &Engine, bytes: impl AsRef<[u8]>) -> Result<Module> {
         let bytes = bytes.as_ref();
+        // Before the copy, as a caller may try the next engine.
+        if Header::read(bytes).is_some_and(|of| of.compatibility != engine.compatibility()) {
+            return Err(Error::new(OtherEngine));
+        }
         let map = Map::from_bytes(bytes)?;
         Module::of_image(engine, map, bytes.len())
     }
@@ -756,7 +739,7 @@ impl Module {
         let header = Header::read(bytes).filter(|header| header.magic == MAGIC);
         let header = header.ok_or_else(|| refuse("not one of a module"))?;
         if header.compatibility != engine.compatibility() {
-            return Err(refuse("of another version or other options"));
+            return Err(Error::new(OtherEngine));
         }
         // Something else may follow the image.
         let starts = header
@@ -764,9 +747,9 @@ impl Module {
             .filter(|starts| starts[3] <= length && header.text <= header.image);
         let [numbers, rest, code, end] = starts.ok_or_else(|| refuse("cut"))?;
         let part_end = header.end.cast_signed();
-        if is_beside(part_end) {
+        if is_beside(part_end) && !is_given(part_end) {
             return Err(refuse(
-                "of a module that shares another's memory, whose place is this process's",
+                "of a module that shares another's memory, whose place is another process's",
             ));
         }
         let tables = table_starts(
@@ -791,8 +774,7 @@ impl Module {
         let rest = rest..rest + header.rest as usize;
         let meta = Meta::read(Program::of(&bytes[rest.clone()])?)?;
         let layout = Layout::new(&meta, places, part_end).ok_or_else(|| refuse("cut"))?;
-        let (vmctx_layout, rodata, rodata_rw_offset) =
-            native_parts(&meta, part_end, &bytes[rest.clone()])?;
+        let (vmctx_layout, rodata) = native_parts(&meta, part_end, &bytes[rest.clone()])?;
         let inner = Inner {
             engine: engine.clone(),
             meta,
@@ -806,7 +788,6 @@ impl Module {
             records: None,
             vmctx_layout,
             rodata,
-            rodata_rw_offset,
             native_globals: Box::default(),
             c_functions: OnceLock::new(),
         };
@@ -882,6 +863,18 @@ impl Inner {
                 std::slice::from_raw_parts(self.map.first().add(range.start), range.len())
             },
         }
+    }
+
+    /// The static data of a program for the system's memory, in a mapping of its own.
+    pub fn map_rodata(&self) -> Result<MappedRodata> {
+        let bytes = &self.rest()[self.rodata.clone()];
+        let functions = |func| self.function_addr(func);
+        let meta = &self.meta;
+        let own = meta.rodata_fixups.iter().copied();
+        // A module that its parts made has no linked program.
+        let linked = Program::of(self.rest()).ok();
+        let linked = linked.map(crate::compile::meta::fixups).transpose()?;
+        (meta.rodata).instantiate(bytes, own.chain(linked.into_iter().flatten()), functions)
     }
 
     /// The bytes of a data segment.
@@ -1028,45 +1021,5 @@ impl Drop for Inner {
             .write()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&end);
-    }
-}
-
-#[cfg(all(test, feature = "compiler"))]
-mod tests {
-    use super::*;
-    use crate::Trap;
-
-    #[test]
-    fn trap_table_persists_across_hdengin8_serialize_roundtrip() -> Result<()> {
-        let engine = Engine::default();
-        let wasm = [
-            0x00, 0x61, 0x73, 0x6d, // \0asm
-            0x01, 0x00, 0x00, 0x00, // version 1
-            0x01, 0x04, 0x01, 0x60, 0x00, 0x00, // type () -> ()
-            0x03, 0x02, 0x01, 0x00, // func 0: type 0
-            0x07, 0x05, 0x01, 0x01, b'f', 0x00, 0x00, // export "f"
-            0x0a, 0x04, 0x01, 0x02, 0x00, 0x0b, // code: end
-        ];
-        let mut compiled = compile::compile(&wasm, engine.0.config.options, None)?;
-        // Attach an unsorted trap table; `of_code` must sort and persist it.
-        compiled.code.traps = Box::from([
-            (12, Trap::NullReference as u8),
-            (4, Trap::IntegerDivisionByZero as u8),
-            (8, Trap::IntegerOverflow as u8),
-        ]);
-        let module = Module::of_code(&engine, compiled)?;
-        let bytes = module.serialize()?;
-        assert_eq!(&bytes[0..8], b"hdengin8");
-
-        // SAFETY: `bytes` was just produced by `Module::serialize` for `engine`.
-        let loaded = unsafe { Module::deserialize(&engine, &bytes)? };
-        let rows: Vec<_> = loaded.0.traps().iter().map(read).collect();
-        let sorted = [
-            [4, Trap::IntegerDivisionByZero as u32],
-            [8, Trap::IntegerOverflow as u32],
-            [12, Trap::NullReference as u32],
-        ];
-        assert_eq!(rows, sorted);
-        Ok(())
     }
 }

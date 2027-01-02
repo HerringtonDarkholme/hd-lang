@@ -15,6 +15,8 @@ pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
         ("a program is the same in every order", programs),
         ("a report is the same in every order", reports),
         ("a stored unit is emitted again alike on any number of threads", units),
+        ("any number of threads writes the same entries, each once", threads),
+        ("a session of edits keeps no more than its files need", edits),
     ]
 
 # The order of the files is that in which types and traits get their rows.
@@ -123,3 +125,71 @@ fn units(bench: &dyn Bench) -> void:
         again := job.made(bench)
         assert(did(&again).units_reused > 0)
         assert(wasm(bench, &made) == wasm(bench, &again))
+
+# A package of `count` groups. Each is a unit of two modules that use each other, and
+# uses two of the groups before it, so that groups are ready at once and most threads
+# read units of others. One declaration does not parse. Each group names a type that
+# no `use` brings in, whose hint reads the whole of std, so that several ask for its
+# index at once.
+fn groups(count: usize) -> List[(string, string)]:
+    let mut files = [("main.hd", "")]
+    for k in 0..count:
+        let mut left = "use pkg.group$k.peer.{Peer$k}\n"
+        let mut sum = "n"
+        for (at, before) in [k / 2, k / 3].iter().enumerate():
+            if before < k:
+                left += "use pkg.group$before.{call$before as call${before}_$at}\n"
+                sum += " + call${before}_$at(n)"
+        left += "\n## Group $k.\npub struct Own$k:\n    pub peer: Peer$k\n\n"
+        left += "pub fn call$k(n: i32) -> i32:\n    $sum\n"
+        if k == 5:
+            left += "\npub fn torn[T: Eq](value: T) -> i32:\n    2\n"
+        left += "\nfn text(out: StringBuilder) -> void:\n    pass\n"
+        # `std` has no `list`, and its units read it only where their uses lead to it.
+        right := "use pkg.group$k.{call$k}\nuse std.list\n\npub struct Peer$k:\n    pub name: string\n\n"
+        size := "impl Peer$k:\n    pub fn size(&self) -> i32:\n        call$k(1)\n"
+        files.push(("group$k/mod.hd", left))
+        files.push(("group$k/peer.hd", "$right$size"))
+    files
+
+# The entries that `job` writes on so many threads, what it reports, and how many
+# files it did not find parsed.
+fn parsed(bench: &dyn Bench, job: &Job, threads: u32) -> (List[Entry], string, u32):
+    let mut job = job.clone()
+    job.on.threads = threads
+    job.on.store = .Own("$threads threads")
+    made := job.tried(bench)
+    let mut entries = bench.stored(&job.on.store)
+    entries.sort_by_key(fn(entry): (entry.kind, entry.key))
+    said := [for report in &made.built.reports => report.message].join("\n")
+    (entries, said, bench.looked(made.run, "parse")._1)
+
+# No thread does what another one does: on any number of them a file is parsed once.
+fn threads(bench: &dyn Bench) -> void:
+    first := job(bench, .Check, &package(groups(24)), Build {}, .Shared)
+    let (entries, said, parses) = parsed(bench, &first, 1)
+    for part in ["add `use std.text.StringBuilder`", "module 'std' declares no 'list'"]:
+        assert(said.contains(part), said)
+    assert(entries.len() > 24)
+    for threads in [2u32, 4, 8]:
+        let (others, says, again) = parsed(bench, &first, threads)
+        assert_equal(says, said, "$threads threads")
+        assert(others == entries, "$threads threads: other entries")
+        assert_equal(again, parses, "$threads threads: files parsed")
+
+# 100 edits that come back to one of four texts: the last 90 store nothing.
+fn edits(bench: &dyn Bench) -> void:
+    store := Store.OverStd("edits")
+    for edit in 1..101:
+        variant := edit % 4
+        files := [
+            (
+                "main.hd",
+                "use pkg.helper.val\n\npub fn main() -> void:\n    _ := val() + $variant\n",
+            ),
+            ("helper.hd", "pub fn val() -> i32:\n    ${10 + variant}\n"),
+        ]
+        _ := job(bench, .Check, &package(files), Build {}, store.clone()).made(bench)
+        # What a module read is an entry that each check writes in place of the last.
+        kinds := [for entry in bench.stored(&store) if entry.kind != "depfiles" => entry.kind]
+        assert(kinds.is_empty() == (edit > 4), "edit $edit: ${debug(kinds)}")
