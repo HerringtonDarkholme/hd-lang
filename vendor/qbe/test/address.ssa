@@ -71,12 +71,32 @@ export function l $one(l %i) {
 	ret %x
 }
 
+# hd's test of an address for static data, and the same outside of its functions
+export
+context function w $fixed(l %f) {
+@start
+	%c =w cultl $words, 68719476736
+	jnz %c, @end, @go
+@go
+	call %f()
+	jmp @end
+@end
+	ret 3
+}
+
+export function w $asked() {
+@start
+	%c =w cultl $words, 68719476736
+	ret %c
+}
+
 # >>> driver
 # #include <assert.h>
 # extern unsigned fill(unsigned long *, unsigned, void (*)(void));
 # extern unsigned choose(unsigned long *, unsigned, void (*)(void));
 # extern void parts(unsigned char *);
 # extern unsigned long one(unsigned long);
+# extern unsigned fixed(void (*)(void)), asked(void);
 # static int calls;
 # static void rare(void) { calls++; }
 # int main(void) {
@@ -94,6 +114,7 @@ export function l $one(l %i) {
 # 	assert(((unsigned long *)s)[1] == 22 && ((unsigned long *)s)[3] == 44);
 # 	assert(s[32] == 55 && s[33] == 9);
 # 	assert(one(2) == 33);
+# 	assert(fixed(rare) == 3 && asked() == ((unsigned long)p[0] >> 36 == 0));
 # 	return 0;
 # }
 # <<<
@@ -101,6 +122,8 @@ export function l $one(l %i) {
 # >>> code amd64
 # fill 1 ^lea .*\(%rip\)
 # choose 2 ^lea .*\(%rip\)
+# fixed 0 ^(cmp|call)
+# asked 1 ^cmp
 # parts 5 \(%rip\)
 # parts 0 ^(lea|add)
 # <<<
@@ -109,4 +132,5 @@ export function l $one(l %i) {
 # fill 1 ^adrp
 # choose 2 ^adrp
 # parts 1 ^adrp
+# fixed 0 ^(tst|cmp|blr)
 # <<<
