@@ -435,8 +435,9 @@ pub fn settle(l: &mut Linker, options: &Options) -> Result[Settled, string]:
 
     # The local stack is between the static data and the heap. Without one the heap
     # starts where `HeapFloor` can say so, or each static object would be taken for
-    # one that has a count.
-    data_end := STATIC_BASE + u32(layout.bytes.len())
+    # one that has a count. In the system's memory none of it is at an address that the
+    # link knows, so nothing says how much data there is.
+    data_end := STATIC_BASE + (if l.p.os_memory: 0 else: u32(layout.bytes.len()))
     stack_base := (data_end + 7) & ~7
     stacked := globals.any(fn(g): l.m.globals[*g] == Global.Stack)
     heap_base := if stacked: stack_base + (STACK_PAGES << 16) else: (data_end + 0xFFF) & ~0xFFF

@@ -233,9 +233,9 @@ impl Statics:
     pub fn stood(&self) -> Stand:
         self.stand(&[for b in &self.blocks => b.at], &[for t in &self.tables => t.at], 0)
 
-    ## Stands all that something asks for; `.None` where the data then has
-    ## another length, on which more depends than addresses. Gives the address words
-    ## of the tables too, as offsets in the data.
+    ## Stands all that something asks for; `.None` where the data then has another
+    ## length and the heap comes after it, as more depends on that than addresses. Gives
+    ## the address words of the tables too, as offsets in the data.
     pub fn place(&self) -> (Layout, Stand, List[u32])?:
         n := self.blocks.len()
         let mut things: List[Thing] = List::with_capacity(n + self.tables.len())
@@ -260,12 +260,15 @@ impl Statics:
             things.push(Thing { key: t.key, size: t.size, align: table_align })
             writes.push(false)
         let (places, apart) = spread_apart(&things, &writes, STATIC_BASE)
-        if usize(places.end) != self.bytes.len():
+        end := usize(places.end)
+        if !self.os_memory && end != self.bytes.len():
             return .None
         let mut at: List[u32] = List::filled(n, NONE)
         for k in 0..kept:
             at[ids[k]] = places.at[k]
         let mut bytes = self.bytes.clone()
+        if bytes.len() < end:
+            bytes.resize(end, 0)
         for k in 0..n:
             b := &self.blocks[k]
             if b.at != NONE && b.at != at[k]:
@@ -290,6 +293,7 @@ impl Statics:
             if t.at != to:
                 copy(&mut bytes, to, &self.bytes, t.at, t.size)
         rw_offset := if apart > 0: STATIC_BASE + apart else: 0
+        bytes.truncate(end)
         stand := self.stand(&at, &tables, rw_offset)
         let mut pointers: List[u32] = List::with_capacity(self.pointers.len())
         for (id, offset, target) in &self.pointers:
@@ -483,9 +487,9 @@ tests:
                 ids := statics.ask(owner(), unit, &before(), &had).unwrap()
                 let (whole, theirs) = linked(unit.clone(), apart)
                 wanted := whole.data.spread_out([])
-                # Another length has no answer.
+                # Another length has no answer before a heap.
                 let .Some((layout, stand, _)) = statics.place() else:
-                    assert(wanted.bytes.len() != statics.bytes.len())
+                    assert(!apart && wanted.bytes.len() != statics.bytes.len())
                     continue
                 answered += 1
                 assert(layout.bytes == wanted.bytes)
@@ -496,7 +500,7 @@ tests:
                     here := DataAddr { data: ids[k], offset: 1 }
                     there := DataAddr { data: theirs[k], offset: 1 }
                     assert_equal(stand.resolve(&here), .Some(wanted.resolve(&there)))
-            assert(answered > 3, "$answered answered")
+            assert(answered > 3 && (!apart || answered == cases.len()), "$answered answered")
 
     it("an alignment that nothing else asks for has no answer when it goes"):
         let wide: List[Static] = [.Bytes([7, 0, 1, 2, 3, 4, 5], 16)]
