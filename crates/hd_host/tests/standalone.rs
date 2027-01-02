@@ -34,14 +34,17 @@ fn find_runtime_stub(offline: bool) -> PathBuf {
     );
 }
 
-/// Windows has the network's providers in Rust, and macOS its TLS. Only `Network::ALL`
-/// names them, so no other stub may hold them.
+/// TLS is most of a stub with the network. Only `Network::ALL` names it, so no other stub
+/// may hold it.
 #[test]
 fn a_runtime_without_the_network_has_no_tls() {
     let has_tls = |offline| {
         let stub = std::fs::read(find_runtime_stub(offline)).expect("read stub");
         stub.windows(6).any(|at| at == b"tls13 ")
     };
-    assert_eq!(has_tls(false), cfg!(any(windows, target_os = "macos")));
+    assert!(
+        has_tls(false),
+        "a label of TLS's keys is no longer `tls13 `"
+    );
     assert!(!has_tls(true), "something names `Network::ALL`");
 }
