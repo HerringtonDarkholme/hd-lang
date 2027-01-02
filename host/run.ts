@@ -4,7 +4,9 @@
 // writes: the program's `Args.program` (`program`), its capability grant
 // (`grants`), its `--time-limit` in milliseconds (`timeLimitMs`), the file
 // where the host records the run end (endFile).
-// The program's arguments follow (`cli.args.pass`). The conformance
+// The program's arguments follow (`cli.args.pass`). An `hd` that starts Node
+// before it has compiled the program gives a pipe in place of both files, and
+// then says through it in which directory they are (`awaited`). The conformance
 // runner's configuration may name a fixture's runtime `profile` instead,
 // whose providers profiles.ts holds.
 //
@@ -28,7 +30,7 @@
 // The CLI's signalFile retains original signal kinds; SIGUSR2 is only its
 // wake hint. The `Signals` waits' source is in signals.ts.
 import { runStatus } from "./gen/run-status.ts";
-import "./node-lifetime.ts";
+import { awaited } from "./node-lifetime.ts";
 import { configureSignalRelay, connectSignals, serveSignals } from "./signals.ts";
 import { createOutput } from "./output.ts";
 import { runHere } from "./run-here.ts";
@@ -195,6 +197,10 @@ if (isMainThread) {
   process.on("worker", () => {
     threads = true;
   });
+  const site = awaited();
+  if (site !== null) {
+    process.argv.splice(2, 0, `${site}/main.wasm`, `${site}/config.json`);
+  }
   const bytes = readFileSync(process.argv[2]);
   const spec = process.argv[3] ?? "";
   const config: RunConfig = spec.endsWith(".json") ? JSON.parse(readFileSync(spec, "utf8")) : {};

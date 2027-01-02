@@ -1,0 +1,11 @@
+## Removes the directory FOLDER, which its host is in, and then asks for a connection that
+## nobody takes.
+use std.cli.{Args, args}
+use std.net.{Net, connect}
+use std.process.{Command, Process}
+
+pub fn main!() -> void $ Args + Console + Net + Process:
+    words := args()
+    ran := Command::new("rm").args(["-r", words[0]]).run!().unwrap()
+    println(if ran.status == 0: "gone" else: ran.stderr)
+    println(if connect!("127.0.0.1", 1).is_err(): "refused" else: "connected")

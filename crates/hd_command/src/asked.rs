@@ -151,7 +151,8 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
             }))
         }
         "paths" => Dispatch::Now(build::paths(&mut r)),
-        "node" => Dispatch::Now(crate::node::files(&r)),
+        "node" => Dispatch::Now(crate::node::host(&r)),
+        "node files" => Dispatch::Now(crate::node::files(&r)),
         #[cfg(unix)]
         "signals" => Dispatch::Now(crate::node::signals(&mut r)),
         "exec" => run::dispatch_exec(&mut r),

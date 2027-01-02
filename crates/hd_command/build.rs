@@ -55,7 +55,7 @@ fn embed_host() {
         (host, listing)
     };
     let mut code = String::from("pub const HOST: &[(&str, &str)] = &[\n");
-    let mut engine = None;
+    let (mut engine, mut hash) = (None, None);
     for line in listing.lines() {
         if let Some(name) = line.strip_prefix("out ") {
             let _ = writeln!(
@@ -65,6 +65,8 @@ fn embed_host() {
             );
         } else if let Some(version) = line.strip_prefix("node ") {
             engine = Some(version.to_owned());
+        } else if let Some(hex) = line.strip_prefix("hash ") {
+            hash = Some(hex.to_owned());
         } else if let Some(source) = line.strip_prefix("src ") {
             println!(
                 "cargo::rerun-if-changed={}",
@@ -75,6 +77,10 @@ fn embed_host() {
         }
     }
     let engine = engine.expect("ship-host.ts prints the `node` engine line");
-    let _ = writeln!(code, "];\npub const NODE_ENGINE: &str = {engine:?};");
+    let hash = hash.expect("ship-host.ts prints the hash of the host");
+    let _ = writeln!(
+        code,
+        "];\npub const NODE_ENGINE: &str = {engine:?};\npub const HOST_HASH: &str = {hash:?};"
+    );
     std::fs::write(Path::new(&out_dir).join("host.rs"), code).expect("write host.rs");
 }

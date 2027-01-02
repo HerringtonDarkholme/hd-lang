@@ -67,6 +67,7 @@ use pkg.unified.host.Shared
 use pkg.unified.images.{Engine, Image, Name, engine}
 use pkg.unified.library.library
 use pkg.unified.node
+use pkg.unified.node_host.{Host, host as node_host}
 use pkg.unified.package_sources.{Package, Packages}
 use pkg.unified.repl_desk.{ReplDesk, open}
 use pkg.unified.sources.SourceSet
@@ -138,8 +139,10 @@ pub struct Inside:
     tested: TestModules = TestModules::new()
     # The process that runs the cases of a package, where they run on Node.
     batch: (*mut node.Batch)? = .None
-    # The oldest Node that the host runs on, once a job has asked for the host.
-    oldest: string = ""
+    # The JavaScript host, once a job has asked for it, and a Node that waits for the program
+    # of this command.
+    host: (*Host)? = .None
+    waiting: node.Waiting? = .None
     # The toolchains of the entries that the command used.
     made: Set[Hash128] = Set::new()
     # Where the threads of a command ask for entries, and those of an editor.
@@ -182,6 +185,8 @@ pub fn inside(
 impl Inside:
     ## Has what the command made reach the disk. Nothing of it is used after.
     pub fn finish!(*mut self) -> void:
+        for waiting in self.waiting.take():
+            node.leave(waiting)
         let .Some(run) = self.run.take() else:
             return
         $.with(
@@ -251,7 +256,8 @@ impl Inside:
                 match self.batch:
                     .Some(batch) => .Some(batch.told!())
                     .None => .None
-            "node" => .Some(self.node_files!())
+            "node" => .Some(self.node_site!())
+            "node begin" => .Some(self.node_begin!(r))
             "node run" => .Some(self.node_run!(r))
             _ => .None
 
@@ -618,34 +624,44 @@ impl Inside:
         _ := self.outer.compile!(w.bytes)?
         .Ok(())
 
-    # The directory of a run on Node needs the host's files, which the program around this one
-    # has.
-    fn node_files!(*mut self) -> Result[List[u8], string] $ FsWrite:
-        files := self.outer.compile!(text_job("node", ""))?
-        self.oldest = reader(files.clone()).str()
-        let (program, root) = $.with(Env=self.env, Sys=self.sys):
-            (current_exe().ok().map(fn(path): "$path"), cache_root().ok())
-        # Beside the native images, as it is code too. Where it cannot be made, none is kept.
-        let kept: Path? = .None
-        for root in root:
-            code := root.join("native/node")
-            if create_dir_all!(code).is_ok():
-                kept = .Some(code)
-        .Ok(node.site(&files, program, kept))
+    # How a run on Node starts, and with what host.
+    fn node_site!(*mut self) -> Result[List[u8], string] $ FsRead + FsWrite:
+        host := self.node_host!()?
+        program := $.with(Env=self.env, Sys=self.sys):
+            current_exe().ok().map(fn(path): "$path")
+        .Ok(node.site(host, program))
+
+    # The host, which the program around this one has, in the cache.
+    fn node_host!(*mut self) -> Result[*Host, string] $ FsRead + FsWrite:
+        for host in self.host:
+            return .Ok(host)
+        root := $.with(Env=self.env, Sys=self.sys):
+            cache_root().ok()
+        host := $.with(Random=self.random):
+            box(node_host!(self.outer, root)?)
+        self.host = .Some(host)
+        .Ok(host)
+
+    # Starts a Node for the program that this command makes.
+    fn node_begin!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ FsRead + FsWrite:
+        self.waiting = node.begin(self.node_host!()?, self.waiting.take(), r)
+        .Ok([])
 
     # Node runs a program for as long as that likes, and this one has nothing more to do but to
-    # say how it ended: it keeps nothing meanwhile.
+    # say how it ended: it keeps nothing meanwhile. What the command made goes to the disk while
+    # Node starts.
     fn node_run!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ FsRead + FsWrite:
-        self.finish!()
-        self.modules = Kept::new()
-        self.packages = Packages::new()
-        self.std = .None
-        self.desk = .None
-        node.run!(self.outer, self.oldest, r)
+        rest := fn!():
+            self.finish!()
+            self.modules = Kept::new()
+            self.packages = Packages::new()
+            self.std = .None
+            self.desk = .None
+        node.run!(self.outer, self.node_host!()?, self.waiting.take(), r, rest)
 
     # Starts the cases that [`pkg.command.node`] wrote in a directory, where the test programs
     # go too.
-    fn test_node!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ FsWrite:
+    fn test_node!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ FsRead + FsWrite:
         # The engine of a property, if one runs.
         property := if r.u8() == 1: Option.Some(r.u64()) else: .None
         site := r.str()
@@ -656,11 +672,12 @@ impl Inside:
             write_bytes!(path, wasm.to_list()).map_err(fn(why): "$path: $why")
         for number in property:
             put!("engine.wasm", &self.modules.get(number)?.wasm)?
+        host := self.node_host!()?
         package := self.tested.package()?
         for (i, at) in programs.into_iter().enumerate():
             wasm := package.built.get_ref(at).and_then(fn(built): built.wasm.as_ref())
             put!("program-$i.wasm", wasm.ok_or("internal: a test program was not built")?)?
-        self.batch = node.batch!(self.outer, site, package.root)?
+        self.batch = node.batch!(self.outer, host, self.waiting.take(), site, package.root)?
         .Ok([])
 
     # Gives the host what `r`, a job that runs cases, starts with.

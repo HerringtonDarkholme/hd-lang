@@ -1,6 +1,6 @@
 //! The JavaScript host (`host/*.ts`), plain JavaScript here (`build.rs`), so that the binary
-//! is relocatable and no run pays Node's type stripping. The program `hd` writes it beside a
-//! program and starts Node (`selfhost/src/unified/node.hd`), but on Windows, whose Job this
+//! is relocatable and no run pays Node's type stripping. The program `hd` writes it into its
+//! cache and starts Node (`selfhost/src/unified/node.hd`), but on Windows, whose Job this
 //! process has to own (`windows.rs`).
 
 use hd_base::wire::{Reader, Writer};
@@ -15,11 +15,19 @@ include!(concat!(env!("OUT_DIR"), "/host.rs"));
 /// The target triple this `hd` runs on, whose folder holds a C provider.
 pub(crate) const TARGET_TRIPLE: &str = env!("HD_TARGET_TRIPLE");
 
-/// `node`: the oldest Node that the host runs on, and the host's files.
-pub(crate) fn files(r: &Reader<'_>) -> Result<Vec<u8>, String> {
+/// `node`: the oldest Node that the host runs on, and the host's hash, which names it.
+pub(crate) fn host(r: &Reader<'_>) -> Result<Vec<u8>, String> {
     crate::asked::whole(r)?;
     let mut out = Writer::default();
     out.str(NODE_ENGINE);
+    out.str(HOST_HASH);
+    Ok(out.bytes)
+}
+
+/// `node files`: the host's files.
+pub(crate) fn files(r: &Reader<'_>) -> Result<Vec<u8>, String> {
+    crate::asked::whole(r)?;
+    let mut out = Writer::default();
     out.len_of(HOST);
     for (name, text) in HOST {
         out.str(name);
@@ -63,12 +71,12 @@ mod tests {
     #[test]
     fn ships_the_host_as_javascript() {
         let names: Vec<&str> = HOST.iter().map(|(name, _)| *name).collect();
-        for entry in ["host.js", "run.js", "test.js", "node.js", "package.json"] {
+        for entry in ["host.js", "run.cjs", "test.cjs", "node.cjs"] {
             assert!(names.contains(&entry), "{entry} is not shipped: {names:?}");
         }
         for (name, text) in HOST {
             assert!(
-                Path::new(name).extension().is_some_and(|e| e == "js") || *name == "package.json",
+                Path::new(name).extension().is_some_and(|e| e == "js" || e == "cjs"),
                 "{name} is not JavaScript"
             );
             for quote in ['"', '\''] {

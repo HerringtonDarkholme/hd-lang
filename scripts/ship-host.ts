@@ -9,19 +9,19 @@
 // body keeps its lines, so a position in a host stack trace is the source's
 // plus the start of the module, which the line `// host/NAME.ts` before it
 // shows. A reference that only a type uses is erased with it, so the file
-// holds exactly the modules a run can load. Node starts a module, as the
-// program or a thread, by the small file of its name, which is `start.ts`
-// and a call into `host.js`.
+// holds exactly the modules a run can load. Node starts a module by a small
+// file of its name, which is `start.ts` with that name in it: `hd` has those
+// of the programs, and the host writes one for a thread as it starts that.
 //
 // Prior art: the function per module of webpack and of Node's own builtins.
 // Scope hoisting, as Rollup has it, needs a parser to rename what clashes.
 //
 // Usage: node scripts/ship-host.ts OUT
-// Writes OUT/host.js, OUT/<module>.js for each module Node starts, and
-// OUT/package.json, and prints each written path relative to OUT, then each
-// source read relative to the repository, as `out PATH` and `src PATH`
-// lines, and the oldest Node `hd test` runs on, the repository
-// package.json's `engines.node`, as a `node VERSION` line.
+// Writes OUT/host.js and OUT/<entry>.cjs for each program `hd` starts, and
+// prints each written path relative to OUT, then each source read relative to
+// the repository, as `out PATH` and `src PATH` lines, a hash of what it
+// wrote, as `hash HEX`, and the oldest Node `hd test` runs on, the repository
+// package.json's `engines.node`, as `node VERSION`.
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -35,10 +35,6 @@ const host = join(repository, "host");
 
 /** The modules `hd` starts: `hd run`, `hd test`, the REPL's session, and a ported stage. */
 const entries = ["run.js", "test.js", "node.js"];
-
-/** The file by which a module starts itself as a thread. */
-const thread = (name: string): string =>
-  entries.includes(name) ? name.replace(/\.js$/, "-thread.js") : name;
 
 /**
  * Modules a run can name but `hd` never loads, with the reason. A reference
@@ -140,7 +136,12 @@ function functionBody(name: string, javascript: string, use: (module: string) =>
     })
     // Of a package host's modules, or one that is not shipped (`host/start.ts`).
     .replace(/\bimport\(/g, name === "start.js" ? "import(" : "load(")
-    .replaceAll("import.meta.url", `urlOf(${JSON.stringify(thread(name))})`);
+    .replace(
+      /\bnew URL\(\s*(["'])(\.\/[^"']*\.js)\1,\s*import\.meta\.url,?\s*\)/g,
+      (_, _quote, reference: string) =>
+        `new URL(fileOf(${JSON.stringify(named(name, reference))}))`,
+    )
+    .replaceAll("import.meta.url", `fileOf(${JSON.stringify(name)})`);
   const left = /^(?:import|export)\b.*|\bimport\.meta\b.*/m.exec(body);
   if (left !== null) {
     throw new Error(`ship-host.ts does not know this form in host/${source(name)}: ${left[0]}`);
@@ -168,8 +169,6 @@ const emitted = async (name: string): Promise<string> =>
     source(name),
   );
 const shipped = new Map<string, Shipped>();
-/** The files that Node starts itself, and the module of each. */
-const started = new Map(entries.map((name) => [name, name]));
 const pending = [...entries];
 while (pending.length > 0) {
   const name = pending.pop()!;
@@ -179,20 +178,10 @@ while (pending.length > 0) {
   const javascript = await emitted(name);
   const module = functionBody(name, javascript, (target) => `use(${JSON.stringify(target)})`);
   shipped.set(name, module);
-  if (module.body.includes("new URL(urlOf(")) {
-    started.set(thread(name), name);
-  }
   for (const [, , reference] of javascript.matchAll(emittedReference)) {
     const target = named(name, reference);
     if (target !== null) {
       pending.push(target);
-    }
-  }
-  // What is no import any more is a name that Node gets.
-  for (const [, , reference] of module.body.matchAll(emittedReference)) {
-    const target = named(name, reference);
-    if (target !== null) {
-      started.set(target, target);
     }
   }
 }
@@ -222,8 +211,6 @@ const parts = names.map((name) => {
   return `${JSON.stringify(name)}: ${wrapped(kind)}`;
 });
 const bundle = `"use strict";
-const { pathToFileURL } = require("node:url");
-const urlOf = (name) => pathToFileURL(\`\${__dirname}/\${name}\`).href;
 const made = new Map();
 const use = (name) => {
   let exported = made.get(name);
@@ -248,15 +235,11 @@ for (const [name, { body }] of shipped) {
 const start = functionBody("start.js", await emitted("start.js"), () => "")
   .body.replace(/\nreturn \{ {2}\};$/, "")
   .replace(/^\s*$\n/gm, "");
-const hash = createHash("sha256").update(bundle).digest("hex").slice(0, 16);
-const files = new Map([
-  ["host.js", bundle],
-  ["package.json", '{ "type": "commonjs" }\n'],
-]);
-for (const [name, module] of started) {
-  const told = { __module: module, __host: hash, __thread: !entries.includes(name) };
-  const head = Object.entries(told).map(([key, value]) => `${key} = ${JSON.stringify(value)}`);
-  files.set(name, `"use strict";\nconst ${head.join(", ")};\n${start}`);
+const files = new Map([["host.js", bundle]]);
+for (const name of entries) {
+  // `fileOf` of `start.ts` writes this line for a thread.
+  const told = `const __module = ${JSON.stringify(name)}, __thread = false;`;
+  files.set(name.replace(/\.js$/, ".cjs"), `"use strict";\n${told}\n${start}`);
 }
 const listing: string[] = [];
 for (const [name, text] of [...files].sort(([left], [right]) => (left < right ? -1 : 1))) {
@@ -268,6 +251,10 @@ for (const [name, text] of [...files].sort(([left], [right]) => (left < right ? 
 listing.push(...[...names, "start.js"].map((name) => `src host/${source(name)}`));
 const engines = JSON.parse(await readFile(join(repository, "package.json"), "utf8")).engines;
 listing.push(`node ${engines.node}`);
+const hash = createHash("sha256")
+  .update(JSON.stringify([...files]))
+  .digest("hex");
+listing.push(`hash ${hash.slice(0, 32)}`);
 for (const helper of [
   "package.json",
   "scripts/ship-host.ts",
