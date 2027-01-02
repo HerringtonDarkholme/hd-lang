@@ -1,0 +1,13 @@
+# test: a Send crossing closure that reaches a top-level table with one text that is interpolated is rejected
+# Spec 07 Crossing Closures: fn.crossing.global.written.
+use std.meta.Send
+
+fn spawn[T < Send](code: fn() -> T + Send) -> T:
+    code()
+
+first := "get"
+
+verbs := [("post", 1), ("$first!", 2)]
+
+fn demo() -> usize:
+    spawn(fn() -> usize: verbs.len()) # diagnostic: crossing-top-level-binding

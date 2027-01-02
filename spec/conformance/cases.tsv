@@ -7674,6 +7674,9 @@ lang/functions/crossing-closures/crossing-reaches-mutable-top-level-in-another-m
 lang/functions/crossing-closures/crossing-reaches-immutable-top-level.hd	type	accept	lang/07-functions.md#r-fn.crossing.global
 lang/functions/crossing-closures/crossing-send-reaches-box-top-level.hd	type	reject	lang/07-functions.md#r-fn.crossing.global.send
 lang/functions/crossing-closures/crossing-send-reaches-a-string-top-level.hd	type	reject	lang/07-functions.md#r-fn.crossing.global.send
+lang/functions/crossing-closures/crossing-send-reaches-written-out-text.hd	runtime	accept	lang/07-functions.md#r-fn.crossing.global.written
+lang/functions/crossing-closures/crossing-send-reaches-a-table-not-written-out.hd	type	reject	lang/07-functions.md#r-fn.crossing.global.written
+lang/functions/crossing-closures/crossing-send-reaches-a-let-written-out.hd	type	reject	lang/07-functions.md#r-fn.crossing.global
 lang/functions/crossing-closures/a-closure-inside-a-crossing-shares-the-crossings-own-captures.hd	runtime	accept	lang/07-functions.md#r-fn.crossing.mode.move
 lang/functions/crossing-closures/crossing-send-captures-cross-unique.hd	runtime	accept	lang/07-functions.md#r-fn.crossing.mode.unique
 lang/functions/crossing-closures/crossing-send-capture-has-one-owner.hd	runtime	accept	lang/07-functions.md#r-fn.crossing.once
