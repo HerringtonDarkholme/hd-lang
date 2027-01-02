@@ -84,6 +84,7 @@ pub use std.rt.memory.{
     is_copy,
     keep_alive,
     kept,
+    let_go,
     load_u16,
     load_u32,
     load_u64,

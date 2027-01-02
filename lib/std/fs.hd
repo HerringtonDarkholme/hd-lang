@@ -45,7 +45,7 @@ use std.mem.take
 use std.path_parts_internal.{parse_glob_component, glob_component_matches}
 use std.fs_sandbox_internal as sandbox
 use std.rt
-use std.rt.{AsSpan, Kept, Ptr, host_scope, keep_alive, kept}
+use std.rt.{AsSpan, Kept, Ptr, host_scope, keep_alive, kept, let_go}
 use std.rt.file
 use std.time.Timestamp
 
@@ -3260,6 +3260,12 @@ struct OsReader[W]:
     wire: Ptr[Kept[W]]
     reads: OsGrant
 
+impl[W] !Copy for OsReader[W]
+
+impl[W] rt.Drop for OsReader[W]:
+    fn drop(&mut self) -> void:
+        let_go(self.wire)
+
 struct OsWriter[W]:
     wire: Ptr[Kept[W]]
     # The same as a reference, which `open_options!` takes.
@@ -3267,6 +3273,13 @@ struct OsWriter[W]:
     writes: OsGrant
     # What a file may be read by, which `copy!` and a readable file need.
     reads: OsGrant
+
+impl[W] !Copy for OsWriter[W]
+
+impl[W] rt.Drop for OsWriter[W]:
+    fn drop(&mut self) -> void:
+        let_go(self.wire)
+        let_go(self.shared)
 
 # The system's directories for the walk of a path under a limited grant.
 struct OsTree:

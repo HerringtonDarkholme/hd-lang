@@ -57,7 +57,7 @@ use std.path.Path
 use std.rt.{Drop}
 use std.rt.{marking}
 use std.rt
-use std.rt.{Kept, Ptr, host_scope, kept, process_id}
+use std.rt.{Kept, Ptr, host_scope, kept, let_go, process_id}
 use std.rt.file
 
 ## The exit status a `main` returns: a small number the process ends with.
@@ -1058,6 +1058,12 @@ fn os_process[W < Process & 'static](wire: W) -> *mut dyn Process:
 # The host's provider for a program whose files are its own (`OsReader` of `std.fs`).
 struct OsProcess[W]:
     wire: Ptr[Kept[W]]
+
+impl[W] !Copy for OsProcess[W]
+
+impl[W] Drop for OsProcess[W]:
+    fn drop(&mut self) -> void:
+        let_go(self.wire)
 
 OS_STALE := "stdio source is closed or already moved"
 

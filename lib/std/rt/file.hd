@@ -946,6 +946,7 @@ pub fn stored_name(directory: i32, name: usize) -> List[u8]?:
     at := out.at(0).address
     # `FSOPT_NOFOLLOW`.
     got := getattrlistat(directory, name, wanted.at(0).address, at, 1024, 1)
+    keep_alive(&wanted)
     if got != 0 || load_u32(at) < 12:
         return .None
     offset := usize(load_u32(at + 4))
@@ -1023,7 +1024,9 @@ impl Removal:
             let .Some(entries) = &done.entries else:
                 return 0
             above := c_path("..")
-            match open_listing_at(entries.file, start(&above)):
+            opened := open_listing_at(entries.file, start(&above))
+            keep_alive(&above)
+            match opened:
                 .Err(error) => return error
                 .Ok(again) =>
                     level := &mut self.levels[depth - 1]
@@ -1039,7 +1042,9 @@ impl Removal:
             match &self.levels[depth - 1].entries:
                 .Some(entries) => holder = entries.file
                 .None => pass
-        remove_at(holder, start(&done.name), true)
+        got := remove_at(holder, start(&done.name), true)
+        keep_alive(&done)
+        got
 
     # Removes the next entry of the last level, or enters it. Gives 1 at the end of them.
     fn step(&mut self) -> i64:
@@ -1131,6 +1136,7 @@ pub fn working_directory() -> Result[List[u8], i64]:
 pub fn temporary_directory() -> List[u8]:
     name := c_path("TMPDIR")
     named := getenv(start(&name))
+    keep_alive(&name)
     if named != 0:
         return c_text(named)
     if !on_linux():

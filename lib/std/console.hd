@@ -34,7 +34,7 @@
 # by name. The default profile binds a host `ConsoleInput` to standard input, and
 # `println` calls the provider's `write_sync`, so a `MemoryConsole` records it too.
 use std.rt.{copy, new_string, string_bytes}
-use std.rt.{AsSpan, Kept, Ptr, host_scope, keep_alive, kept}
+use std.rt.{AsSpan, Drop, Kept, Ptr, host_scope, keep_alive, kept, let_go}
 use std.rt.file
 use std.text.StringBuilder
 
@@ -797,6 +797,12 @@ fn os_takes(number: i32, how: u8) -> void:
 
 struct OsConsole[W]:
     wire: Ptr[Kept[W]]
+
+impl[W] !Copy for OsConsole[W]
+
+impl[W] Drop for OsConsole[W]:
+    fn drop(&mut self) -> void:
+        let_go(self.wire)
 
 impl[W < Console] Console for OsConsole[W]:
     fn stdout(&mut self) -> *mut dyn Write:

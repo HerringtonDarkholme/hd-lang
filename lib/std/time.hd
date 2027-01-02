@@ -64,7 +64,7 @@ use std.collections.Heap
 use std.ops.defer
 use std.rt.{WaitCell, wait_cell, wait_signal, idle_hook}
 use std.rt.{panic_with}
-use std.rt.{Kept, Ptr, host_scope, kept, running_time, wall_time}
+use std.rt.{Drop, Kept, Ptr, host_scope, kept, let_go, running_time, wall_time}
 
 ## A length of time, counted in whole nanoseconds and never negative.
 ##
@@ -3295,6 +3295,12 @@ fn os_clock[W < Clock & 'static](wire: W) -> *mut dyn Clock:
 # beside.
 struct OsClock[W]:
     wire: Ptr[Kept[W]]
+
+impl[W] !Copy for OsClock[W]
+
+impl[W] Drop for OsClock[W]:
+    fn drop(&mut self) -> void:
+        let_go(self.wire)
 
 impl[W < Clock] Clock for OsClock[W]:
     # Cost: one call of C's, which makes no system call.
