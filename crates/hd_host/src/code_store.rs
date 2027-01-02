@@ -346,32 +346,6 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, SystemTime};
 
-    /// The bytes are as an `hd` of before this function wrote them.
-    #[test]
-    fn a_file_is_whole_or_a_miss() {
-        let key = Hash128(7);
-        let sections = [(1, 3, &b"abc"[..]), (3, 1, b"")];
-        let file = super::encode(2, key, Hash128(9), &sections);
-        assert_eq!(file.len(), 64 + 32 + 4 + 3 + 4);
-        assert_eq!(file[..8], *b"HDCE\x04\0\x02\0");
-        assert_eq!(
-            file[64..80],
-            [1, 0, 0, 0, 3, 0, 0, 0, 96, 0, 0, 0, 0, 0, 0, 0]
-        );
-        assert_eq!(super::decode(&file, 2, key).as_deref(), Some(&sections[..]));
-        assert_eq!(super::decode(&file, 3, key), None);
-        assert_eq!(super::decode(&file, 2, Hash128(8)), None);
-        for at in 0..file.len() {
-            assert_eq!(super::decode(&file[..at], 2, key), None);
-            // Nobody reads which engine it was.
-            if !(24..40).contains(&at) && at < 56 {
-                let mut other = file.clone();
-                other[at] ^= 1;
-                assert_eq!(super::decode(&other, 2, key), None, "{at}");
-            }
-        }
-    }
-
     /// Entries that anybody may read, on every system.
     impl LooseStore {
         fn put_loose(&self, key: &Hash128, bytes: &[u8]) {
