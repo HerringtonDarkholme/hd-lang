@@ -116,6 +116,8 @@ pub struct Store:
     pub places: Places
     pub reader: *mut Reader
     pub window: *mut Window
+    # The paths of the packs that a record named.
+    named: Map[Hash128, string] = {}
     started: Timestamp
     rooted: bool = false
     ## Whether anybody read or wrote: a store that is not used has
@@ -277,8 +279,18 @@ impl Store:
             return .None
         self.load!(record)
         place := record.before.as_ref()?.find(&key)?
-        let (pack, opened) = self.window.get!(self.places.pack(place.pack)).ok()?
+        let (pack, opened) = self.window.get!(self.pack_path(place.pack)).ok()?
         self.found!(key, place, pack, opened)
+
+    # Where the pack `id` is. Cost: an edit's run finds most of a cache in few packs, so
+    # each name is made once.
+    fn pack_path(*mut self, id: Hash128) -> string:
+        match self.named.get(&id):
+            .Some(path) => return *path
+            .None => pass
+        path := self.places.pack(id)
+        self.named[id] = path
+        path
 
     fn load!(*mut self, record: *mut Record) -> void $ FsRead + Locks + Clock:
         if !record.loaded:

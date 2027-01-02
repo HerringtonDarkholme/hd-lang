@@ -19,6 +19,13 @@ pub fn push_u64(out: &mut List[u8], v: u64) -> void:
     store_u64(out.spare(8).address, v)
     out.advance(8)
 
+## Adds the eight bytes of `a`, then those of `b`.
+pub fn push_pair(out: &mut List[u8], a: u64, b: u64) -> void:
+    to := out.spare(16).address
+    store_u64(to, a)
+    store_u64(to + 8, b)
+    out.advance(16)
+
 ## Adds the bytes of `from` from `start` up to `end`.
 pub fn push_bytes(out: &mut List[u8], from: &List[u8], start: usize, end: usize) -> void:
     check(start <= end && end <= from.len())
@@ -45,6 +52,12 @@ tests:
             push_u32(&mut out, n * 0x01020305)
             push_u64(&mut out, u64(n) * 0x0102030405060709)
         assert_equal(out.len(), 1 + 12 * 40)
+        let mut both = out.clone()
+        push_pair(&mut both, 1 << 40, ~0u64)
+        push_u64(&mut out, 1 << 40)
+        push_u64(&mut out, ~0u64)
+        assert_equal(&both, &out)
+        out.truncate(1 + 12 * 40)
         text := "a text of more than sixteen bytes"
         push_text(&mut out, text)
         assert_equal(out.slice(1 + 12 * 40), text.to_utf8())

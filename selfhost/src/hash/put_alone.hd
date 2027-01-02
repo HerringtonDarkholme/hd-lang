@@ -11,6 +11,11 @@ pub fn push_u64(out: &mut List[u8], v: u64) -> void:
     for k in 0u64..8:
         out.push(u8((v >> (8 * k)) & 0xFF))
 
+## Adds the eight bytes of `a`, then those of `b`.
+pub fn push_pair(out: &mut List[u8], a: u64, b: u64) -> void:
+    push_u64(out, a)
+    push_u64(out, b)
+
 ## Adds the bytes of `from` from `start` up to `end`.
 pub fn push_bytes(out: &mut List[u8], from: &List[u8], start: usize, end: usize) -> void:
     out.append(&mut from.slice(start, end))

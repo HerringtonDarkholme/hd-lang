@@ -10,8 +10,8 @@
 ##
 ## A reader looks one row up in the bytes, by binary search, and builds no
 ## map; only a writer, which changes the rows, does.
-use pkg.cache.key.{Key, key_order, kind_of}
-use pkg.hash.le.{u16_at, u32_at, u64_at}
+use pkg.cache.key.{KINDS, Key, key_order, kind_of}
+use pkg.hash.le.{pair_at, u16_at, u32_at, u64_at}
 use pkg.hash.xxh3.{Hash128, hash_order}
 use pkg.hash.stable.stable
 use pkg.types.bytes_out.byte_slice
@@ -73,7 +73,8 @@ pub enum Change:
 pub type Changes = Map[Key, Change]
 
 pub fn hash_at(b: &List[u8], at: usize) -> Hash128:
-    Hash128 { lo: u64_at(b, at), hi: u64_at(b, at + 8) }
+    let (lo, hi) = pair_at(b, at)
+    Hash128 { lo, hi }
 
 fn checksum(bytes: &List[u8], start: usize, end: usize) -> Hash128:
     let mut h = stable("cache-storage-index-v1")
@@ -131,6 +132,35 @@ fn search(bytes: &List[u8], start: usize, stride: usize, count: usize, key: &Key
             .Equal => return .Some(at)
     .None
 
+# How many rows an interpolation search looks at before it halves what is left.
+let GUESSES: usize = 8
+
+# Where the hash `key` is among rows `low..high` from `start` on, all of one kind. A
+# hash is as likely to have one value as another, so how far `key` is between two
+# that were looked at says about how far its row is between theirs: interpolation
+# search (Perl, Itai and Avni, CACM 1978), which looks at 4 rows of 20,000 where a
+# search by halves looks at 15.
+#
+# Cost: O(log log(rows)) for hashes, and after `GUESSES` rows the search by halves,
+# so O(log(rows)) for any other numbers.
+fn among(bytes: &List[u8], start: usize, low: usize, high: usize, key: Hash128) -> usize?:
+    let (low, high, floor, roof) = (low, high, 0u64, ~0u64)
+    let guesses: usize = 0
+    while low < high:
+        let middle = low + (high - low) / 2
+        if guesses < GUESSES && roof > floor:
+            guesses += 1
+            # `key` is from `floor` to `roof`, as each row that was looked at is on its side.
+            apart := max(1, (roof - floor) / u64(high - low))
+            middle = low + usize(min((key.hi - floor) / apart, u64(high - low - 1)))
+        at := start + middle * ROW
+        here := hash_at(bytes, at + 2)
+        match hash_order(&here, &key):
+            .Less => (low, floor) = (middle + 1, here.hi)
+            .Greater => (high, roof) = (middle, here.hi)
+            .Equal => return .Some(at)
+    .None
+
 fn by_key[V](entries: &Map[Key, V]) -> List[Key]:
     let mut keys: List[Key] = entries.keys().copied().collect()
     keys.sort_by(key_order)
@@ -143,6 +173,8 @@ pub struct Rows:
     count: usize
     ## The fold that wrote a page.
     pub epoch: u32
+    # The first row of each kind in a record, which has many rows, by the kind's number.
+    kinds: List[usize] = []
 
 impl Rows:
     pub fn len(&self) -> usize:
@@ -164,9 +196,15 @@ impl Rows:
     pub fn place(&self, i: usize) -> Location?:
         location_at(&self.bytes, HEADER + i * ROW)
 
-    ## Where the entry of `key` lies. Cost: O(log(rows)).
+    ## Where the entry of `key` lies. Cost: O(log(rows)) for a page, and for a record as
+    ## [`among`].
     pub fn find(&self, key: &Key) -> Location?:
-        location_at(&self.bytes, search(&self.bytes, HEADER, ROW, self.count, key)?)
+        kind := usize(key.kind.number())
+        at := if kind + 1 < self.kinds.len():
+            among(&self.bytes, HEADER, self.kinds[kind], self.kinds[kind + 1], key.hash)?
+        else:
+            search(&self.bytes, HEADER, ROW, self.count, key)?
+        location_at(&self.bytes, at)
 
     ## Every row, for a writer; `.None` when a key is unknown or not in
     ## order, or a range is too long.
@@ -275,8 +313,21 @@ pub fn record_merge(before: &Rows, keeps: fn(usize) -> bool, entries: &Entries) 
     out.append(rows.bytes)
     .Some(out.bytes)
 
+## The rows of a record. Cost: its checksum, and O(log(rows)) for each kind.
 pub fn record_decode(bytes: List[u8]) -> Rows?:
-    unframed(RECORD_MAGIC, bytes, record_len)
+    rows := unframed(RECORD_MAGIC, bytes, record_len)?
+    let mut kinds: List[usize] = [0]
+    for number in 1..=KINDS.len():
+        # The first row of a kind that is this one or a later one.
+        let (low, high) = (kinds[number - 1], rows.count)
+        while low < high:
+            middle := (low + high) / 2
+            if usize(u16_at(&rows.bytes, HEADER + middle * ROW)) < number:
+                low = middle + 1
+            else:
+                high = middle
+        kinds.push(low)
+    .Some(Rows { ...rows, kinds })
 
 ## The head of a shard's pages: the level and the split pointer of the
 ## linear hash table, which has `2^level + split` buckets, how many rows it
@@ -757,7 +808,7 @@ pub fn gc_decode(bytes: &List[u8]) -> (u64, u64)?:
 tests:
     use pkg.cache.key.Kind
     use pkg.hash.xxh3.xxh3_128
-    use std.testing.{Choices, it_each, it_prop_with}
+    use std.testing.{Choices, assert_equal, it_each, it_prop_with}
 
     fn key(k: u64) -> Key:
         let kinds: List[Kind] = [.Check, .Parse, .Unit, .Iface]
@@ -794,6 +845,27 @@ tests:
         ops.push(.Untrack(Hash128 { lo: 78, hi: 0 }))
         ops.push(.Spilled(segment))
         ops
+
+    it("finds each row of a record, and no other, wherever its hashes lie"):
+        spread := fn(k: u64): xxh3_128(&"$k".to_utf8()).hi
+        let all: List[(u64, fn(u64) -> u64)] = [
+            (1u64, spread),
+            (3000, spread),
+            (3000, fn(k: u64): k),
+            (3000, fn(k: u64): ~0u64 - k / 3),
+            (500, fn(k: u64): 1u64 << (k % 64)),
+            (40, fn(_k: u64): 0u64)
+        ]
+        for (n, hi) in all:
+            named := fn(k: u64): Key { ...key(k), hash: Hash128 { lo: k, hi: hi(k) } }
+            # Every other one is there.
+            rows := record_decode(
+                record_encode(&{for k in 0..n => named(2 * k): place(k)}).unwrap(),
+            )
+                .unwrap()
+            for k in 0..n:
+                assert_equal(rows.find(&named(2 * k)), .Some(place(k)))
+                assert_equal(rows.find(&named(2 * k + 1)), .None)
 
     # The length and the hash of what `hd` 0.0.14 writes for the same rows.
     struct Written:

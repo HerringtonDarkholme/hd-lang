@@ -15,6 +15,11 @@ pub fn u32_at(bytes: &List[u8], at: usize) -> u32:
 pub fn u64_at(bytes: &List[u8], at: usize) -> u64:
     Simd::[u8, 8]::load(bytes, at).bitcast::[u64, 1]().lane(0)
 
+## The sixteen bytes at `at` as two numbers.
+pub fn pair_at(bytes: &List[u8], at: usize) -> (u64, u64):
+    both := Simd::[u8, 16]::load(bytes, at).bitcast::[u64, 2]()
+    (both.lane(0), both.lane(1))
+
 tests:
     use std.testing.assert_equal
 
@@ -27,6 +32,8 @@ tests:
             assert_equal(u64_at(&bytes, at), wide)
             assert_equal(u32_at(&bytes, at), u32(wide & 0xFFFFFFFF))
             assert_equal(u16_at(&bytes, at), u16(wide & 0xFFFF))
+        for at in 0..=8:
+            assert_equal(pair_at(&bytes, at), (u64_at(&bytes, at), u64_at(&bytes, at + 8)))
 
     it("reads no word past the end", expect_panic="index-out-of-bounds"):
         _ := u32_at(&[1, 2, 3], 0)

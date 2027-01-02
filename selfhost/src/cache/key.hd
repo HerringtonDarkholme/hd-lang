@@ -23,7 +23,8 @@ pub enum Kind:
     Deep
     Collected
 
-let KINDS: List[Kind] = [
+## Each kind, at its number.
+pub let KINDS: List[Kind] = [
     .Iface,
     .Check,
     .Graph,

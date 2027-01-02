@@ -14,8 +14,8 @@ use std.collections.Set
 use std.mem.replace
 use std.ops.Fn
 use std.simd.Simd
-use pkg.hash.le.{u32_at, u64_at}
-use pkg.hash.put.{push_bytes, push_text, push_u32, push_u64}
+use pkg.hash.le.{pair_at, u32_at, u64_at}
+use pkg.hash.put.{push_bytes, push_pair, push_text, push_u32, push_u64}
 use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
 use pkg.types.bytes_out.{byte_slice, bytes_out}
 use pkg.types.ids.Ids
@@ -116,8 +116,9 @@ impl Cursor:
         0
 
     pub fn hash(&mut self, b: &List[u8]) -> Hash128:
-        lo := self.u64(b)
-        hi := self.u64(b)
+        let .Some(at) = self.take(16) else:
+            return Hash128 { lo: 0, hi: 0 }
+        let (lo, hi) = pair_at(b, at)
         Hash128 { lo, hi }
 
     pub fn raw(&mut self, b: &List[u8], n: usize) -> List[u8]:
@@ -344,8 +345,7 @@ impl Writer:
         self.bytes.push(u8(v))
 
     pub fn hash(&mut self, h: Hash128) -> void:
-        push_u64(&mut self.bytes, h.lo)
-        push_u64(&mut self.bytes, h.hi)
+        push_pair(&mut self.bytes, h.lo, h.hi)
 
     ## Length then bytes.
     pub fn blob(&mut self, b: &List[u8]) -> void:
