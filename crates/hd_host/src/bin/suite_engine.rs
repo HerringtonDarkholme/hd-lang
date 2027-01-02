@@ -80,7 +80,7 @@ fn main() -> io::Result<()> {
 fn serve() -> io::Result<()> {
     // Its drop writes the sizes of what it has.
     let _code = std::env::var_os("HD_CACHE").and_then(|dir| {
-        hd_host::install_code_cache(hd_cache::LooseStore::new(PathBuf::from(dir).join("obj")))
+        hd_host::install_code_cache(hd_host::LooseStore::new(PathBuf::from(dir).join("obj")))
     });
     let (mut input, mut output) = (io::stdin().lock(), io::stdout().lock());
     let mut told = hd_host::code_cache_stats();

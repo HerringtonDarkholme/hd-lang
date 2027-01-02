@@ -9,7 +9,7 @@ or the spec, the code and the spec win.
 
 ## Pipeline
 
-The driver (`selfhost/src/driver`), on the host that `hd_driver` gives it, runs
+The driver (`selfhost/src/driver`), on the host in `selfhost/src/unified`, runs
 one task graph per package. Each source file is skimmed
 for its imports and header, and parsed on demand into a green tree
 (`selfhost/src/syntax`). `selfhost/src/modules` maps files to modules, units and packages.
@@ -24,7 +24,7 @@ that `selfhost/src/opt/pipeline.hd` picks by engine target and level. The optimi
 each instance's body and runs the folds, the inliner and the ownership
 passes on it, and `selfhost/src/emit` and `selfhost/src/link` emit and link one RC-managed Wasm module.
 The CLI runs it on V8 through Node (`host/*.ts`), or in process on
-hd's own engine (`hd_engine`, hosted by `hd_host`) when built with the `native` feature. Every stage boundary goes through the caller's cache store.
+hd's own engine (`hd_engine`, hosted by `hd_host`). Every stage boundary goes through the caller's cache store.
 
 ## Crates
 
@@ -42,14 +42,13 @@ Shared base:
 Front half:
 
 - `selfhost/src/syntax`: the lexer, the skim and the parser. [Syntax](syntax.md)
-- `hd_project`: the source sets that a run reads, in memory or std on disk.
-  `selfhost/src/modules` finds the modules, units and package graph in them, in
-  the front stage as a run opens (`selfhost/src/graph/open.hd`), and
-  `selfhost/src/project` reads and edits the `hd.toml` text, in the program
-  `hd`.
+- `selfhost/src/unified/sources.hd` and `package_sources.hd`: the source sets that a
+  run reads. `selfhost/src/modules` finds the modules, units and package graph in
+  them, as a run opens (`selfhost/src/graph/open.hd`), and `selfhost/src/project`
+  reads and edits the `hd.toml` text.
 - `selfhost/src/resolve`: name resolution, header lowering, ownership of
   implementations, visibility, and the interface's encoding and hashes, in
-  the front stage's program that `hd_stages` holds. [Resolution](resolution.md)
+  the front stage. [Resolution](resolution.md)
 - `selfhost/src/structure`: the bodies the compiler writes itself, as TIR:
   the `Structure` methods of derivations and tuples, `dbg`'s printers, wire
   codecs, the `Unique` walk, and the methods of remote traits. The front
@@ -71,32 +70,27 @@ Back half:
 
 Services, driver and runtime:
 
-- `hd_cache`: the `CacheStore` interface, its memory and disk stores,
-  entry framing and key rules. [DESIGN.md](../../crates/hd_cache/DESIGN.md)
-- `hd_driver::sched`: the threads of a run and the batched maps of a task.
+- `selfhost/src/cache`: the store of compiled entries, in memory and on disk, its
+  entry framing and key rules. [DESIGN.md](cache.md)
+- `selfhost/src/unified`: the compiler in one process: the threads of a run
+  (`board.hd`, `works.hd`), the bytes that they share, and the calls of the stages.
   [Scheduler](scheduler.md)
 - `selfhost/src/driver`: the order of a run's stages, what a stored link or
   check answers at once, and the state of a REPL session. Each stage has the
   loop of its own jobs: `selfhost/src/front`, `selfhost/src/program` and
   `selfhost/src/link/host.hd`.
-- `hd_driver`: the host of the driver: the sources, bytes, store and threads of
-  a run.
-- `hd_stages`: the compiler stages written in hd, as Wasm modules, what the
-  driver asks of a stage's runner, and the runner on Node.
-- `hd_stages_code`: no code; two of the stages' modules, in a published
-  package of their own.
+- `hd_program`: finds the program `hd` and std on disk, and makes and stores the
+  program's images.
 - `hd_run`: the engine-neutral embedding API, the poll and wake driver, the
   test runner core, the live-execution journal, and what a host and the
   engine of a durable run say to each other.
 - `hd_host`: the host of hd's own engine and its providers; outside the
   default members. [DESIGN.md](../../crates/hd_host/DESIGN.md)
-- `hd_stages_native`: the runner of `hd_stages`' programs on it, in
-  process, for `hd`.
 
 Tools and front ends:
 
 - `hd_command`: the `hd` command as a library and the developer binary:
-  commands, disk sources and cache, the Node engine, the REPL.
+  the launcher of the program `hd`, the Node engine, the REPL.
   [DESIGN.md](../../crates/hd_command/DESIGN.md)
 - `hd-lang`: the crate `cargo install hd-lang` builds: the `hd` binary
   over `hd_command` with the `dist` feature, and a build script that puts
@@ -104,27 +98,25 @@ Tools and front ends:
   from `hd_command` with `dist`.
 - `selfhost/src/deps`: version selection, fetching with `git`, tree
   hashes, `hd.sum` and the version cache, in the program `hd`, which gives
-  the driver what it loaded. `hd_project::deps` loads native std
-  sources lazily from their generated manifest. Rust tests, which have no
-  program `hd`, load packages with its `testing` stage.
+  the driver what it loaded. `selfhost/src/unified/library.hd` loads native std
+  sources lazily from their generated manifest.
 - `selfhost/src/fmt`: the formatter, in the program `hd`.
 - `selfhost/src/lint`: the linter. Its rules run in a module's check, in the
   front stage; its levels and `# lint-allow:` comments in the program `hd`.
 - `selfhost/src/diag`: the words of what `hd` reports and the rounds of
-  `--fix`, another such program.
-- `selfhost/src/doc`: the pages of `hd doc` and the editor's hover text, an
-  hd program that `hd_stages` holds.
+  `--fix`, in the program `hd`.
+- `selfhost/src/doc`: the pages of `hd doc` and the editor's hover text, in
+  the program `hd`.
 - `selfhost/src/host_abi`: the host call table, the program that writes the
   files of the ABI model from it, and the generators of a package's
-  JavaScript glue, Rust companion and C header, an hd program that
-  `hd_stages` holds.
+  JavaScript glue, Rust companion and C header, in the program `hd`.
 - `selfhost/src/durable`: a durable run's journal, what it records, replays
   and repairs, and its directory, and the record of a REPL's session, in the
   program `hd`.
   [durable-runs.md](durable-runs.md)
 - `selfhost/src/ide` and `selfhost/src/lsp`: an editor's questions, the
   language server behind `hd lsp` and the REPL's rules. The front stage
-  answers the questions; the rest is an hd program that `hd_stages` holds.
+  answers the questions; the rest is in the program `hd`.
   [language-server.md](language-server.md)
 - `selfhost/src/bin/page_stage.hd`: the compiler of the playground, one hd
   program over an in-memory cache, which the website's build makes.
@@ -151,9 +143,8 @@ Tools and front ends:
 - **`unsafe_code` is denied** workspace-wide. It is allowed per item only
   where code touches memory or the OS directly:
   in `hd_run`, its run lock files, signal handlers and group slots; in `hd_command`, the
-  allocator's settings (`work.rs`), the load average and the run on `native`; in
-  `hd_stages`, the Node process's owner (`node/job.rs`); in
-  `hd_stages_native`, mapping a stage's image and lending a job's answers; and in `hd_host`, running
+  allocator's settings (`work.rs`), the load average, the Node process's owner
+  (`node/job.rs`) and the run on `native`; and in `hd_host`, running
   compiled code, host replies, the native C providers and the code cache.
 
 ## Cross-Cutting Design Docs

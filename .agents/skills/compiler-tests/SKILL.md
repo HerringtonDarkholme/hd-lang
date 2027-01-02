@@ -28,8 +28,8 @@ Design record:
 
 | Path | Holds |
 | --- | --- |
-| `crates/hd_driver/tests/cases/<topic>/<name>.hd` | a case: plain hd, hand-written |
-| `crates/hd_driver/tests/baselines/<topic>/<name>.<view>` | its generated output, one file per view |
+| `tests/cases/<topic>/<name>.hd` | a case: plain hd, hand-written |
+| `tests/baselines/<topic>/<name>.<view>` | its generated output, one file per view |
 
 Cases of the tokens and tree views are under `tests/syntax/`, most of the wat
 view under `tests/wasm/`, each with its own `cases/` and `baselines/`, and the
@@ -139,7 +139,7 @@ snapshot a whole module.
   diff before committing**: it is the review of what the compiler now emits. A blessed regression is a bug
   you just recorded as correct.
 - To explore a snippet through every stage, temporarily add a case under
-  `crates/hd_driver/tests/cases/` with `# @dump: tokens tree tir wat counts`,
+  `tests/cases/` with `# @dump: tokens tree tir wat counts`,
   bless it, and remove the scratch case and its
   baselines afterward.
 

@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use hd_base::HashSet;
 #[cfg(feature = "compiler")]
-use hd_cache::CacheStore;
 use hd_engine::{Linker, Store};
 use hd_run::{HostSetup, Instance, LoadError, StartError};
 
@@ -607,7 +606,7 @@ impl NativeEngine {
     pub fn raw_engine(&self) -> &Arc<hd_engine::Engine> {
         &self.engine
     }
-    pub fn load(&self, wasm: &[u8], _cache: &dyn CacheStore) -> Result<Module, LoadError> {
+    pub fn load(&self, wasm: &[u8]) -> Result<Module, LoadError> {
         self.load_of(None, wasm)
     }
 

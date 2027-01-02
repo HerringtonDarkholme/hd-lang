@@ -48,7 +48,7 @@ program `hd` unread (`selfhost/src/ide/wire.hd`).
   encoding, and nothing else. A burst of keystrokes before a request costs
   one analysis.
 - **The overlay.** An open document's text replaces its file, or adds a file
-  (`hd_project::Overlay`), as gopls overlays do. Every other file is a stamp
+  (`selfhost/src/unified/package_sources.hd`), as gopls overlays do. Every other file is a stamp
   hit. The open files are the check's roots.
 - **The names of a module.** Its check gives a map of the names that it
   writes and what each refers to (`pkg.ide.names`). The driver keeps the map

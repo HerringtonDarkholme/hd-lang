@@ -8,12 +8,6 @@ name = "selfhost"
 name = "page-stage"
 module = "bin.page_stage"
 
-# The emitter and the linker in one program, which makes the functions and
-# the module of every link (#3384), through the same trait.
-[[executable]]
-name = "code-stage"
-module = "bin.code_stage"
-
 # Links a program of a shape and size, for `tests/link/steps.test.ts`.
 [[executable]]
 name = "link-steps"
@@ -28,17 +22,6 @@ module = "bin.emit_steps"
 [[executable]]
 name = "case-steps"
 module = "bin.case_steps"
-
-# The parser, the resolver and the checker in one program, which every `hd`
-# runs.
-[[executable]]
-name = "front-stage"
-module = "bin.front_stage"
-
-# The unified driver & text-tool stage, replacing `lex_stage.hd` 1-for-1.
-[[executable]]
-name = "driver-stage"
-module = "bin.driver_stage"
 
 # Not a stage: parses files alone, for `scripts/hd-conformance.sh parse`.
 [[executable]]
@@ -79,19 +62,13 @@ module = "bin.bindings_files"
 name = "stages-manifest"
 module = "bin.stages_manifest"
 
-# The host bindings' stage, which `hd build` and `hd run` ask for a package's
-# JavaScript glue, Rust companion and C header.
+# The host bindings' generators, which tests in Rust ask for JavaScript glue, a Rust
+# companion and a C header (`crates/hd_testkit/src/stage.rs`).
 [[executable]]
 name = "host_abi-stage"
 module = "bin.host_abi_stage"
 
-# One command's use of the compile cache.
-[[executable]]
-name = "cache-stage"
-module = "bin.cache_stage"
-
-# A durable run's journal, its replay and its directory, which `hd run
-# --durable` and `hd resume` ask (`crates/hd_stages/src/durable.rs`).
+# A durable run's journal, its replay and its directory, for the same tests.
 [[executable]]
 name = "durable-stage"
 module = "bin.durable_stage"
@@ -118,12 +95,6 @@ module = "bin.suites"
 name = "own_sweep"
 module = "bin.own_sweep"
 
-# The optimizer's stage: inlining, cleanup, the ownership passes and the
-# proofs.
-[[executable]]
-name = "opt-stage"
-module = "bin.opt_stage"
-
 # Writes modules of the runtime's functions, which `tests/rt.test.ts` runs.
 [[executable]]
 name = "rt"
@@ -141,11 +112,6 @@ module = "bin.wasm_opt"
 [[executable]]
 name = "format"
 module = "bin.format"
-
-# The program `hd`: its commands (#3384), which `crates/hd_command` runs.
-[[executable]]
-name = "hd"
-module = "bin.hd"
 
 [host]
 "host.Compiler" = "provider.ts"

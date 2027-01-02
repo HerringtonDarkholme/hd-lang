@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the stages that `selfhost/STAGES` lists, with stage0
 # (scripts/stage0.sh), into target/stages/ where hd and tests load them
-# (`hd_stages::StageDir`). Run it before cargo in a new checkout, and after an
+# (`hd_program::Programs`). Run it before cargo in a new checkout, and after an
 # edit of a stage's inputs; run `--check` (as `.githooks/pre-commit` does) to
 # verify no stage is missing or older than its sources.
 #
@@ -83,14 +83,12 @@ stand_aside() {
 build() {
   set -euo pipefail
   local name="$1" package="$out/build/$2" record="$out/$3" entry="src/bin/$1_stage.hd" made="$1.wasm"
-  # The program `hd` is no stage.
-  if [[ "$name" == hd ]]; then entry=src/bin/hd.hd; fi
   local files="src/bin/$1_files.hd" built="$package/build/release/files" module
   if [[ -f "$package/$files" ]]; then made="$name.files"; fi
   echo "build-stages.sh: building $made" >&2
   if [[ "$name" == hd_native ]]; then
     module="$out/.$made"
-    local own=("$module" "$package" bin.hd_native "$root/lib/std" "$root/crates/hd_driver/src/rt_entry.hd")
+    local own=("$module" "$package" bin.hd_native "$root/lib/std" "$root/lib/rt_entry.hd")
     if [[ -n "$given" ]]; then
       stand_aside "$package"
       export HD_JOBS="$cores"
@@ -116,8 +114,8 @@ build() {
       "target/stages/.$made" $(if [[ -f "$package.texts" ]]; then cat "$package.texts"; else echo "${module#"$root/"}"; fi))
     module="$out/.$made"
   fi
-  # Unchanged `.files` outputs keep their mtime so `hd_stages`' and `hd_driver`'s
-  # build scripts do not rerun on unrelated `selfhost/` edits.
+  # Unchanged `.files` outputs keep their mtime so `hd_program`'s
+  # build script does not rerun on unrelated `selfhost/` edits.
   if [[ "$made" == *.files && -f "$out/$made" ]] && cmp -s "$module" "$out/$made"; then
     rm -f "$module"
   else

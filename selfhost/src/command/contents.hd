@@ -1,6 +1,6 @@
 ## What the files hold that a command has loaded, by the hash of each. Every
 ## key of a build holds these, so a file that is saved again with the same text
-## changes nothing (`crates/hd_cache/DESIGN.md` §5.5).
+## changes nothing (`docs/compiler/cache.md` §5.5).
 ##
 ## The cache has a table for each package directory: the change stamp
 ## ([`pkg.disk.stamp`]) of each file, and the hash of what it held under that

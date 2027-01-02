@@ -1,4 +1,3 @@
-use hd_cache::MemoryStore;
 use hd_host::internals::NativeInstanceExt;
 use hd_host::{EngineConfig, NativeEngine};
 
@@ -138,7 +137,7 @@ fn malformed_reply_shapes_fail_before_output_or_filesystem_effects() {
         ),
     ] {
         let wasm = malformed_reply_module(module, name, payload, &results);
-        let program = engine.load(&wasm, &MemoryStore::default()).unwrap();
+        let program = engine.load(&wasm).unwrap();
         let out = hd_host::internals::Shared::default();
         let err = hd_host::internals::Shared::default();
         let mut instance = engine
@@ -249,9 +248,7 @@ fn wake_delivers_the_supplied_batch_without_a_completed_preload() {
         .section(&code)
         .section(&data);
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine
-        .load(&wasm.finish(), &MemoryStore::default())
-        .unwrap();
+    let module = engine.load(&wasm.finish()).unwrap();
     let mut instance = engine
         .instantiate_with(
             &module,
@@ -331,9 +328,7 @@ fn empty_wake_batch_does_not_require_an_exchange_buffer() {
         .section(&exports)
         .section(&code);
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine
-        .load(&wasm.finish(), &MemoryStore::default())
-        .unwrap();
+    let module = engine.load(&wasm.finish()).unwrap();
     let mut instance = engine
         .instantiate_with(
             &module,
@@ -359,7 +354,7 @@ fn empty_wake_batch_does_not_require_an_exchange_buffer() {
 #[test]
 fn refuses_what_is_not_wasm_and_imports_not_on_native() {
     let e = NativeEngine::new(EngineConfig::default()).expect("engine");
-    assert!(e.load(b"not wasm", &MemoryStore::default()).is_err());
+    assert!(e.load(b"not wasm").is_err());
     // The test-runner providers have not been ported yet.
     let mut m = b"\0asm\x01\0\0\0".to_vec();
     m.extend([1, 4, 1, 0x60, 0, 0]);
@@ -373,7 +368,7 @@ fn refuses_what_is_not_wasm_and_imports_not_on_native() {
     m.push(2);
     m.push(u8::try_from(body.len()).expect("len"));
     m.extend(body);
-    let Err(hd_run::LoadError::Engine(msg)) = e.load(&m, &MemoryStore::default()) else {
+    let Err(hd_run::LoadError::Engine(msg)) = e.load(&m) else {
         panic!("an import not on `native` loads");
     };
     assert!(

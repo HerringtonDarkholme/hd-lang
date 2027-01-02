@@ -38,6 +38,8 @@ mod cancel;
 mod checked_report;
 #[cfg(feature = "compiler")]
 mod code_cache;
+#[cfg(feature = "compiler")]
+mod code_store;
 mod codec;
 mod console;
 mod engine;
@@ -81,6 +83,8 @@ pub use cancel::HostInterrupt;
 pub use code_cache::{
     CodeCache, CodeCacheStats, code_cache_stats, install_code_cache, owned as private_code,
 };
+#[cfg(feature = "compiler")]
+pub use code_store::{LockFile, LooseStore};
 pub use engine::{EngineConfig, Module, NativeEngine, thread_stack};
 pub(crate) use engine::{engine_config, new_store};
 pub use host::{GuestMemory, HostIo, Wrapped};

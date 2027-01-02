@@ -14,7 +14,6 @@ language: Rust
 severity: error
 message: "a 32-bit constant or class test bypasses the target's pointer class; use addr_const/addr_len or Val::pointer(target), or state why the width is 32 bits with `ruled out:`"
 files:
-  - crates/hd_driver/src/wasm/**/*.rs
   - crates/hd_host/src/**/*.rs
 ignores:
   - crates/*/src/**/tests.rs

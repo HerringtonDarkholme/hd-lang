@@ -264,7 +264,7 @@ impl Repl<'_> {
     fn build(&mut self, text: &str) -> Built {
         self.next += 1;
         let n = self.next;
-        let file = hd_project::repl_file(n);
+        let file = format!("repl#{n}");
         self.files.insert(n, (file, text.to_owned()));
         let out = self.build_from((n, n), &self.deltas);
         Built {

@@ -241,7 +241,7 @@ what the spec names as intrinsic or what only it can build.
 | `selfhost/src/emit/rt` | the functions the link generates, each `rt:name` below: the entry wrapper, panic stubs, the exchange-buffer copies (`rt:memory_copy` and `rt:memory_fill` are Wasm's alone: native code calls C's `memmove` and `memset`), the host provider stubs, object headers, iterative release glue, and each count shim's code |
 | `selfhost/src/low/{runtime,blocks,table,wasm}.hd` | the builder that `emit/rt` writes the runtime's functions with, which is that of ordinary functions (`low/build.hd`) and a unit's names; and the Wasm of any function of the low-level IR: blocks nested by dominance (Ramsey, ICFP 2022), a jump table for a switch that a table serves, and values left on the stack where one read takes them (LLVM's `WebAssemblyRegStackify`) |
 | `selfhost/src/emit/rt/{frame,state,task,waits,wake}.hd` | frame constructors, waker nodes, polling and cancellation kernels (§23.21) |
-| `selfhost/src/link/host.hd` + `crates/hd_driver/src/host/` | the link host over `DriverHost`: `BlobArena`, `CacheStore`, `OP_PAR_MAP` emit batches, and persistent `OP_POOL_*` workers |
+| `selfhost/src/link/host.hd` + `selfhost/src/unified/host.hd` | the link host over `DriverHost`: shared bytes, the cache, `OP_PAR_MAP` emit batches, and persistent `OP_POOL_*` workers |
 | code generation | one lowering, `selfhost/src/low`; the engine that a command names selects QBE or Wasm after it |
 | conformance | both tiers build every case with the linear backend; `HD_CONFORMANCE_CHECKED=1` builds them in checked mode |
 | memory intrinsics: load, store, grow, copy, fill | the privileged std module `std.rt.memory`: plain hd declarations whose bodies are `@intrinsic` |
@@ -562,7 +562,7 @@ The allocator is hd in `std.rt.alloc`, the refcount study's §6
 
 The implementation units are listed in §23.1. Conformance fixtures live
 in `spec/conformance/`, with runtime-unit fixtures in
-`crates/hd_driver/tests/std_rt/`. The root `KNOWN_FAILURES.tsv` records
+`tests/std_rt/`. The root `KNOWN_FAILURES.tsv` records
 issue-backed exceptions; there is no per-backend rollout pass list.
 
 ### 23.11 Scalar Instruction Emission
@@ -647,7 +647,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   a tree of tables: a level picks its part by a shift and passes it the
   rest by a mask. An engine's optimizing compile of one function is
   superlinear in its arms; the tree costs a case one call per level.
-- **The hd tests.** `crates/hd_driver/tests/std_rt/` holds std's own hd
+- **The hd tests.** `tests/std_rt/` holds std's own hd
   tests of its runtime modules. The conformance runner adds each file to
   std's sources and runs its cases on the linear backend, on the engines
   of its mode (`selfhost/src/conformance/std_tests.hd`). It runs the
@@ -669,7 +669,7 @@ issue-backed exceptions; there is no per-backend rollout pass list.
   become free, so neighbors coalesce with no merge step. The scan costs time proportional to the pages before the first fit.
 - **Division.** The class-size division is the reciprocal table of
   §23.5; see §23.30.
-- **Tests.** `crates/hd_driver/tests/std_rt/alloc_tests.hd` exercises
+- **Tests.** `tests/std_rt/alloc_tests.hd` exercises
   allocation, free, reuse, interior lookup, large-run coalescing, and
   pages another part of the program grew, on both engines.
 
@@ -979,7 +979,7 @@ there (`Of.Place`), whose parts may have some. A heap object's release glue
   dereference of a reference followed by fields only reads, writes or
   addresses the referent as `[*%r .x]` does. So `bodies[i].x` loads one
   field (§23.31's "Read the selected field" is the meaning of the place).
-- **Bounded memory.** `crates/hd_driver/tests/std_rt/count_tests.hd`
+- **Bounded memory.** `tests/std_rt/count_tests.hd`
   repeatedly builds strings, chains of nodes and enum payloads, checking
   that the heap stays bounded.
 
@@ -1092,7 +1092,7 @@ link asks for their vtables in one job (`selfhost/src/tables/slots.hd`, §23.8).
 - **Iterators.** Collection cursors are std structs with no closure:
   `into_iter` moves the collection into its cursor, and `iter` or `&xs`
   borrows it (§23.17).
-- **Bounded memory.** `crates/hd_driver/tests/std_rt/closure_tests.hd`
+- **Bounded memory.** `tests/std_rt/closure_tests.hd`
   calls function references and closures, shares a local between a scope
   and its closures, dispatches through counted and widened trait references,
   and makes closures and trait references in a loop, checking that the heap
@@ -1229,7 +1229,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   frame saves the local, and a resume enters blocks in the middle), and
   `&x.field`, the cell's address plus the field's offset. `&Node { ... }`, which the checker binds to a hidden local, makes
   its node with no count change (`allocation/new-reference`);
-  `hd_driver/tests/cases/counts/reference-*` hold the boundaries.
+  `tests/cases/counts/reference-*` hold the boundaries.
 - **Cleanup scopes** reach the emitter already lowered: the first
   ownership pass (`selfhost/src/own/scopes.hd`) turns a `Scope` with
   suites into blocks. Its body's end runs a copy of each suite registered
@@ -1375,7 +1375,7 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   its call and the callee) may write its type through a `*T`, or for an
   exclusive one read it, and something in the program does; the loan's own
   instruction is left out. A type no kept loan holds gets no check.
-- **Bounded memory.** `crates/hd_driver/tests/std_rt/ref_tests.hd` writes
+- **Bounded memory.** `tests/std_rt/ref_tests.hd` writes
   through references to locals and elements, checks that backing storage
   stays live through a reference's last use, and takes references to
   locals and elements in a loop, checking that the heap does not grow after a warm-up.
@@ -1561,7 +1561,7 @@ counted frames in memory 0 (`selfhost/src/low/suspend.hd`, `emit/rt/task.hd`).
   call builds the frame through the cold constructor. A runtime profile's
   own host trait gets a vtable of imports from `hd:<Trait>`. Only methods
   with no arguments and a `void` result are built (`Gate.wait!`).
-- **Bounded memory.** `crates/hd_driver/tests/std_rt/task_tests.hd` makes
+- **Bounded memory.** `tests/std_rt/task_tests.hd` makes
   cold frames, `join!`, `race!`, `cancel!` and `block_on` frames in a
   loop, and checks that the heap does not grow after a warm-up.
 
@@ -1836,7 +1836,7 @@ is unchanged.
 - **The sweep.** `HD_CONFORMANCE_CHECKED=1` builds every
   case of the conformance runner in checked mode, so each must pass with
   its counts audited.
-  `crates/hd_driver/tests/std_rt/checked_tests.hd` tests the runtime's
+  `tests/std_rt/checked_tests.hd` tests the runtime's
   poison, its reuse rule and its counts.
 
 ### 23.25 Count Elision
@@ -1915,11 +1915,11 @@ in selfhost/src/program/calls.hd reads, and the counts of the code it generates.
   again, so no copy and drop of it stand as a pair.
 - **Counts.** `std.rt.checked` totals retains and releases; a checked
   entry exports them as `hd.retained` and `hd.released`.
-- **Checked by** `crates/hd_driver/tests/std_rt/count_tests.hd`, whose
+- **Checked by** `tests/std_rt/count_tests.hd`, whose
   cases pass strings through owned and borrowed parameters into a
   struct in a loop, check that the heap does not grow, and check that an
   argument used again after a call keeps its value; and the `counts`
-  baselines under `crates/hd_driver/tests/cases/counts/`.
+  baselines under `tests/cases/counts/`.
 
 ### 23.26 Requirement Rows And Context Values
 
@@ -2132,7 +2132,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   `named-local-functions`, `named-local-suspending-function`,
   `recursive-local-closure`, `reference-cycles-are-ordinary-data`). The conformance case
   `dropped-cycles-are-reclaimed` drops 50,000 rings and 20,000 recursive
-  local closures; `crates/hd_driver/tests/std_rt/cycle_tests.hd` drops 200,000 of each and checks the heap.
+  local closures; `tests/std_rt/cycle_tests.hd` drops 200,000 of each and checks the heap.
 - **Immutable recursive closures.** The std runtime tests also
   drop 200,000 recursive `:=` functions, with and without value captures,
   and check that `pending()` is unchanged. Their environments contain no
@@ -2174,7 +2174,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   field remains open and capable. A suspending body's frame, a child's or a race's frame
   with glue always takes part. A host call's leaf frame takes part as `holding` says
   of its arguments' types.
-- **Coverage.** `crates/hd_driver/tests/std_rt/cycle_tests.hd` checks that
+- **Coverage.** `tests/std_rt/cycle_tests.hd` checks that
   sharing and dropping value-only lists and closures creates no cycle
   candidate, while a dropped ring of references does.
 - **No collector when nothing takes part**. The driver roots
@@ -2192,7 +2192,7 @@ build (`Helper::Collect`, `CycleTrace`, `CycleRelease`,
   code still calls the collector directly, as std's own tests do.
   The collector's functions are still rooted, since
   collection runs before any allocation is emitted; only the link drops
-  them. The stage cases `crates/hd_driver/tests/cases/linked-functions/a-program-*-collector.hd` check that a program of lists and
+  them. The stage cases `tests/cases/linked-functions/a-program-*-collector.hd` check that a program of lists and
   closures links no `std.rt.cycle` and calls `release_acyclic`, while a
   ring of references links the collector.
 
@@ -2607,7 +2607,7 @@ pointer takes the helper's no-op branch.
 The stage cases (`selfhost/src/cases`) have exact `layout` and `counts`
 views. Layout filters source declarations; counts filters final operations
 with the source spans, excluding std/helper bodies and context outside the subject. Topic
-files in `crates/hd_driver/tests/cases` cover padding, nested/List fields,
+files in `tests/cases` cover padding, nested/List fields,
 conditional counted leaves, cycle capability, parameters, returns, loops,
 field writes. A backend encoding regression covers direct frees. The WAT
 view remains a separate topic/tool.
@@ -2638,7 +2638,7 @@ the value alive.
 - **Emission.** A borrowed read takes no count, and a local the
   passes store a borrow into holds none: `selfhost/src/memory/lent.hd`
   takes out what the body states of either.
-- **Fixtures.** `hd_driver/tests/cases/counts/`: the element read and
+- **Fixtures.** `tests/cases/counts/`: the element read and
   write of a local list, a method call on a local reference, a
   reference argument and a push to a list field take no count.
   `local-moved-inside-the-span` keeps the count, by rule 2. A list
@@ -3167,9 +3167,8 @@ Without a mask, a node of two pointers costs one glue call, the count calls and 
 The emitter is written in hd (`selfhost/src/emit`, #3384). There is no
 other: every unit of every link, a program's, a REPL session's, a test
 build's, a mapped build's or a checked one's, is made by the `code` stage,
-whose module `hd` loads from files (`hd_stages::StageDir`) and the web compiler
-packs inside `page.wasm`. That
-program holds the linker too: the two share the stored form of a unit, the
+which is part of the program `hd` and of the web compiler, `page.wasm`. That
+stage holds the linker too: the two share the stored form of a unit, the
 optimizer and the standard library, so one module is a sixth smaller than
 two. A request's last byte says what it asks.
 A link is one call of the stage (`pkg.program.program`), whose questions go
@@ -3436,7 +3435,7 @@ REPL input also get each function's map and the session's new tables.
   it on the thread of the instance that takes it. The last step also runs
   the passes on final code (`last.hd`) on each function that the link does
   not lower afterwards; the link runs them on the others. The driver starts
-  the instances (`crates/hd_driver/src/host/pool.rs`), two a thread, so that a slow
+  the instances (`selfhost/src/unified/board.hd`), two a thread, so that a slow
   core leaves no thread idle for long. Tables that a rule makes are numbered in
   the order of their functions, so the bytes are the same with any number of
   parts. On one thread, in a small program and on the page, the instance

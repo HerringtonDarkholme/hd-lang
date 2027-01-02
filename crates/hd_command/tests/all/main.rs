@@ -113,31 +113,42 @@ fn verified_objects() -> std::path::PathBuf {
     of.objects
 }
 
-/// The compiler's programs with their images, as a release has them
-/// (`HD_STAGES`): those that [`shared`] made, but the lexer's, so that a test
-/// sees a command make one.
+/// Writes to `dir` the programs that `hd` runs, as a release of `version` has
+/// them, with `edit` done to each.
+fn write_programs(dir: &std::path::Path, version: &str, edit: impl Fn(&str, &mut Vec<u8>)) {
+    let programs = hd_program::Programs::dev().expect("the checkout's programs");
+    std::fs::create_dir_all(dir).expect("a folder");
+    let entries = hd_program::SHIPPED.map(|program| {
+        let mut module = programs.read(program).expect("a program");
+        edit(program, &mut module);
+        let file = format!("{program}.wasm");
+        std::fs::write(dir.join(&file), &module).expect("write a program");
+        (file, hd_base::hash128(&module))
+    });
+    let manifest = hd_program::format_manifest(version, &entries);
+    std::fs::write(dir.join(hd_program::MANIFEST), manifest).expect("the manifest");
+}
+
+/// The programs with their images, as a release has them
+/// (`HD_STAGES`): those that [`shared`] made.
 ///
 /// cost: a copy of each program, 100 MB in all, and of the images.
 fn released() -> hd_testkit::Scratch {
     let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "released-stages");
-    let stages = hd_stages::StageDir::dev().expect("checkout stages");
-    let version = env!("CARGO_PKG_VERSION");
-    (stages.copy_to(&dir, &hd_stages::Program::RUN, version)).expect("the programs");
-    copy_images(&dir, |program| program != "driver");
+    write_programs(&dir, env!("CARGO_PKG_VERSION"), |_, _| ());
+    copy_images(&dir);
     dir
 }
 
-/// Copies the shared images of the programs that `wanted` names into `to`.
+/// Copies the shared images into `to`.
 ///
 /// cost: one look at each shared image, of which there are a dozen.
-fn copy_images(to: &std::path::Path, wanted: impl Fn(&str) -> bool) {
+fn copy_images(to: &std::path::Path) {
     std::fs::create_dir_all(to).expect("the images' folder");
     for entry in std::fs::read_dir(&shared().images).expect("the shared images") {
         let from = entry.expect("an image").path();
         let name = from.file_name().unwrap_or_default().to_string_lossy();
-        // A name is the program's, `-` and the image's key.
-        let program = name.rsplit_once('-').map_or("", |(program, _)| program);
-        if name.ends_with(".native") && wanted(program) {
+        if name.ends_with(".native") {
             std::fs::copy(&from, to.join(&*name)).expect("a copy");
         }
     }
@@ -211,11 +222,10 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
 
 #[test]
 fn hd_stages_override_checks_version_and_runs_altered_stage() {
-    use hd_stages::{MANIFEST, Program, StageDir, format_manifest};
+    use hd_program::HD;
     let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "stages-override");
     let stages = scratch.join("stages");
-    let dev = StageDir::dev().expect("checkout stages");
-    dev.copy_to(&stages, &Program::RUN, "0.0.1").expect("copy");
+    write_programs(&stages, "0.0.1", |_, _| ());
     let file = scratch.join("main.hd");
     std::fs::write(&file, "pub fn main() -> void: pass\n").expect("write");
     let run = |cache: &std::path::Path| {
@@ -234,23 +244,13 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
     // `.native` cache key.
     //
     // cost: a native compile of the program, 18 s of processor time.
-    let program = Program::HdNative;
-    let mut altered = dev.read(program).expect("the program");
-    altered.extend_from_slice(b"\0\x09\x07hd.test*");
-    std::fs::write(stages.join(program.file_name()), &altered).expect("write the program");
+    write_programs(&stages, "", |program, module| {
+        if program == HD {
+            module.extend_from_slice(b"\0\x09\x07hd.test*");
+        }
+    });
+    let altered = std::fs::read(stages.join("hd_native.wasm")).expect("the program");
     let altered = hd_base::hash128(&altered);
-    let entries: Vec<_> = Program::RUN
-        .into_iter()
-        .map(|p| {
-            let h = if p == program {
-                altered
-            } else {
-                dev.hash(p).expect("hash")
-            };
-            (p.file_name(), h)
-        })
-        .collect();
-    std::fs::write(stages.join(MANIFEST), format_manifest("", &entries)).expect("manifest");
     let cache = scratch.join("altered-cache");
     let ok = run(&cache);
     assert!(
@@ -259,7 +259,7 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
         String::from_utf8_lossy(&ok.stderr)
     );
     let key = hd_host::stage_key(false).expect("stage key");
-    let (_, expected) = program.image_key(key, altered);
+    let (_, expected) = hd_program::image_key(HD, key, altered);
     assert!(
         cache.join("native/stages").join(&expected).is_file(),
         "missing {expected}"
@@ -272,7 +272,7 @@ fn hd_stage_images_ships_native_without_wasm() {
     let shipped = scratch.join("shipped");
     // Reuse the suite's prebuilt `.native` images so `hd --stage-images` only
     // verifies them and writes `hd-stages.manifest` (no redundant 5s compile).
-    copy_images(&shipped, |_| true);
+    copy_images(&shipped);
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_hd"))
         .args(["--stage-images", &shipped.to_string_lossy()])
         .output()
@@ -282,7 +282,7 @@ fn hd_stage_images_ships_native_without_wasm() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(shipped.join(hd_stages::MANIFEST).is_file());
+    assert!(shipped.join(hd_program::MANIFEST).is_file());
     let mut native_count = 0usize;
     let mut has_frames = false;
     for entry in std::fs::read_dir(&shipped).expect("read shipped dir") {

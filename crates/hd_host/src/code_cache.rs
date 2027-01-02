@@ -42,8 +42,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 
+use crate::code_store::{self, LooseStore};
 use hd_base::{Hash128, HashMap, StableHasher};
-use hd_cache::{EntryKind, decode_entry, encode_entry, is_whole};
 
 #[cfg(any(windows, feature = "testing"))]
 pub mod acl;
@@ -71,7 +71,7 @@ pub trait Packs: Send + Sync {
 /// The compiled cache's private `clpack` entries of the running user.
 #[cfg(unix)]
 struct Private {
-    store: hd_cache::LooseStore,
+    store: LooseStore,
     owner: u32,
 }
 
@@ -89,7 +89,7 @@ impl Packs for Private {
 /// a directory that only the user can change (`install_code_cache`).
 #[cfg(windows)]
 struct Private {
-    store: hd_cache::LooseStore,
+    store: LooseStore,
     user: Vec<u8>,
 }
 
@@ -107,12 +107,37 @@ impl Packs for Private {
 
 /// A test's packs in memory.
 #[cfg(feature = "testing")]
-impl Packs for hd_cache::MemoryStore {
+#[derive(Default)]
+pub struct MemoryPacks {
+    packs: Mutex<HashMap<Hash128, Arc<[u8]>>>,
+    new: Mutex<Vec<Hash128>>,
+}
+
+#[cfg(feature = "testing")]
+impl MemoryPacks {
+    /// How many packs there are, each under a key of its own.
+    pub fn count(&self) -> usize {
+        let packs = self.packs.lock().unwrap_or_else(PoisonError::into_inner);
+        packs.len()
+    }
+    /// The packs written since this was asked last, in the order of their writes.
+    pub fn drain_new(&self) -> Vec<Hash128> {
+        std::mem::take(&mut *self.new.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+#[cfg(feature = "testing")]
+impl Packs for MemoryPacks {
     fn read(&self, key: &Hash128) -> Option<Arc<[u8]>> {
-        hd_cache::CacheStore::get(self, EntryKind::Clpack, key)
+        let packs = self.packs.lock().unwrap_or_else(PoisonError::into_inner);
+        packs.get(key).cloned()
     }
     fn write(&self, key: &Hash128, bytes: &[u8]) {
-        hd_cache::CacheStore::put(self, EntryKind::Clpack, key, bytes);
+        let mut packs = self.packs.lock().unwrap_or_else(PoisonError::into_inner);
+        packs.insert(*key, Arc::from(bytes));
+        drop(packs);
+        let mut new = self.new.lock().unwrap_or_else(PoisonError::into_inner);
+        new.push(*key);
     }
 }
 
@@ -173,13 +198,13 @@ impl Drop for CodeCache {
 /// store's `clpack` directory is not the running user's alone (a miss, as
 /// a refused entry is), and on a platform with neither check.
 #[must_use]
-pub fn install_code_cache(store: hd_cache::LooseStore) -> Option<CodeCache> {
+pub fn install_code_cache(store: LooseStore) -> Option<CodeCache> {
     owned(store).map(install)
 }
 
 /// The packs of `store`, where only the running user can write one: none where the
 /// system or the directory does not keep others out.
-pub fn owned(store: hd_cache::LooseStore) -> Option<Arc<dyn Packs>> {
+pub fn owned(store: LooseStore) -> Option<Arc<dyn Packs>> {
     #[cfg(unix)]
     {
         Some(Arc::new(Private {
@@ -191,7 +216,7 @@ pub fn owned(store: hd_cache::LooseStore) -> Option<Arc<dyn Packs>> {
     {
         // cost: one directory open and ACL read per command.
         let user = windows::user()?;
-        let dir = store.root().join(EntryKind::Clpack.as_str());
+        let dir = store.root().join(code_store::FOLDER);
         windows::private_dir(&dir, &user)
             .then(|| Arc::new(Private { store, user }) as Arc<dyn Packs>)
     }
@@ -407,13 +432,11 @@ pub fn compile_image_with(
     let salt = salt(engine);
     let key = pack_key("image", salt, wasm);
     let loaded = packs.read(&key).and_then(|bytes| {
-        let entry = is_whole(&bytes).then_some(&bytes)?;
-        let (header, sections) = decode_entry(entry).ok()?;
-        let [(section, image)] = sections[..] else {
+        let sections = code_store::decode(&bytes, LAYOUT, key)?;
+        let [(IMAGE, _, image)] = sections[..] else {
             return None;
         };
-        (header.layout == LAYOUT && header.key == key && section.kind == IMAGE)
-            .then(|| crate::precompiled::load_image(engine, image))?
+        crate::precompiled::load_image(engine, image)
     });
     if let Some(module) = loaded {
         return (Ok(module), CodeCacheStats::default());
@@ -421,10 +444,7 @@ pub fn compile_image_with(
     let (compiled, stats) = compile_with(packs, engine, None, wasm);
     if let Ok(Ok(image)) = compiled.as_ref().map(hd_engine::Module::serialize) {
         let sections = [(IMAGE, 1, &image[..])];
-        packs.write(
-            &key,
-            &encode_entry(EntryKind::Clpack, LAYOUT, key, salt, 0, &sections),
-        );
+        packs.write(&key, &code_store::encode(LAYOUT, key, salt, &sections));
     }
     (compiled, stats)
 }
@@ -525,28 +545,21 @@ impl Pack {
         let rows = u32::try_from(kept.len()).expect("under 4 Gi functions");
         let last = self.last.as_deref().unwrap_or_default();
         let sections = [(FUNCTIONS, rows, &body[..]), (LAST, 1, last)];
-        encode_entry(EntryKind::Clpack, LAYOUT, key, salt, 0, &sections)
+        code_store::encode(LAYOUT, key, salt, &sections)
     }
 
     /// The pack stored under `key`; `None` for anything else, which is a miss.
     #[must_use]
     pub fn decode(bytes: &[u8], key: Hash128) -> Option<Pack> {
-        let entry = is_whole(bytes).then_some(bytes)?;
-        let (header, sections) = decode_entry(entry).ok()?;
-        if header.kind != EntryKind::Clpack || header.layout != LAYOUT || header.key != key {
-            return None;
-        }
-        let [(functions, mut body), (last, module)] = sections[..] else {
+        let sections = code_store::decode(bytes, LAYOUT, key)?;
+        let [(FUNCTIONS, rows, mut body), (LAST, _, module)] = sections[..] else {
             return None;
         };
-        if (functions.kind, last.kind) != (FUNCTIONS, LAST) {
-            return None;
-        }
         let mut pack = Pack {
             last: Some(module.to_vec()),
             ..Pack::default()
         };
-        for _ in 0..functions.rows {
+        for _ in 0..rows {
             let [idle] = *take(&mut body, 1)? else {
                 return None;
             };

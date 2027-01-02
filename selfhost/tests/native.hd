@@ -50,7 +50,7 @@ pub fn one(x: i32) -> i32:
 """
 
 fn std!() -> Arc[Std] $ FsRead:
-    entry := read_text!(Path("../crates/hd_driver/src/rt_entry.hd")).unwrap()
+    entry := read_text!(Path("../lib/rt_entry.hd")).unwrap()
     set := load_std_sources!(Path("../lib/std"), entry).unwrap()
     hash := set.identity.unwrap()
     Arc::new(std_of(set, hash))

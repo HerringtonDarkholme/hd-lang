@@ -135,7 +135,7 @@ those a test at the call site turned away (`selfhost/src/wasm_opt/count_tests.hd
 test, not the call. Both are outside `total`. Their sum is judged per program
 beside `total`, so a cut in one can't pay for a rise in the other.
 
-The stage case [operation-counter-loop.hd](../crates/hd_driver/tests/cases/counts/operation-counter-loop.hd)
+The stage case [operation-counter-loop.hd](../tests/cases/counts/operation-counter-loop.hd)
 and its focused driver test execute both loop variants. The extra owner adds
 1,000 retains and 1,000 releases and is an increase for the comparator CI uses.
 

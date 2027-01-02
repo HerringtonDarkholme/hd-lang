@@ -160,7 +160,7 @@ fn cached_compile_peak(wasm: &[u8]) -> usize {
     use hd_host::internals::{code_cache::compile_with, engine_config};
     let config = engine_config(hd_host::EngineConfig::default());
     let engine = hd_engine::Engine::new(&config).expect("engine");
-    let packs = hd_cache::MemoryStore::default();
+    let packs = hd_host::internals::code_cache::MemoryPacks::default();
     let before = LIVE.load(Relaxed);
     PEAK.store(before, Relaxed);
     let (module, _) = compile_with(&packs, &engine, None, wasm);

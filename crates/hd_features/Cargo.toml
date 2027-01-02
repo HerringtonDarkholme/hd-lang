@@ -14,7 +14,7 @@ publish = false
 # crate, so every test build does, and a shipped build never does.
 # `scripts/feature-set.sh` checks that the sets are the same.
 [dependencies]
-hd_project = { path = "../hd_project" }
+hd_host = { path = "../hd_host", features = ["testing"] }
 hd_host_abi = { path = "../hd_host_abi", features = ["wire"] }
 
 # The third-party crates below them.
@@ -26,6 +26,7 @@ hashbrown = { version = "0.17", default-features = false, features = ["default-h
 libc = { version = "0.2", features = ["extra_traits"] }
 memchr = "2"
 serde = { version = "1", features = ["alloc", "derive"] }
+tokio = { version = "1", default-features = false, features = ["macros"] }
 wasmparser = { version = "0.261.0", default-features = false, features = ["features", "simd", "std", "validate"] }
 
 [target.'cfg(unix)'.dependencies]

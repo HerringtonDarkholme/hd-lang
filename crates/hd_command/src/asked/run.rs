@@ -189,8 +189,6 @@ impl Next {
     }
 
     fn ended(&mut self, engine: Option<&crate::engine::DurableEngine>) -> Result<RunEnd, String> {
-        // What the build made reaches the disk beside the program.
-        crate::publish_beside();
         crate::engine::run(
             self.engine,
             &self.module,
@@ -239,12 +237,12 @@ impl Next {
             eprintln!("warning: cannot read the tables of the program: {why}");
             Default::default()
         });
-        super::build::put_sections(&mut out, &lines);
+        put_sections(&mut out, &lines);
         super::put_text(
             &mut out,
             profile.map(|path| path.to_string_lossy()).as_deref(),
         );
-        super::build::put_sections(&mut out, &names);
+        put_sections(&mut out, &names);
         *crate::lock(&ENDED) = out.bytes;
         crate::launcher::epilogue().unwrap_or_else(|why| {
             eprintln!("error: {}", failure.as_ref().unwrap_or(&why));
@@ -261,11 +259,11 @@ impl Next {
         let module = self.module.full_metadata()?;
         let (mut of_lines, mut of_names) = (Sections::new(), Sections::new());
         if lines {
-            let found = hd_run::line_sections(&module, &crate::selfhost::LINE_TABLE)?;
+            let found = hd_run::line_sections(&module, &LINE_TABLE)?;
             of_lines.extend(found.into_iter().map(|(id, body)| (id, body.into_owned())));
         }
         if names {
-            let found = hd_run::sections_of(&module, &[2], &crate::selfhost::FUNCTION_NAMES)?;
+            let found = hd_run::sections_of(&module, &[2], &FUNCTION_NAMES)?;
             of_names.extend(found.into_iter().map(|(id, body)| (id, body.to_vec())));
         }
         Ok((of_lines, of_names))
@@ -273,6 +271,21 @@ impl Next {
 }
 
 type Sections = Vec<(u8, Vec<u8>)>;
+
+/// The sections that name a panic's frames.
+const LINE_TABLE: [&str; 2] = ["hd.lines", "hd.positions"];
+/// The sections that name functions.
+const FUNCTION_NAMES: [&str; 3] = ["name", "hd.names", "hd.positions"];
+
+/// Sections as `read_section` of `selfhost/src/host_abi/sections.hd` reads
+/// each.
+fn put_sections(out: &mut Writer, sections: &[(u8, Vec<u8>)]) {
+    out.len_of(sections);
+    for (id, body) in sections {
+        out.u8(*id);
+        out.blob(body);
+    }
+}
 
 /// How the program ended, for the program `hd` that starts again to say it.
 static ENDED: Mutex<Vec<u8>> = Mutex::new(Vec::new());

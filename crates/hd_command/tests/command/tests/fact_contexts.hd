@@ -1,5 +1,5 @@
 ## How many bodies the known facts of generated walks make in a release. What a walk
-## specializes to is the stage cases of `crates/hd_driver/tests/cases/structure/`, and its
+## specializes to is the stage cases of `tests/cases/structure/`, and its
 ## code after an edit of a fact is a case of `rebuilds.hd`.
 use pkg.remade.edited
 use pkg.{checkout, program}
@@ -21,7 +21,7 @@ fn of!(name: string) -> usize $ Env + FsRead + FsWrite + Process + TestRunner:
 # The program of a stage case, up to its `main`.
 fn chains!() -> string $ Env + FsRead:
     case := "fact-contexts-cross-helper-chains-without-changing-first-match.hd"
-    text := read_text!(checkout!().join("crates/hd_driver/tests/cases/facts").join(case))
+    text := read_text!(checkout!().join("tests/cases/facts").join(case))
         .expect(case)
     text.split_once("pub fn main()").expect(case)._0
 

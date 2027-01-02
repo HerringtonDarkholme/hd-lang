@@ -1,6 +1,6 @@
 # Standard-Library Bootstrap
 
-`hd_driver::Host` receives an explicit `StandardLibrary` source provider.
+A run receives std as a source provider of its own (`selfhost/src/unified/library.hd`).
 No compiler binary embeds `lib/std`. Native distributions ship the original
 plain source tree, documentation and tests beside `hd`, plus a matching
 `hd-std.manifest`. `HD_STD` overrides that directory; development builds use
@@ -20,9 +20,9 @@ The last release writes both files from `lib/std`
 
 Browser builds emit a separate content-addressed source bundle, stripping
 comments, tests and native-only sections. The worker fetches that asset
-alongside the compiler and initializes its `StandardLibrary` before compiling.
+alongside the compiler and initializes its std before compiling.
 Both providers add the compiler's virtual `rt/entry/mod.hd` from
-`hd_driver::RT_SOURCE`; this compiler-generated glue remains embedded.
+`lib/rt_entry.hd`; this compiler-generated glue remains embedded.
 
 ## Prelude
 
@@ -58,7 +58,7 @@ wins.
 | `std.ops` | `Fn`, `SuspendFn` | function-type syntax lowers to these constructors; `Tuple` stays in `ops.hd` |
 | `std.meta` | `Structure` and its members | derivation templates receive this sealed view from the compiler |
 | `std.testing` | `it` | intrinsic body (`test_case`) |
-| `std.rt.entry` | `entry_status`, `entry_status_error`, `entry_status_dyn_ref`, `host_provider`, `entry_write` | hd functions in the virtual `rt/entry/mod.hd` (`hd_driver::RT_SOURCE`) report entry and test results over the `entry_write` intrinsic |
+| `std.rt.entry` | `entry_status`, `entry_status_error`, `entry_status_dyn_ref`, `host_provider`, `entry_write` | hd functions in the virtual `rt/entry/mod.hd` (`lib/rt_entry.hd`) report entry and test results over the `entry_write` intrinsic |
 
 | Fixed, non-exporting prelude use | Why the compiler needs it |
 | --- | --- |
@@ -193,7 +193,7 @@ The compiler's units are module groups, not these layers
 `std.cmp` and `std.hash` re-export. It follows ordinary module imports.
 Core and runtime modules see only `std.core`'s prelude row; explicit
 imports determine their other dependencies. The entry
-glue (`hd_driver::RT_SOURCE`, module `std.rt.entry`) and the checked
+glue (`lib/rt_entry.hd`, module `std.rt.entry`) and the checked
 runtime use `std.format`, `std.process`, `std.error` and `std.encoding.json`, so
 each is a layer of its own under `rt/`, above the root. Every other
 prelude origin is in layer `std`, so the fixed uses give every other

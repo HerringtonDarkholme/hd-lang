@@ -43,13 +43,13 @@ Part of the [compiler design](ARCHITECTURE.md).
 
 `═══►` marks a cache boundary. Every boundary is content-addressed through
 the `CacheStore` interface
-([crates/hd_cache/DESIGN.md](../../crates/hd_cache/DESIGN.md)). Nothing
+([docs/compiler/cache.md](cache.md)). Nothing
 crosses a boundary by an in-memory ID. On a miss, `ModulePrep(m)` checks
 the module's bodies and publishes its result before returning. Individual
 bodies remain the logical units for determinism, fuel and TIR.
 
 A warm run reads and hashes only the source files that changed
-(the stat manifest, [crates/hd_cache/DESIGN.md §5.5](../../crates/hd_cache/DESIGN.md#55-the-stat-manifest-and-change-detection)).
+(the stat manifest, [docs/compiler/cache.md §5.5](cache.md#55-the-stat-manifest-and-change-detection)).
 A warm `hd check` with no change reads the report that it kept
 (`selfhost/src/command/basis.hd`).
 
@@ -60,7 +60,7 @@ A warm `hd check` with no change reads the report that it kept
 | Skim (header pass) | file bytes | the skim's bytes | file | dependency packages only, in `depfiles` | |
 | Full parse | file bytes | `TokenBuf`, `GreenTree`, item index | file | a `parse` entry records that a source parses cleanly | `parse_key` |
 | Module graph | use lists of every file | units (strongly connected module groups) in dependency order, `module-cycle` | package | no | |
-| Unit interface | the unit's files, interfaces of used units | `UnitIface`, blob, deep hash, header diagnostics | unit | `iface` | [§5.3](../../crates/hd_cache/DESIGN.md#53-key-composition) |
+| Unit interface | the unit's files, interfaces of used units | `UnitIface`, blob, deep hash, header diagnostics | unit | `iface` | [§5.3](cache.md#53-key-composition) |
 | Header check | a unit's interface and its closure's interfaces | header bound, supertrait, newtype-base and delegation diagnostics | unit | one `graph` entry per unit | `hdr_key` |
 | Module prep | module tree, interfaces of the unit's closure | module scope, inferred results | module | inside `check` | |
 | Body check | body tree, frozen tables | TIR, diagnostics, facts | module (all its bodies) | inside `check` | |
@@ -139,25 +139,22 @@ The crates, their roles and their layers are in
 [ARCHITECTURE.md](ARCHITECTURE.md); each crate's direct dependencies are
 in its `Cargo.toml`. The compiler proper is hd (`selfhost/`),
 so the Rust crates are its hosts: `hd_base` is the leaf,
-`hd_driver` gives the driver in hd its sources, store and threads, and the engines and commands are above it.
+`hd_program` finds the program `hd`, and the engines and `hd_command` start it.
 
 ### 2.2 Rules
 
 1. **Leaf crates off the hot path.** The engine and QBE sit only in
-   `hd_engine`, below `hd_host`; `rayon` only behind `hd_driver`'s `threads` feature.
-   File-system access is in `hd_cache`'s `disk` feature, `hd_command`,
-   `hd_project::deps`, `hd_host` and `hd_base::path`'s canonicalizing
+   `hd_engine`, below `hd_host`.
+   File-system access is in `hd_command`, `hd_program`, `hd_host` and `hd_base::path`'s canonicalizing
    helpers. A front-half edit never rebuilds `hd_host`.
 2. **Generated code is checked in.** The list of diagnostic codes
    (`selfhost/src/syntax/codes.hd`) is generated from the spec's code list
-   by `tools/tasks/diagnostic-codes.hd`. `hd_driver`'s `build.rs` generates
+   by `tools/tasks/diagnostic-codes.hd`. `scripts/build-stages.sh` writes
    an external native std manifest and a separate browser source bundle.
    Std sources are never embedded.
-3. **The driver owns no host facilities.** `hd_driver` takes its sources,
-   cache, number of threads and clock from the caller; it has no `std::fs`,
-   `std::process` or `Instant`. Sources come through `SourceSet`, the
-   cache through `CacheStore`, and time
-   through the supplied clock.
+3. **The driver owns no host facilities.** `selfhost/src/driver` takes its sources,
+   cache, number of threads and clock through `DriverHost`
+   (`selfhost/src/driver/host.hd`), which the native program and the page each give.
 4. **No `serde` in the compiler.** Blob and entry formats are
    hand-written over `hd_base::wire`.
    `serde_json` is used only by tools and runtimes: `hd_command`, `hd_run` and `hd_host`.

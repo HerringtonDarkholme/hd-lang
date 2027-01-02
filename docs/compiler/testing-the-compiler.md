@@ -66,12 +66,11 @@ run starts empty.
 
 ### 8.4 Stage Fixtures
 
-A stage case is a plain hd file at `tests/cases/<topic>/<name>.hd` in
-`crates/hd_driver`. Generated output lives separately at
+A stage case is a plain hd file at `tests/cases/<topic>/<name>.hd`. Generated output lives separately at
 `tests/baselines/<topic>/<name>.<view>`. The runner
 (`selfhost/src/cases`, run by `hd-suites.sh cases`) discovers
 cases recursively; adding a file needs no registration. Under
-`crates/hd_driver/tests/`, syntax cases live in `syntax/`, most WAT cases in
+`tests/`, syntax cases live in `syntax/`, most WAT cases in
 `wasm/`, and checker, layout and count cases in `cases/`.
 
 Header comments select the dumps and build:
@@ -212,4 +211,4 @@ or a browser JSPI configuration.
 The command's tests read the sections of a linked module in hd
 (`crates/hd_command/tests/command/src/wasm.hd`). A stage case that
 only asks which functions a program links uses the `functions` view
-(`crates/hd_driver/tests/cases/linked-functions/`).
+(`tests/cases/linked-functions/`).

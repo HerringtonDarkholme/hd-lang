@@ -82,9 +82,7 @@ fn retained_instance_stops_socket_owner(trap: bool) {
         program: String::new(),
     };
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine
-        .load(&wasm, &hd_cache::MemoryStore::default())
-        .unwrap();
+    let module = engine.load(&wasm).unwrap();
     let output = Sink::default();
     let errors = Sink::default();
     let io = HostIo {

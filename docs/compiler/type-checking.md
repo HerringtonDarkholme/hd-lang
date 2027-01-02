@@ -361,7 +361,7 @@ once (`localfn.hd`).
 inputs.** A body reads only its own syntax, the module scope, the private
 signatures (omitted results included) and the frozen interfaces (rule TC-9).
 The whole module is rechecked on any edit
-([crates/hd_cache/DESIGN.md](../../crates/hd_cache/DESIGN.md)).
+([docs/compiler/cache.md](cache.md)).
 
 **Template target premise.** While checking a method body from a
 `by Structure` template, the parameter environment includes the premise
@@ -1390,7 +1390,7 @@ implements and rolls back what an answer would teach.
 **Suggestions search only keyed inputs.** A did-you-mean or `use`
 fix-it may search only what the module's `check` key covers: its own
 syntax, the units in its dependency closure, std and the prelude
-([crates/hd_cache/DESIGN.md §5.3](../../crates/hd_cache/DESIGN.md#53-key-composition)).
+([docs/compiler/cache.md §5.3](cache.md#53-key-composition)).
 A cached diagnostic never names an item whose change would not
 invalidate it.
 
@@ -1555,7 +1555,7 @@ Each spec section maps to one checker module:
 | Test | What it checks |
 | --- | --- |
 | conformance typing fixtures (`spec/conformance`) | accept or reject and the `code:` of each diagnostic, through the portable command contract; failures listed in `KNOWN_FAILURES.tsv` |
-| stage cases (`crates/hd_driver/tests/cases`) | the `diagnostics`, `spans`, `tir` and `own` views of a feature's programs |
+| stage cases (`tests/cases`) | the `diagnostics`, `spans`, `tir` and `own` views of a feature's programs |
 | unit tests | the unifier's, the pool's and the solver's own `tests:` in `selfhost/src` |
 | determinism (`HD_CONFORMANCE_DETERMINISM`) | equal output across thread counts and orders |
 | TIR verifier | `pkg.check.give` verifies every body that the stage gives when verification is on: debug compilers, count-audit builds and `HD_VERIFY=1` (docs/compiler/tir.md, invariants) |

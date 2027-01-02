@@ -14,7 +14,7 @@ let STD: string = "lib/std"
 # they use the root modules, which the runtime's unit does not reach. A file
 # `rt/X_probe.hd` here joins the tests of `X_tests.hd` as `rt/X_probe`, a runtime
 # module, for what only one may declare.
-let RUNTIME: string = "crates/hd_driver/tests/std_rt"
+let RUNTIME: string = "tests/std_rt"
 
 # Those that ask the checked runtime what is allocated.
 let CHECKED: List[string] = ["rt_tests/room_tests.hd", "rt_tests/loop_exit_tests.hd"]

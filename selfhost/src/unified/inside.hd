@@ -67,6 +67,7 @@ use pkg.unified.images.{Engine, Image, Name, engine}
 use pkg.unified.library.library
 use pkg.unified.package_sources.{Package, Packages}
 use pkg.unified.repl_desk.{ReplDesk, open}
+use pkg.unified.sources.SourceSet
 use pkg.unified.sync.{Arc, Mutex, background}
 use pkg.unified.test_modules.{AskedRun, TestModules}
 use pkg.unified.trace.{Begun, MADE, PHASE, Trace, begin, micros}
@@ -220,8 +221,8 @@ impl Inside:
     # The answer to `job`, if it is one of these.
     fn answer!(*mut self, kind: string, r: &mut Reader) -> Result[List[u8], string]? $ Disk:
         match kind:
-            "sets" => self.register_sets!(r)
-            "single" => self.register_single!(r)
+            "sets" => .Some(self.register_sets!(r))
+            "single" => .Some(self.register_single!(r))
             "driver" => .Some(self.driver!(r))
             "driver-batch" => .Some(self.batch!(r))
             "found" => .Some(self.found!(r))
@@ -297,27 +298,51 @@ impl Inside:
         if jobs > 0:
             self.jobs = jobs
 
-    # Registers the sets here too: the program that runs this one gives them the
-    # same numbers.
-    fn register_sets!(*mut self, r: &mut Reader) -> Result[List[u8], string]? $ Disk:
+    # Takes the files of packages, and gives of each the number, what names it over
+    # the runs, and what its files hold if the command does not know.
+    fn register_sets!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
+        trace := self.about!()?.trace.clone()
+        loads := began!(trace.as_ref(), "load package")
         self.take_jobs(r)
-        for _ in 0..r.count():
+        count := r.count()
+        let mut w = writer()
+        w.len(count)
+        for _ in 0..count:
             let (directory, source_directory) = (r.str(), r.str())
             paths := [for _ in 0..r.count() => r.str()]
             if r.u8() == 1:
                 _ := r.count()
                 files := [for path in paths => (path, r.hash())]
-                _ := self.packages.add(Package { directory, source_directory, files })
+                at := self.packages.add(Package { directory, source_directory, files })
+                _ := self.numbered(at, &mut w)?
             else:
-                _ := self.packages.add_read!(directory, source_directory, paths)
-        .None
+                at := self.packages.add_read!(directory, source_directory, paths)
+                set := self.numbered(at, &mut w)?
+                w.len(set.get().files.len())
+                for file in &set.get().files:
+                    w.hash(file.stamp)
+        whole(r)?
+        ended!(trace.as_ref(), loads)
+        .Ok(w.bytes)
 
-    fn register_single!(*mut self, r: &mut Reader) -> Result[List[u8], string]? $ Disk:
+    fn register_single!(*mut self, r: &mut Reader) -> Result[List[u8], string] $ Disk:
         self.take_jobs(r)
         let path: string? = if r.u8() == 1: .Some(r.str()) else: .None
-        match self.packages.single!(path, r.blob()):
-            .Ok(_) => .None
-            .Err(why) => .Some(.Err(why))
+        bytes := r.blob()
+        whole(r)?
+        at := self.packages.single!(path, bytes)?
+        let mut w = writer()
+        _ := self.numbered(at, &mut w)?
+        .Ok(w.bytes)
+
+    # The set `at`, whose number and name go to `w`.
+    fn numbered(&self, at: usize, w: &mut Writer) -> Result[Arc[SourceSet], string]:
+        set := self.packages.set(at)?
+        w.u64(u64(at))
+        w.u8(if set.get().identity.is_some(): 1 else: 0)
+        for identity in set.get().identity:
+            w.hash(identity)
+        .Ok(set)
 
     # A run as `put_run` of [`pkg.command.compile`] writes it, and whether it is
     # one of an editor.

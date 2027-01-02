@@ -11,11 +11,15 @@ use std::io::{BufRead, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use hd_stages::node::{HOST, NODE_ENGINE, NodeChild, no_node, spawn};
+mod job;
+mod process;
+
+use job::{NodeChild, spawn};
+use process::{HOST, NODE_ENGINE, no_node};
 
 /// `node` with the stack of the programs it runs.
 pub(crate) fn node_command() -> Command {
-    hd_stages::node::command(node_program())
+    process::command(node_program())
 }
 
 /// The library of one C-bound root trait, selected from its declaring
@@ -49,7 +53,7 @@ pub(crate) fn site(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     crate::asked::put_text(&mut out, launcher().as_deref());
     out.u8(cfg!(unix).into());
     out.str(NODE_ENGINE);
-    crate::asked::put_texts(&mut out, hd_stages::node::flags());
+    crate::asked::put_texts(&mut out, process::flags());
     Ok(out.bytes)
 }
 
@@ -424,14 +428,6 @@ fn interrupted(status: std::process::ExitStatus) -> bool {
         let _ = status;
         false
     }
-}
-
-/// Ends `hd` as `hd run` does when there is no Node, or one too old:
-/// nothing it compiles can go on, and it is no compiler bug to report.
-pub(crate) fn exit_unusable(why: &str) {
-    let _ = crate::fail(why);
-    crate::selfhost::finish();
-    std::process::exit(crate::HD_FAILURE.into());
 }
 
 /// The Node every host process starts: `node` from PATH. `hd_command`'s own unit

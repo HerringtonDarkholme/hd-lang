@@ -1,46 +1,20 @@
-//! What a command of the program `hd` asks of the host and the compiler
-//! (`selfhost/src/command/compile.hd` says what each job holds).
-//!
-//! All compiler work routes through two generic `DriverHost` RPCs:
-//! - `"driver"`: one raw coordinator run over `hd_driver::host::run_raw`,
-//!   depositing built `.wasm` artifacts directly from `BlobArena` into
-//!   [`build::Kept`] or [`crate::test_cmd::Package`] with zero copy across
-//!   `hd.wasm`.
-//! - `"driver-batch"`: a DAG of raw coordinator runs executed in parallel via
-//!   `hd_driver::sched::pool::run_pool`.
+//! What the program `hd` asks of the host (`selfhost/src/unified/inside.hd` and
+//! `selfhost/src/command/compile.hd` say what each job holds): what runs on an
+//! engine, and what std has no name for. It compiles by itself.
 //!
 //! cost: a job's bytes and its answer's, once each way.
 
-use std::borrow::Cow;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::sync::Arc;
 
 use hd_base::wire::{Reader, Writer};
-use hd_cache::{CacheStore, Recent};
-use hd_driver::command::CommandRun;
-use hd_driver::host::RawDriverOut;
-use hd_driver::sched::pool::{After, Jobs};
-use hd_driver::{CachePlace, Host, WasmTarget};
-use hd_project::{MemorySources, SourceEntry, SourceSet};
 
-use crate::disk::DiskSources;
-use crate::repl::{Desk, Job};
-use crate::{Wall, lock, stdlib, test_cmd, test_run};
+use crate::repl::Desk;
+use crate::{stdlib, test_cmd, test_run};
 
 pub(crate) mod build;
 mod durable;
 pub(crate) mod run;
 pub(crate) mod talk;
-
-/// `SetRef` wire tags mirrored in `selfhost/src/driver/request.hd`.
-const SET_REGISTERED: u8 = 0;
-const SET_STD: u8 = 1;
-const SET_MEM: u8 = 2;
-
-/// `"driver"` sink tags mirrored in `selfhost/src/driver/request.hd`.
-const SINK_RAW: u8 = 0;
-const SINK_ARTIFACT: u8 = 1;
-const SINK_TEST_PUSH: u8 = 2;
 
 /// The files beside the doc pages, by path below the output directory. The
 /// same bundle and fonts work over file: and HTTP.
@@ -93,11 +67,6 @@ const DOC_TEMPLATES: [(&str, &str); 30] = doc_templates!(
     "page" "reading" "repository" "separator" "split" "struct" "symbol" "trait" "type"
 );
 
-/// In-memory recent cache overlay shared across sequential `hd lsp` requests
-/// so each request reads from memory what the previous one wrote before
-/// background publication finishes.
-static IDE_RECENT: Mutex<Option<Recent>> = Mutex::new(None);
-
 /// How a job runs: inline on the launcher's thread when it compiles nothing
 /// and reads no large file, or on a worker thread otherwise so other tasks
 /// keep running.
@@ -129,7 +98,7 @@ fn traced(r: &mut Reader<'_>) -> hd_base::trace::Event {
 pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
     let mut r = Reader::new(&job);
     let kind = r.str();
-    let inline = match kind {
+    match kind {
         // Pure in-memory or bounded metadata/stat jobs: compile nothing, read
         // no large file, and never block on another process or lock.
         "std" => Dispatch::Now(whole(&r).and_then(|()| {
@@ -138,7 +107,7 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
             out.str(&place.root.to_string_lossy());
             out.str(&place.manifest.to_string_lossy());
             out.str(place.remedy);
-            out.hash(hd_driver::NATIVE_STD_HASH);
+            out.hash(hd_program::STD_HASH);
             Ok(out.bytes)
         })),
         // `hd`: the path of this program, which hashes it: it is the runner too.
@@ -175,7 +144,6 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
             }))
         }
         "paths" => Dispatch::Now(build::paths(&mut r)),
-        "prebuilt" => build::dispatch_prebuilt(&mut r),
         "exec" => run::dispatch_exec(&mut r),
         "serving" => {
             let (work, talk) = (r.rest().to_vec(), Arc::clone(&desk.talk));
@@ -183,60 +151,18 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
         }
         "stage" => Dispatch::Now(desk.talk.told(r.rest().to_vec())),
         _ => Dispatch::Later(Box::new(move || answer(&job, &desk))),
-    };
-    match inline {
-        Dispatch::Now(answer) => Dispatch::Now(finish(answer)),
-        Dispatch::Later(wait) => Dispatch::Later(Box::new(move || finish(wait()))),
     }
 }
 
-/// The answer to a job that waits for something.
+/// The answer to a job that waits for something: it runs a program, writes a file,
+/// copies large doc assets, starts Node, or `fsync`s a directory.
 fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
-    let mut r = Reader::new(job);
-    let kind = r.str();
-    match without_stages_threaded(kind, &mut r, desk) {
-        Some(answer) => answer,
-        None => with_stages().and_then(|()| compiled(kind, r, desk)),
-    }
-}
-
-/// A std that cannot be read fails the command, whatever a job found.
-fn finish(answer: Result<Vec<u8>, String>) -> Result<Vec<u8>, String> {
-    let unread = stdlib::errors();
-    if unread.is_empty() {
-        answer
-    } else {
-        Err(unread.join("\n"))
-    }
-}
-
-/// Has the driver run the compiler's stages, once.
-pub(crate) fn with_stages() -> Result<(), String> {
-    static READY: OnceLock<Result<(), String>> = OnceLock::new();
-    READY
-        .get_or_init(|| {
-            // A unit test's driver has the embedded stages already.
-            if cfg!(test) {
-                return Ok(());
-            }
-            crate::selfhost::install()
-        })
-        .clone()
-}
-
-/// Threaded jobs that ask nothing of the compiler's stages, but write files,
-/// copy large doc assets, probe Node, or `fsync` a directory, so they stay off
-/// the launcher thread.
-fn without_stages_threaded(
-    kind: &str,
-    r: &mut Reader<'_>,
-    desk: &Desk,
-) -> Option<Result<Vec<u8>, String>> {
-    Some(match kind {
+    let r = &mut Reader::new(job);
+    match r.str() {
         "durable" => durable::run(r, desk),
         // What a REPL's session asks of the host where the program builds its
         // inputs (`selfhost/src/unified/repl_desk.hd`).
-        "guest" => desk.answer(Job::Guest(r.rest().to_vec())),
+        "guest" => desk.answer(r.rest().to_vec()),
         "bytes" => build::bytes(r),
         // The files that this `hd` holds for the doc pages: the templates and `DOC_ASSETS`.
         "page-files" => whole(r).map(|()| {
@@ -253,7 +179,6 @@ fn without_stages_threaded(
             }
             out.bytes
         }),
-        "write" => build::write(r),
         "module" => build::module(r),
         // What the program `hd` needs to make the code of modules itself.
         "target" => whole(r).and_then(|()| crate::engine::in_process::target()),
@@ -288,51 +213,20 @@ fn without_stages_threaded(
                     .map_err(|e| e.to_string())
             })
         }
-        _ => return None,
-    })
-}
-
-/// On Windows, nothing: NTFS logs a directory's changes in its metadata
-/// journal, and a directory handle opened to read cannot be flushed. `SQLite`
-/// skips the directory sync there too.
-fn sync_dir(path: &str) -> std::io::Result<()> {
-    if cfg!(windows) {
-        return Ok(());
-    }
-    std::fs::File::open(path)?.sync_all()
-}
-
-/// The answer to a job of the compiler or kept handles.
-fn compiled(kind: &str, mut r: Reader<'_>, desk: &Desk) -> Result<Vec<u8>, String> {
-    match kind {
-        "driver" => deep(driver_one, r.rest()),
-        "driver-batch" => deep(driver_batch, r.rest()),
-        "sets" => build::sets(&mut r),
-        "single" => build::single(&mut r),
-        "test begin" => test_cmd::begin(&mut r),
-        "test kept" => test_cmd::kept(&mut r),
-        "test keep" => test_cmd::keep(&mut r),
-        "test classes" => test_cmd::classes(&mut r),
-        "test frames" => deep(test_cmd::frames, r.rest()),
-        "test run" => test_run::here(&mut r),
-        "test node" => test_run::on_node(&mut r),
-        "tested" => test_run::tested(&mut r),
+        "test run" => test_run::here(r),
+        "test node" => test_run::on_node(r),
+        "tested" => test_run::tested(r),
         "session" => {
-            let (engine, terminal) = (build::engine(&mut r)?, flag(&mut r));
-            let set_ids: Vec<usize> = (0..r.count()).map(|_| number(&mut r)).collect();
-            whole(&r).and_then(|()| desk.open(engine, terminal, &set_ids))
+            let (engine, terminal) = (build::engine(r)?, flag(r));
+            whole(r).and_then(|()| desk.open(engine, terminal))
         }
-        "repl" => desk.answer(Job::Session(r.rest().to_vec())),
         // `compiler`: the parts of this toolchain that a cached result depends
         // on, whether results are kept, and active runtime compiler flags.
-        "compiler" => whole(&r).and_then(|()| {
-            let std = stdlib::library()?;
+        "compiler" => whole(r).and_then(|()| {
             let mut out = Writer::default();
-            out.str(&hd_driver::compiler());
-            out.hash(std.hash);
-            out.hash(crate::selfhost::stage_hash(
-                crate::selfhost::command_program()?,
-            )?);
+            out.str(hd_program::COMPILER);
+            out.hash(hd_program::STD_HASH);
+            out.hash(crate::selfhost::programs()?.hash(hd_program::HD)?);
             let verify = std::env::var_os("HD_VERIFY").is_some();
             let wat = build::writes_text();
             let profile = hd_run::NativeProfiler::from_env().is_some();
@@ -349,390 +243,23 @@ fn compiled(kind: &str, mut r: Reader<'_>, desk: &Desk) -> Result<Vec<u8>, Strin
             out.u8(flags);
             Ok(out.bytes)
         }),
-        "found" => cache_found(&mut r),
-        "keep" => cache_keep(&mut r),
-        "open image" => build::open_image(&mut r),
-        "image keys" => build::image_keys(&mut r),
-        "test package" => test_cmd::handed(&mut r),
-        "native" => build::native(&mut r),
-        "executable" => build::executable(&mut r),
+        "open image" => build::open_image(r),
+        "image keys" => build::image_keys(r),
+        "test package" => test_cmd::handed(r),
+        "native" => build::native(r),
+        "executable" => build::executable(r),
         kind => Err(format!("the compiler has no job `{kind}`")),
     }
 }
 
-/// Resolved owned source sets backing one `DriverHost` run.
-enum ResolvedSet {
-    Disk(Arc<DiskSources>),
-    DiskOwned(DiskSources),
-    Std(&'static hd_driver::StandardLibrary),
-    Mem(MemorySources),
-}
-
-impl ResolvedSet {
-    fn as_set(&self) -> &dyn SourceSet {
-        match self {
-            Self::Disk(s) => &**s,
-            Self::DiskOwned(s) => s,
-            Self::Std(s) => *s,
-            Self::Mem(s) => s,
-        }
+/// On Windows, nothing: NTFS logs a directory's changes in its metadata
+/// journal, and a directory handle opened to read cannot be flushed. `SQLite`
+/// skips the directory sync there too.
+fn sync_dir(path: &str) -> std::io::Result<()> {
+    if cfg!(windows) {
+        return Ok(());
     }
-
-    fn listed(&self) -> Vec<SourceEntry> {
-        match self {
-            Self::Std(_) => stdlib::package().map_or_else(|_| Vec::new(), |std| std.listed.clone()),
-            other => other.as_set().list(),
-        }
-    }
-}
-
-fn read_set_ref(r: &mut Reader<'_>, map_id: Option<&[usize]>) -> Result<ResolvedSet, String> {
-    match r.u8() {
-        SET_REGISTERED => {
-            let raw_id = number(r);
-            let id = match map_id {
-                Some(table) => *table
-                    .get(raw_id)
-                    .ok_or_else(|| format!("invalid relative set index {raw_id}"))?,
-                None => raw_id,
-            };
-            let library_only = flag(r);
-            let partial = flag(r);
-            let without = strings(r);
-            let overlays: Vec<(String, Vec<u8>)> = (0..r.count())
-                .map(|_| (r.str().to_owned(), r.blob().to_vec()))
-                .collect();
-            let base = build::kept().set(id)?;
-            match base.with_modifications(library_only, partial, &without, &overlays) {
-                Cow::Borrowed(_) => Ok(ResolvedSet::Disk(base)),
-                Cow::Owned(modified) => Ok(ResolvedSet::DiskOwned(modified)),
-            }
-        }
-        SET_STD => Ok(ResolvedSet::Std(stdlib::library()?)),
-        SET_MEM => {
-            let mut mem = MemorySources::default();
-            for _ in 0..r.count() {
-                let (path, bytes) = (r.str(), r.blob());
-                mem.insert(path, &String::from_utf8_lossy(bytes));
-            }
-            Ok(ResolvedSet::Mem(mem))
-        }
-        other => Err(format!("unknown source set tag {other}")),
-    }
-}
-
-fn read_set_refs(r: &mut Reader<'_>, map_id: Option<&[usize]>) -> Result<Vec<ResolvedSet>, String> {
-    (0..r.count()).map(|_| read_set_ref(r, map_id)).collect()
-}
-
-/// Rewrites `SetRef::Registered(set_id)` handles into relative indices into
-/// `pkg_set_ids` so cached `test frames` rebuild specs stay valid across
-/// processes.
-pub(crate) fn relativize_sets(sets_raw: &[u8], pkg_set_ids: &[usize]) -> Result<Vec<u8>, String> {
-    let mut r = Reader::new(sets_raw);
-    let mut w = Writer::default();
-    let count = r.count();
-    w.u32(u32::try_from(count).unwrap_or(u32::MAX));
-    for _ in 0..count {
-        let tag = r.u8();
-        w.u8(tag);
-        match tag {
-            SET_REGISTERED => {
-                let id = number(&mut r);
-                let rel = pkg_set_ids
-                    .iter()
-                    .position(|&s| s == id)
-                    .ok_or_else(|| format!("set {id} is not in the test package"))?;
-                w.u64(rel as u64);
-                w.u8(r.u8());
-                w.u8(r.u8());
-                let without = strings(&mut r);
-                put_texts(&mut w, &without);
-                let n = r.count();
-                w.u32(u32::try_from(n).unwrap_or(u32::MAX));
-                for _ in 0..n {
-                    w.str(r.str());
-                    w.blob(r.blob());
-                }
-            }
-            SET_STD => {}
-            SET_MEM => {
-                let n = r.count();
-                w.u32(u32::try_from(n).unwrap_or(u32::MAX));
-                for _ in 0..n {
-                    w.str(r.str());
-                    w.blob(r.blob());
-                }
-            }
-            other => return Err(format!("unknown source set tag {other}")),
-        }
-    }
-    whole(&r)?;
-    Ok(w.bytes)
-}
-
-/// The answer of `run`, whose results are in `store`.
-pub(crate) fn run(run: CommandRun<'_>, store: &dyn CacheStore) -> Result<RawDriverOut, String> {
-    Ok(run.go(&Host {
-        std: stdlib::library()?,
-        store,
-        clock: &Wall(Instant::now()),
-        threads: crate::default_jobs(),
-    }))
-}
-
-/// A run that `hd` asks for (`put_run` of `selfhost/src/command/compile.hd`).
-pub(crate) struct AskedRun {
-    pub(crate) target: WasmTarget,
-    /// Whether it reads what the last runs for an editor wrote.
-    recent: bool,
-    sets: Vec<ResolvedSet>,
-    /// The bytes that `sets` were read from.
-    pub(crate) sets_raw: Vec<u8>,
-    pub(crate) job: Vec<u8>,
-}
-
-impl AskedRun {
-    fn read(r: &mut Reader<'_>) -> Result<AskedRun, String> {
-        let (target, recent) = (target(r)?, flag(r));
-        let start = r.pos();
-        let sets = read_set_refs(r, None)?;
-        let sets_raw = r.whole()[start..r.pos()].to_vec();
-        Ok(AskedRun {
-            target,
-            recent,
-            sets,
-            sets_raw,
-            job: r.blob().to_vec(),
-        })
-    }
-
-    /// A run that an earlier command kept, whose registered sets are places in
-    /// `ids`.
-    pub(crate) fn kept(
-        target: WasmTarget,
-        sets_rel: &[u8],
-        ids: &[usize],
-        job: &[u8],
-    ) -> Result<AskedRun, String> {
-        let mut r = Reader::new(sets_rel);
-        let sets = read_set_refs(&mut r, Some(ids))?;
-        whole(&r)?;
-        Ok(AskedRun {
-            target,
-            recent: false,
-            sets,
-            sets_raw: Vec::new(),
-            job: job.to_vec(),
-        })
-    }
-
-    pub(crate) fn go(
-        &self,
-        positions: bool,
-        store: &dyn CacheStore,
-    ) -> Result<RawDriverOut, String> {
-        let command = CommandRun {
-            std: stdlib::package()?,
-            sets: self.sets.iter().map(ResolvedSet::as_set).collect(),
-            listed: self.sets.iter().map(ResolvedSet::listed).collect(),
-            target: self.target,
-            deltas: &[],
-            positions,
-            job: &self.job,
-        };
-        run(command, store)
-    }
-}
-
-/// What a request says that its modules are for (`target_byte` of
-/// `selfhost/src/driver/request.hd`).
-pub(crate) fn target(r: &mut Reader<'_>) -> Result<WasmTarget, String> {
-    WasmTarget::of_byte(r.u8()).ok_or_else(|| "a run for an unknown target".to_owned())
-}
-
-/// `"driver"`: runs one job of the driver and gives its answer to its sink
-/// ([`SINK_RAW`], [`SINK_ARTIFACT`] or [`SINK_TEST_PUSH`]).
-fn driver_one(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
-    let (sink, meta) = (r.u8(), r.blob());
-    let run = AskedRun::read(&mut r)?;
-    whole(&r)?;
-    if run.recent {
-        let mut recent = lock(&IDE_RECENT);
-        let recent = recent.get_or_insert_with(Recent::default);
-        let store = crate::disk_store();
-        let reply = run.go(false, &recent.over(&store))?.reply;
-        recent.turn();
-        crate::join_publishing();
-        crate::publish_behind(store);
-        return Ok(reply);
-    }
-    let store = crate::last_store();
-    let answer = driver_sink(sink, meta, &run, &store);
-    // Print, then publish (`crates/hd_cache/DESIGN.md` §5.4), and once for all
-    // programs of the command: a store drops the linked programs that the two
-    // before it did not use, as those that an edit replaced.
-    crate::publish_last(store);
-    answer
-}
-
-fn driver_sink(
-    sink: u8,
-    meta: &[u8],
-    run: &AskedRun,
-    store: &dyn CacheStore,
-) -> Result<Vec<u8>, String> {
-    match sink {
-        SINK_RAW => Ok(run.go(false, store)?.reply),
-        SINK_ARTIFACT => {
-            let sink = build::ArtifactSink::read(meta)?;
-            match sink.try_cached(store)? {
-                Some(hit) => Ok(hit),
-                None => sink.finish(run.go(false, store)?, store),
-            }
-        }
-        SINK_TEST_PUSH => test_cmd::push_built(meta, run, run.go(false, store)?),
-        other => Err(format!("unknown driver sink kind {other}")),
-    }
-}
-
-/// One node in a `"driver-batch"` DAG: its runs, one after the other, each
-/// with whether the works that wait for this one may start before it.
-struct BatchWork {
-    after: Vec<After>,
-    runs: Vec<(bool, AskedRun)>,
-}
-
-/// `"driver-batch"`: runs a DAG of jobs of the driver with work 0 warming
-/// shared entries alone and `works[1..]` running in parallel via
-/// `hd_driver::sched::pool::run_pool`.
-fn driver_batch(mut r: Reader<'_>) -> Result<Vec<u8>, String> {
-    let width = r.u32() as usize;
-    let mut works = Vec::new();
-    for _ in 0..r.count() {
-        let after = (0..r.count())
-            .map(|_| {
-                let at = (r.u32() as usize).saturating_sub(1);
-                if flag(&mut r) {
-                    After::Done(at)
-                } else {
-                    After::Ready(at)
-                }
-            })
-            .collect();
-        let runs = (0..r.count())
-            .map(|_| Ok((flag(&mut r), AskedRun::read(&mut r)?)))
-            .collect::<Result<_, String>>()?;
-        works.push(BatchWork { after, runs });
-    }
-    whole(&r)?;
-    let store = crate::last_store();
-    let found = run_batch(&works, width.min(crate::default_jobs()), &store)?;
-    crate::publish_last(store);
-    let mut out = Writer::default();
-    out.len_of(&found);
-    for bytes in found {
-        out.bytes.extend(bytes);
-    }
-    Ok(out.bytes)
-}
-
-fn run_batch(
-    works: &[BatchWork],
-    threads: usize,
-    store: &dyn CacheStore,
-) -> Result<Vec<Vec<u8>>, String> {
-    if works.is_empty() {
-        return Ok(Vec::new());
-    }
-    let results: Vec<Mutex<Result<Vec<Vec<u8>>, String>>> =
-        works.iter().map(|_| Mutex::new(Ok(Vec::new()))).collect();
-    let run_one = |at: usize, ready: &dyn Fn()| {
-        let runs = works[at].runs.iter().map(|(signals, run)| {
-            if *signals {
-                ready();
-            }
-            Ok(run.go(false, store)?.reply)
-        });
-        *lock(&results[at]) = runs.collect();
-    };
-    if threads <= 1 {
-        (0..works.len()).for_each(|at| run_one(at, &|| {}));
-    } else {
-        run_one(0, &|| {});
-        let mut graph = Jobs::default();
-        for work in &works[1..] {
-            graph.add(&work.after);
-        }
-        hd_driver::sched::pool::run_pool(graph, threads, &|at, ready| run_one(at + 1, ready));
-    }
-    let mut all = Vec::new();
-    for slot in results {
-        let batch = slot
-            .into_inner()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)?;
-        all.extend(batch);
-    }
-    Ok(all)
-}
-
-/// `found`: what the cache has at each of the places that the job names (#1510).
-///
-/// cost: one lookup for each result.
-fn cache_found(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let places: Vec<_> = (0..r.count()).map(|_| place(r)).collect();
-    whole(r)?;
-    let store = crate::last_store();
-    let mut out = Writer::default();
-    out.len_of(&places);
-    for place in places {
-        let bytes = place.read(&store);
-        out.u8(bytes.is_some().into());
-        if let Some(bytes) = bytes {
-            out.blob(&bytes);
-        }
-    }
-    crate::publish_last(store);
-    Ok(out.bytes)
-}
-
-/// `keep`: keeps each result (#1510), unless a file of any source set it
-/// depends on changed since it was loaded.
-///
-/// cost: one entry for each result.
-fn cache_keep(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
-    let results: Vec<_> = (0..r.count())
-        .map(|_| {
-            let place = place(r);
-            let sets: Vec<usize> = (0..r.count()).map(|_| number(r)).collect();
-            (place, sets, r.blob())
-        })
-        .collect();
-    whole(r)?;
-    for (place, sets, bytes) in results {
-        let changed = sets.iter().any(|&id| set_changed(id));
-        if !changed {
-            let bytes = bytes.to_vec();
-            crate::keep_later(move |store| place.write(store, &bytes));
-        }
-    }
-    Ok(Vec::new())
-}
-
-/// Whether registered source set `id` saw a disk change when read.
-pub(crate) fn set_changed(id: usize) -> bool {
-    build::kept().set(id).is_ok_and(|s| s.changed())
-}
-
-/// Where the cache has a result.
-pub(crate) fn place(r: &mut Reader<'_>) -> CachePlace {
-    let (toolchain, key) = (r.hash(), r.hash());
-    CachePlace::new(toolchain, key, flag(r))
-}
-
-/// Where to keep what a job makes, if anywhere.
-pub(crate) fn maybe_place(r: &mut Reader<'_>) -> Option<CachePlace> {
-    flag(r).then(|| place(r))
+    std::fs::File::open(path)?.sync_all()
 }
 
 /// The program and this side are of one build, so a job that does not read
@@ -752,30 +279,6 @@ pub(crate) fn module(r: &mut Reader<'_>) -> Result<build::Module, String> {
 /// The number of a kept handle.
 pub(crate) fn number(r: &mut Reader<'_>) -> usize {
     usize::try_from(r.u64()).unwrap_or(usize::MAX)
-}
-
-/// Runs `job` on the fields of a job, `holds`, on a stack that a build needs.
-fn deep(
-    job: impl FnOnce(Reader<'_>) -> Result<Vec<u8>, String> + Send,
-    holds: &[u8],
-) -> Result<Vec<u8>, String> {
-    std::thread::scope(|scope| {
-        // cost: one thread for each such job.
-        let ran = std::thread::Builder::new()
-            .stack_size(hd_driver::sched::pool::WORKER_STACK)
-            .spawn_scoped(scope, || job(Reader::new(holds)))
-            .map_err(|e| e.to_string())?;
-        let answer = ran.join();
-        answer.map_err(|_| "the compiler failed".to_owned())?
-    })
-}
-
-/// The `--jobs` of a command line, which is this process's from now on.
-pub(crate) fn set_jobs(r: &mut Reader<'_>) {
-    let jobs = r.u64();
-    if jobs > 0 {
-        crate::set_jobs(usize::try_from(jobs).unwrap_or(usize::MAX));
-    }
 }
 
 pub(crate) fn flag(r: &mut Reader<'_>) -> bool {
@@ -805,33 +308,5 @@ pub(crate) fn put_texts<T: AsRef<str>>(out: &mut Writer, texts: &[T]) {
     out.len_of(texts);
     for text in texts {
         out.str(text.as_ref());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A run that ends in the middle gives a report, never nothing.
-    #[test]
-    fn a_run_whose_stage_ends_says_so() {
-        let broken = CommandRun {
-            std: stdlib::package().expect("std"),
-            sets: Vec::new(),
-            listed: Vec::new(),
-            target: WasmTarget::Wasm32,
-            deltas: &[],
-            positions: false,
-            // No mode has this number, so the driver stage panics.
-            job: &[u8::MAX],
-        };
-        let out = run(broken, &hd_cache::MemoryStore::default()).expect("a run");
-        assert!(out.bug.is_some());
-        assert_eq!(out.reply.first(), Some(&0), "no result");
-        let said = String::from_utf8_lossy(&out.reply);
-        assert!(
-            said.contains("internal-error: the compiler hit a bug in stage "),
-            "{said}"
-        );
     }
 }

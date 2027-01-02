@@ -17,9 +17,9 @@ interfaces and does not reach around them:
 | types and rows | `selfhost/src/types` | the intern pool of each stage |
 | stable paths | `selfhost/src/types/intern.hd` | one trie per stage instance, with a stable hash for every `DefId` |
 | init order | an `order` job (`selfhost/src/check/together.hd`) | statement order per module cycle |
-| test plan | `hd_driver` | test programs and their statically registered cases |
-| cache | `hd_cache` | `CacheStore`, the key rules of crates/hd_cache/DESIGN.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances |
-| threads | `hd_driver::sched` | `par_map`, the batched maps of a task |
+| test plan | `selfhost/src/command/test_plan.hd` | test programs and their statically registered cases |
+| cache | `selfhost/src/cache` | the store, the key rules of docs/compiler/cache.md §5.3, entry framing, eviction; the back half writes `link` and, in a dev build, `owned` for std bodies, package bodies and generic instances |
+| threads | `selfhost/src/unified/board.hd` | the batched maps of a task |
 | diagnostics | `selfhost/src/resolve/diag.hd` | the `Diag` record for the back half's own errors, such as instantiation depth |
 | determinism | | content order, local counters, no IDs in output or keys |
 
@@ -48,7 +48,7 @@ interfaces and does not reach around them:
 ```
 
 `═══►` marks a cache boundary. Every boundary goes through `CacheStore`,
-and every key follows crates/hd_cache/DESIGN.md §5.3's hygiene: no paths,
+and every key follows docs/compiler/cache.md §5.3's hygiene: no paths,
 no IDs, no thread counts. Link folds byte-identical functions (§13.7).
 `hd_host` compiles and runs outside the task graph.
 
@@ -69,7 +69,7 @@ There is no MIR stage: the checker's TIR is the input of `Collect` and
 
 ### 11.3 Tasks
 
-The back half is two tasks in a row (`Run::goes` of `hd_driver`,
+The back half is two tasks in a row (`selfhost/src/driver/run.hd`,
 docs/compiler/scheduler.md §6.1), after the front half and `PackageResult`: so
 every module is checked, and so are the headers of every unit.
 
@@ -120,7 +120,7 @@ and `selfhost/src/link`'s.
 
 | Crate | Holds |
 | --- | --- |
-| `hd_driver` | the pipelines (`opt`, [optimizer.md](optimizer.md)), what tools read of a module (`wasm`), and the threads and store of a run |
+| `selfhost/src/opt` | the pipelines (`opt`, [optimizer.md](optimizer.md)), what tools read of a module (`wasm`), and the threads and store of a run |
 | `hd_host_abi` | the host ABI description: traits, methods, codecs, wait flags, host primitive imports |
 | `hd_run` | engine-independent runtime pieces: a module's sections, grants, import checks |
 | `hd_host` | the host of `hd_engine`, providers of the default profile, the in-process module cache and the `clpack` code cache |
@@ -622,7 +622,7 @@ instance is scanned in every build:
 A body the compiler writes is written again in every build. A derived
 traversal's methods are instances like any other. An intrinsic's body
 (`is_copy`, a `dbg` body) and an adapter's call have their owned forms
-stored too (`hd_driver`'s `own::made`), so the passes run only on a new one,
+stored too (`selfhost/src/program/stored.hd`), so the passes run only on a new one,
 and it goes to the stage only where it has no trace.
 
 Which exclusive or promoted copy of its callee a call runs in a release build

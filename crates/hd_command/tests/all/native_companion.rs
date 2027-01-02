@@ -157,9 +157,7 @@ fn the_companion_of_a_native_build_answers_its_guest() {
 
     let bindings = seven(&contract);
     let engine = NativeEngine::new(EngineConfig::default()).expect("engine");
-    let module = engine
-        .load(&wasm, &hd_cache::MemoryStore::default())
-        .expect("the module loads");
+    let module = engine.load(&wasm).expect("the module loads");
     let stdout = Captured::default();
     let io = HostIo {
         out: Box::new(stdout.clone()),

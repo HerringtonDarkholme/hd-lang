@@ -62,7 +62,7 @@ fn declared(parsed: &Parse) -> List[(u8, u32, u32)]:
 
 it("agrees with the parser on every declaration"):
     let mut paths = files!(Path("../lib/std"))
-    paths.extend(files!(Path("../crates/hd_driver/tests/syntax/corpus")))
+    paths.extend(files!(Path("../tests/syntax/corpus")))
     paths.push(Path("../examples/contracts.hd"))
     let checked: usize = 0
     for path in paths:

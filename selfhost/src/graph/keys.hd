@@ -9,7 +9,7 @@
 ## module writes. What no name leads to, such as an implementation of
 ## one unit's trait for the type of another, is read by all that reach it. So a
 ## new type, trait or function is read by the modules that name it, and a new
-## method by those that write its name (`crates/hd_cache/DESIGN.md` §5.3).
+## method by those that write its name (`docs/compiler/cache.md` §5.3).
 ##
 ## A report may name what its module does not, as a hint at a similar name
 ## does. So what reported something also has a strict key, over every name that

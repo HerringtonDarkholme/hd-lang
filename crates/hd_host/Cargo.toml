@@ -16,7 +16,7 @@ test = false
 
 [features]
 default = ["compiler"]
-compiler = ["hd_engine/compiler", "dep:hd_cache", "dep:sha2", "hd_run/serde"]
+compiler = ["hd_engine/compiler", "dep:sha2", "hd_run/serde"]
 runtime-bin = []
 # What `tests/unit` and `tests/standalone` reach inside the engine, its test
 # hooks, and the standalone runtime stub; the dev-dependency on itself turns it on.
@@ -42,8 +42,6 @@ required-features = ["suite-engine"]
 [dependencies]
 tempfile = "=3.27.0"
 hd_base = { workspace = true }
-# The compiled cache's private `clpack` entries (`code_cache.rs`).
-hd_cache = { workspace = true, features = ["disk"], optional = true }
 hd_host_abi = { workspace = true, features = ["wire"] }
 hd_run = { workspace = true, default-features = false }
 # Session inputs (docs/compiler/live-execution.md): the session module name and keys.
@@ -97,11 +95,9 @@ socket2 = { version = "0.6", features = ["all"] }
 # A test whose compile waits on a worker of a pool.
 rayon = "1"
 wasm-encoder = "=0.258.3"
-hd_project = { path = "../hd_project" }
-# The journal of the session tests, and the native image that `standalone` packs.
-hd_stages = { path = "../hd_stages" }
-hd_stages_native = { path = "../hd_stages_native" }
-# The modules that the tests run, and the pinned Node.
+# The native image that `standalone` packs.
+hd_program = { path = "../hd_program" }
+# The modules that the tests run, the journal of the session tests, and the pinned Node.
 hd_testkit = { path = "../hd_testkit" }
 
 [target.'cfg(windows)'.dependencies]

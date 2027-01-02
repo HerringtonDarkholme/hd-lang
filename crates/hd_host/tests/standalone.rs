@@ -26,8 +26,8 @@ use std::sync::{
 use hd_base::Hash128;
 use hd_host::standalone::{OpenError, StandaloneConfig, open_embedded, package};
 use hd_host::{HostIo, RunOptions, precompile_reusing, precompile_stage, run_native};
+use hd_program::{FRAMES, Programs};
 use hd_run::{Consent, Grants, HostSetup, Limit, Limits, RunEnd, artifact};
-use hd_stages::{Program, StageDir};
 use hd_testkit::builds::{Wanted, build};
 
 trait Ran {
@@ -78,8 +78,8 @@ fn compile_hd_to_native(source: &str, release: bool) -> Vec<u8> {
 }
 
 fn build_frames_image() -> Vec<u8> {
-    let dir = StageDir::dev().expect("checkout stages");
-    let wasm = dir.read(Program::Frames).expect("frames.wasm");
+    let dir = Programs::dev().expect("checkout stages");
+    let wasm = dir.read(FRAMES).expect("frames.wasm");
     let key = hd_host::stage_key(false).expect("stage key");
     let native = precompile_stage(&wasm, 2, false).expect("precompile frames");
     artifact::encode(native, &wasm, key).expect("encode frames HDNATIV2")

@@ -18,7 +18,7 @@
 # crate in the job's dependency closure, or a file outside the crates
 # that the job reads. The suites are one hd program (scripts/hd-suites.sh), which
 # `hd` builds and whose native programs run on hd_host's engine, so the closure
-# starts at hd_driver and hd_host: the normal and build dependencies of each
+# starts at hd_program and hd_host: the normal and build dependencies of each
 # crate reached, read from every crates/*/Cargo.toml at HEAD. The files
 # outside the crates are named below, from what the suites read today.
 # check-ci-scope-fixtures fails when a crate in the closure names a
@@ -50,7 +50,7 @@ else
   else
     echo "packages=false"
   fi
-  if grep -qE '^(vendor/|crates/hd_engine/|crates/hd_native/|crates/hd_host_abi/|crates/hd_cache/|crates/hd_host/|crates/hd_run/|crates/hd_command/|crates/hd_stages/|crates/hd_stages_code/|crates/hd_stages_native/|selfhost/src/durable/|tools/(src/conformance/|tasks/cli-conformance)|host/|\.github/|Cargo\.lock$|Cargo\.toml$|rust-toolchain)' <<< "$changed"; then
+  if grep -qE '^(vendor/|crates/hd_engine/|crates/hd_host_abi/|crates/hd_host/|crates/hd_run/|crates/hd_program/|crates/hd_command/|selfhost/src/durable/|tools/(src/conformance/|tasks/cli-conformance)|host/|\.github/|Cargo\.lock$|Cargo\.toml$|rust-toolchain)' <<< "$changed"; then
     echo "run=true"
   else
     echo "run=false"
@@ -61,11 +61,11 @@ fi
 # selfhost/STAGES name each input, a file or a folder. The suites' own folders are
 # below.
 stages=$(git show "$head:selfhost/STAGES" | awk '
-  $1 == "driver:" || $1 == "front:" || $1 == "opt:" || $1 == "code:" || $1 == "std:" || $1 == "host_abi:" {
+  $1 == "hd_native:" || $1 == "frames:" || $1 == "std:" || $1 == "host_abi:" {
     for (i = 2; i <= NF && $i != "of"; i++) print "selfhost/" $i, "selfhost/" $i "/"
   }
 ' | tr '\n' ' ')
-[ -n "$stages" ] || { echo "ci-scope: selfhost/STAGES lists no stage of the driver" >&2; exit 2; }
+[ -n "$stages" ] || { echo "ci-scope: selfhost/STAGES does not list the program hd" >&2; exit 2; }
 
 manifests=$(git ls-tree --name-only "$head" crates/ | sed 's|$|/Cargo.toml|')
 {
@@ -76,7 +76,7 @@ manifests=$(git ls-tree --name-only "$head" crates/ | sed 's|$|/Cargo.toml|')
   # Inputs outside the crates. A prefix ending in "/" names a tree.
   BEGIN {
     nfile = split(files, file, " ")
-    split("lib/ host/ vendor/ .cargo/ .github/ scripts/ci- scripts/build-stages.sh scripts/stage0.sh scripts/ship-host.ts scripts/hd-suites.sh selfhost/STAGES selfhost/STAGE0 selfhost/src/unified/ selfhost/src/suites/ selfhost/src/conformance/ selfhost/src/cases/ selfhost/src/checks/ selfhost/src/testkit/ " stages " Cargo.toml Cargo.lock rust-toolchain.toml KNOWN_FAILURES.tsv package.json .node-version", conformance_inputs, " ")
+    split("lib/ tests/ host/ vendor/ .cargo/ .github/ scripts/ci- scripts/build-stages.sh scripts/stage0.sh scripts/ship-host.ts scripts/hd-suites.sh selfhost/STAGES selfhost/STAGE0 selfhost/src/unified/ selfhost/src/suites/ selfhost/src/conformance/ selfhost/src/cases/ selfhost/src/checks/ selfhost/src/testkit/ " stages " Cargo.toml Cargo.lock rust-toolchain.toml KNOWN_FAILURES.tsv package.json .node-version", conformance_inputs, " ")
     split("spec/ bench/ examples/ selfhost/ README.md website/guide/ website/tour/ docs/compiler/ docs/examples.tsv .agents/skills/hd-lang/ crates/hd_command/tests/cases/samples/ crates/hd_command/tests/command/programs/", test_inputs, " ")
     part = "manifest"; index_ = 0; remaining = -1
   }
@@ -118,10 +118,10 @@ manifests=$(git ls-tree --name-only "$head" crates/ | sed 's|$|/Cargo.toml|')
   }
   function kind(header) { return header ~ /dev-dependencies/ ? "dev" : "normal" }
   function edge(from, k, to) { edges[from] = edges[from] " " k ":" to }
-  # A worklist over the manifests: hd_driver, hd_host and every crate reached
+  # A worklist over the manifests: hd_program, hd_host and every crate reached
   # by normal and build dependencies.
   function close_graph(   stack, top, here, n, i, part_, k, to, target) {
-    top = split("hd_driver hd_host", stack, " ")
+    top = split("hd_program hd_host", stack, " ")
     for (i = 1; i <= top; i++) {
       if (!(stack[i] in package_dir)) { print "ci-scope: no " stack[i] " manifest" > "/dev/stderr"; exit 2 }
       stack[i] = package_dir[stack[i]]

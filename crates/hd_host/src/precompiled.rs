@@ -108,12 +108,12 @@ pub fn kept_stage(dir: &Path, name: &str, wasm: &[u8]) -> Result<PathBuf, String
     let io = |e: std::io::Error| format!("{}: {e}", dir.display());
     std::fs::create_dir_all(dir).map_err(io)?;
     let lock = std::fs::File::create(dir.join(format!("{name}.lock"))).map_err(io)?;
-    let lock = hd_cache::LockFile::from(lock);
+    let lock = crate::LockFile::from(lock);
     lock.lock().map_err(io)?;
     if kept() {
         return Ok(path);
     }
-    let packs = crate::code_cache::owned(hd_cache::LooseStore::new(dir.join("functions")));
+    let packs = crate::code_cache::owned(crate::LooseStore::new(dir.join("functions")));
     let image = if let Some(packs) = packs {
         crate::code_cache::precompile_with(&*packs, &engine.engine, name.as_bytes(), wasm)
             .0

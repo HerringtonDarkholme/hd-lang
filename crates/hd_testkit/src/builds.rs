@@ -116,7 +116,7 @@ pub fn program_wasm(text: &str, build: &str) -> Result<Vec<u8>, String> {
 }
 
 /// The bytes of a small std for a test, in the form that
-/// `selfhost/src/bin/std_files.hd` writes (`hd_project::std_bundle`): a
+/// `selfhost/src/bin/std_files.hd` writes (`hd_program::std_manifest`): a
 /// manifest that `hd` of `version` built, or with none a bundle.
 ///
 /// # Panics
@@ -129,7 +129,7 @@ pub fn std_archive(files: &[(&str, &str)], version: Option<&str>) -> Vec<u8> {
     };
     let (_, bytes) = ask::<IgnoredAny>(&job, &[]).unwrap_or_else(|why| panic!("{why}"));
     match version {
-        Some(version) => hd_project::std_bundle::with_version(&bytes, version),
+        Some(version) => hd_program::std_manifest::with_version(&bytes, version),
         None => bytes,
     }
 }

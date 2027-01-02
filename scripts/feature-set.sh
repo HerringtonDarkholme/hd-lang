@@ -11,7 +11,6 @@ cd "$(dirname "$0")/.."
 selections=(
   "-p hd_testkit"
   "-p hd_command"
-  "-p hd_project"
   "-p hd_host"
 )
 for selection in "${selections[@]}"; do

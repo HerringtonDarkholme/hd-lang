@@ -232,7 +232,7 @@ pub fn shard(cases: List[Case], share: Share, measured: &Map[string, usize]) -> 
     kept
 
 ## The assignment in the text of
-## `crates/hd_driver/tests/data/conformance-shards.tsv`: a path, the
+## `tests/data/conformance-shards.tsv`: a path, the
 ## microseconds it took and its shard, on each line that is no comment.
 pub fn measured(text: string) -> Result[Map[string, usize], string]:
     let mut table: Map[string, usize] = {}

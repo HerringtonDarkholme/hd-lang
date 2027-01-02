@@ -11,13 +11,11 @@ use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::Path;
 
 use hd_base::wire::{Reader, Writer};
-use hd_cache::LockFile;
+use hd_host::LockFile;
 use hd_run::durable::{Probe, Stage};
 use hd_run::journal::SharedStage;
-use hd_stages::host_abi::answer as asked;
-use hd_stages::{Front, Program, StageRunner as _};
-use hd_stages_native::Stages;
-use std::sync::{Arc, Mutex, OnceLock};
+use hd_testkit::stage::Running;
+use std::sync::{Arc, Mutex};
 
 /// The first byte of a request.
 pub(crate) const EXISTS: u8 = 1;
@@ -224,7 +222,7 @@ impl Files {
 }
 
 struct DurableStage {
-    front: Box<dyn Front>,
+    front: Running,
     machine: Option<Box<dyn Machine>>,
 }
 
@@ -239,17 +237,12 @@ impl Stage for DurableStage {
             (_, Some(machine)) => machine.serve(request),
             (_, None) => answer(Err(malformed())),
         };
-        asked(&mut *self.front, job, &mut serve).map_err(io::Error::other)
+        self.front.answer(job, &mut serve).map_err(io::Error::other)
     }
 }
 
-fn front() -> Box<dyn Front> {
-    static STAGES: OnceLock<Stages> = OnceLock::new();
-    let stages = STAGES.get_or_init(|| {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/stages/native");
-        Stages::kept(dir.as_ref(), &[Program::Durable], |why| panic!("{why}"))
-    });
-    stages.tool(Program::Durable).expect("the durable stage")
+fn front() -> Running {
+    hd_testkit::stage::start("durable").expect("the durable stage")
 }
 
 /// An instance for a durable run on `machine`.

@@ -1,6 +1,6 @@
 ## What a program takes of a host trait: the import of a method that it calls, and
 ## the code that reads what the host gives back. What each program imports is
-## stage cases (`crates/hd_driver/tests/cases/host-handles/`).
+## stage cases (`tests/cases/host-handles/`).
 use pkg.checked.{Package, package}
 use pkg.report.{counted, counter, names}
 use pkg.wasm.{exports, function_reaches, imports, reaches}

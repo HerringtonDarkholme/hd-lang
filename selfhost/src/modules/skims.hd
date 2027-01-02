@@ -1,6 +1,6 @@
 ## What a run knows of the text of each of its files before it checks any
 ## ([`Skim`]), and the record that each source set keeps of it
-## (`crates/hd_cache/DESIGN.md` §5.5): per file, the stamp that its set listed
+## (`docs/compiler/cache.md` §5.5): per file, the stamp that its set listed
 ## it with, and its skim. A file whose stamp the record has is not read.
 ##
 ## Precedent: the dep-info of Cargo and `go list`'s cache keep what a file

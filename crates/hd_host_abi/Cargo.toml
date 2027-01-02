@@ -11,7 +11,7 @@ description = "Host import and ABI descriptions (hd compiler internals, no stabl
 [dev-dependencies]
 # The hd programs that write the ABI model's files and a package's host
 # bindings, for the tests of both.
-hd_stages = { path = "../hd_stages", features = ["testing"] }
+hd_testkit = { path = "../hd_testkit" }
 # The pinned Node for the JavaScript adapter test, without the compiler
 # that hd_testkit brings (#2575).
 

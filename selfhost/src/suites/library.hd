@@ -32,7 +32,7 @@ use std.fs.{FsRead, read_text}
 use std.path.Path
 use std.sync.Arc
 
-let ENTRY: string = "crates/hd_driver/src/rt_entry.hd"
+let ENTRY: string = "lib/rt_entry.hd"
 
 # The options that each toolchain's key names (`hd_driver::toolchains_for`).
 fn options(std: Hash128) -> string:

@@ -13,8 +13,6 @@ use std::path::Path;
 
 use hd_run::{HostSetup, Limits, RunEnd};
 
-pub(crate) mod stages;
-
 /// The engine in this process.
 pub(crate) mod in_process;
 
@@ -166,28 +164,24 @@ pub(crate) fn session(
     }
 }
 
-/// The runner of the ported stages' programs. `unusable` hears why there is no
-/// image of one.
-pub(crate) fn stage_runner(
-    programs: &[hd_stages::Program],
-    unusable: fn(&str),
-) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
-    let images = programs
-        .iter()
-        .map(|&p| Ok((p, crate::selfhost::stage_image(p)?)))
-        .collect::<Result<Vec<_>, String>>()?;
-    Ok(stages::stage_runner(images, unusable))
+/// Has the engine keep the code of its own stage, which makes QBE's input, beside
+/// the image of the program `hd`.
+pub(crate) fn keep_own_stage() {
+    hd_host::keep_stage(hd_host::StageFiles {
+        find: crate::selfhost::found,
+        keep: crate::selfhost::keep_image,
+    });
 }
 
-/// The key of what makes a stage's image from its Wasm.
-pub(crate) fn stage_image_key() -> Result<hd_base::Hash128, String> {
-    stages::stage_key(hd_base::work::on())
+/// The key of what makes an image of a program in hd from its module.
+pub(crate) fn image_key() -> Result<hd_base::Hash128, String> {
+    hd_host::stage_key(hd_base::work::on())
 }
 
-/// The image of a stage's module, of key `key`: under `HD_WORK`, one whose
-/// code counts the instructions it runs. cost: one native compile.
+/// The image of the program that a standalone executable holds, of key `key`.
+/// cost: one native compile.
 pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    stages::precompile_stage(wasm, hd_base::work::on())
+    hd_host::precompile_stage(wasm, crate::default_jobs(), hd_base::work::on())
         .and_then(|native| hd_run::artifact::encode(native, wasm, key))
 }
 
@@ -196,11 +190,6 @@ pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>,
 pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
     hd_host::precompile_program(wasm, crate::default_jobs(), hd_base::work::on())
         .and_then(|native| hd_run::artifact::encode(native, wasm, key))
-}
-
-/// The key of the native compiler that makes [`program_image`].
-pub(crate) fn program_key() -> Result<hd_base::Hash128, String> {
-    stages::stage_key(hd_base::work::on())
 }
 
 /// Whether `path`, which its key names, is the whole image of `key`. On Node a

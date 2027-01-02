@@ -1,5 +1,5 @@
 // Runs a module that reports its counts on the host of the browser, and holds the
-// pairs of `crates/hd_driver/tests/std_rt/count_pair_emission.hd` to their source
+// pairs of `tests/std_rt/count_pair_emission.hd` to their source
 // lines with `pairs` (`selfhost/src/checks/counts.hd`).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

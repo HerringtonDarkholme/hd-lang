@@ -2,7 +2,6 @@ use hd_base::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use hd_cache::MemoryStore;
 use hd_engine::{InstancePre, Linker};
 
 use crate::host::{Host, define_test};
@@ -219,11 +218,7 @@ impl NamedProgram {
         c: Vec<crate::native::c::Library>,
     ) -> Result<Self, String> {
         let engine = Arc::new(NativeEngine::new(config)?);
-        let module = Arc::new(
-            engine
-                .load(wasm, &MemoryStore::default())
-                .map_err(|error| format!("{error:?}"))?,
-        );
+        let module = Arc::new(engine.load(wasm).map_err(|error| format!("{error:?}"))?);
         Ok(Self::of(name, engine, module, grants, c))
     }
 

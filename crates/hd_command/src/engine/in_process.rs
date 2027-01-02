@@ -114,7 +114,7 @@ fn runtime_stub(name: &str) -> Result<std::path::PathBuf, String> {
     if let Some(found) = host::standalone::find_runtime_stub(exe_dir, name)? {
         return Ok(found);
     }
-    if let Some(dev_stages) = hd_stages::DEV_STAGES_DIR
+    if let Some(dev_stages) = hd_program::DEV_PROGRAMS
         && let Some(target_dir) = std::path::Path::new(dev_stages).parent()
     {
         let suffix = std::env::consts::EXE_SUFFIX;
@@ -142,7 +142,7 @@ fn runtime_stub(name: &str) -> Result<std::path::PathBuf, String> {
 /// stubs an executable has follows from its program, which has a key of its own.
 pub(crate) fn standalone_key() -> Result<hd_base::Hash128, String> {
     let mut h = hd_base::StableHasher::new("standalone-stub-v3");
-    h.hash(crate::selfhost::stage_hash(hd_stages::Program::Frames)?);
+    h.hash(crate::selfhost::programs()?.hash(hd_program::FRAMES)?);
     for name in [host::standalone::RUNTIME, host::standalone::RUNTIME_OFFLINE] {
         let stub = runtime_stub(name)?;
         let meta = std::fs::metadata(&stub).map_err(|e| format!("{}: {e}", stub.display()))?;
@@ -207,7 +207,7 @@ pub(crate) fn package_standalone(
     let stub_key = standalone_key()?;
     let stub_bytes =
         std::fs::read(&stub_path).map_err(|e| format!("{}: {e}", stub_path.display()))?;
-    let frames_path = crate::selfhost::stage_image(hd_stages::Program::Frames)?.file()?;
+    let frames_path = crate::selfhost::frames_image()?;
     let frames_bytes =
         std::fs::read(&frames_path).map_err(|e| format!("{}: {e}", frames_path.display()))?;
     let config = host::standalone::StandaloneConfig {

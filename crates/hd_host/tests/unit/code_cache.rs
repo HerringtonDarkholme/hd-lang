@@ -1,6 +1,6 @@
 mod tests {
     use hd_base::Hash128;
-    use hd_cache::{CacheStore, EntryKind, MemoryStore};
+    use hd_host::internals::code_cache::{MemoryPacks, Packs as _};
 
     use hd_host::internals::code_cache::{
         Function, MAX_IDLE, Pack, compile_image_with, compile_with, salt,
@@ -59,7 +59,7 @@ mod tests {
 
     #[test]
     fn a_warm_compile_takes_every_function_from_the_pack() {
-        let packs = MemoryStore::default();
+        let packs = MemoryPacks::default();
         let bytes = module(5);
         let cold_engine = dev();
         let (cold, stats) = compile_with(&packs, &cold_engine, None, &bytes);
@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn parallel_compilation_preserves_function_packs_at_increasing_width() {
         for count in [100, 1000] {
-            let packs = MemoryStore::default();
+            let packs = MemoryPacks::default();
             let bytes = module(count);
             let config = hd_host::EngineConfig {
                 compilation_jobs: 2,
@@ -105,17 +105,14 @@ mod tests {
 
     #[test]
     fn a_damaged_or_foreign_pack_is_a_miss() {
-        let packs = MemoryStore::default();
+        let packs = MemoryPacks::default();
         let wasm = module(2);
         let e = dev();
         let (_, cold) = compile_with(&packs, &e, None, &wasm);
-        let (_, stored) = packs.drain_new().pop().expect("pack");
-        let mut bytes = packs
-            .get(EntryKind::Clpack, &stored)
-            .expect("pack")
-            .to_vec();
+        let stored = packs.drain_new().pop().expect("pack");
+        let mut bytes = packs.read(&stored).expect("pack").to_vec();
         *bytes.last_mut().expect("byte") ^= 1;
-        packs.put(EntryKind::Clpack, &stored, &bytes);
+        packs.write(&stored, &bytes);
         let (again, stats) = compile_with(&packs, &e, None, &wasm);
         assert_eq!(call(&e, &again.expect("compile"), "f1"), 8);
         assert_eq!(stats.hits, cold.hits);
@@ -123,9 +120,9 @@ mod tests {
         // Another module's pack under this key is a miss too.
         let other = module(3);
         compile_with(&packs, &e, None, &other).0.expect("compile");
-        let (_, other_key) = packs.drain_new().pop().expect("pack");
-        let foreign = packs.get(EntryKind::Clpack, &other_key).expect("pack");
-        packs.put(EntryKind::Clpack, &stored, &foreign);
+        let other_key = packs.drain_new().pop().expect("pack");
+        let foreign = packs.read(&other_key).expect("pack");
+        packs.write(&stored, &foreign);
         let (_, stats) = compile_with(&packs, &e, None, &wasm);
         assert_eq!(stats.compiled, cold.compiled);
     }
@@ -135,18 +132,18 @@ mod tests {
     /// damaged image is a miss that compiles again from the pack.
     #[test]
     fn a_warm_image_load_translates_no_function() {
-        let packs = MemoryStore::default();
+        let packs = MemoryPacks::default();
         let wasm = module(5);
         let (cold, stats) = compile_image_with(&packs, &dev(), &wasm);
         cold.expect("cold compile");
         assert!(stats.compiled >= 5, "{stats:?}");
         let written = packs.drain_new();
         assert_eq!(written.len(), 2, "the pack and the image");
-        let (_, image) = *written
+        let image = *written
             .iter()
-            .find(|(kind, key)| {
-                let bytes = packs.get(*kind, key).expect("entry");
-                Pack::decode(&bytes, *key).is_none()
+            .find(|key| {
+                let bytes = packs.read(key).expect("entry");
+                Pack::decode(&bytes, **key).is_none()
             })
             .expect("the image entry");
         let warm_engine = dev();
@@ -154,12 +151,9 @@ mod tests {
         assert_eq!((stats.hits, stats.compiled), (0, 0), "nothing translated");
         assert!(packs.drain_new().is_empty(), "a hit writes nothing");
         assert_eq!(call(&warm_engine, &loaded.expect("image"), "f3"), 22);
-        let mut bytes = packs
-            .get(EntryKind::Clpack, &image)
-            .expect("image")
-            .to_vec();
+        let mut bytes = packs.read(&image).expect("image").to_vec();
         *bytes.last_mut().expect("byte") ^= 1;
-        packs.put(EntryKind::Clpack, &image, &bytes);
+        packs.write(&image, &bytes);
         let (again, stats) = compile_image_with(&packs, &warm_engine, &wasm);
         assert!(stats.hits >= 5, "the pack serves the miss: {stats:?}");
         assert_eq!(call(&warm_engine, &again.expect("compile"), "f1"), 8);
@@ -228,7 +222,7 @@ mod tests {
     #[test]
     fn test_program_reuses_unchanged_functions_across_edits()
     -> Result<(), Box<dyn std::error::Error>> {
-        let packs = MemoryStore::default();
+        let packs = MemoryPacks::default();
         let compile = |id, k, o, jobs| -> Result<_, Box<dyn std::error::Error>> {
             let engine = engine(hd_host::EngineConfig {
                 compilation_jobs: jobs,
@@ -247,21 +241,21 @@ mod tests {
         assert_eq!(compile(1, 20, 6, 1)?, 1);
         assert_eq!(compile(1, 20, 6, 2)?, 0);
         assert_eq!(compile(2, 20, 6, 1)?, cold);
-        assert_eq!(packs.len(), 2);
+        assert_eq!(packs.count(), 2);
         Ok(())
     }
 
     #[test]
     fn a_program_has_one_pack_that_stays_as_large_over_its_edits() {
-        let packs = MemoryStore::default();
+        let packs = MemoryPacks::default();
         let size = |edit: i32| {
             let (module, _) = compile_with(&packs, &dev(), Some(Hash128(1)), &calls(1, edit));
             module.expect("compiles");
-            let (_, key) = packs.drain_new().pop().expect("the pack");
-            packs.get(EntryKind::Clpack, &key).expect("the pack").len()
+            let key = packs.drain_new().pop().expect("the pack");
+            packs.read(&key).expect("the pack").len()
         };
         let sizes: Vec<_> = (1000..1040).map(size).collect();
-        assert_eq!(packs.len(), 1);
+        assert_eq!(packs.count(), 1);
         // The code from before an edit stays for as many more as `MAX_IDLE`.
         let full = usize::from(MAX_IDLE) + 1;
         assert!(sizes[full] > sizes[0]);
@@ -270,7 +264,7 @@ mod tests {
 
     #[test]
     fn another_engine_configuration_keeps_its_own_pack() {
-        let packs = MemoryStore::default();
+        let packs = MemoryPacks::default();
         let wasm = module(2);
         let dev = dev();
         let metered = engine(hd_host::EngineConfig {
@@ -282,7 +276,7 @@ mod tests {
         compile_with(&packs, &metered, None, &wasm)
             .0
             .expect("metered");
-        assert_eq!(packs.len(), 2);
+        assert_eq!(packs.drain_new().len(), 2);
         let (_, stats) = compile_with(&packs, &dev, None, &wasm);
         assert_eq!(
             stats.compiled, 0,

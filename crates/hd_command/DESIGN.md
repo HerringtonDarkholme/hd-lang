@@ -35,7 +35,7 @@ Touched: `iface`, `parse`, `check` and `graph` entries. Dependency
 bodies are never parsed: interfaces come from syntax alone.
 
 A warm run reads only the source files that changed (§5.5 of
-crates/hd_cache/DESIGN.md). A warm run with no change replays its kept
+docs/compiler/cache.md). A warm run with no change replays its kept
 report instead: the key is `disk::Program::key`, all that the program is
 made of, with the scope, the FILE, the flags of `hd lint` and the program `hd`;
 one lookup, no doc-test skim, source-allow parse, rendered docs or build. A report holding an internal or command-line error is not
@@ -206,25 +206,20 @@ images in its build script and keeps them (and `hd-stages.manifest`, with no
 (`crates/hd-lang/build.rs`).
 rustc and Go ship a compiler that is ready to run too; hd keeps the images
 beside the program, not in it, since a mapped file costs a run only the pages
-that it touches. The five stages that `hd_native` holds as code of `hd` itself
-have no image. The image of the program `hd`, which has the compiler in itself,
+that it touches.  The image of the program `hd`, which has the compiler in itself,
 is 47 MB, and those of the others are 2.3 MB.
 
 **The program `hd`** (`launcher.rs`, #3384). The commands that are written in
 hd are one program, a module per command in `selfhost/src/command`, and `hd`
 starts it as `hd run` starts a program, on `native` in this process, on every
 build. That is `selfhost/src/bin/hd_native.hd`, which has the compiler in itself
-and keeps its heap in the system's memory (`StageDir::command`). Its module holds
+and keeps its heap in the system's memory (`hd_program::HD`). Its module holds
 it in the low-level IR, and the engine's code of it is an image like a stage's.
 It counts its work for `HD_WORK` (`pkg.unified.trace`), and then its image counts
-the instructions that it runs. `selfhost/src/bin/hd.hd`, which asks the stages to
-compile, runs in a published hd-lang, whose packages have no
-room for the larger one while they hold the stages too
-(`tools/src/publish_crates.hd`, `STAGED`). Its files,
+the instructions that it runs. Its files,
 processes, clock and terminal are std's traits. What std has no name for is the
 one host trait `host.Launcher`: this toolchain's version, lock files that an
-`hd` of another version sees too, and, until the compiler is one program with
-them, its compiles. The program loads every package itself and hands it to the
+`hd` of another version sees too, and the runs of programs. The program loads every package itself and hands it to the
 compiler, which asks the disk for the listed files alone; a job may ask the
 program something while it runs (`asked.rs`). The
 launcher answers it and decides nothing. A wait for a lock takes a thread, so it
@@ -480,7 +475,7 @@ one run of the driver per question
    package that holds it under a root, else the file alone.
 3. A request loads the project from the disk, as `hd check` does, and
    runs `Goal::CheckTests` over an overlay of the open documents' text
-   (`hd_project::Overlay`) with the open documents as check roots and the
+   (`selfhost/src/unified/package_sources.hd`) with the open documents as check roots and the
    request's position as the driver's query. What it
    computed is published on a thread after the run. The
    next request reads from memory what this one read or wrote (`Recent`).

@@ -1042,7 +1042,7 @@ export function createPackageRuntime(
       const pointers = params.reduce((count, [kind]) => count + (kind === "list" ? 2 : 1), 0);
       const views = cArguments(params, raw.splice(0, pointers), io.heap);
       // The rest cross as any method's, never as a lone string's bytes,
-      // as the guest lowers them (hd_driver::wasm `host_slot`).
+      // as the guest lowers them (`selfhost/src/emit`).
       const rest = method.params.filter((type) => type.shape[0] !== 20);
       const others = rest.length ? argumentsFor({ ...method, params: rest }, true, raw) : [];
       let view = 0;

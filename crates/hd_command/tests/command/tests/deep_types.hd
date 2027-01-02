@@ -2,7 +2,7 @@
 ## its type (`types.generic.polymorphic-recursion`), and a build stops at the depth
 ## limit (`types.generic.instantiation-depth.error`, `cli.build.depth-error`). Both
 ## say the same from what an earlier run left. What each reports is stage cases
-## (`crates/hd_driver/tests/cases/instantiation-depth/`).
+## (`tests/cases/instantiation-depth/`).
 use pkg.checked.{Checked, package}
 use pkg.report.{counted, counter, names}
 use pkg.{exits, prints, program}

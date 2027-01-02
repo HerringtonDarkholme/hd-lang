@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! `hd_testkit` (dev only): test helpers for the compiler's Rust tests.
 //! `node` finds the Node the repository pins (`.node-version`).
 //! `builds` compiles the programs that a test runs, and `suites` is the process
@@ -15,22 +14,16 @@ pub mod cdylib;
 pub mod node;
 #[cfg(target_os = "macos")]
 pub mod pipe_race;
+pub mod stage;
 mod suites;
+
+pub use stage::native_companion;
 
 // `host_binding!`, written by `selfhost/src/bin/bindings_files.hd`.
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../target/stages/bindings.files"
 ));
-
-/// The Rust companion (`cli.host.package.native-artifact-companion`) of the
-/// encoded package host `contract`, as `hd build` writes it.
-///
-/// # Errors
-/// The contract is malformed, or Rust cannot name what it holds.
-pub fn native_companion(contract: &[u8]) -> Result<String, String> {
-    hd_stages::testing::host_abi().native_rust(contract)
-}
 
 /// Holds the encoded package host `contract` to `contracts/NAME.contract`,
 /// whose companion [`host_binding`] gives, and generates that twice alike.
@@ -113,8 +106,8 @@ impl Scratch {
     /// Removes everything under the directory and its cache, then the
     /// directory itself.
     pub fn clear(&self) {
-        let _ = hd_project::deps::cache::remove_tree(&self.path);
-        let _ = hd_project::deps::cache::remove_tree(&self.cache());
+        let _ = remove_tree(&self.path);
+        let _ = remove_tree(&self.cache());
     }
 
     /// The directory's path.
@@ -146,5 +139,49 @@ impl AsRef<std::ffi::OsStr> for Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         self.clear();
+    }
+}
+
+#[cfg(unix)]
+fn set_writable(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = std::fs::symlink_metadata(path)?.is_dir();
+    let mode = if dir { 0o755 } else { 0o644 };
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+}
+
+// Windows has only the read-only attribute, so clearing it opens no file to
+// other users, as it would on Unix.
+#[cfg(not(unix))]
+#[allow(clippy::permissions_set_readonly_false)]
+fn set_writable(path: &Path) -> std::io::Result<()> {
+    let mut p = std::fs::metadata(path)?.permissions();
+    p.set_readonly(false);
+    std::fs::set_permissions(path, p)
+}
+
+/// Removes a directory that may hold read-only entries, never following a
+/// symbolic link.
+fn remove_tree(path: &Path) -> std::io::Result<()> {
+    fn writable(dir: &Path) {
+        let _ = set_writable(dir);
+        // cost: removal only, proportional to the tree it deletes.
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for e in entries.flatten() {
+                if e.file_type().is_ok_and(|t| t.is_dir()) {
+                    writable(&e.path());
+                } else if cfg!(not(unix)) && e.file_type().is_ok_and(|t| t.is_file()) {
+                    let _ = set_writable(&e.path());
+                }
+            }
+        }
+    }
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Ok(m) if m.is_dir() => {
+            writable(path);
+            std::fs::remove_dir_all(path)
+        }
+        _ => std::fs::remove_file(path),
     }
 }

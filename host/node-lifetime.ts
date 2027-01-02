@@ -22,7 +22,7 @@ if (process.platform === "darwin" && ownerFooter?.startsWith("--hd-node-owner-fd
     // Session launchers use --input-type=module; this tiny CJS worker must
     // not inherit that flag (or user preloads) from the guest entry point.
     // Streams of its own, never read: piping them into the process's opens
-    // those, which makes a pipe there non-blocking (stage-node.ts).
+    // those, which makes a pipe there non-blocking.
     { eval: true, execArgv: [], stdout: true, stderr: true, workerData: fd },
   );
   watcher.on("error", () => process.kill(-process.pid, "SIGKILL"));

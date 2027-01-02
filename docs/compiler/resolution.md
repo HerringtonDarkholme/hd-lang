@@ -9,7 +9,7 @@ result as bytes and reads none of it.
 ### 4.7 Discovery, Module Identity And Units
 
 The `driver` stage (`selfhost/src/modules/`) maps the file list to modules from
-paths only. `crates/hd_driver/src/host/` lists the files and answers what the
+paths only. `selfhost/src/unified/sources.hd` lists the files and answers what the
 stage asks, while `selfhost/src/driver/run.hd` drives the front half. The stage's work:
 
 1. Take the files under the source root, the test root and `tasks`, which
@@ -173,7 +173,7 @@ header edit does not invalidate their checks. What reported something
 is kept under a key that takes the names hash too, since a failed lookup
 reads these names, so the edit rebuilds or checks again only the units
 and modules in its reach that had a diagnostic
-([crates/hd_cache/DESIGN.md §5.3](../../crates/hd_cache/DESIGN.md#53-key-composition)).
+([docs/compiler/cache.md §5.3](cache.md#53-key-composition)).
 
 **Paths in types and expressions** resolve through the module scope:
 module aliases, qualified names, `Self`, type parameters, and the names
@@ -201,7 +201,7 @@ are frozen (`build_unit`, `resolve/unit.hd`):
 2. Resolve uses (§4.9). The run records each module path asked about
    and each other unit whose interface is opened (`Answers`), from
    here to step 5, and keys the interface by those reads
-   ([crates/hd_cache/DESIGN.md §5.3](../../crates/hd_cache/DESIGN.md#53-key-composition)).
+   ([docs/compiler/cache.md §5.3](cache.md#53-key-composition)).
    A use's own reads are held while it binds. The scope notes each name
    looked up, and once the headers are lowered, each use that binds a
    looked-up name is resolved again with its reads recorded
@@ -372,7 +372,7 @@ Every header rule runs in exactly one of three stages:
   interface entry, outside every hash. Stage B's are the `HeaderCheck(F)`
   task's result; its key is F's interface hashes plus the deep hashes of
   the units in F's dependency closure
-  ([crates/hd_cache/DESIGN.md](../../crates/hd_cache/DESIGN.md)).
+  ([docs/compiler/cache.md](cache.md)).
 - **Use diagnostics.** `unknown-import`, `private-import`,
   `unknown-module`, `ambiguous-import`, `test-only-use` and
   `cyclic-test-dependency` at a `use` are no stage-A rule: they read every
@@ -451,7 +451,7 @@ declarations (`selfhost/src/resolve/impl_table.hd`) when a goal needs them. The
 check makes a whole table from the unit's interface when a goal first names the
 unit. The program stage adds the rows of one trait when a goal on that trait
 first names the unit (`selfhost/src/program/choosing.hd`), from the sections
-that the driver names (`hd_driver`'s `impls_of`): most programs reach few of
+that the driver names: most programs reach few of
 std's implementations. rustc also decodes the implementations of another crate
 by their trait. A row holds the head, the bound plan, the associated types and where the
 implementation comes from.
@@ -485,7 +485,7 @@ An **impl universe** merges both lists over the units of a dependency
 closure that hold any (`UniverseImpls`): the synthetic unowned table and
 the per-trait **candidate directory**. A goal with an open argument reads
 the directory of its own closure. The `check` key holds the ambient part of
-each unit of the closure (`crates/hd_cache/DESIGN.md` §5.3), which has
+each unit of the closure (`docs/compiler/cache.md` §5.3), which has
 those heads, so it needs no extra hash. The solver memo keys the view by its
 impl universe.
 
@@ -543,11 +543,9 @@ reported as `trait-resolution-depth`.
 
 ### 4.13 The Stage Frame
 
-The front stage (#3384, `hd_driver::selfhost`) is one hd program that
-holds the parser, the resolver and the checker: the `selfhost` package's executable `front-stage`, whose
-jobs are in `selfhost/src/front/`. Every build has it: `hd` holds the one
-that the last release built from the same sources (`hd_stages`), and nothing
-stands in for it. It
+The front stage (#3384, `selfhost/src/front/`) is the part of the compiler that
+holds the parser, the resolver and the checker. Each thread of a run calls it
+(`selfhost/src/unified/stages.hd`). It
 gives a unit's interface entry, and the driver reads that as it reads a
 stored one.
 
@@ -575,7 +573,7 @@ rustc's crates: workers that share encoded interfaces and no heap.
 - **A file is parsed once a run**, by whichever job needs it first: its
   skim, before units are known, or a job of its unit. An instance claims the
   file that it parses (`load_shared_file` in `selfhost/src/front/worker.hd`,
-  over `crates/hd_driver/src/host/kv.rs`), and another that wants it waits for
+  over `selfhost/src/unified/kv.hd`), and another that wants it waits for
   that parse. The parse is let go once no job of
   the file's unit is left. A job that reads it later parses it again, such
   as the one that builds std's import index for the store. A check of
@@ -636,8 +634,8 @@ that no use shows. The run's texts and what each unit uses are fixed before
 the first job, so nothing in it changes; a session has a project for each
 input. It costs one list of the modules and their uses an instance. A stage
 asks the driver with a request whose first byte is its number, then its
-operands and bytes (`selfhost/src/driver/protocol.hd`, which
-`crates/hd_driver/src/host/mod.rs` mirrors and a test compares). An instance asks for std's import index once,
+operands and bytes (`selfhost/src/driver/protocol.hd`), which
+`selfhost/src/unified/host.hd` answers. An instance asks for std's import index once,
 at its first hint, and for an interface when it first opens it.
 
 The answer to a job is one column of `Compiler.bytes`. A stage that gives

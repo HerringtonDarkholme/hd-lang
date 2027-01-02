@@ -1,7 +1,6 @@
-//! Runs the program `hd` (`selfhost/src/bin/hd_native.hd`, or
-//! `selfhost/src/bin/hd.hd` where [`hd_stages::StageDir::command`] says so), which
-//! has the commands that are written in hd (#3384), as `hd run` runs a program on
-//! hd's own engine in this process. It answers the program's one host trait,
+//! Runs the program `hd` (`selfhost/src/bin/hd_native.hd`), which has the commands
+//! and the compiler (#3384), as `hd run` runs a program on hd's own engine in this
+//! process. It answers the program's one host trait,
 //! `host.Launcher`, and decides nothing else.
 //!
 //! The trait is this toolchain's version and thread count, the compiler
@@ -18,13 +17,13 @@ use std::io::{Read as _, Seek as _, Write as _};
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use hd_cache::LockFile;
+use hd_host::LockFile;
 use hd_host_abi::schema::Contract;
 use hd_run::{Grants, HostSetup, Limits, RunEnd};
 
 use crate::asked::run::Next;
 use crate::repl::Desk;
-use crate::{HD_FAILURE, disk, fail};
+use crate::{HD_FAILURE, fail};
 
 mod native;
 
@@ -143,7 +142,7 @@ impl Answer {
         wait: Box<dyn FnOnce() -> Answered + Send>,
         reply: impl FnOnce(Answered) + Send + 'static,
     ) {
-        let thread = std::thread::Builder::new().stack_size(hd_driver::sched::pool::WORKER_STACK);
+        let thread = std::thread::Builder::new().stack_size(crate::WORKER_STACK);
         // Where no thread starts, `reply` is dropped, and the call fails.
         // cost: one thread for each wait on another process or on the compiler.
         let _ = thread.spawn(move || reply(wait()));
@@ -167,7 +166,7 @@ fn launcher(asked: Asked, desk: &Arc<Desk>) -> Answer {
 
 fn told(asked: &Asked) -> Answered {
     let (path, create) = match asked {
-        Asked::Version => return Ok(Value::Text(disk::TOOLCHAIN.to_owned())),
+        Asked::Version => return Ok(Value::Text(crate::TOOLCHAIN.to_owned())),
         Asked::DefaultJobs => return Ok(Value::Count(crate::default_jobs())),
         Asked::Releases => return Ok(Value::Text(releases())),
         Asked::Target => {

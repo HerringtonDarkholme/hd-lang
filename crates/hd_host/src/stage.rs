@@ -1,5 +1,4 @@
-//! A compiler stage ported to hd, called in process (#3389,
-//! `hd_driver::selfhost`): a release image linked once per process, then
+//! A program of the compiler's package, called in process (#3389): a release image linked once per process, then
 //! an instance per [`Stage::start`]. It is one run of the stage's `main`,
 //! which may serve many jobs, on a stack of its own in the thread that has
 //! the job: what the stage asks is a call, and between jobs it waits inside

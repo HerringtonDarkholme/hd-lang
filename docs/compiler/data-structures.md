@@ -23,9 +23,9 @@ contract. §3.11 to §3.23 describe each structure.
 | name-resolution tables | §3.15 | `selfhost/src/resolve/scope.hd` |
 | unit interface and blob | §3.16 | `Records` in `selfhost/src/resolve/item.hd` |
 | impl tables | §3.17 | `ImplTable` in `selfhost/src/types/impls.hd` |
-| TIR | §3.18, [§4.13.11](tir.md#41311-the-typed-ir-tir) | `Body` in `selfhost/src/tir/body.hd`; in the driver opaque slices in `hd_driver::host::blobs::BlobArena` |
+| TIR | §3.18, [§4.13.11](tir.md#41311-the-typed-ir-tir) | `Body` in `selfhost/src/tir/body.hd`; in the driver opaque slices (`selfhost/src/unified/blobs.hd`) |
 | per-body checker state | §3.19 | `Ck` in `selfhost/src/check/body.hd`, `InferTable` in `selfhost/src/types/unify.hd` |
-| cache entries | §3.20 | `hd_cache::store` |
+| cache entries | §3.20 | `selfhost/src/cache/entry.hd` |
 | jobs of a run | §3.21 | `selfhost/src/graph/turns.hd` |
 | instance table | §3.22 | `pkg.mono.instances.Instances` |
 | Wasm emission state | §3.23 | `Em` in `selfhost/src/emit/emitter.hd` |
@@ -424,7 +424,7 @@ diagnostic.
 | --- | --- | --- |
 | tokens and tree | tokens and comments in order inside the text; every subtree inside its parent's | `selfhost/tests/syntax.hd` |
 | TIR | operands precede users; every reserved slot is filled; the structural rules of §4.13.11 | `pkg.tir.verify`, on each body that the check stage gives, in builds that verify |
-| cache entries | magic, kind, length and checksum when the disk store reads one; section bounds on every read | `hd_cache::store::{is_whole, decode_entry}` |
+| cache entries | magic, kind, length and checksum when the disk store reads one; section bounds on every read | `selfhost/src/cache/entry.hd` |
 | Wasm | `wasmparser` validation of the linked module | driver tests |
 
 ### 3.11 Tokens And Line Tables
@@ -564,7 +564,7 @@ entry-local tables (§3.20.2), the item index and records, then exports.
   are outside `api_hash` and `deep_hash`. The hash of the private-name
   and loop-name sections (`Digest.names`) is in the keys of the interfaces
   and header checks that read them
-  ([crates/hd_cache/DESIGN.md §5.3](../../crates/hd_cache/DESIGN.md#53-key-composition)).
+  ([docs/compiler/cache.md §5.3](cache.md#53-key-composition)).
 - The header diagnostics leave out what a use reports when it names
   nothing; `HeaderCheck` reports those.
 - **Canonical bytes.** Rows are written in content order: table rows in
@@ -689,7 +689,7 @@ Scratch is allocated per body, as body columns are (§3.5).
 #### 3.20.1 The Entry Container
 
 Every cache entry kind uses one container, so one reader and one
-checksum serve all of them (`hd_cache::store`).
+checksum serve all of them (`selfhost/src/cache/entry.hd`).
 
 - **Header**, 64 bytes, little-endian: magic `HDCE`, kind (`u16`),
   layout (`u16`), key and toolchain key (`Hash128` each), payload length
@@ -702,13 +702,13 @@ checksum serve all of them (`hd_cache::store`).
   (`SectionEntry::block`). `decode_entry` gives it as it is stored, and a
   reader asks for the blocks that it needs.
 - **Lists of parts.** The highest bit of the header's flags says that the
-  entry holds the keys of its parts (`hd_cache::parts`). Only the disk store
+  entry holds the keys of its parts (`selfhost/src/cache/parts.hd`). Only the disk store
   sees one: it gives its readers the whole entry.
 - **Validation on load:** magic, kind, length, checksum and section
   bounds. Any failure is a miss (§5.4). The store that reads an entry from
   the disk checks its sum, once (`is_whole`); one in memory gives what was
   put, and each build that reads it there checks the rest.
-- **Versioning.** `hd_cache::LAYOUT_VERSION` is part of every toolchain
+- **Versioning.** The layout version (`selfhost/src/cache/keys.hd`) is part of every toolchain
   key, so a layout change misses instead of misreading. Old entries are
   never read, only evicted.
 
@@ -768,7 +768,7 @@ cache rather than a file in `build/` (`hd check` writes nothing into
 the package). It holds, per file, its path, change stamp (size, modification and
 change times, inode, device) and skim, read whole at start, so a
 warm run reads and hashes only files whose stamp changed
-([crates/hd_cache/DESIGN.md §5.5](../../crates/hd_cache/DESIGN.md#55-the-stat-manifest-and-change-detection)).
+([docs/compiler/cache.md §5.5](cache.md#55-the-stat-manifest-and-change-detection)).
 The keys are recomputed from the skims, not stored.
 
 The rows that a source set keeps of its checks and interfaces are `depfiles`
@@ -809,11 +809,11 @@ as it asks for them, and holds each until a worker takes it:
   rank, a heap for each worker of the jobs near it, or a seeded bag. A job
   taken from one queue is dead in the other, and a pick drops a dead entry
   when it meets it.
-- **What jobs make** is in the driver's `OnceLock`s, by the place of
+- **What jobs make** is in the tables that the threads share, by the place of
   the file, unit or module, and in the instance that made it.
 
 A workspace check's jobs, one for each member, are known at the start
-(`hd_driver::sched::pool::Jobs`): a count of waits for each, and the jobs that wait
+(`selfhost/src/unified/works.hd`): a count of waits for each, and the jobs that wait
 until it is ready or ended. Each waits only for earlier ones, so there is no
 cycle to find.
 

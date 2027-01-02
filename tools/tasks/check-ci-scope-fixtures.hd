@@ -24,16 +24,16 @@ fn write!(root: Path, path: string, text: string) -> void $ FsWrite:
 fn manifest(name: string, rest: string = "") -> string:
     "[package]\nname = \"$name\"\ndescription = \"a crate — with a multibyte dash\"\n\n$rest"
 
-# hd_driver -> hd_base (normal) and hd_testkit (dev, so not followed); hd_host ->
+# hd_program -> hd_base (normal) and hd_testkit (dev, so not followed); hd_host ->
 # hd_probe (a [dependencies.NAME] table); hd_base -> hd_sched (a target
-# table) and hd_leaf (dev); hd_outer depends on hd_driver and is outside the
+# table) and hd_leaf (dev); hd_outer depends on hd_program and is outside the
 # closure.
 GRAPH := [
     (
-        "crates/hd_driver/Cargo.toml",
+        "crates/hd_program/Cargo.toml",
         manifest(
-            "hd_driver",
-            "[dependencies]\nhd_base = { workspace = true }\n\n[dev-dependencies]\nhd_driver = { path = \".\" }\nhd_testkit = { path = \"../hd_testkit\" }\n",
+            "hd_program",
+            "[dependencies]\nhd_base = { workspace = true }\n\n[dev-dependencies]\nhd_program = { path = \".\" }\nhd_testkit = { path = \"../hd_testkit\" }\n",
         ),
     ),
     (
@@ -53,12 +53,12 @@ GRAPH := [
     ("crates/hd_leaf/Cargo.toml", manifest("hd_leaf")),
     (
         "crates/hd_outer/Cargo.toml",
-        manifest("hd_outer", "[dependencies]\nhd_driver = { workspace = true }\n"),
+        manifest("hd_outer", "[dependencies]\nhd_program = { workspace = true }\n"),
     ),
     ("crates/README.md", "not a crate\n"),
     (
         "selfhost/STAGES",
-        "# a comment\nfront: hd.toml src/lexer\ncode: hd.toml src/emit src/host.hd\ndiag: src/words\n",
+        "# a comment\nhd_native: hd.toml src/lexer src/emit src/host.hd\nbindings: src/words\n",
     ),
 ]
 
@@ -136,11 +136,7 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
     host := change!(script, root, "crates/hd_command/src/main.rs")
     assert_equal((host.run, host.conformance, host.driver_tests), ("true", "false", "false"))
     # What the host crates are built of, which differs from system to system.
-    for path in [
-        "vendor/qbe/util.c",
-        "crates/hd_native/src/fault.rs",
-        "crates/hd_engine/src/os.rs",
-    ]:
+    for path in ["vendor/qbe/util.c", "crates/hd_program/src/lib.rs", "crates/hd_engine/src/os.rs"]:
         assert_equal(change!(script, root, path).run, "true", reason=path)
     # The compiler's own sources are the same on each system.
     assert_equal(change!(script, root, "selfhost/src/emit/body.hd").run, "false")
@@ -160,12 +156,12 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
         script,
         root,
         [
-            "crates/hd_driver/tests/cases/a.hd",
+            "tests/programs/conformance/a.hd",
             "crates/hd_base/src/lib.rs",
             "crates/hd_host/src/lib.rs",
             "crates/hd_testkit/src/lib.rs",
             "crates/hd_probe/src/lib.rs",
-            "crates/hd_driver/src/sched.rs",
+            "crates/hd_program/src/sched.rs",
             "crates/hd_leaf/src/lib.rs",
             "crates/hd_outer/src/lib.rs",
             "spec/lang/01-lexical.md",
@@ -186,12 +182,12 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
         ],
     )
     expected := [
-        ("crates/hd_driver/tests/cases/a.hd", ("true", "true")),
+        ("tests/programs/conformance/a.hd", ("true", "true")),
         ("crates/hd_base/src/lib.rs", ("true", "true")),
         ("crates/hd_host/src/lib.rs", ("true", "true")),
         ("crates/hd_testkit/src/lib.rs", ("false", "false")),
         ("crates/hd_probe/src/lib.rs", ("true", "true")),
-        ("crates/hd_driver/src/sched.rs", ("true", "true")),
+        ("crates/hd_program/src/sched.rs", ("true", "true")),
         ("crates/hd_leaf/src/lib.rs", ("false", "false")),
         ("crates/hd_outer/src/lib.rs", ("false", "false")),
         # Spec chapters and CLI cases feed only the other suites: the
@@ -218,15 +214,6 @@ fn fixtures!(script: Path) -> void $ FsWrite + Process:
         assert_equal(verdicts.get(&path).map(fn(v): v.clone()), .Some(verdict), reason=path)
     assert_equal(verdicts.len(), expected.len())
 
-# Literal paths in the real closure that are not repository paths, or
-# that only a shard outside the driver scope reads.
-NOT_INPUTS := [
-    # crates/hd_project/src/edit.rs: a manifest key.
-    "tools",
-    # crates/hd_driver/src/opt_answers.rs: the name of a question of a stage.
-    "docs",
-]
-
 ## Every repository path the driver closure names in a string literal
 ## is an input of the driver tests scope.
 fn guard!(script: Path, root: Path) -> void $ Process:
@@ -240,8 +227,8 @@ fn guard!(script: Path, root: Path) -> void $ Process:
         .unwrap_or(false) =>
     dir.clone()]
     assert(
-        closure.contains(&"crates/hd_driver"),
-        reason="the closure starts at hd_driver and hd_host",
+        closure.contains(&"crates/hd_program"),
+        reason="the closure starts at hd_program and hd_host",
     )
     escaped := [for name in &tops => name.replace(".", "\\.")].join("|")
     # cost: one git grep over the closure's sources.
@@ -278,7 +265,7 @@ fn guard!(script: Path, root: Path) -> void $ Process:
             continue
         named := prefix.replace(literal, "").trim_end_matches("\"").trim_end_matches("/")
         path := if trees.contains_key(&named): "$named/" else: named
-        if !NOT_INPUTS.contains(&named) && !paths.contains(&path):
+        if !paths.contains(&path):
             paths.push(path)
     assert(paths.len() > 10, reason="the closure names repository paths: ${debug(&paths)}")
     named := each!(script, root, paths.clone())

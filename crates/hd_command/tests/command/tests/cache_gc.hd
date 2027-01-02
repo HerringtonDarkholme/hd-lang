@@ -353,9 +353,8 @@ it("leaves the files of one check after eight at once", timeout=10minutes):
     shared := Place { root: shop.root, cache: shop.root.join("shared") }
     for at in [&alone, &shared]:
         at.own_objects!()
-        # The commands make the lexer's image, which `--tests` needs, once
-        # together.
-        own_images!(at, ["front"])
+        # The commands make the image of the program `hd` once together.
+        own_images!(at)
     exits(&alone.hd!(["check", "--tests"]), 0)
     for _ in 0..2:
         # cost: eight processes, run together.
@@ -412,7 +411,7 @@ it("stays under its cap over a hundred edits", timeout=20minutes):
 # (`cli.clean.cache.owned-entries`).
 it("cleans a cache that commands filled", timeout=5minutes):
     shop := shop!()
-    own_images!(&shop, ["front"])
+    own_images!(&shop)
     exits(&shop.hd!(["check", "--tests"]), 0)
     create_dir_all!(shop.cache.join("doc")).unwrap()
     exits(&shop.hd!(["clean", "--cache"]), 0)

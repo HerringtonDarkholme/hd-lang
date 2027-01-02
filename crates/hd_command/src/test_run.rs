@@ -48,9 +48,8 @@ fn start(
     *lock(&EVENTS) = Some(events);
     // cost: one thread for each run of test cases.
     std::thread::Builder::new()
-        .stack_size(hd_driver::sched::pool::WORKER_STACK)
+        .stack_size(crate::WORKER_STACK)
         .spawn(move || {
-            crate::publish_beside();
             let tell = Tell(tell);
             if let Err(why) = run(&tell) {
                 tell.event(FAILED, |w| w.str(&why));

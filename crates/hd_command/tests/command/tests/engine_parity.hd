@@ -748,7 +748,7 @@ it("reaches one socket through each reference to it", timeout=5minutes):
 # the working directory, with no grant of the environment.
 it("looks up a command in the PATH that it is given", timeout=3minutes):
     unix("the program that it finds is a shell script")
-    case := "crates/hd_driver/tests/cases/stdlib/executable-lookup-and-command-search.hd"
+    case := "tests/cases/stdlib/executable-lookup-and-command-search.hd"
     at := place!(
         "lookup",
         [

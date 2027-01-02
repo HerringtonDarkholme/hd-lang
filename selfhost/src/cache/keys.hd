@@ -1,6 +1,6 @@
 ## The keys of the compile cache: the hash of all that the entry is computed
 ## from, after a tag for its kind of input. So an entry is never stale, and
-## nothing removes one but a collection (`crates/hd_cache/DESIGN.md` §5).
+## nothing removes one but a collection (`docs/compiler/cache.md` §5).
 use pkg.hash.xxh3.Hash128
 use pkg.hash.stable.{Stable, stable}
 

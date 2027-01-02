@@ -15,15 +15,15 @@ fn git!(root: Path, args: List[string]) -> string $ Process:
     output.ok().expect("Git succeeds").stdout
 
 fn source!(root: Path, text: string) -> void $ FsWrite:
-    write_text!(root.join("crates/hd_driver/src/wasm/a.rs"), text).expect("source")
+    write_text!(root.join("crates/hd_base/src/a.rs"), text).expect("source")
 
 fn initialize!(root: Path, text: string) -> void $ FsWrite + Process:
     git!(root, ["init", "-q", "-b", "main"])
-    create_dir_all!(root.join("crates/hd_driver/src/wasm")).expect("Rust directory")
+    create_dir_all!(root.join("crates/hd_base/src")).expect("Rust directory")
     create_dir_all!(root.join("spec/conformance")).expect("spec directory")
     source!(root, text)
     write_text!(root.join("spec/conformance/cases.tsv"), "").expect("index")
-    commit!(root, "base", ["crates/hd_driver/src/wasm/a.rs", "spec/conformance/cases.tsv"])
+    commit!(root, "base", ["crates/hd_base/src/a.rs", "spec/conformance/cases.tsv"])
 
 fn commit!(root: Path, message: string, paths: List[string]) -> void $ Process:
     git!(root, ["add", "--", paths...])
@@ -62,7 +62,7 @@ fn case_0!() -> void $ FsWrite + Process:
     commit!(root, "notes", ["notes.txt"])
     git!(root, ["checkout", "-q", "main"])
     source!(root, PLAIN)
-    commit!(root, "main moves", ["crates/hd_driver/src/wasm/a.rs"])
+    commit!(root, "main moves", ["crates/hd_base/src/a.rs"])
     report := check!(root)
     assert_equal(report.status, 0)
     assert_equal(report.stderr, "")
@@ -73,7 +73,7 @@ fn case_1!() -> void $ FsWrite + Process:
     initialize!(root, PLAIN)
     git!(root, ["checkout", "-qb", "lane"])
     source!(root, UNREASONED)
-    commit!(root, "lane adds", ["crates/hd_driver/src/wasm/a.rs"])
+    commit!(root, "lane adds", ["crates/hd_base/src/a.rs"])
     report := check!(root)
     assert_equal(report.status, 1)
     assert(report.stderr.contains("SHORTCUT CODE"))
@@ -84,11 +84,11 @@ fn case_2!() -> void $ FsWrite + Process:
     initialize!(root, QUIET)
     git!(root, ["checkout", "-qb", "lane"])
     source!(root, PLANTED)
-    commit!(root, "lane adds a program", ["crates/hd_driver/src/wasm/a.rs"])
+    commit!(root, "lane adds a program", ["crates/hd_base/src/a.rs"])
     report := check!(root)
     assert_equal(report.status, 1)
     assert(report.stderr.contains("HD PROGRAM IN A RUST STRING"))
-    assert(report.stderr.contains("crates/hd_driver/src/wasm/a.rs:8: prints\n"))
+    assert(report.stderr.contains("crates/hd_base/src/a.rs:8: prints\n"))
     assert(!report.stderr.contains(": parses\n"))
 
 fn case_3!() -> void $ FsWrite + Process:
@@ -97,10 +97,10 @@ fn case_3!() -> void $ FsWrite + Process:
     initialize!(root, PLANTED)
     git!(root, ["checkout", "-qb", "lane"])
     source!(root, PLANTED.replace("    pass", "    return"))
-    commit!(root, "lane edits the program", ["crates/hd_driver/src/wasm/a.rs"])
+    commit!(root, "lane edits the program", ["crates/hd_base/src/a.rs"])
     assert_equal(check!(root).status, 0)
     source!(root, QUIET)
-    commit!(root, "lane removes the program", ["crates/hd_driver/src/wasm/a.rs"])
+    commit!(root, "lane removes the program", ["crates/hd_base/src/a.rs"])
     assert_equal(check!(root).status, 0)
 
 # A "fix-it" in a subject names a diagnostic edit, not a bug fix.
@@ -110,15 +110,11 @@ fn case_4!() -> void $ FsWrite + Process:
     initialize!(root, PLAIN)
     git!(root, ["checkout", "-qb", "lane"])
     source!(root, PLAIN + "fn b() {}\n")
-    commit!(
-        root,
-        "add Finding::new for findings without a fix-it",
-        ["crates/hd_driver/src/wasm/a.rs"],
-    )
+    commit!(root, "add Finding::new for findings without a fix-it", ["crates/hd_base/src/a.rs"])
     report := check!(root)
     assert(!report.stderr.contains("NO TEST FOR A FIX"))
     source!(root, PLAIN + "fn b() {}\nfn c() {}\n")
-    commit!(root, "fix the wrong answer in b", ["crates/hd_driver/src/wasm/a.rs"])
+    commit!(root, "fix the wrong answer in b", ["crates/hd_base/src/a.rs"])
     assert(check!(root).stderr.contains("NO TEST FOR A FIX"))
 
 fn case!(root: Path, name: string) -> void $ FsWrite:
@@ -138,8 +134,7 @@ fn case_5!() -> void $ FsWrite + Process:
     initialize!(root, PLAIN)
     _ := git!(root, ["tag", "start"])
     git!(root, ["checkout", "-qb", "emitter"])
-    source!(root, PLAIN + "fn b() {}\n")
-    commit!(root, "emitter edit", ["crates/hd_driver/src/wasm/a.rs"])
+    commit!(root, "emitter edit", [write_emitter!(root, "a", PLAIN)])
     git!(root, ["checkout", "-q", "-b", "cli", "start"])
     case!(root, "new-case")
     commit!(root, "cli case", ["spec/conformance/cli/new-case/cmd"])
@@ -150,12 +145,11 @@ fn case_5!() -> void $ FsWrite + Process:
     assert_equal(batched.status, 0)
     assert(batched.stdout.contains("(2 changes)"))
     git!(root, ["checkout", "-q", "-b", "both", "start"])
-    write_text!(root.join("crates/hd_driver/src/wasm/b.rs"), PLAIN).expect("source")
     case!(root, "other-case")
     commit!(
         root,
         "emitter edit and cli case",
-        ["crates/hd_driver/src/wasm/b.rs", "spec/conformance/cli/other-case/cmd"],
+        [write_emitter!(root, "b", PLAIN), "spec/conformance/cli/other-case/cmd"],
     )
     together := audit!(root, "start", "both").expect("gate")
     assert_equal(together.status, 1)
@@ -168,7 +162,8 @@ fn case_5!() -> void $ FsWrite + Process:
     assert(!three.stderr.contains("new-case"))
 
 fn write_emitter!(root: Path, name: string, text: string) -> string $ FsWrite:
-    path := "crates/hd_driver/src/wasm/$name.rs"
+    path := "selfhost/src/emit/$name.hd"
+    create_dir_all!(root.join("selfhost/src/emit")).expect("the emitter's directory")
     write_text!(root.join(path), text).expect("source")
     path
 
@@ -242,19 +237,24 @@ fn case_7!() -> void $ FsWrite + Process:
             # The lane's side comes from a branch it merged earlier, which is
             # a change of its own, so only the resolution is this run's.
             git!(root, ["checkout", "-qb", "early"])
-            source!(root, "fn early() {}\n")
-            commit!(root, "early emits", ["crates/hd_driver/src/wasm/a.rs"])
+            commit!(root, "early emits", [write_emitter!(root, "a", "fn early() {}\n")])
             git!(root, ["checkout", "-q", "lane"])
             merge!(root, "early")
         case!(root, "new-case")
         commit!(root, "cli case", ["spec/conformance/cli/new-case/cmd"])
         git!(root, ["checkout", "-q", "main"])
-        source!(root, "fn main_edit() {}\n")
-        commit!(root, "main emits\n\nPrice-OK: main's own", ["crates/hd_driver/src/wasm/a.rs"])
+        commit!(
+            root,
+            "main emits\n\nPrice-OK: main's own",
+            [write_emitter!(root, "a", "fn main_edit() {}\n")],
+        )
         git!(root, ["checkout", "-q", "lane"])
         open_merge!(root, "main")
-        source!(root, "fn main_edit() {}\nfn resolved() {}\n")
-        commit!(root, "Merge main", ["crates/hd_driver/src/wasm/a.rs"])
+        commit!(
+            root,
+            "Merge main",
+            [write_emitter!(root, "a", "fn main_edit() {}\nfn resolved() {}\n")],
+        )
         merge!(root, "other")
         report := check!(root)
         assert_equal(report.status, 1)
@@ -293,10 +293,10 @@ fn case_9!() -> void $ FsWrite + Process:
     initialize!(root, was)
     git!(root, ["checkout", "-qb", "lane"])
     source!(root, edited)
-    commit!(root, "lane edits it", ["crates/hd_driver/src/wasm/a.rs"])
+    commit!(root, "lane edits it", ["crates/hd_base/src/a.rs"])
     assert_equal(check!(root).status, 0)
     source!(root, edited.replace("}", "    push(Code::Unsupported, 2);\n}"))
-    commit!(root, "lane adds one", ["crates/hd_driver/src/wasm/a.rs"])
+    commit!(root, "lane adds one", ["crates/hd_base/src/a.rs"])
     report := check!(root)
     assert_equal(report.status, 1)
     assert(report.stderr.contains("UNSUPPORTED IS BANNED"))

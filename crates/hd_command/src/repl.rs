@@ -1,9 +1,8 @@
 //! The session of a REPL (spec `cli.repl.*`, docs/compiler/live-execution.md)
-//! for the program `hd`, whose commands and rules say what to build and run
-//! (`selfhost/src/command/session.hd` has the jobs): the loaded source sets,
-//! opaque session delta blobs, inputs, and the engine session in this process,
-//! which holds the record of their host calls. On Node that session is a
-//! process of the program `hd`.
+//! for the program `hd`, which builds the inputs and says what to run
+//! (`selfhost/src/unified/repl_desk.hd` has the jobs): the engine's session in this
+//! process, which holds the record of their host calls. On Node that session is
+//! a process of the program `hd`.
 //!
 //! A session has a thread, with the stack a guest needs, that does one job at a
 //! time. On a terminal Ctrl-C interrupts the input that runs through the
@@ -11,27 +10,16 @@
 //! (`cli.repl.stop`), and one that waits on the host is cancelled at once,
 //! running its `defer` suites (`cli.repl.cancel`). The session picks which by
 //! the input's state.
-//!
-//! Each input `N` builds as `repl#N` with `Goal::ReplInput` through
-//! `DriverHost` (`run_raw`), importing completed inputs through opaque
-//! session delta blobs (`selfhost/src/driver/session.hd`).
 
-use std::collections::BTreeMap;
 use std::io::Write as _;
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
 use hd_base::wire::{Reader, Writer};
-use hd_driver::WasmTarget;
-use hd_driver::command::CommandRun;
-use hd_driver::host::RawDriverOut;
-use hd_project::SourceSet;
 use hd_run::{RunEnd, artifact::Image, journal::End};
 
+use crate::asked;
 use crate::asked::talk::Talk;
-use crate::asked::{self, flag, number, target};
-use crate::disk::DiskSources;
 use crate::engine::EngineKind;
 use crate::engine::{Session, Stop};
 use crate::lock;
@@ -62,17 +50,7 @@ pub(crate) struct Desk {
 }
 
 /// A job, and where its answer goes: none to the one that ends the session.
-type Asked = (Job, mpsc::Sender<Result<Option<Vec<u8>>, String>>);
-
-/// A job of the program `hd`.
-pub(crate) enum Job {
-    /// To keep the inputs of a session, and to build and run them
-    /// (`selfhost/src/command/session.hd`).
-    Session(Vec<u8>),
-    /// To run what the program has built itself
-    /// (`selfhost/src/unified/repl_desk.hd`).
-    Guest(Vec<u8>),
-}
+type Asked = (Vec<u8>, mpsc::Sender<Result<Option<Vec<u8>>, String>>);
 
 struct Running {
     jobs: mpsc::Sender<Asked>,
@@ -95,47 +73,32 @@ impl Desk {
         self.prompt.answer(said)
     }
 
-    /// Starts a session on `kind` over the source sets `set_ids` (empty outside
-    /// any package).
-    pub(crate) fn open(
-        &self,
-        kind: EngineKind,
-        terminal: bool,
-        set_ids: &[usize],
-    ) -> Result<Vec<u8>, String> {
-        let cwd = std::env::current_dir().map_err(|e| format!("the working directory: {e}"))?;
-        let (root, deps) = load_sets(set_ids, &cwd)?;
+    /// Starts a session on `kind`.
+    pub(crate) fn open(&self, kind: EngineKind, terminal: bool) -> Result<Vec<u8>, String> {
         let (jobs, asked) = mpsc::channel::<Asked>();
         let (start, started) = mpsc::channel::<Result<Option<Arc<dyn Stop>>, String>>();
         let records = Arc::new(Mutex::new(self.talk.stage()));
-        // The session has a store of its own, and one of them at a time writes
-        // the record of the run.
-        crate::join_publishing();
         let thread = std::thread::Builder::new()
             .name("hd-repl".into())
             .stack_size(kind.worker_stack().unwrap_or(8 * 1024 * 1024))
             // cost: one thread for each session.
             .spawn(move || {
-                let mut shell = Shell::new(cwd, root, deps);
-                match crate::engine::session(kind, records) {
-                    Ok(session) => shell.session = session,
+                let mut session = match crate::engine::session(kind, records) {
+                    Ok(session) => session,
                     Err(e) => {
                         let _ = start.send(Err(e));
                         return;
                     }
-                }
-                let stopper = shell.session.as_ref().map(|session| session.stopper());
+                };
+                let stopper = session.as_ref().map(|session| session.stopper());
                 let _stops = stopper
                     .as_ref()
                     .filter(|_| terminal)
                     .map(|stopper| on_interrupt(stopper.clone()));
                 let _ = start.send(Ok(stopper));
                 for (job, answer) in asked {
-                    let answered = match &job {
-                        Job::Session(job) => shell.answer(job),
-                        Job::Guest(job) => shell.guest(job),
-                    };
-                    if answer.send(answered).is_err() {
+                    let session = session.as_deref_mut().ok_or_else(|| ON_NODE.to_owned());
+                    if answer.send(session.and_then(|s| guest(s, &job))).is_err() {
                         return;
                     }
                 }
@@ -151,7 +114,7 @@ impl Desk {
     }
 
     /// The answer to a job of the session, which `close` ends.
-    pub(crate) fn answer(&self, job: Job) -> Result<Vec<u8>, String> {
+    pub(crate) fn answer(&self, job: Vec<u8>) -> Result<Vec<u8>, String> {
         let ended = || "the session ended".to_owned();
         let answer = {
             let running = lock(&self.running);
@@ -172,322 +135,28 @@ impl Desk {
     }
 }
 
-fn load_sets(set_ids: &[usize], cwd: &Path) -> Result<(DiskSources, Vec<DiskSources>), String> {
-    let Some((&root_id, dep_ids)) = set_ids.split_first() else {
-        return Ok((DiskSources::empty(cwd), Vec::new()));
-    };
-    let kept = asked::build::kept();
-    let root = (*kept.set(root_id)?).clone();
-    let mut deps = Vec::with_capacity(dep_ids.len());
-    for &id in dep_ids {
-        let mut dep = (*kept.set(id)?).clone();
-        dep.retain(|p| hd_project::role_of(p) == hd_project::Role::Lib);
-        deps.push(dep);
+/// The answer to a job about inputs that the program built; `close` has
+/// none.
+fn guest(session: &mut dyn Session, job: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    let mut r = Reader::new(job);
+    let mut out = Writer::default();
+    match r.str() {
+        "run" => {
+            let live = numbers(&mut r).pop();
+            let sources: Vec<(u32, &str)> = (0..r.count()).map(|_| (r.u32(), r.str())).collect();
+            let native = asked::build::image(&mut r)?;
+            asked::whole(&r)?;
+            run(session, Image::Native(&native), &sources, live, &mut out);
+        }
+        "clear" => {
+            asked::whole(&r)?;
+            session.clear()?;
+            put_state(session, &mut out);
+        }
+        "close" => return asked::whole(&r).map(|()| None),
+        kind => return Err(format!("a session has no guest's job `{kind}`")),
     }
-    Ok((root, deps))
-}
-
-/// Last `ask` run's `(module -> file)` table and open line text for `source`.
-struct AskedFiles {
-    overlay_file: String,
-    overlay_text: String,
-    modules: Vec<(String, String)>,
-}
-
-/// A compiled REPL input module and its pending opaque session delta blob.
-struct BuiltInput {
-    wasm: Vec<u8>,
-    delta: Option<Arc<[u8]>>,
-}
-
-/// What the session thread does for the program: the engine's session, which
-/// holds the journal, and raw `DriverHost` compilation over opaque delta blobs.
-struct Shell {
-    /// None on Node, whose session is the program's
-    /// (`selfhost/src/command/node_session.hd`).
-    session: Option<Box<dyn Session>>,
-    /// Where the session started, which `:reload` loads its scope from.
-    cwd: PathBuf,
-    root: DiskSources,
-    deps: Vec<DiskSources>,
-    store: hd_cache::packed::Store,
-    /// Committed opaque session delta blobs owned by `selfhost/src/driver/session.hd`.
-    deltas: Vec<Arc<[u8]>>,
-    /// The text of each input that the program keeps, by number; each one's file
-    /// is among `root`'s synthetic sources.
-    inputs: BTreeMap<u32, String>,
-    /// The last build's program, and its pending opaque delta blob.
-    built: Option<BuiltInput>,
-    /// The last run about a name.
-    asked: Option<AskedFiles>,
-}
-
-impl Shell {
-    fn new(cwd: PathBuf, root: DiskSources, deps: Vec<DiskSources>) -> Shell {
-        Shell {
-            session: None,
-            cwd,
-            root,
-            deps,
-            store: crate::disk_store(),
-            deltas: Vec::new(),
-            inputs: BTreeMap::new(),
-            built: None,
-            asked: None,
-        }
-    }
-
-    /// The answer to a job of the session; `close` has none.
-    fn answer(&mut self, job: &[u8]) -> Result<Option<Vec<u8>>, String> {
-        let mut r = Reader::new(job);
-        let joined = r.u8();
-        let dropped = numbers(&mut r);
-        let kept: Vec<_> = (0..r.count()).map(|_| (r.u32(), r.str())).collect();
-        let kind = r.str();
-        if joined != 0 {
-            self.commit(joined == 2);
-        }
-        for number in dropped {
-            self.inputs.remove(&number);
-            self.root.remove_synthetic(&hd_project::repl_file(number));
-        }
-        for (number, text) in kept {
-            self.keep(number, text);
-        }
-        let mut out = Writer::default();
-        match kind {
-            "build" => {
-                let (afresh, target, cmd_job) = (flag(&mut r), target(&mut r)?, r.blob());
-                out.bytes = self.build(afresh, target, cmd_job)?;
-            }
-            "program" => {
-                let built = self.built.as_ref().ok_or("nothing is built")?;
-                let path = r.str();
-                // cost: the program's bytes, once.
-                std::fs::write(path, &built.wasm).map_err(|e| format!("{path}: {e}"))?;
-            }
-            "run" => {
-                let (live, before) = (numbers(&mut r).pop(), numbers(&mut r).pop());
-                let built = self.built.as_ref().ok_or("nothing is built")?;
-                let sources: Vec<(u32, &str)> = (self.inputs.iter())
-                    .filter(|(n, _)| before.is_none_or(|before| **n < before))
-                    .map(|(n, text)| (*n, text.as_str()))
-                    .collect();
-                let session = self.session.as_mut().ok_or(ON_NODE)?;
-                let module = Image::Linked(&built.wasm);
-                run(&mut **session, module, &sources, live, &mut out);
-            }
-            "clear" => {
-                let session = self.session.as_mut().ok_or(ON_NODE)?;
-                session.clear()?;
-                put_state(&mut **session, &mut out);
-            }
-            "load" => {
-                let set_ids: Vec<usize> = (0..r.count()).map(|_| number(&mut r)).collect();
-                self.load(&set_ids)?;
-            }
-            "ask" => {
-                let (file, line) = (r.str(), r.str());
-                let (target, cmd_job) = (target(&mut r)?, r.blob());
-                out.bytes = self.ask(file, line, target, cmd_job)?;
-            }
-            "source" => {
-                let module = r.str();
-                let found = self.source_text(module);
-                out.u8(found.is_some().into());
-                if let Some(text) = found {
-                    out.str(&text);
-                }
-            }
-            "close" => {}
-            _ => return Err(format!("a session has no job `{kind}`")),
-        }
-        if r.ok() && r.at_end() {
-            return Ok((kind != "close").then_some(out.bytes));
-        }
-        Err("a malformed job for the session".to_owned())
-    }
-
-    /// The answer to a job about inputs that the program built; `close` has
-    /// none.
-    fn guest(&mut self, job: &[u8]) -> Result<Option<Vec<u8>>, String> {
-        let session = self.session.as_mut().ok_or(ON_NODE)?;
-        let mut r = Reader::new(job);
-        let mut out = Writer::default();
-        match r.str() {
-            "run" => {
-                let live = numbers(&mut r).pop();
-                let sources: Vec<(u32, &str)> =
-                    (0..r.count()).map(|_| (r.u32(), r.str())).collect();
-                let native = asked::build::image(&mut r)?;
-                asked::whole(&r)?;
-                run(
-                    &mut **session,
-                    Image::Native(&native),
-                    &sources,
-                    live,
-                    &mut out,
-                );
-            }
-            "clear" => {
-                asked::whole(&r)?;
-                session.clear()?;
-                put_state(&mut **session, &mut out);
-            }
-            "close" => return asked::whole(&r).map(|()| None),
-            kind => return Err(format!("a session has no guest's job `{kind}`")),
-        }
-        Ok(Some(out.bytes))
-    }
-
-    /// Puts input `number` among the session's sources.
-    fn keep(&mut self, number: u32, text: &str) {
-        self.root
-            .add_synthetic(&hd_project::repl_file(number), text);
-        self.inputs.insert(number, text.to_owned());
-    }
-
-    /// Commits the last build's opaque delta blob beside earlier ones, or
-    /// replaces them when `afresh`.
-    fn commit(&mut self, afresh: bool) {
-        if afresh {
-            self.deltas.clear();
-        }
-        if let Some(delta) = self.built.as_mut().and_then(|b| b.delta.take()) {
-            self.deltas.push(delta);
-        }
-    }
-
-    /// Runs `cmd_job` over `[root, deps..., std, root, deps...]` with `deltas`.
-    fn run_driver(
-        &self,
-        root: &DiskSources,
-        target: WasmTarget,
-        deltas: &[Arc<[u8]>],
-        cmd_job: &[u8],
-    ) -> Result<RawDriverOut, String> {
-        let std = crate::stdlib::library()?;
-        let package = crate::stdlib::package()?;
-        let mut sets: Vec<&dyn SourceSet> = Vec::with_capacity(2 * (1 + self.deps.len()) + 1);
-        let mut listed = Vec::with_capacity(sets.capacity());
-        sets.push(root);
-        listed.push(root.list());
-        for d in &self.deps {
-            sets.push(d);
-            listed.push(d.list());
-        }
-        sets.push(std);
-        listed.push(package.listed.clone());
-        sets.push(root);
-        listed.push(root.list());
-        for d in &self.deps {
-            sets.push(d);
-            listed.push(d.list());
-        }
-        let run = CommandRun {
-            std: package,
-            sets,
-            listed,
-            target,
-            deltas,
-            positions: false,
-            job: cmd_job,
-        };
-        asked::run(run, &self.store)
-    }
-
-    /// Builds a REPL input via `DriverHost` (`CMD_REPL_BUILD`), storing the
-    /// built Wasm and opaque session delta blob from `BlobArena`.
-    fn build(
-        &mut self,
-        afresh: bool,
-        target: WasmTarget,
-        cmd_job: &[u8],
-    ) -> Result<Vec<u8>, String> {
-        let deltas: &[Arc<[u8]>] = if afresh { &[] } else { &self.deltas };
-        let out = self.run_driver(&self.root, target, deltas, cmd_job)?;
-        // A session that is killed leaves what its inputs took to compile.
-        self.store.publish();
-        self.built = None;
-        let mut r = Reader::new(&out.reply);
-        if !flag(&mut r) {
-            return Ok(out.reply);
-        }
-        let (wasm, delta) = (r.u32(), r.u32());
-        self.built = Some(BuiltInput {
-            wasm: out.blobs.read(wasm)?,
-            delta: (delta != 0)
-                .then(|| out.blobs.read_arc(delta))
-                .transpose()?,
-        });
-        let mut answer = vec![1];
-        answer.extend_from_slice(r.rest());
-        Ok(answer)
-    }
-
-    /// Puts the session over its reloaded package source sets.
-    fn load(&mut self, set_ids: &[usize]) -> Result<(), String> {
-        let (mut root, deps) = load_sets(set_ids, &self.cwd)?;
-        for (n, text) in &self.inputs {
-            root.add_synthetic(&hd_project::repl_file(*n), text);
-        }
-        self.root = root;
-        self.deps = deps;
-        Ok(())
-    }
-
-    /// The front stage's answer about a REPL line via `DriverHost` (`CMD_IDE_ANALYZE`).
-    fn ask(
-        &mut self,
-        file: &str,
-        line: &str,
-        target: WasmTarget,
-        cmd_job: &[u8],
-    ) -> Result<Vec<u8>, String> {
-        let mut overlaid = self.root.clone();
-        overlaid.set_bytes(file, line.as_bytes());
-        let out = self.run_driver(&overlaid, target, &self.deltas, cmd_job)?;
-        let mut r = Reader::new(&out.reply);
-        if !flag(&mut r) {
-            return Ok(out.reply);
-        }
-        let _editor = r.blob();
-        let modules = (0..r.count())
-            .map(|_| (r.str().to_owned(), r.str().to_owned()))
-            .collect();
-        asked::whole(&r)?;
-        self.asked = Some(AskedFiles {
-            overlay_file: file.to_owned(),
-            overlay_text: line.to_owned(),
-            modules,
-        });
-        Ok(out.reply)
-    }
-
-    fn source_text(&self, module: &str) -> Option<String> {
-        let asked = self.asked.as_ref()?;
-        let file = &asked.modules.iter().find(|(m, _)| m == module)?.1;
-        if file == &asked.overlay_file {
-            return Some(asked.overlay_text.clone());
-        }
-        if let Some(rest) = file.strip_prefix("<std>/") {
-            let std = crate::stdlib::library().ok()?;
-            return std
-                .read(rest)
-                .map(|b| String::from_utf8_lossy(&b).into_owned());
-        }
-        if let Some(bytes) = self.root.read(file) {
-            return Some(String::from_utf8_lossy(&bytes).into_owned());
-        }
-        if let Some(rest) = file.strip_prefix('<').and_then(|s| s.split_once(">/")) {
-            for dep in &self.deps {
-                if let Some(bytes) = dep.read(rest.1) {
-                    return Some(String::from_utf8_lossy(&bytes).into_owned());
-                }
-            }
-        }
-        None
-    }
+    Ok(Some(out.bytes))
 }
 
 const ON_NODE: &str = "internal: the session runs on Node";

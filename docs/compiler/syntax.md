@@ -116,7 +116,7 @@ The full parse reports syntax errors when the module is checked.
 `selfhost/tests/skim.hd` checks the scanner against full parsing on std, dogfood
 and example files.
 
-A build script runs no stage, and `hd_driver`'s needs std's manifest, which
+A build script runs no stage, and `hd_program`'s needs std's manifest, which
 holds the skim of each file, and the browser's bundle.
 `scripts/build-stages.sh` writes both with the last release's build of
 `selfhost/src/bin/std_files.hd`.
@@ -180,8 +180,7 @@ to the new one; a start that is never completed (`abandon`) makes no node.
   levels. Past 10,000 (`MAX_CHAIN_LINKS`) the parser reports
   `nesting-too-deep` once, at the first link past it, and skips the rest
   of the chain into an `ERROR` node. Below it, check, fmt and build fit
-  `hd_driver::sched::pool::WORKER_STACK`, which `hd` gives its command thread
-  too. The browser build (`chain_limit` in `selfhost/src/front/driver.hd`) limits a chain to
+  the 32 MB stack of a worker (`WORKER_STACK` in `crates/hd_command/src/lib.rs`). The browser build (`chain_limit` in `selfhost/src/front/driver.hd`) limits a chain to
   500 links: its frames live on the engine's fixed stack, about 1 MiB
   in V8. A type's `?`
   suffix builds the same left-deep tree in a loop, so `ty` counts its
@@ -280,13 +279,10 @@ for a binary search.
 
 ### 4.7 The Stage Frame
 
-The front stage (#3384, `hd_driver::selfhost`) runs outside this
-crate, as an hd program on `native` or Node, one instance per run
-([docs/compiler/resolution.md §4.13](resolution.md#413-the-stage-frame)).
-Every stage talks to the compiler through one `@host` trait,
-`selfhost/src/host.hd`'s `Compiler`, whose lists are lent to its native
-provider for the call (`module.host.package.native-references`; the provider
-is [`hd_stages_native`](../../crates/hd_stages_native/src/lib.rs)):
+The front stage ([docs/compiler/resolution.md §4.13](resolution.md#413-the-stage-frame))
+talks to the rest of the compiler as every stage does, through the trait
+`Compiler` of `selfhost/src/host.hd`, which each thread of a run gives it
+(`selfhost/src/unified/host.hd`):
 
 ```text
 ask(request: &List[u8]) -> usize; answer(into: &mut List[u8])
@@ -307,7 +303,6 @@ length.
 An instance that builds a file's unit reads them back (`read_file`), and no
 Rust reads any of them. Cost: O(column bytes).
 
-The `driver` stage (`selfhost/src/bin/driver_stage.hd`) drives each run
-(`selfhost/src/driver/run.hd`), and finds a build's modules. An instance that the
-process keeps (`hd_stages::Texts`) words what `hd` says outside a run: an error
-of its own, its summary, and the frames of a panic.
+The driver (`selfhost/src/driver/run.hd`) drives each run, and finds a build's
+modules. The program `frames` words the frames of a panic for the launcher
+(`crates/hd_command/src/asked.rs`).

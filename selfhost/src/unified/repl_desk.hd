@@ -88,7 +88,6 @@ pub fn open!(
         let mut w = job("session")
         w.u8(engine)
         w.u8(terminal)
-        w.len(0)
         _ := outer.compile!(w.bytes)?
         guests = .Some(outer)
     .Ok(ReplDesk { guests, std, threads, package: package.clone(), deps, root: package })

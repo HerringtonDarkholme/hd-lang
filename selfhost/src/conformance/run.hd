@@ -120,7 +120,7 @@ fn plan_cases!(settings: &Settings) -> Result[Plan, string] $ Suite:
         .Some(share) =>
             total := cases.len()
             table := if share.count == 2:
-                measured(text!("crates/hd_driver/tests/data/conformance-shards.tsv")?)?
+                measured(text!("tests/data/conformance-shards.tsv")?)?
             else:
                 {}
             cases = shard(cases, share, &table)

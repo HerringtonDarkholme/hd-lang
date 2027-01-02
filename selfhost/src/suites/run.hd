@@ -36,9 +36,9 @@ pub enum Of:
 # the syntax (a text's tokens, its tree and what recovery makes of an error), and
 # the code of the linear-memory backend.
 let FOLDERS: List[string] = [
-    "crates/hd_driver/tests",
-    "crates/hd_driver/tests/syntax",
-    "crates/hd_driver/tests/wasm",
+    "tests",
+    "tests/syntax",
+    "tests/wasm",
 ]
 
 ## The tests of a command: none for one that there is not.

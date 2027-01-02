@@ -342,7 +342,7 @@ mod tests {
         let expected = include_str!("../../tests/command/programs/launcher/locks.txt");
         assert_eq!(
             std::fs::read_to_string(&said).map_err(|e| e.to_string())?,
-            expected.replace("9.8.7", crate::disk::TOOLCHAIN)
+            expected.replace("9.8.7", crate::TOOLCHAIN)
         );
         Ok(())
     }

@@ -71,7 +71,7 @@ own `$.with` blocks.
   so no other module's `check_key` sees it, and a row changes only with the
   module's source, which `check_key(m)` covers.
 
-**The Check Stage Frame.** `hd_driver::selfhost` runs the checker as a job
+**The Check Stage Frame.** The driver runs the checker as a job
 of the front stage (`selfhost/src/front/`), the job
 `check M` of the frame of
 [docs/compiler/resolution.md §4.13](resolution.md#413-the-stage-frame).
@@ -1423,7 +1423,7 @@ from the solver, so neither is checked again.
 
 **The wire form** (`selfhost/src/tir/wire.hd`). A stage writes a body and a
 stage reads it. The driver, which passes it from one to the other and to the
-store, keeps its bytes in `hd_driver::host::blobs::BlobArena` and never decodes a column (`selfhost/src/program/back_host.hd`).
+store, keeps its bytes (`selfhost/src/unified/blobs.hd`) and never decodes a column (`selfhost/src/program/back_host.hd`).
 
 | Part | Content |
 | --- | --- |

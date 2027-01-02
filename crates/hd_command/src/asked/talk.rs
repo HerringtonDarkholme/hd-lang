@@ -115,7 +115,7 @@ impl Talk {
             answer: None,
         };
         // cost: one thread for each durable run, and each input of a REPL.
-        let thread = std::thread::Builder::new().stack_size(hd_driver::sched::pool::WORKER_STACK);
+        let thread = std::thread::Builder::new().stack_size(crate::WORKER_STACK);
         // Where no thread starts, `ends` goes with its closure, and says so.
         let _ = thread.spawn(move || {
             let mut ends = ends;

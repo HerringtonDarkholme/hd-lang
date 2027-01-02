@@ -116,17 +116,17 @@ fn part(whole: &Path) -> Option<hd_testkit::Scratch> {
 ///
 /// cost: one read of the manifest, and one copy per file.
 fn copy_std(to: &Path) -> std::io::Result<()> {
-    use hd_project::deps::stdlib::MANIFEST;
+    use hd_program::STD_MANIFEST as MANIFEST;
     let (root, manifest) = match std::env::var_os("HD_STD").map(std::path::PathBuf::from) {
         Some(root) => (root.clone(), root.join(MANIFEST)),
         None => (
-            hd_driver::DEV_STD_ROOT.into(),
-            hd_driver::DEV_STD_MANIFEST.into(),
+            hd_program::DEV_STD_ROOT.into(),
+            hd_program::DEV_STD_MANIFEST.into(),
         ),
     };
     let bytes = std::fs::read(manifest)?;
-    let std = hd_project::std_bundle::decode_manifest(&bytes).map_err(std::io::Error::other)?;
-    if std.hash != hd_driver::NATIVE_STD_HASH {
+    let std = hd_program::std_manifest::decode_manifest(&bytes).map_err(std::io::Error::other)?;
+    if std.hash != hd_program::STD_HASH {
         return Err(std::io::Error::other("this std is not the one of `hd`"));
     }
     for file in std.files {

@@ -73,7 +73,7 @@ from types and use sites. The ownership passes keep those marks
   arithmetic's modes and the tail marks on it and returns the owned body.
   The stage asks the driver for a
   layout, signature or summary fact the first time a body needs it
-  (`selfhost/src/program/back_host.hd` over `crates/hd_driver/src/host/`) and keeps the answer. `HD_WORK`'s
+  (`selfhost/src/program/back_host.hd` over `selfhost/src/unified/host.hd`) and keeps the answer. `HD_WORK`'s
   `stage_fuel` counts the instructions a stage runs, the same on every
   machine, so a test can bound its growth
   (`crates/hd_command/tests/command/tests/stage_work.hd`).
