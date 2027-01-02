@@ -10,6 +10,9 @@
 ## What is put waits in memory, and goes to the disk together with what was put
 ## before it: when much waits, when it is asked, or at the end.
 ##
+## Once a command lacks its program, an edit was made, and the thread reads what the
+## compile will ask for while it has nothing else to do ([`pkg.unified.ahead`]).
+##
 ## Cost: a lookup of each key, and one read for the entries that lie close
 ## together in a pack.
 use std.cmp.max
@@ -20,13 +23,15 @@ use std.random.Random
 use pkg.unified.sync.Arc
 use std.task.{Receiver, Sender, channel, map_join}
 use std.time.{Clock, Duration, Instant, Timestamp, ms, sleep}
+use pkg.cache.ahead.{Ahead, GAP, MOST}
 use pkg.cache.files.{CacheError, Disk, Shared, read_range}
-use pkg.cache.key.Key
+use pkg.cache.key.{Key, Kind}
 use pkg.cache.keys.LAYOUT_VERSION
 use pkg.cache.locks.Locks
 use pkg.cache.pack.Content
 use pkg.cache.parts.part_entry
 use pkg.cache.run.{Owner, Run}
+use pkg.cache.store.Found
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
 use pkg.unified.desk.{Ask, Desk, Keep, Miss}
@@ -35,10 +40,6 @@ use pkg.unified.trace.{PHASE, READ, Trace, WORK_ENTRY_LOOKUPS, begin, micros}
 
 # This many bytes that wait go to the disk.
 let MUCH: usize = 16_777_216
-# The most bytes between two entries that one read takes, and the most that one
-# read of several has: another read costs as much as 16 KiB more of this one.
-let GAP: u64 = 16_384
-let MOST: u64 = 1_048_576
 
 struct Clerk:
     desk: Arc[Desk]
@@ -54,6 +55,8 @@ struct Clerk:
     waiting: List[(Key, u64)] = []
     bytes: usize = 0
     lost: Set[Key] = Set::new()
+    # What is read before it is asked for, once an edit shows.
+    ahead: (*mut Ahead[Arc[List[u8]]])? = .None
 
 ## Does what is asked until the desk closes. `threads` may ask at once. It tells
 ## `trace` the time, and looks for what is asked each millisecond to do so.
@@ -112,14 +115,20 @@ impl Clerk:
             desk := self.desk.clone()
             for trace in self.trace.as_ref():
                 trace.get().tell(micros(self.clock.monotonic()))
-            waits := self.away == 0 && !self.trace.as_ref().is_some_and(fn(t): t.get().times())
+            reads := self.ahead.is_some_and(fn(ahead): ahead.wants())
+            waits := (
+                !reads
+                && self.away == 0
+                && !self.trace.as_ref().is_some_and(fn(t): t.get().times())
+            )
             next := if waits: desk.get().wait() else: desk.get().look()
             match next:
                 .Do(ask) =>
                     self.serve!(ask)
                     if clock.relieved:
                         self.away -= 1
-                .Nothing => self.sleep!(ms(1))
+                .Nothing =>
+                    if reads: self.read_ahead!() else: self.sleep!(ms(1))
                 # A task that is away goes idle before all may end.
                 .Closed if self.away > 0 => self.sleep!(ms(1))
                 .Closed =>
@@ -153,13 +162,50 @@ impl Clerk:
             match self.run.find!(*key, miss != .Nothing, owner):
                 .Some(.Kept(content)) => slice = held_by(content)
                 .Some(.Placed(at)) =>
-                    place := at.place
-                    reads.push(Read { at: i, pack: at.pack, start: place.offset, len: place.len })
+                    slice = self.was_read!(key.kind, at)
+                    if slice.is_none():
+                        place := at.place
+                        reads.push(
+                            Read { at: i, pack: at.pack, start: place.offset, len: place.len },
+                        )
                 .None if miss == .Waits => self.run.abandon!(*key)
                 .None => pass
+            # The command compiles: it lacks its program, or what an edited module imports.
+            if slice.is_none() && self.ahead.is_none() && (key.kind == .Link || key.kind == .Graph):
+                self.ahead = self.run.store.recorded_places!().map(fn(rows): box(Ahead::new(rows)))
             found.push(slice)
         self.read!(reads, &mut found)
         found
+
+    # Reads what the command is to ask for next.
+    fn read_ahead!(*mut self) -> void $ Disk:
+        for ahead in self.ahead:
+            for n in ahead.take():
+                for pack in self.run.store.open_pack!(ahead.chunk(n).pack):
+                    self.read_chunk!(ahead, n, pack)
+                    self.run.store.window.done!(pack)
+
+    fn read_chunk!(
+        *mut self,
+        ahead: *mut Ahead[Arc[List[u8]]],
+        n: usize,
+        pack: *mut Shared,
+    ) -> void:
+        let (start, end) = (ahead.chunk(n).start, ahead.chunk(n).end)
+        file := pack.file
+        for bytes in read_range!(&*file, start, usize(end - start)).ok():
+            ahead.give(n, Arc::new(bytes))
+
+    # The entry at `at`, whose pack goes back to the window, if it was read ahead or is now
+    # with what is beside it.
+    fn was_read!(*mut self, kind: Kind, at: Found) -> BlobSlice?:
+        ahead := self.ahead?
+        let (n, reads) = ahead.find(kind, at.place)?
+        if reads:
+            self.read_chunk!(ahead, n, at.pack)
+        let (bytes, start) = ahead.entry(n, at.place)?
+        self.run.store.window.done!(at.pack)
+        .Some(BlobSlice::part(bytes, start, usize(at.place.len)))
 
     # Reads `reads` into the places of `found` that they name.
     fn read!(*mut self, reads: List[Read], found: &mut List[BlobSlice?]) -> void:
@@ -191,11 +237,7 @@ impl Clerk:
                     bytes := Arc::new(bytes)
                     for k in n..next:
                         from := usize(reads[k].start - start)
-                        slice := BlobSlice {
-                            bytes: bytes.clone(),
-                            start: from,
-                            len: usize(reads[k].len),
-                        }
+                        slice := BlobSlice::part(bytes.clone(), from, usize(reads[k].len))
                         found[reads[k].at] = .Some(slice)
                 n = next
             for _ in 0..reads.len():
@@ -212,7 +254,7 @@ impl Clerk:
                 key,
                 LAYOUT_VERSION,
                 keep.toolchain,
-                part.bytes.get(),
+                part.backing(),
                 part.start,
                 part.start + part.len,
             )
@@ -276,7 +318,6 @@ fn held_by(content: *dyn Content) -> BlobSlice?:
     if content.copy(&mut bytes): .Some(BlobSlice::from_list(bytes)) else: .None
 
 tests:
-    use pkg.cache.key.Kind
     use pkg.cache.run.start
     use pkg.cache.testing.{fresh, world}
     use pkg.hash.xxh3.{Hash128, xxh3_128}
