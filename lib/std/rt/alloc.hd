@@ -11,6 +11,8 @@
 #
 #   top 2 bits   low 30 bits           page
 #   00           0                     free, or not yet the allocator's
+#                the run's page count  a page of a thread's frames, which is
+#                                      in no block (`alloc_frames`)
 #   01           the class, 1 to 32;   the first page of a class span;
 #                0 for a static page   0: static data, the table, or a
 #                                      page another part of the program grew
@@ -224,6 +226,21 @@ fn alloc_large(size: usize) -> usize:
         j = j + 1
     first * PAGE
 
+## Allocates whole pages for a thread's frames, at least `size` bytes, which are in no block: [`block_of`] of an address there is 0, as it is on the first thread's stack. So counting a reference to a value in a frame counts nothing. [`free_block`] frees them by their first address.
+##
+## Only a heap in linear memory has them: a thread of a program with the system's memory has the system's stack.
+pub fn alloc_frames(size: usize) -> usize:
+    if table == 0:
+        init_table()
+    count := allocation_pages(size)
+    reclaim()
+    first := take(count)
+    let j: usize = 0
+    while j < count:
+        set(first + j, count)
+        j = j + 1
+    first * PAGE
+
 @inline(.Always)
 fn alloc_small(t: usize, class: usize) -> usize:
     freed_at := t + freed_lists() + word() * class
@@ -346,7 +363,7 @@ pub fn free_block(address: usize) -> void:
             if next != 0:
                 store_usize(previous_page(next), page)
             store_usize(t + word() * class, page)
-    else if entry >= 2 * small() && entry < 3 * small():
+    else if (entry >= 2 * small() && entry < 3 * small()) || (entry != 0 && entry < small()):
         pages := low(entry)
         fill(entry_at(t, page_number), 0, word() * pages)
         returned(pages)

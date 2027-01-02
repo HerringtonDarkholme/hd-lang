@@ -57,6 +57,8 @@ use std.path.Path
 use std.rt.{Drop}
 use std.rt.{marking}
 use std.rt
+use std.rt.{Keeper, host_scope, kept, process_id}
+use std.rt.file
 
 ## The exit status a `main` returns: a small number the process ends with.
 ##
@@ -1041,6 +1043,89 @@ pub fn which!(name: string) -> Result[Path?, ProcessError] $ Process:
 pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process:
     output := $.use(Process).run!(command)?
     output.ok()
+
+# --- The system's own processes ---
+
+# The compiler puts this provider before the host's in a native program
+# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
+fn os_process[W < Process & 'static](wire: W) -> *mut dyn Process:
+    # The provider outlives this call, which the program's entry makes once.
+    if host_scope("FsRead") != "" || host_scope("FsWrite") != "":
+        box(OsProcess { wire: kept(wire) })
+    else:
+        box(wire)
+
+# The host's provider for a program whose files are its own (`OsReader` of `std.fs`).
+struct OsProcess[W]:
+    wire: Keeper[W]
+
+OS_STALE := "stdio source is closed or already moved"
+
+# `to` as the host has it: a file that the program holds itself (`OsFile` of `std.fs`)
+# goes as the system's number of it, and is added to `given`.
+fn os_give(to: Stdio?, given: &mut List[*mut file.Held]) -> Result[Stdio?, ProcessError]:
+    let .Some(.Handle(source)) = to else:
+        return .Ok(to)
+    if source.kind != 0 || !file.is_routed(source.id):
+        return .Ok(to)
+    let .Some(held) = file.routed(source.id) else:
+        return .Err(.Other(OS_STALE))
+    given.push(held)
+    # Above every id of the host's own (`crates/hd_host/src/process/routing.rs`).
+    .Ok(.Some(.Handle(StdioSource { kind: 0, id: (1u64 << 32) | u64(held.number) })))
+
+# Closes the files that went to a child, which has its own of them by then
+# (r-std-process.stdio.transfer), unless nothing took them.
+fn os_gave[T](
+    got: Result[T, ProcessError],
+    given: &List[*mut file.Held],
+) -> Result[T, ProcessError]:
+    taken := match &got:
+        .Err(.Other(why)) => why != OS_STALE
+        .Err(.OutputNotGranted(_)) => false
+        _ => true
+    if taken:
+        for held in given:
+            held.close()
+    got
+
+# `command` as the host has it. Only `spawn!` uses its input.
+fn os_routed(
+    command: Command,
+    given: &mut List[*mut file.Held],
+    spawns: bool,
+) -> Result[Command, ProcessError]:
+    input := if spawns: os_give(command.input, given)? else: command.input
+    stdout := os_give(command.stdout, given)?
+    stderr := os_give(command.stderr, given)?
+    .Ok(Command { ...command, input, stdout, stderr })
+
+impl[W < Process] Process for OsProcess[W]:
+    fn id(&self) -> u32:
+        process_id()
+
+    fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]:
+        let mut given: List[*mut file.Held] = []
+        command := os_routed(command, &mut given, false)?
+        os_gave(self.wire.as_mut().value.run!(command), &given)
+
+    fn output_bytes!(&mut self, command: Command) -> Result[ProcessOutputBytes, ProcessError]:
+        let mut given: List[*mut file.Held] = []
+        command := os_routed(command, &mut given, false)?
+        os_gave(self.wire.as_mut().value.output_bytes!(command), &given)
+
+    fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
+        let mut given: List[*mut file.Held] = []
+        command := os_routed(command, &mut given, false)?
+        os_gave(self.wire.as_mut().value.status!(command), &given)
+
+    fn which!(&mut self, name: string) -> Result[Path?, ProcessError]:
+        self.wire.as_mut().value.which!(name)
+
+    fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
+        let mut given: List[*mut file.Held] = []
+        command := os_routed(command, &mut given, true)?
+        os_gave(self.wire.as_mut().value.spawn!(command), &given)
 
 # Answers each program with the results scripted for it
 # (r-std-process.scripted.decl).

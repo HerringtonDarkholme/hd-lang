@@ -40,6 +40,8 @@ use pkg.link.origin_map.FunctionOrigins
 use pkg.link.session.Session
 use pkg.link.statics.Statics
 use pkg.low.build.new_build
+use pkg.host_abi.sections.C_FUNCTIONS
+use pkg.low.program.C_MODULE
 use pkg.low.stored.closed
 use pkg.low.wasm.{Names, write as write_wasm}
 use pkg.tir.body.INLINED
@@ -136,11 +138,14 @@ impl Writer:
         append(&mut all, bytes)
         self.section(0, all)
 
+    # What a host gives the program, and so not C's functions, which no Wasm has.
     fn imports(&mut self, all: &List[Outside]) -> void:
-        if all.is_empty():
-            return
         let mut out: List[u8] = []
+        let count: usize = 0
         for of in all:
+            if of.module == C_MODULE:
+                continue
+            count += 1
             text(&mut out, &of.module)
             text(&mut out, &of.name)
             match of.what:
@@ -155,7 +160,8 @@ impl Writer:
                         leb(&mut out, u64(most))
                 .Variable(ty, changes) =>
                     out.extend([3, class(ty), if changes: 1 else: 0])
-        self.counted(IMPORTS, all.len(), out)
+        if count != 0:
+            self.counted(IMPORTS, count, out)
 
     fn exports(&mut self, all: &List[Export]) -> void:
         let mut out: List[u8] = []
@@ -266,6 +272,11 @@ pub fn write(
             # What a host reads of any module, in Wasm's own form.
             w.imports(&imports)
             w.exports(&s.exports)
+            c := imports.iter().filter(fn(of): of.module == C_MODULE).count()
+            if c != 0:
+                let mut count: List[u8] = []
+                leb(&mut count, u64(c))
+                w.custom(&C_FUNCTIONS, count)
             w.custom(&STARTS, starts_of(&native.starts))
             let data: u32? = if l.p.os_memory:
                 .None

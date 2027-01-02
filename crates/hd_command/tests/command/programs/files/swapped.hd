@@ -1,0 +1,70 @@
+## Works on the files below `granted/sub` while another program makes that name a link
+## to a directory outside the grant and back: each call ends in the grant or fails.
+use std.fs.{
+    FsError,
+    FsRead,
+    FsWrite,
+    append_text,
+    copy,
+    create_dir_all,
+    hard_link,
+    list_dir,
+    read_text,
+    remove_dir_all,
+    remove_file,
+    rename,
+    set_permissions,
+    stat,
+    write_text,
+}
+use std.path.Path
+use std.testing.assert
+
+# What the calls said so far.
+struct Seen:
+    done: usize = 0
+    refused: usize = 0
+
+impl Seen:
+    fn of[T](&mut self, result: Result[T, FsError]) -> T?:
+        match result:
+            .Ok(got) =>
+                self.done += 1
+                .Some(got)
+            .Err(.NotGranted(_)) =>
+                self.refused += 1
+                .None
+            .Err(_) => .None
+
+fn round!(seen: &mut Seen) -> void $ FsRead + FsWrite:
+    file := Path("granted/sub/a")
+    other := Path("granted/other")
+    _ := seen.of(write_text!(file, "mine"))
+    for text in seen.of(read_text!(file)):
+        assert(!text.contains("secret"), text)
+    _ := seen.of(append_text!(file, "+"))
+    _ := seen.of(set_permissions!(file, 0o666))
+    for _ in seen.of(copy!(file, other)):
+        assert(!read_text!(other).unwrap().contains("secret"))
+    _ := seen.of(copy!(other, file))
+    _ := seen.of(hard_link!(file, Path("granted/hard")))
+    _ := seen.of(remove_file!(Path("granted/hard")))
+    _ := seen.of(rename!(other, file))
+    _ := seen.of(remove_file!(file))
+    for entries in seen.of(list_dir!(Path("granted/sub"))):
+        for entry in entries:
+            assert(entry.name != "only-outside")
+    for found in seen.of(stat!(Path("granted/sub/only-outside"))):
+        assert(found.is_none())
+    _ := seen.of(create_dir_all!(Path("granted/sub/tree/b/c")))
+    _ := seen.of(write_text!(Path("granted/sub/tree/b/f"), "mine"))
+    _ := seen.of(remove_dir_all!(Path("granted/sub/tree")))
+
+pub fn main!() -> void $ FsRead + FsWrite:
+    let mut seen = Seen {}
+    let rounds: usize = 0
+    # How often it meets the link is up to the other program, which a busy machine delays.
+    while rounds < 100 || seen.done < 100 || seen.refused < 100:
+        round!(&mut seen)
+        rounds += 1
+    write_text!(Path("granted/ended"), "").unwrap()

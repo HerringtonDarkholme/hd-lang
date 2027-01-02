@@ -1,0 +1,30 @@
+# C functions for the tests in `sys_tests.hd`: only a runtime module declares one
+# (`module.rt.extern.std-only`).
+@extern("c")
+pub fn hypot(x: f64, y: f64) -> f64:
+    panic("extern")
+
+@extern("c")
+pub fn sqrtf(x: f32) -> f32:
+    panic("extern")
+
+@extern("c", "ldexp")
+pub fn scaled(x: f64, by: i32) -> f64:
+    panic("extern")
+
+@extern("c")
+pub fn htons(port: u16) -> u16:
+    panic("extern")
+
+@extern("c", fixed=3)
+pub fn snprintf(to: usize, room: usize, format: usize, x: f64, n: i32, y: f64) -> i32:
+    panic("extern")
+
+@extern("c")
+pub fn mprotect(address: usize, bytes: usize, protection: i32) -> i32:
+    panic("extern")
+
+## C's `bsearch`, which calls the machine code at `compare`.
+@extern("c")
+pub fn bsearch(key: usize, base: usize, count: usize, size: usize, compare: usize) -> usize:
+    panic("extern")

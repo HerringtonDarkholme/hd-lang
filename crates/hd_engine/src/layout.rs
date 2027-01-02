@@ -72,27 +72,15 @@ pub enum Request {
     Wait,
     /// `(instance, memory, address, count) -> woken`
     Notify,
-    /// `(bytes, align) -> pointer (0 on failure)`
-    OsAlloc,
-    /// `(pointer, bytes) -> 0`
-    OsFree,
-    /// `(address, expected, nanoseconds) -> how it ended`
-    OsWait,
-    /// `(address, count) -> woken`
-    OsNotify,
 }
 
-pub const EVERY_REQUEST: [Request; 10] = [
+pub const EVERY_REQUEST: [Request; 6] = [
     Request::Epoch,
     Request::MemoryGrow,
     Request::MemoryInit,
     Request::DataDrop,
     Request::Wait,
     Request::Notify,
-    Request::OsAlloc,
-    Request::OsFree,
-    Request::OsWait,
-    Request::OsNotify,
 ];
 
 /// The first number of a [`Request`]; those of host functions are below.

@@ -135,6 +135,38 @@ fn a_granted_file_swapped_for_a_link_is_refused() {
     assert_eq!(read.done(), error(path, 2).done());
 }
 
+/// A durable call under a grant with entries syncs the directory of each name
+/// that it makes or takes away, in the granted directory and below it.
+#[cfg(unix)]
+#[test]
+fn a_durable_call_below_a_granted_directory_syncs_what_holds_its_name() {
+    use hd_host::internals::fs::api::failure;
+    use hd_host::internals::fs::ops::{Env, run};
+    let (dir, g) = tree();
+    let sandbox = Sandbox::default();
+    let call = |method: &str, path: &str, payload: Option<&[u8]>| {
+        let reach = g.reach(key(method), Path::new(path), dir.path(), false);
+        let place = sandbox
+            .place(reach, &dir.join(path), false)
+            .expect("granted");
+        let env = Env {
+            cwd: dir.path(),
+            deadline: None,
+            sandbox: Some(&sandbox),
+            durable: true,
+        };
+        let (ran, synced) =
+            hd_host::internals::fs::trace(|| run(method, path, &place, None, payload, env));
+        let answer = ran.unwrap_or_else(|f| failure(path, method, path, &f));
+        assert_eq!(answer.done()[0], 0, "{method} {path}");
+        synced.len()
+    };
+    for path in ["granted/new.txt", "granted/sub/new.txt"] {
+        assert_eq!(call("write_text", path, Some(b"kept")), 2, "{path}");
+        assert_eq!(call("remove_file", path, None), 1, "{path}");
+    }
+}
+
 /// The granted directory itself replaced by a link after its handle was
 /// opened: the operation stays in the directory that was opened.
 #[test]

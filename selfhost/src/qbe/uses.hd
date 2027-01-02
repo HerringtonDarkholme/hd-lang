@@ -350,6 +350,7 @@ tests:
                 named: [],
                 counts: [],
                 imported_functions: 0,
+                c_functions: [],
                 imported_globals: 0,
             },
             out.done(),

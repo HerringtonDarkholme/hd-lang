@@ -1,0 +1,7 @@
+# @dump: diagnostics
+# @build: std
+# module.rt.extern.std-only: a std module outside `std.rt` does not see it.
+
+@extern("c")
+fn getpid() -> i32:
+    panic("extern")

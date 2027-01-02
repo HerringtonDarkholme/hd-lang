@@ -38,6 +38,7 @@ impl PropertyEngine {
                 out: Box::new(Shared::default()),
                 err: Box::new(err.clone()),
                 input: None,
+                process: false,
             },
             Vec::new(),
             "hd-engine".into(),

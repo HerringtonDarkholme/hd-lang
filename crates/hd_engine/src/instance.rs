@@ -351,7 +351,10 @@ impl Instance {
         let data = self.data(core);
         let store = self.store;
         match place {
-            meta::Extern::Func(known) => match data.funcs.get(known as usize) {
+            meta::Extern::Func(known) => match (known as usize)
+                .checked_sub(data.module.0.meta.c_functions.len())
+                .and_then(|import| data.funcs.get(import))
+            {
                 Some(import) => Extern::Func(*import),
                 None => Extern::Func(Func {
                     store,
@@ -974,6 +977,11 @@ fn link_native<T: 'static>(
         .vmctx_layout
         .as_ref()
         .expect("link_native called on native module");
+    let vmctx = &store.core.vmctxs[vmctx_idx as usize];
+    let c_functions = module.0.c_functions();
+    for (own, address) in c_functions.iter().enumerate() {
+        vmctx.set(layout.function_offset(own), *address as u64);
+    }
     let mut funcs = Vec::new();
     for given in given {
         let func = match given {
@@ -981,7 +989,7 @@ fn link_native<T: 'static>(
             Given::Extern(Extern::Func(func)) => *func,
             Given::Extern(_) => continue,
         };
-        let own = u32::try_from(funcs.len())?;
+        let own = u32::try_from(c_functions.len() + funcs.len())?;
         funcs.push(func);
         let place = layout.function_offset(own as usize);
         let context = ContextBacking::VmCtx(vmctx_idx);

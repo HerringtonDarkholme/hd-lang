@@ -6,23 +6,23 @@
 use std.core.Copy
 use std.rt.unique
 use std.rt.hint.inline
-use std.rt.alloc.{alloc, free_block, retire}
+use std.rt.alloc.{alloc, alloc_frames, free_block, retire}
 use std.rt.cycle.{adopt, defer_candidates, detach}
 use std.rt.memory.{
     Ptr,
     atomic_add_u32,
     atomic_compare_exchange_u32,
     atomic_load_u32,
-    atomic_notify,
     atomic_sub_u32,
-    atomic_wait_u32,
     atomic_swap_usize,
+    is_os_memory,
     load_usize,
     size_of,
     store_u32,
     store_usize,
     word,
 }
+use std.rt.sys.{atomic_notify, atomic_wait_u32}
 
 # A thread's block, as `start_thread` reads it (hd_driver::wasm's `ThreadBlock`),
 # in address words (`word()`, a `usize`'s bytes): the top and the limit of
@@ -60,7 +60,8 @@ fn candidates_of(block: usize) -> usize:
 fn result_of(block: usize) -> usize:
     block + 8 * word() + 16
 
-# Each thread's frame region: 8 MiB, as the first thread's (#2396).
+# Each thread's frame region: 8 MiB, as the first thread's (#2396). With the
+# system's memory a thread has the system's stack, and no region.
 FRAMES := 8388608
 
 # The state word: OWNER for each of the block's owners, the thread one of
@@ -86,7 +87,7 @@ pub fn held_locks_add(delta: i32) -> void:
 
 ## A new thread's block, with two owners, its caller and its thread, for work that returns a `T`; `std.thread` moves the work into it and starts the thread, or runs it here with `run_here`.
 pub fn new_block[T]() -> usize:
-    frames := alloc(FRAMES)
+    frames := if is_os_memory(): 0 else: alloc_frames(FRAMES)
     block := alloc(result_of(0) + size_of::[T]())
     store_usize(block, frames + FRAMES)
     store_usize(limit_of(block), frames)
@@ -207,5 +208,6 @@ fn free(block: usize, ending: bool) -> void:
         defer_candidates(buffer)
     else:
         _ := adopt(buffer)
-    free_block(load_usize(limit_of(block)))
+    if !is_os_memory():
+        free_block(load_usize(limit_of(block)))
     free_block(block)

@@ -25,18 +25,19 @@ use windows_sys::Win32::System::Diagnostics::Debug::{
     AddVectoredExceptionHandler, CONTEXT, EXCEPTION_CONTINUE_EXECUTION, EXCEPTION_CONTINUE_SEARCH,
     EXCEPTION_POINTERS, FlushInstructionCache,
 };
+use windows_sys::Win32::System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExA,
+};
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEM_ADDRESS_REQUIREMENTS, MEM_COMMIT,
-    MEM_EXTENDED_PARAMETER, MEM_EXTENDED_PARAMETER_0, MEM_EXTENDED_PARAMETER_1,
-    MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE,
-    MEM_RESERVE_PLACEHOLDER, MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, MapViewOfFile3,
-    MemExtendedParameterAddressRequirements, PAGE_EXECUTE_READ, PAGE_GUARD, PAGE_NOACCESS,
-    PAGE_PROTECTION_FLAGS, PAGE_READONLY, PAGE_READWRITE, SEC_RESERVE, UnmapViewOfFile,
-    VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualProtect,
+    CreateFileMappingW, FILE_MAP_READ, FILE_MAP_WRITE, MEM_COMMIT, MEM_PRESERVE_PLACEHOLDER,
+    MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE, MEM_RESERVE_PLACEHOLDER,
+    MEMORY_MAPPED_VIEW_ADDRESS, MapViewOfFile, MapViewOfFile3, PAGE_EXECUTE_READ, PAGE_GUARD,
+    PAGE_NOACCESS, PAGE_PROTECTION_FLAGS, PAGE_READONLY, PAGE_READWRITE, SEC_RESERVE,
+    UnmapViewOfFile, VirtualAlloc, VirtualAlloc2, VirtualFree, VirtualProtect,
 };
 use windows_sys::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, INFINITE, WaitOnAddress, WakeByAddressSingle,
+    GetCurrentProcess, INFINITE, WaitOnAddress, WakeByAddressAll, WakeByAddressSingle,
 };
 
 use super::{Protect, fault};
@@ -63,6 +64,27 @@ fn alloc_granularity() -> usize {
         // SAFETY: `GetSystemInfo` writes a valid `SYSTEM_INFO`.
         unsafe { GetSystemInfo(&raw mut info) };
         (info.dwAllocationGranularity as usize).max(page_size())
+    })
+}
+
+/// The address of the function `name` of the system's libraries: those of the
+/// kernel, which every process has, and the one of the sockets.
+pub fn symbol(name: &std::ffi::CStr) -> Option<usize> {
+    const LIBRARIES: [&std::ffi::CStr; 3] = [c"kernelbase.dll", c"kernel32.dll", c"ws2_32.dll"];
+    LIBRARIES.iter().find_map(|library| {
+        // SAFETY: both names end in a zero. The library is found in the system's
+        // directory alone, and stays.
+        unsafe {
+            let library = LoadLibraryExA(
+                library.as_ptr().cast(),
+                null_mut(),
+                LOAD_LIBRARY_SEARCH_SYSTEM32,
+            );
+            (!library.is_null())
+                .then(|| GetProcAddress(library, name.as_ptr().cast()))
+                .flatten()
+                .map(|function| function as usize)
+        }
     })
 }
 
@@ -476,66 +498,6 @@ impl Drop for Map {
     }
 }
 
-/// Allocates `bytes` of zero-initialized read-write virtual memory aligned to
-/// `align` via `VirtualAlloc2` with `MEM_ADDRESS_REQUIREMENTS` (zero slack).
-/// Returns null on invalid arguments or OOM.
-///
-/// Cost: O(1) — single `VirtualAlloc2` syscall.
-#[must_use]
-pub fn os_alloc(bytes: usize, align: usize) -> *mut u8 {
-    let page = page_size();
-    if !super::valid_os_alloc_args(bytes, align, page) {
-        return null_mut();
-    }
-    // `MEM_ADDRESS_REQUIREMENTS::Alignment` must be 0 (system 64 KiB allocation
-    // granularity, which satisfies any `align <= 64 KiB`) or a power-of-2
-    // multiple of the system allocation granularity.
-    let mut req = MEM_ADDRESS_REQUIREMENTS {
-        LowestStartingAddress: null_mut(),
-        HighestEndingAddress: null_mut(),
-        Alignment: if align <= alloc_granularity() {
-            0
-        } else {
-            align
-        },
-    };
-    let mut param = MEM_EXTENDED_PARAMETER {
-        Anonymous1: MEM_EXTENDED_PARAMETER_0 {
-            _bitfield: u64::from(MemExtendedParameterAddressRequirements.cast_unsigned()),
-        },
-        Anonymous2: MEM_EXTENDED_PARAMETER_1 {
-            Pointer: (&raw mut req).cast(),
-        },
-    };
-    // SAFETY: `param` references live `req` for the duration of `VirtualAlloc2`.
-    let ptr = unsafe {
-        VirtualAlloc2(
-            GetCurrentProcess(),
-            null(),
-            bytes,
-            MEM_RESERVE | MEM_COMMIT,
-            PAGE_READWRITE,
-            &raw mut param,
-            1,
-        )
-    };
-    ptr.cast()
-}
-
-/// Releases a segment returned by [`os_alloc`]. No-op if `ptr` is null.
-///
-/// # Safety
-/// `ptr` must be null or a live pointer returned by `os_alloc(bytes, _)` that
-/// is no longer accessed by any thread.
-pub unsafe fn os_free(ptr: *mut u8, bytes: usize) {
-    let _ = bytes;
-    if ptr.is_null() {
-        return;
-    }
-    // SAFETY: caller guarantees `ptr` is a live `os_alloc` allocation.
-    unsafe { VirtualFree(ptr.cast(), 0, MEM_RELEASE) };
-}
-
 // ---------------------------------------------------------------------------
 // Stack guard setup (`PAGE_GUARD` trigger page + 60 KiB VEH cushion)
 // ---------------------------------------------------------------------------
@@ -750,6 +712,25 @@ pub fn futex_wake(word: &AtomicU32, count: u32) -> Result<u32> {
         }
     }
     Ok(woken)
+}
+
+/// Waits while `*word == expected`, or for less.
+pub fn address_wait(word: &AtomicU32, expected: u32) {
+    // SAFETY: both are live and have four bytes.
+    unsafe {
+        WaitOnAddress(
+            word.as_ptr().cast_const().cast(),
+            (&raw const expected).cast(),
+            size_of::<u32>(),
+            INFINITE,
+        );
+    }
+}
+
+/// Wakes all that wait at `word`, which need not be there any more.
+pub fn address_wake(word: *const AtomicU32) {
+    // SAFETY: the system only looks up the address.
+    unsafe { WakeByAddressAll(word.cast()) };
 }
 
 /// Waits while `*word == expected`, for at most `timeout`.

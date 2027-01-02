@@ -1874,6 +1874,34 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 > native target, std requests and releases aligned OS virtual-memory
 > segments directly, and static data lives in read-only OS mappings.
 
+### C Functions
+
+A runtime module may declare a function of the operating system's C
+libraries:
+
+```text type-fragment
+@extern("c")
+fn munmap(address: usize, bytes: usize) -> i32:
+    panic("extern")
+
+@extern("c", "open", fixed=2)
+fn open_file(path: usize, flags: i32, mode: u32) -> i32:
+    panic("extern")
+```
+
+1. r[module.rt.extern] A function that a [runtime module](#runtime-modules) marks `@extern("c")` is the C function of the same name in the system's libraries. The implementation supplies its body, as for [`@intrinsic`](09-traits.md#r-trait.impl.intrinsic.shape).
+2. r[module.rt.extern.std-only] Only a runtime module sees the name `extern`. In any other module, `@extern` names no binding. Error: `unknown-name`.
+3. r[module.rt.extern.arguments] After `"c"`, a second string gives the C function's name when the declaration has another. `fixed=N` says that C declares the function with N parameters and then `...`, so that the later arguments are passed as C passes those. Error: `invalid-intrinsic`.
+4. r[module.rt.extern.signature] Each parameter of the function has type `bool` or a number type: a signed or unsigned integer, `usize`, `f32`, or `f64`. After `...` it is not `f32`, which C passes as a `double`. The function's result has one of these types or is `void`. An address is a `usize`. It has no type parameter, no requirement, and no `!`. Error: `invalid-intrinsic`.
+5. r[module.rt.extern.native] A call on the [native target](04-type-system.md#r-types.usize.targets) runs the C function on the calling thread. On a Wasm target a call stops the program instance with no panic category.
+6. r[module.rt.extern.missing] A program may declare a function that the system it runs on does not have. Only a call of that function stops the process.
+
+> **Why.** Std can then use each operating system's own interface in hd,
+> with no host function between the two. Only `bool` and numbers cross, which
+> every C ABI passes in one register or stack slot each. A structure by
+> value differs between them, so std writes its bytes itself and passes
+> their address.
+
 ### Thread Intrinsics
 
 `std.rt.thread` keeps the blocks of threads on the heap, which
@@ -1895,7 +1923,7 @@ pub fn held_locks_add(delta: i32) -> void
 1. r[module.rt.thread.heap] A program that may start a thread shares one heap across every thread, while each thread runs its own program instance. On the native target, threads share the process virtual address space directly. On a Wasm target, threads share one linear memory; a program that starts no thread keeps a private linear memory. Top-level bindings live in the shared heap, while runtime-module storage stays per-instance ([`fn.crossing.global.runtime`](07-functions.md#r-fn.crossing.global.runtime)).
 2. r[module.rt.thread.spawn] `new_block[T]()` returns a thread's block, with two owners, its caller and its thread, for work that returns a `T`. `std.thread` moves a `Send` closure into it and asks the host for a thread whose instance runs `run[T](block)`. That instance's runtime modules run their inits first, then the closure, which gives its value to the block.
 
-   Then the thread ends, in one step that also ends its owner, and its heap retires. Its frames take a region of 1 MiB of the heap. When the host starts no threads, `run_here[T](block)` runs the closure on the calling thread, which then is a thread that ended.
+   Then the thread ends, in one step that also ends its owner, and its heap retires. On a Wasm target its frames take a region of 8 MiB of the heap. That region is in no block, so a reference to a value there has no count. When the host starts no threads, `run_here[T](block)` runs the closure on the calling thread, which then is a thread that ended.
 3. r[module.rt.thread.wait] `wait(thread)` waits until the thread of `thread` ends. It returns `true` when its closure returned, and `false` when the thread's instance stopped first, by a panic or any other stop. After `true`, `take[T](thread)` gives the closure's value, once.
 4. r[module.rt.thread.running] `running(thread)` returns the block's state word while the thread of `thread` runs, and 0 once it ended. `std.thread` waits for the word to change without blocking its thread. A host operation completes when it no longer holds what `running` returned, or a notify there wakes it. `std.sync`'s `AsyncMutex` waits on a waiter's word by the same operation. On Node it is `Atomics.waitAsync`; on a native host, one waiter thread per waiting task that wakes the instance's reactor. Cancelling the wait ends that operation at once.
 5. r[module.rt.thread.abandon] `abandon[T](thread)` gives up the closure's value unless `take` took it. The caller drops it when the closure already returned, and else the thread drops it when the closure returns.

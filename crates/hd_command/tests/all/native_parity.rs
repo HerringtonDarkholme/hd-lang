@@ -215,6 +215,7 @@ fn native(built: &Built, providers: Vec<Provider>) -> Run {
         out: Box::new(stdout.clone()),
         err: Box::new(stderr.clone()),
         input: None,
+        process: false,
     };
     let setup = HostSetup {
         grants: Grants::with_consent(consent(&built.root)),

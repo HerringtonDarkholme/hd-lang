@@ -13,6 +13,7 @@ use pkg.resolve.item.{
     ALLOC_FRESH,
     ALLOC_NONE,
     COLD,
+    C_KEY,
     Field,
     INLINE_ALWAYS,
     INLINE_AUTO,
@@ -23,6 +24,7 @@ use pkg.resolve.item.{
     TypeAttrs,
     Variant,
 }
+use pkg.resolve.known.runtime_module
 use pkg.resolve.literal.literal_text
 use pkg.resolve.lower.{segments, ty}
 use pkg.resolve.resolver.Res
@@ -80,6 +82,7 @@ use pkg.syntax.token.{
     RAW_IDENT,
 }
 use pkg.types.pool.POISON
+use std.text.Parse
 
 ## The target kinds, one bit each (`annot.target.kind.*`).
 pub let FN: u16 = 1
@@ -116,6 +119,7 @@ let COMPILER_DECORATORS: List[string] = [
     "from",
     "source",
     "intrinsic",
+    "extern",
     "host",
     "cfg",
     "auto_closing",
@@ -457,15 +461,47 @@ pub fn alloc_kind(l: &mut Lower, n: usize) -> u8:
             return ALLOC_FREE
     ALLOC_NONE
 
-## The key of an `@intrinsic("key")` line; `""` for a bare one.
+## The key of an `@intrinsic("key")` line; `""` for a bare one. An
+## `@extern("c")` line has the key of the C function that it declares
+## ([`C_KEY`]).
 pub fn intrinsic_line(l: &Lower, n: usize) -> (usize, string)?:
     for d in decorators(l, n):
         match decorator_line(l.src, d):
             .Some((name, args)) =>
                 if name == "intrinsic":
                     return .Some((d, if args.is_empty(): "" else: args[0]))
+                if name == "extern":
+                    return .Some((d, c_key(l.src, n, d).unwrap_or(C_KEY)))
             .None => pass
     .None
+
+# The key of the C function that line `d` says `n` is: [`C_KEY`], its name, and
+# `/` and the number of its parameters before C's `...` if it has one. None if
+# the line is no `@extern("c")` with at most another name and a `fixed` after it.
+# Cost: O(the line).
+fn c_key(src: &Src, n: usize, d: usize) -> string?:
+    args := src.children(arguments(src, d)?)
+    if args.is_empty() || deco(src, d)?.typed:
+        return .None
+    let symbol = src.text(src.name(n)?)
+    let fixed = ""
+    for k in 0..args.len():
+        value := src.first_child(args[k])?
+        if k == 0:
+            if src.kind(args[k]) != ARGUMENT || literal_text(src, value)? != "c":
+                return .None
+            continue
+        if k == 1 && src.kind(args[k]) == ARGUMENT:
+            symbol = literal_text(src, value)?
+        else if (
+            fixed.is_empty()
+            && src.kind(args[k]) == NAMED_ARGUMENT
+            && src.text(src.span_tokens(args[k])._0) == "fixed"
+        ):
+            fixed = "/${usize.parse(src.node_text(value)).ok()?}"
+        else:
+            return .None
+    .Some("$C_KEY$symbol$fixed")
 
 fn is_intrinsic(l: &Lower, n: usize) -> bool:
     match intrinsic_line(l, n):
@@ -774,6 +810,14 @@ fn check_target(l: &mut Lower, n: usize, place: &Place) -> bool:
                     "unknown-name",
                     span,
                     "`intrinsic` names no binding outside the standard library",
+                )
+        else if name == "extern":
+            # `module.rt.extern`.
+            if !runtime_module(l.module):
+                l.error(
+                    "unknown-name",
+                    span,
+                    "`extern` names no binding outside the modules of `std.rt`",
                 )
         else:
             match decorator_def(l, d):

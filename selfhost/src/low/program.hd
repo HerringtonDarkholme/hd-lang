@@ -86,6 +86,12 @@ pub let REFERS: usize = 17
 pub let CODE: usize = 18
 pub let PARTS: usize = 19
 
+## The module of [`IMPORTS`] whose functions are C's, by the names that the system's
+## linker has: the engine puts their addresses where it puts an import's code. After
+## the name comes `/` and how many arguments are before C's `...` if it has one. No
+## host's module has this name, and these are the first of the imports.
+pub let C_MODULE: string = "hd:c"
+
 ## The words of a row of each table.
 pub let KNOWN_ROW: usize = 4
 pub let IMPORT_ROW: usize = 5
