@@ -1458,7 +1458,7 @@ jobs:
           SYSTEM: >-
             c_providers cache_gc check_cmd claims_concurrent deps durable_faults
             durable_runs edit_script engine_parity fifo host_traits http_server install
-            instance_cache_edit launcher native_companion native_profile node_host_exit
+            instance_cache_edit native_companion native_profile node_host_exit
             reproducible_build resource_limits run run_record same_size_edit selfhost
             signals stages_override stat_manifest std_override test_env
             native_engine

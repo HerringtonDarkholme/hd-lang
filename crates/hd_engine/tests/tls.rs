@@ -75,7 +75,8 @@ fn number(socket: &TcpStream) -> isize {
 #[cfg(windows)]
 fn number(socket: &TcpStream) -> isize {
     use std::os::windows::io::AsRawSocket as _;
-    socket.as_raw_socket().cast_signed() as isize
+    // ruled out: a socket is a handle, which has the size of a pointer.
+    isize::try_from(socket.as_raw_socket().cast_signed()).expect("a socket")
 }
 
 impl Tls {
