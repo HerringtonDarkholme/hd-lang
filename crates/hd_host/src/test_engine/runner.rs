@@ -84,6 +84,7 @@ fn instantiate(
                 module: Arc::clone(module),
                 package: None,
                 test: Some(*kind),
+                linked: crate::workers::Linked::default(),
             });
             pre.instantiate(&mut *store)
         }

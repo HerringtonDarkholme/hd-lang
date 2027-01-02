@@ -30,13 +30,7 @@ mod windows;
 use windows as platform;
 
 mod segments;
-#[cfg(not(all(target_env = "musl", target_feature = "crt-static")))]
 pub mod tls;
-/// A static executable of musl has none of it.
-#[cfg(all(target_env = "musl", target_feature = "crt-static"))]
-pub mod tls {
-    pub fn offer() {}
-}
 
 pub use platform::page_size;
 pub(crate) use platform::{Map, prepare_stack, reset_stack_guard};
@@ -106,7 +100,6 @@ pub(crate) fn c_function(name: &str) -> usize {
             return address;
         }
     }
-    #[cfg(not(all(target_env = "musl", target_feature = "crt-static")))]
     if let Some(address) = tls::function(name) {
         return address;
     }

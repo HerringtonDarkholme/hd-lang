@@ -30,33 +30,10 @@ impl<T: 'static> Clone for Linker<T> {
     }
 }
 
-/// A function that the host gives an import ([`Linker::instantiate_direct`]).
+/// A function that the host gives an import ([`InstancePre::direct`]).
 pub type HostFn<T> = Box<dyn Fn(Caller<'_, T>, &[Val], &mut [Val]) -> Result<()> + Send + Sync>;
 
 impl<T: 'static> Linker<T> {
-    /// Instantiates `module` by resolving each import directly in module order,
-    /// avoiding `Linker`'s nested hash maps and string-key allocations for
-    /// single-shot non-durable runs.
-    ///
-    /// cost: O(module imports), zero hash tables.
-    pub fn instantiate_direct(
-        mut store: impl AsContextMut<Data = T>,
-        module: &Module,
-        mut resolve: impl FnMut(ImportType<'_>) -> Result<(FuncType, HostFn<T>)>,
-    ) -> Result<Instance> {
-        let mut given = Vec::with_capacity(module.imports().len());
-        for import in module.imports() {
-            let (ty, func) = resolve(import)?;
-            let run = Run::Sync(func);
-            given.push(Given::Host(Arc::new(HostFunc { ty, run })));
-        }
-        let (instance, start) = Instance::make(store.as_context_mut().0, module, &given)?;
-        if let Some(start) = start {
-            start.call(store, &[], &mut [])?;
-        }
-        Ok(instance)
-    }
-
     #[must_use]
     pub fn new(engine: &Engine) -> Linker<T> {
         Linker {
@@ -222,6 +199,22 @@ impl<T: 'static> InstancePre<T> {
             module: module.clone(),
             given,
         })
+    }
+
+    /// `module` with what `resolve` gives each import, in the module's order, without a
+    /// [`Linker`]'s tables by name.
+    ///
+    /// cost: O(module imports), zero hash tables.
+    pub fn direct(
+        module: &Module,
+        mut resolve: impl FnMut(ImportType<'_>) -> Result<(FuncType, HostFn<T>)>,
+    ) -> Result<InstancePre<T>> {
+        let given = module.imports().map(|import| {
+            let (ty, func) = resolve(import)?;
+            let run = Run::Sync(func);
+            Ok(Given::Host(Arc::new(HostFunc { ty, run })))
+        });
+        InstancePre::of(module, given.collect::<Result<_>>()?)
     }
 
     #[must_use]

@@ -210,6 +210,7 @@ impl Stage {
             module: Arc::clone(&self.module.0),
             package: self.module.1.clone(),
             test: None,
+            linked: crate::workers::Linked::default(),
         });
         let mut store = crate::new_store(&self.engine.engine, host, self.engine.config.epochs)
             .map_err(start_error)?;

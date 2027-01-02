@@ -206,7 +206,7 @@ pub(crate) unsafe fn map(
     }
 }
 
-/// Loads `native` on the first of `engines` that takes it.
+/// Loads `native` on the one of `engines` that it was made for.
 ///
 /// # Safety
 /// As [`load`].
@@ -216,7 +216,7 @@ unsafe fn load_on(
 ) -> Result<(NativeEngine, Module), String> {
     crate::host::start_clock();
     let _trace = hd_base::trace::span("phase", || "native map image".into());
-    let mut first = None;
+    let mut refused = String::new();
     let mut loaded = None;
     for engine in engines {
         let engine = engine()?;
@@ -227,14 +227,17 @@ unsafe fn load_on(
                 break;
             }
             Err(e) => {
-                first.get_or_insert(e);
+                refused = format!("{e:#}");
+                // The engine that it was made for says why it does not run.
+                if e.downcast_ref::<hd_engine::OtherEngine>().is_none() {
+                    break;
+                }
             }
         }
     }
     let Some((engine, module)) = loaded else {
-        let e = first.map_or_else(String::new, |e| format!("{e:#}"));
         return Err(format!(
-            "incompatible native module: {e}; rebuild with `hd build --release`"
+            "incompatible native module: {refused}; rebuild with `hd build --release`"
         ));
     };
     let package = NativeEngine::package_for_summary(&native.metadata, native.summary, &module)
