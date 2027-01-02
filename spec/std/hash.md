@@ -103,7 +103,7 @@ fn digest() -> u64:
 | r[std-hash.bytes.reference] Reference | `&T` or `&mut T` | the bytes of the value it refers to |
 | r[std-hash.bytes.result] `Result[T, E]` | `.Ok(value)` or `.Err(error)` | the tag byte `0`, then the bytes of `value`, for `.Ok`; the tag byte `1`, then the bytes of `error`, for `.Err` |
 
-1. r[std-hash.bytes.exact] Each standard implementation of `Hash` writes exactly the bytes of the table above. So a value's `Fnv1a` digest is the same in every implementation.
+1. r[std-hash.bytes.exact] Each standard implementation of `Hash` writes exactly the bytes of the table above. So a value's `Fnv1a` digest is the same in every implementation and on every target. Only a `usize` differs: it writes as many bytes as the target gives it.
 2. r[std-hash.bytes.typed-methods] A standard `Hash` implementation may use the corresponding [typed `Hasher` method](../lang/09-traits.md#r-trait.hash.typed-methods) for integer or string bytes. It writes the same byte sequence as `write`.
 3. r[std-hash.bytes.derive-enum] A derived `Hash` on an enum writes the variant's zero-based index as a `u32`, before the members that [`std-hash.derive.hash.enum`](#r-std-hash.derive.hash.enum) lists.
 4. r[std-hash.bytes.derive-data] A derived `Hash` on a struct writes no tag, only the bytes of its members in the order of [`std-hash.derive.hash.data`](#r-std-hash.derive.hash.data).
