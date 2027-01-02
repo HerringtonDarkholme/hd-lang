@@ -165,7 +165,7 @@ struct Live(host::NativeSession);
 /// A session of a REPL on this process's own streams, which the program `hd`
 /// shares.
 pub(super) fn session(
-    records: hd_run::journal::SharedStage,
+    records: hd_run::durable::SharedStage,
 ) -> Result<Box<dyn super::Session>, String> {
     let setup = HostSetup {
         grants: hd_run::Grants::default(),
@@ -212,13 +212,5 @@ impl super::Session for Live {
 
     fn clear(&mut self) -> Result<(), String> {
         self.0.clear()
-    }
-
-    fn recording(&self) -> bool {
-        self.0.journal().is_some()
-    }
-
-    fn take_journal_notice(&mut self) -> bool {
-        self.0.take_journal_notice()
     }
 }
