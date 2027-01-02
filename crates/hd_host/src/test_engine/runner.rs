@@ -85,6 +85,7 @@ fn instantiate(
                 module: Arc::clone(module),
                 package: None,
                 test: Some(*kind),
+                linked: crate::workers::Linked::default(),
             });
             let mut linker = linker.clone();
             if !module.is_native_mem() {
