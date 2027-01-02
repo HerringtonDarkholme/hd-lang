@@ -21,7 +21,7 @@ use pkg.emit.encode.leb
 use pkg.emit.sym.DataAddr
 use pkg.emit.tables.{ROOT, TOOLCHAIN}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.link.spread.{PART_ALIGN, Thing, spread_apart}
+use pkg.link.spread.{Thing, spread_apart}
 use pkg.types.wire.writer
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE, PENDING}
 
@@ -549,7 +549,7 @@ impl Layout:
     # Says that what the program writes comes next.
     fn start_written(&mut self) -> void:
         _ := self.zeros(1, 1)
-        self.rw_offset = self.zeros(0, PART_ALIGN)
+        self.rw_offset = self.zeros(0, 16)
 
     ## Whether each instance has its own of what is at `address`.
     pub fn is_written(&self, address: u32) -> bool:
