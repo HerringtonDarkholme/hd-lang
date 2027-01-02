@@ -1,5 +1,5 @@
-//! The images that the program `hd` hands over to run (`hd run`). One stays here, by its number, until the
-//! command ends.
+//! The images that the program `hd` hands over to run (`hd run`). One stays here, by its
+//! number, until the command ends.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};

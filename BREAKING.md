@@ -51,6 +51,10 @@ anything says so with a `Breaking: none (<reason>)` trailer.
   answer or a certificate differ: match the variant, not its text. An answer may have
   more than 128 headers, and a request with an empty body no longer says
   `transfer-encoding: chunked`.
+- `std.fs.copy!` to a FIFO on the `native` engine on Linux is an error at once
+  (`FsError.Other`, `Invalid argument`), as to a device (#3384). Before, it waited until
+  another process read the FIFO, and then gave that error. To write into a FIFO, open it:
+  `write_bytes!(Path("pipe"), read_bytes!(file)?)`.
 - Native builds on the `native` engine now default to the `native` target
   (direct 64-bit OS virtual memory and 64-bit `usize`) instead of `wasm32`
   (`types.usize.width`, `types.usize.targets`, `cli.target.select`, #3384).

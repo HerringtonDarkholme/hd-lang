@@ -1491,8 +1491,8 @@ fn os_start(
             host_child(number, false)
             .Err(os_failed(program, system_text(error)))
 
-# What changes when the child `number` has ended, and is fresh from then on. A Linux before 5.3 has no such file, and
-# a sandbox may refuse it.
+# What changes when the child `number` has ended, and is fresh from then on. A Linux before
+# 5.3 has no such file, and a sandbox may refuse it.
 fn os_heard_end(number: i32) -> Result[*mut Source?, i64]:
     opened := rt.child_watch(number)
     if opened < 0:

@@ -121,18 +121,13 @@ pub(crate) trait Session {
     ) -> Result<hd_host::Ran, String>;
 
     fn clear(&mut self) -> Result<(), String>;
-
-    /// Whether the record of host calls has room.
-    fn recording(&self) -> bool;
-
-    fn take_journal_notice(&mut self) -> bool;
 }
 
 /// A session on `kind` over this process's own streams, which the program `hd`
 /// shares, whose record of host calls `records` keeps; none on Node.
 pub(crate) fn session(
     kind: EngineKind,
-    records: hd_run::journal::SharedStage,
+    records: hd_run::durable::SharedStage,
 ) -> Result<Option<Box<dyn Session>>, String> {
     match kind {
         EngineKind::Node => Ok(None),
