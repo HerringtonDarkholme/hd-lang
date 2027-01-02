@@ -5,7 +5,7 @@
 # A program that starts threads shares its heap with them.
 use std.core.{Eq, Hash}
 use std.meta.Send
-use std.rt.alloc.{alloc, block_of, free_block, block_bytes, is_retired, own_heap}
+use std.rt.alloc.{alloc, alloc_frames, block_of, free_block, block_bytes, is_retired, own_heap}
 use std.rt.checked.{
     allocate as checked_allocate,
     free as checked_free,
@@ -27,6 +27,7 @@ use std.rt.memory.{
     atomic_add_u32,
     atomic_load_u32,
     atomic_load_usize,
+    is_os_memory,
     load_u16,
     load_u32,
     load_usize,
@@ -40,7 +41,7 @@ use std.rt.memory.{
 use std.rt.sys.{atomic_notify, atomic_wait_u32}
 use std.rt.unique
 use std.task.{join, race}
-use std.testing.{assert, assert_equal}
+use std.testing.{assert, assert_equal, skip}
 use std.thread.{Handle, Scope, background, scope}
 
 # A word on the shared heap: the program's own bindings are there too, so
@@ -420,6 +421,24 @@ tests:
             thread.join()
         )
         assert(intact(THEIRS, 0) && intact(MINE, COUNT))
+
+    it("a thread's frames are in no block, so no reference to a value there has a count"):
+        if is_os_memory():
+            skip("a thread has the system's stack")
+        bytes := 8388608usize
+        frames := alloc_frames(bytes)
+        inside := [frames, frames + 8, frames + 65536 * 3 + 5, frames + bytes - 8]
+        assert_equal([for at in &inside => block_of(*at)], [0, 0, 0, 0])
+        beside := alloc(40000)
+        assert_equal(block_of(beside + 39000), beside)
+        scope(fn(s):
+            s.spawn(fn(): assert_equal(block_of(frames + 65536), 0)).join()
+            # Another thread's free goes on this heap's list, as a block's does.
+            s.spawn(fn(): free_block(frames)).join()
+        )
+        assert_equal(alloc_frames(bytes), frames)
+        free_block(frames)
+        free_block(beside)
 
     it("blocks a thread frees go back to the heap that allocated them"):
         allocate(MINE, 0)
