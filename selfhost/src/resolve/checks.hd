@@ -103,6 +103,11 @@ pub fn configured_pairs(
     items: List[Item],
     diags: &mut Diags,
 ) -> List[Item]:
+    # Few modules configure anything, and those that do not need no groups.
+    if !hs.any(fn(h):
+        body_nodes(names, src, h).any(fn(b): has_cfg(src, b._1))
+    ):
+        return items
     # Each callable's declarations, in source order.
     let mut order: List[u32] = []
     let mut grouped: Map[u32, List[usize]] = {}

@@ -308,6 +308,11 @@ pub struct BoundClash:
     ## (`trait.binding.super.conflict`).
     pub written: bool
 
+fn writes_binding(names: &Names, bound: u32) -> bool:
+    match names.pool.get(bound):
+        .TraitValue(_, _, bindings) => !bindings.is_empty()
+        _ => false
+
 ## The associated types that two bounds of one list both fix, `self_ty`
 ## being the bounded type (`Self` of a trait for its supertrait list). A
 ## written binding repeated in another bound is a clash even when it names
@@ -321,6 +326,9 @@ pub fn bound_clashes[V < TraitView](
     bounds: &List[u32],
 ) -> List[BoundClash]:
     let mut out: List[BoundClash] = []
+    # A clash takes two bounds, or one that writes a binding. Most lists have neither.
+    if bounds.is_empty() || (bounds.len() == 1 && !writes_binding(names, bounds[0])):
+        return out
     let mut clashed: Map[u32, bool] = {}
     let mut fixed: List[(u32, List[Fixed])] = []
     for b in bounds:

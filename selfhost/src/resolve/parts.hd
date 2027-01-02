@@ -418,21 +418,13 @@ pub fn parts_of(
     out.methods.dedup()
     out
 
-## The parts of a unit of std: its free functions and bindings, and all the rest,
-## whose hash is `visible`, as the ambient one. Std is the toolchain's, but for
-## who works on it, so its readers are told no more of it.
-pub fn std_parts(names: *mut Names, items: &List[*Item], visible: Hash128) -> Parts:
+## The parts of a unit of std: one, whose hash is `all`. Std is the toolchain's, and an
+## edit of it is another toolchain, so its readers are told no more of it. Cost: a row for
+## each free function and binding among `items`.
+pub fn std_parts(names: &Names, items: &List[*Item], all: Hash128) -> Parts:
     free := [for it in items if is_free(*it) => *it]
-    let mut m = Making { names }
-    m.sort(&free)
-    place := [for k in 0..m.items.len() => u32(k)]
-    let mut out = Parts { named: named_of(names, &free, &m.of, &place), ambient: .Some(0) }
-    for k in 0..m.items.len():
-        # The leads are not said, but the hashes of the types are made with them.
-        _ := m.named_by(k)
-        out.own.push(if k == 0: visible else: m.hash(k))
-        out.ends.push(0)
-    out
+    of := {for it in &free => it.def: 0usize}
+    Parts { own: [all], ends: [0], named: named_of(names, &free, &of, &[0]), ambient: .Some(0) }
 
 ## Whether a reader reaches the item `it` by its name alone: a free function or
 ## a binding.

@@ -143,6 +143,10 @@ fn written_callee(src: &Src, d: usize) -> usize?:
     e := src.first_child(d)?
     if src.kind(e) == CALL_EXPR: src.first_child(e) else: .Some(e)
 
+# The first identifier that it writes, a token.
+fn line_name(src: &Src, d: usize) -> u32?:
+    src.first_ident(written_callee(src, d)?)
+
 # The callee without its type arguments either.
 fn callee(src: &Src, d: usize) -> usize?:
     c := written_callee(src, d)?
@@ -181,7 +185,7 @@ pub fn deco(src: &Src, d: usize) -> Deco?:
 ## One decorator line as its name and its argument texts (`@derive(Eq,
 ## Hash)` gives `derive` and `Eq`, `Hash`).
 pub fn decorator_line(src: &Src, d: usize) -> (string, List[string])?:
-    t := src.first_ident(written_callee(src, d)?)?
+    t := line_name(src, d)?
     let mut out: List[string] = []
     match arguments(src, d):
         .Some(al) =>
@@ -611,11 +615,8 @@ pub fn lifecycle_marks(l: &Lower, node: usize, member: &List[string], out: &mut 
 ## Whether `n` carries a `@cfg` line.
 pub fn has_cfg(src: &Src, n: usize) -> bool:
     for d in src.children_of(n, DECORATOR):
-        match decorator_line(src, d):
-            .Some((name, _)) =>
-                if name == "cfg":
-                    return true
-            .None => pass
+        if line_name(src, d).is_some_and(fn(t): src.text(t) == "cfg"):
+            return true
     false
 
 ## The profile a valid `@cfg` line names: `.Debug` or `.Release`. A

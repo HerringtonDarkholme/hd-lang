@@ -127,9 +127,9 @@ pub fn private_impl_items(pool: &Pool, all: &List[*Item]) -> Map[u32, bool]:
     out
 
 ## The functions and bindings the interface names (`named_values`): each
-## export of one, and the owner of each closure type its headers write.
-fn named_values(pool: &Pool, items: &List[*Item], exports: &List[Export]) -> List[u32]:
-    let mut out = closure_owners(pool, items)
+## export of one, and `owners`, the owner of each closure type its headers write.
+fn named_values(owners: &List[u32], exports: &List[Export]) -> List[u32]:
+    let mut out = owners.clone()
     for e in exports:
         if e.kind == FN || e.kind == BINDING:
             out.push(e.def)
@@ -349,10 +349,14 @@ pub fn write_iface(
     # A REPL input's interface carries every item it declares, for later
     # inputs, which see them whatever their `pub`.
     input := unit.mods.len() == 1 && unit.mods[0].session.is_some()
+    # An edit of std is another toolchain, whose cache has nothing of this one. So nobody
+    # asks what of an interface of std stayed, and one hash says all of it.
+    of_std := unit.path == "std" || unit.path.starts_with("std.")
     let mut hidden: Map[u32, bool] = {}
     let mut items = all
     if !input:
-        hidden = private_impl_items(&names.pool, &items)
+        if !of_std:
+            hidden = private_impl_items(&names.pool, &items)
         items = interface_items(&names.pool, &items)
     exports := &built.names.exports
     own := [for m in &unit.mods => names.module(m.path)]
@@ -368,15 +372,17 @@ pub fn write_iface(
     if !built.names.module_uses.is_empty():
         heads = uses_hash(heads, &module_uses)
         api = uses_hash(api, &module_uses)
-    let (reached, outside) = visible_part(&api_items, exports)
-    let visible = visible_hash(names, &reached, &outside, &module_uses)
+    let visible = heads
+    if !of_std:
+        let (reached, outside) = visible_part(&api_items, exports)
+        visible = visible_hash(names, &reached, &outside, &module_uses)
     owners := closure_owners(&names.pool, &items)
     let mut mentions: List[(string, Hash128)] = []
     for u in units_of(store, world, unit.path, &mentioned_defs(&names.pool, &items, exports)):
         match store.deep_of(world, u):
             .Some(deep) => mentions.push((u, deep))
             .None => pass
-    values := units_of(store, world, unit.path, &named_values(&names.pool, &items, exports))
+    values := units_of(store, world, unit.path, &named_values(&owners, exports))
     broken := &built.names.broken_names
     let taken: Hash128? = .None
     if !broken.is_empty():
@@ -393,7 +399,7 @@ pub fn write_iface(
     both.raw(&private_names)
     both.raw(&loop_names)
     diags := encode_diags(&[for m in &unit.mods => m.src], &built.diags)
-    parts := if unit.path == "std" || unit.path.starts_with("std."):
+    parts := if of_std:
         std_parts(names, &api_items, visible)
     else:
         modules := [for m in &unit.mods => m.path]
