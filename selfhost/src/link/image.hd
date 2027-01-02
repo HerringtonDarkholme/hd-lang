@@ -266,7 +266,7 @@ impl Bodies:
             for function in &n.slots:
                 out.to.row(ITEMS, &[*function, signatures[n.functions[*function]][3]])
         if os_memory:
-            out.rodata(s)
+            out.rodata(&s.layout, &s.words, &s.segments)
         else:
             out.data(&s.layout.bytes, &s.segments, data, threads, memory64)
         .Ok(out.to.done())
@@ -275,25 +275,30 @@ impl Bodies:
     # offset from one address, and the writable part starts at a multiple of the
     # largest page that a system has, so the file leaves out the zeros between, as an
     # ELF file does whose segments stand apart in memory alone.
-    fn rodata(&mut self, s: &Settled) -> void:
-        bytes := &s.layout.bytes
+    fn rodata(
+        &mut self,
+        layout: &Layout,
+        words: &List[u32],
+        segments: &List[(usize, usize)],
+    ) -> void:
+        bytes := &layout.bytes
         if bytes.is_empty():
             return
-        parts := without_zeros(bytes, &s.segments, 4 * DATA_ROW)
+        parts := without_zeros(bytes, segments, 4 * DATA_ROW)
         size := STATIC_BASE + u32(bytes.len())
-        self.to.row(DATA, &[RODATA_SHAPE, s.layout.rw_offset, size])
+        self.to.row(DATA, &[RODATA_SHAPE, layout.rw_offset, size])
         for (from, to) in &parts:
             self.to.row(DATA, &[RODATA_PART, STATIC_BASE + u32(from), u32(to - from)])
             _ := self.to.bytes(BYTES, bytes, from, to)
         # Both are in order. An address in a symbol that the file has not stays out.
         let next: usize = 0
-        for w in &s.layout.pointers:
-            while next < s.segments.len() && s.segments[next]._1 <= usize(*w):
+        for w in &layout.pointers:
+            while next < segments.len() && segments[next]._1 <= usize(*w):
                 next += 1
-            if next < s.segments.len() && s.segments[next]._0 <= usize(*w):
-                self.address(&s.layout, *w)
-        for w in &s.words:
-            self.address(&s.layout, *w)
+            if next < segments.len() && segments[next]._0 <= usize(*w):
+                self.address(layout, *w)
+        for w in words:
+            self.address(layout, *w)
 
     # Says that the word `at` of the data is an address of the data.
     fn address(&mut self, layout: &Layout, at: u32) -> void:
@@ -357,9 +362,10 @@ pub struct Moved:
     pub low: u32
     pub high: u32
 
-## The program that is at `at` of `bytes`, with `fresh`, `moved` and the static data in
-## `segments` of `data` in place of what it had, and where the locations of each
-## function count from. `fresh` and `moved` are in the order of the functions.
+## The program that is at `at` of `bytes`, with `fresh`, `moved` and the static data of
+## `data` in place of what it had, and where the locations of each function count from.
+## `fresh` and `moved` are in the order of the functions. `data` has the address words
+## of the tables and the segments too.
 ##
 ## Cost: a step a function and one for each of these, and a copy of the bytes.
 pub fn changed(
@@ -367,12 +373,12 @@ pub fn changed(
     at: usize,
     fresh: &List[Fresh],
     moved: &List[Moved],
-    data: (&List[u8], &List[(usize, usize)]),
+    data: (&Layout, &List[u32], &List[(usize, usize)]),
     threads: bool,
     memory64: bool,
 ) -> (List[u8], List[u32]):
     old := program_at(bytes, at)
-    let mut out = bodies()
+    let mut out = bodies(old.os_memory)
     out.to.start = old.start
     for part in 0..PARTS:
         if part != DATA && part != BYTES && part != CODES && part != REFERS && part != CODE:
@@ -400,10 +406,15 @@ pub fn changed(
                 out.to.set(REFERS, name + 2, moved[next].high)
                 next += 1
         refers += size
-    out.data(data._0, data._1, .None, threads, memory64)
+    let (layout, words, segments) = data
+    if old.os_memory:
+        out.rodata(layout, words, segments)
+    else:
+        out.data(&layout.bytes, segments, .None, threads, memory64)
     (out.to.done(), out.starts)
 
 tests:
+    use pkg.link.data.laid_out
     use std.testing.assert_equal
 
     it("calls look into the table of a session and of a checked build"):
@@ -411,34 +422,50 @@ tests:
         assert_equal(table_row(3, true, true), [BOUNDED, 3, 0, 3, 0])
         assert_equal(table_row(3, false, false), [0, 3, 0, 0, 0])
 
+    # Data that holds `bytes`, with an address word at each of `pointers`.
+    fn laid(bytes: List[u8], pointers: List[u32], os_memory: bool) -> Layout:
+        laid_out(bytes, [], [], pointers, os_memory, if os_memory: 24 else: 0)
+
     # A program of three functions, of which the second names nothing, and its data.
     fn whole(
         first: (List[u8], List[u32]),
         last: u32,
-        data: (&List[u8], &List[(usize, usize)]),
+        data: (&Layout, &List[u32], &List[(usize, usize)]),
+        os_memory: bool,
     ) -> (List[u8], List[u32]):
-        let mut out = bodies()
+        let mut out = bodies(os_memory)
         out.to.start = 1
         _ := out.to.bytes(TEXT, &"name".to_utf8(), 0, 4)
         out.low(&first._0, &first._1)
         out.low(&[9, 9, 9], &[])
         out.low(&[3], &[FUNCTION, 0, 0, NUMBER, last, 0])
-        out.data(data._0, data._1, .None, false, false)
+        if os_memory:
+            out.rodata(data._0, data._1, data._2)
+        else:
+            out.data(&data._0.bytes, data._2, .None, false, false)
         (out.to.done(), out.starts)
 
     it("a changed program is the one that a link writes"):
-        let (was, starts) = whole(([1, 2], [NUMBER, 5, 0]), 7, (&[4, 5, 6], &[(0, 3)]))
-        assert_equal(starts, [0, 2, 3])
-        data := (&[4u8, 5, 6, 0, 7], &[(0usize, 2usize), (4, 5)])
-        let code: (List[u8], List[u32]) = (
-            [8, 8, 8, 8, 8],
-            [HELD, 2, 0, NUMBER, 5, 0, FUNCTION, 1, 0],
-        )
-        fresh := [Fresh { at: 0, code: code._0.clone(), names: code._1.clone() }]
-        moved := [Moved { at: 2, name: 1, low: 11, high: 0 }]
-        # It may come after something else.
-        let mut file: List[u8] = [1, 2, 3]
-        file.extend(was)
-        made := changed(&file, 3, &fresh, &moved, data, false, false)
-        assert_equal(made._1.clone(), [0, 4, 5])
-        assert_equal(made, whole(code, 11, data))
+        for os_memory in [false, true]:
+            old := laid([4, 5, 6], [], os_memory)
+            let (was, starts) = whole(
+                ([1, 2], [NUMBER, 5, 0]),
+                7,
+                (&old, &[], &[(0, 3)]),
+                os_memory,
+            )
+            assert_equal(starts, [0, 2, 3])
+            new := laid([20, 0, 0, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 7], [0], os_memory)
+            data := (&new, &[8u32], &[(0usize, 2usize), (4, 17)])
+            let code: (List[u8], List[u32]) = (
+                [8, 8, 8, 8, 8],
+                [HELD, 2, 0, NUMBER, 5, 0, FUNCTION, 1, 0],
+            )
+            fresh := [Fresh { at: 0, code: code._0.clone(), names: code._1.clone() }]
+            moved := [Moved { at: 2, name: 1, low: 11, high: 0 }]
+            # It may come after something else.
+            let mut file: List[u8] = [1, 2, 3]
+            file.extend(was)
+            made := changed(&file, 3, &fresh, &moved, data, false, false)
+            assert_equal(made._1.clone(), [0, 4, 5])
+            assert_equal(made, whole(code, 11, data, os_memory))

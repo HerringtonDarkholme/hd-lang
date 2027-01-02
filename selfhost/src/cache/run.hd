@@ -11,7 +11,6 @@
 ## `hd test` does for the `hd` that its test starts. After a second with no
 ## progress the waiter computes the entry itself, and waits for nobody again.
 use pkg.cache.files.{CacheError, Disk, Done, file_len, open_to_write, read_small, unix_seconds}
-use pkg.cache.format.Rows
 use pkg.cache.key.Key
 use pkg.cache.locks.{Lock, Locks, open_lock}
 use pkg.cache.pack.{Content, in_memory}
@@ -278,13 +277,6 @@ impl Run:
         if self.claims.contains_key(&key):
             return .None
         self.claim!(key, owner)
-
-    ## Has a host that is about to read find entries by itself
-    ## ([`Store.recorded_places`]).
-    pub fn places!(*mut self) -> (*Rows)? $ Disk:
-        if self.claiming:
-            self.join!()
-        self.store.recorded_places!()
 
     fn read!(*mut self, key: Key) -> Held? $ Disk:
         self.store.find!(key).map(fn(found): Held.Placed(found))

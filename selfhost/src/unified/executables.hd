@@ -60,7 +60,7 @@ pub struct Needs:
 
 ## Of a module, or of the part of one that an image has.
 pub fn needs_of(module: &BlobSlice) -> Result[Needs, string]:
-    held := module.bytes.get()
+    held := module.backing()
     all := spans(held, module.start, module.start + module.len)?
     let mut needs = Needs { network: false, served: false, provided: false }
     let (starts, asks) = (false, false)

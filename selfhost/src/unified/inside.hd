@@ -21,7 +21,7 @@ use pkg.cache.host.{HostLocks, host_locks}
 use pkg.cache.key.{Key, Kind, kind_of}
 use pkg.cache.locks.Locks
 use pkg.cache.retire.Maker
-use pkg.cache.run.{Owner, Run, start}
+use pkg.cache.run.{Run, start}
 use pkg.cache.store.open_store
 use pkg.command.basis.{Place, read_place}
 use pkg.command.cache.cap
@@ -60,7 +60,7 @@ use pkg.unified.artifact.{
 }
 use pkg.unified.blobs.BlobSlice
 use pkg.unified.cache.Cache
-use pkg.unified.clerk.serve
+use pkg.unified.clerk.{alone, serve}
 use pkg.unified.desk.Desk
 use pkg.unified.executables.{Runtimes, needs_of, pack, publish, read_config, runtimes}
 use pkg.unified.host.Shared
@@ -586,10 +586,17 @@ impl Inside:
         $.with(Launcher=self.outer):
             engine.image!(&module, epochs, name, threads)
 
+    # Writes the image of a module that nothing names.
+    fn put_image!(*mut self, w: &mut Writer, module: Module, epochs: bool) -> Result[void, string]:
+        engine := self.engine!()?
+        threads := self.threads()
+        $.with(Launcher=self.outer):
+            engine.put!(w, &module, epochs, .Own, threads)
+
     # Gives the host the module `at` for the next job, as what runs of it ([`code_of`]), but
     # for an image, which the host has open.
     #
-    # Cost: one copy of it.
+    # Cost: no copy of an image, and one of a module.
     fn hand!(*mut self, at: u64, code: u8) -> Result[void, string]:
         module := self.modules.get(at)?
         if module.native.is_some():
@@ -601,7 +608,7 @@ impl Inside:
             put_slice(&mut w, &module.wasm)
         else:
             w.u8(1)
-            self.image!(module, code == TIMED, .Own)?.write(&mut w)
+            self.put_image!(&mut w, module, code == TIMED)?
         _ := self.outer.compile!(w.bytes)?
         .Ok(())
 
@@ -636,7 +643,7 @@ impl Inside:
                         program: .Some(id.finish()),
                     }
                     w.u8(2)
-                    self.image!(module, code == TIMED, .Own)?.write(&mut w)
+                    self.put_image!(&mut w, module, code == TIMED)?
             w.u8(if built.here: 1 else: 0)
         _ := self.outer.compile!(w.bytes)?
         .Ok(())
@@ -723,7 +730,7 @@ impl Inside:
                 w.raw(
                     &desk.guest!(
                         &mut work,
-                        fn!(wasm): self.image!(Module { wasm, linked: true }, true, .Own)
+                        fn!(w, wasm): self.put_image!(w, Module { wasm, linked: true }, true)
                     )?
                 )
             "durable" => self.durable!(&mut work, &mut w)?
@@ -746,7 +753,7 @@ impl Inside:
             linked := r.u8() == 1
             module := Module { wasm: BlobSlice::from_list(r.blob()), linked }
             w.u8(2)
-            self.image!(module, code == TIMED, .Own)?.write(w)
+            self.put_image!(w, module, code == TIMED)?
         w.raw(&r.rest())
         .Ok(())
 
@@ -782,26 +789,45 @@ impl Inside:
     ) -> Result[void, string] $ Disk:
         run := self.run!()?
         let (desk, cache) = self.desk(recent)
-        let (theirs, ends) = (cache.clone(), desk.clone())
-        trace := self.about.and_then(fn(about): about.trace.clone())
+        ends := desk.clone()
         _ := join!(
             background(fn() -> void:
-                task.get().go(theirs.get())
+                task.get().go()
                 ends.get().close()
             ),
-            serve(desk.clone(), cache.clone(), run, asking, trace.clone()),
+            serve(desk.clone(), cache.clone(), run, asking, self.trace()),
         )
         desk.get().open()
-        for trace in trace:
-            note_misses(&trace, cache.get())
-        for toolchain in cache.get().toolchains():
-            _ := self.made.insert(toolchain)
+        self.served(cache.get(), recent)
         if recent:
             cache.get().turn()
             run.publish!()
-        else:
-            self.desk = .None
         .Ok(())
+
+    fn trace(&self) -> Arc[Trace]?:
+        self.about.and_then(fn(about): about.trace.clone())
+
+    # Notes what a task asked of `cache`, which the next one finds again if it is `recent`.
+    fn served(*mut self, cache: &Cache, recent: bool) -> void:
+        for trace in self.trace():
+            note_misses(&trace, cache)
+        for toolchain in cache.toolchains():
+            _ := self.made.insert(toolchain)
+        if !recent:
+            self.desk = .None
+
+    # What the cache has at each of `places`, and then keeps `puts`. Cost: no thread, as nothing
+    # compiles.
+    fn alone!(
+        *mut self,
+        places: &List[At],
+        puts: List[(Hash128, Key, List[BlobSlice])],
+    ) -> Result[List[BlobSlice?], string] $ Disk:
+        run := self.run!()?
+        let (desk, cache) = self.desk(false)
+        found := alone!(desk, cache.clone(), run, places, puts, self.trace())
+        self.served(cache.get(), false)
+        .Ok([for f in &found => f.as_ref().and_then(fn(sections): sections.get().first())])
 
     # Where the threads of the next task ask for entries: that of an editor keeps
     # those that its last two requests used.
@@ -832,9 +858,7 @@ impl Inside:
         .Ok(w.bytes)
 
     fn find!(*mut self, places: List[At]) -> Result[List[BlobSlice?], string] $ Disk:
-        found := Arc::new(Mutex::new([]))
-        self.serve!(Arc::new(Task.Find(places, found.clone())), 1)?
-        .Ok(found.get().lock(fn(found): found.clone()))
+        self.alone!(&places, [])
 
     # Whether std is what its manifest says, as far as it was read. If it is not,
     # nothing is kept.
@@ -864,7 +888,10 @@ impl Inside:
         .Ok([])
 
     fn put!(*mut self, kept: List[(At, BlobSlice)]) -> Result[void, string] $ Disk:
-        if kept.is_empty(): .Ok(()) else: self.serve!(Arc::new(Task.Put(kept)), 1)
+        if !kept.is_empty():
+            puts := [for ((toolchain, key), bytes) in kept => (toolchain, key, [bytes])]
+            _ := self.alone!(&[], puts)?
+        .Ok(())
 
 # Begins the phase `name` of the first thread.
 fn began!(trace: (&Arc[Trace])?, name: string) -> Begun? $ Clock:
@@ -902,11 +929,9 @@ type At = (Hash128, Key)
 enum Task:
     Run(one: Arc[One])
     Runs(runs: Arc[Runs], after: List[List[After]], threads: usize)
-    Find(places: List[At], found: Arc[Mutex[List[BlobSlice?]]])
-    Put(kept: List[(At, BlobSlice)])
 
 impl Task:
-    fn go(&self, cache: &Cache) -> void:
+    fn go(&self) -> void:
         match self:
             .Run(one) =>
                 one := one.get()
@@ -920,20 +945,6 @@ impl Task:
                 answer := (said(reply, &shared), shared)
                 one.answer.lock(fn(held): *held = .Some(answer.clone()))
             .Runs(runs, after, threads) => run_all(runs, after, threads)
-            .Find(places, found) =>
-                all := [for (toolchain, key) in places => cache.get(
-                    toolchain,
-                    &[key],
-                    false,
-                    Owner {},
-                )
-                    .pop()
-                    .and_then(fn(sections): sections)
-                    .and_then(fn(sections): sections.get().first())]
-                found.get().lock(fn(found): *found = all.clone())
-            .Put(kept) =>
-                for ((toolchain, key), bytes) in kept:
-                    cache.put(toolchain, key, [bytes.clone()])
 
 struct One:
     asked: Asked

@@ -4,6 +4,7 @@
 ## `Arc` that a box in a cycle holds.
 ##
 ## What threads would share is in a box here, and a lock is its plain use.
+use std.fs.File
 use std.ops.FnMut
 pub use std.sync.{Atomic}
 
@@ -73,6 +74,11 @@ impl[T] OnceLock[T]:
     pub fn get(&self) -> (&T)?:
         (*self.value).as_ref()
 
+    pub fn get_or_init(&self, init: fn() -> T) -> &T:
+        if (*self.value).is_none():
+            _ := self.set(init())
+        (*self.value).as_ref().unwrap()
+
     pub fn set(&self, value: T) -> Result[void, T]:
         if (*self.value).is_some():
             return .Err(value)
@@ -93,3 +99,18 @@ pub fn scope['s, R](mut code: impl FnMut(&mut Scope['s]) -> R) -> R:
 
 pub fn background![T](_code: fn() -> T) -> T:
     panic("a compiler with one thread starts no other")
+
+## The first thread puts the time into a trace.
+pub fn micros_now() -> u64?:
+    .None
+
+## The one thread reads files by its capability.
+pub struct Opened:
+    pass
+
+impl Opened:
+    pub fn of(_file: &dyn File) -> Opened?:
+        .None
+
+    pub fn read(&self, _start: u64, _size: usize) -> List[u8]?:
+        .None

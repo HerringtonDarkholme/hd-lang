@@ -58,7 +58,7 @@ pub(crate) fn target() -> Result<Vec<u8>, String> {
 }
 
 /// The machine code that earlier commands left under `key`, which only this user can
-/// write: 0 where none is kept, 1 where there is none yet, or 2 and the entry.
+/// write, and then 2; or 0 alone where none is kept, and 1 where there is none yet.
 ///
 /// cost: one read of a file.
 pub(crate) fn code(key: hd_base::Hash128) -> Vec<u8> {
@@ -67,15 +67,19 @@ pub(crate) fn code(key: hd_base::Hash128) -> Vec<u8> {
     };
     match store.read(&key) {
         None => vec![1],
-        Some(entry) => [&[2], &entry[..]].concat(),
+        Some(mut entry) => {
+            entry.push(2);
+            entry
+        }
     }
 }
 
-/// Keeps `entry` as [`code`] of `key`, beside what the command does next.
-pub(crate) fn keep_code(key: hd_base::Hash128, entry: Vec<u8>) {
+/// Keeps the entry that `job` has from `from` on as [`code`] of `key`, beside what the
+/// command does next.
+pub(crate) fn keep_code(key: hd_base::Hash128, job: Vec<u8>, from: usize) {
     crate::behind(move || {
         if let Some(store) = host::PrivateCode::of(crate::native_code()) {
-            store.write(&key, &entry);
+            store.write(&key, &job[from..]);
         }
     });
 }
