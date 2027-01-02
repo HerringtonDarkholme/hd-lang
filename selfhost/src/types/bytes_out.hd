@@ -7,6 +7,7 @@
 use std.cmp.{max, min}
 use std.meta.{cold, inline}
 use std.simd.Simd
+use pkg.hash.put.put_bytes
 
 # How far past the end of its value a store may write.
 let SLACK: usize = 16
@@ -28,12 +29,9 @@ pub struct BytesOut:
 pub fn bytes_out(room: usize) -> BytesOut:
     BytesOut { bytes: List::filled(room + SLACK, 0), at: 0 }
 
-## The bytes of `from` from `start` up to `end`, sixteen at a time where
-## `slice` pushes each.
+## The bytes of `from` from `start` up to `end`, in one copy.
 pub fn byte_slice(from: &List[u8], start: usize, end: usize) -> List[u8]:
-    let mut out = bytes_out(end - start)
-    out.bytes(from, start, end)
-    out.done()
+    from.slice(start, end)
 
 # How many bytes `n` takes, seven bits a byte.
 fn small_len(n: usize) -> usize:
@@ -315,10 +313,7 @@ impl BytesOut:
     ## The bytes of `from` from `start` up to `end`.
     pub fn bytes(&mut self, from: &List[u8], start: usize, end: usize) -> void:
         self.need(end - start)
-        let k = start
-        while k < end:
-            Simd::[u8, 16]::load_or(from, k, 0).store(&mut self.bytes, self.at + k - start)
-            k += 16
+        put_bytes(&mut self.bytes, self.at, from, start, end)
         self.at += end - start
 
     ## Leaves room for the length of what comes next, of about `size` bytes,
@@ -354,8 +349,7 @@ impl BytesOut:
     ## The bytes written.
     pub fn done(self) -> List[u8]:
         let mut out = self.bytes
-        # Not `truncate`, which takes them off one by one.
-        _ := out.split_off(self.at)
+        out.truncate(self.at)
         out
 
 ## Sequential decoder for a packed word column (`BytesOut.packed_*`).

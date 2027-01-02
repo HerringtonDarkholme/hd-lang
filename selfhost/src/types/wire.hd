@@ -15,6 +15,7 @@ use std.mem.replace
 use std.ops.Fn
 use std.simd.Simd
 use pkg.hash.le.{u32_at, u64_at}
+use pkg.hash.put.{push_bytes, push_text, push_u32, push_u64}
 use pkg.hash.xxh3.{Hash128, hash_order, xxh3_128}
 use pkg.types.bytes_out.{byte_slice, bytes_out}
 use pkg.types.ids.Ids
@@ -328,19 +329,10 @@ impl Writer:
         self.bytes.push(u8(v >> 8))
 
     pub fn u32(&mut self, v: u32) -> void:
-        old := self.bytes.len()
-        # One store writes sixteen bytes, and those past the value go again.
-        make_room(&mut self.bytes, 16)
-        self.bytes.resize(old + 16, 0)
-        Simd::[u32, 4]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, old)
-        self.bytes.truncate(old + 4)
+        push_u32(&mut self.bytes, v)
 
     pub fn u64(&mut self, v: u64) -> void:
-        old := self.bytes.len()
-        make_room(&mut self.bytes, 16)
-        self.bytes.resize(old + 16, 0)
-        Simd::[u64, 2]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, old)
-        self.bytes.truncate(old + 8)
+        push_u64(&mut self.bytes, v)
 
     ## A number that is mostly small, seven bits a byte, the lowest first
     ## (LEB128).
@@ -352,38 +344,22 @@ impl Writer:
         self.bytes.push(u8(v))
 
     pub fn hash(&mut self, h: Hash128) -> void:
-        old := self.bytes.len()
-        make_room(&mut self.bytes, 16)
-        self.bytes.resize(old + 16, 0)
-        two := Simd::[u64, 2]::splat(h.lo).with_lane(1, h.hi)
-        two.bitcast::[u8, 16]().store(&mut self.bytes, old)
+        push_u64(&mut self.bytes, h.lo)
+        push_u64(&mut self.bytes, h.hi)
 
     ## Length then bytes.
     pub fn blob(&mut self, b: &List[u8]) -> void:
         self.u32(u32(b.len()))
         self.raw(b)
 
-    ## `b` with no length before it, sixteen bytes at a time, directly into
-    ## `self.bytes` with no temporary allocation.
+    ## `b` with no length before it, in one copy.
     pub fn raw(&mut self, b: &List[u8]) -> void:
         self.raw_span(b, 0, b.len())
 
-    ## `b[start..end]` with no length before it, sixteen bytes at a time,
-    ## directly into `self.bytes` with no temporary allocation.
+    ## `b[start..end]` with no length before it, in one copy.
     pub fn raw_span(&mut self, b: &List[u8], start: usize, end: usize) -> void:
-        if end <= start:
-            return
-        n := end - start
-        old := self.bytes.len()
-        make_room(&mut self.bytes, n)
-        self.bytes.resize(old + n, 0)
-        let mut k: usize = 0
-        while k + 16 <= n:
-            Simd::[u8, 16]::load(b, start + k).store(&mut self.bytes, old + k)
-            k += 16
-        while k < n:
-            self.bytes[old + k] = b[start + k]
-            k += 1
+        if start < end:
+            push_bytes(&mut self.bytes, b, start, end)
 
     ## `bytes` as they are, in one copy.
     pub fn append(&mut self, bytes: List[u8]) -> void:
@@ -421,7 +397,8 @@ impl Writer:
         self.append(b)
 
     pub fn str(&mut self, s: string) -> void:
-        self.take_blob(s.to_utf8())
+        self.u32(u32(s.len()))
+        push_text(&mut self.bytes, s)
 
     pub fn len(&mut self, n: usize) -> void:
         self.u32(u32(n))

@@ -1,0 +1,25 @@
+## What stands in for [`pkg.hash.put`] where stage0 builds a program (`selfhost/STAGES`):
+## the same bytes, by std's public functions.
+
+## Adds the four bytes of `v`, the lowest first.
+pub fn push_u32(out: &mut List[u8], v: u32) -> void:
+    for k in 0u32..4:
+        out.push(u8((v >> (8 * k)) & 0xFF))
+
+## Adds the eight bytes of `v`.
+pub fn push_u64(out: &mut List[u8], v: u64) -> void:
+    for k in 0u64..8:
+        out.push(u8((v >> (8 * k)) & 0xFF))
+
+## Adds the bytes of `from` from `start` up to `end`.
+pub fn push_bytes(out: &mut List[u8], from: &List[u8], start: usize, end: usize) -> void:
+    out.append(&mut from.slice(start, end))
+
+## Puts the same bytes in `out` from `at` on, in place of those there.
+pub fn put_bytes(out: &mut List[u8], at: usize, from: &List[u8], start: usize, end: usize) -> void:
+    for k in start..end:
+        out[at + k - start] = from[k]
+
+## Adds the bytes of `text`.
+pub fn push_text(out: &mut List[u8], text: string) -> void:
+    out.append(&mut text.to_utf8())

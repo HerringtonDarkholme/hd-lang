@@ -1,1 +1,1 @@
-pub use self.{le, stable, xxh3}
+pub use self.{le, put, put_alone, stable, xxh3}

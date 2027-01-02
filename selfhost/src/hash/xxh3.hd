@@ -7,6 +7,7 @@
 ## long path.
 
 use pkg.hash.le.{u32_at, u64_at}
+use std.meta.inline
 use std.num.Integer
 use std.simd.Simd
 
@@ -207,24 +208,31 @@ struct Lanes:
     c: Simd[u64, 2]
     d: Simd[u64, 2]
 
+fn pair(a: u64, b: u64) -> Simd[u64, 2]:
+    Simd::[u64, 2]::splat(a).with_lane(1, b)
+
 fn pair_at(bytes: &List[u8], at: usize) -> Simd[u64, 2]:
     Simd::[u8, 16].load(bytes, at).bitcast::[u64, 2]()
 
 # 16 bytes of a stripe into the two accumulators `acc`.
+@inline(.Always)
 fn mixed(acc: Simd[u64, 2], input: &List[u8], at: usize, secret: usize) -> Simd[u64, 2]:
     value := pair_at(input, at)
     key := value ^ pair_at(&SECRET, secret)
     acc + value.reverse() + (key & Simd::splat(0xFFFFFFFF)) * (key >> 32)
 
-# One stripe of 64 bytes at `at` into the accumulators, keyed by the
-# secret at `secret`.
-fn accumulate(acc: Lanes, input: &List[u8], at: usize, secret: usize) -> Lanes:
-    Lanes {
-        a: mixed(acc.a, input, at, secret),
-        b: mixed(acc.b, input, at + 16, secret + 16),
-        c: mixed(acc.c, input, at + 32, secret + 32),
-        d: mixed(acc.d, input, at + 48, secret + 48),
-    }
+# `count` stripes of 64 bytes from `at` on into the accumulators, the first keyed by
+# the secret at `secret` and each after it by that eight bytes on.
+fn accumulate(acc: Lanes, input: &List[u8], at: usize, secret: usize, count: usize) -> Lanes:
+    let (a, b, c, d) = (acc.a, acc.b, acc.c, acc.d)
+    for s in 0..count:
+        from := at + s * STRIPE_LEN
+        key := secret + s * SECRET_CONSUME_RATE
+        a = mixed(a, input, from, key)
+        b = mixed(b, input, from + 16, key + 16)
+        c = mixed(c, input, from + 32, key + 32)
+        d = mixed(d, input, from + 48, key + 48)
+    Lanes { a, b, c, d }
 
 fn scrambled(acc: Simd[u64, 2], secret: usize) -> Simd[u64, 2]:
     (acc ^ (acc >> 47) ^ pair_at(&SECRET, secret)) * Simd::splat(PRIME32_1)
@@ -243,23 +251,17 @@ fn merge(acc: Lanes, secret: usize, start: u64) -> u64:
 # after each block, then the last partial block and the last stripe.
 fn long(input: &List[u8], start: usize, n: usize) -> Hash128:
     let acc = Lanes {
-        a: Simd::from_list([PRIME32_3, PRIME64_1]),
-        b: Simd::from_list([PRIME64_2, PRIME64_3]),
-        c: Simd::from_list([PRIME64_4, PRIME32_2]),
-        d: Simd::from_list([PRIME64_5, PRIME32_1]),
+        a: pair(PRIME32_3, PRIME64_1),
+        b: pair(PRIME64_2, PRIME64_3),
+        c: pair(PRIME64_4, PRIME32_2),
+        d: pair(PRIME64_5, PRIME32_1),
     }
     stripes := (SECRET_SIZE - STRIPE_LEN) / SECRET_CONSUME_RATE
     block := STRIPE_LEN * stripes
     blocks := (n - 1) / block
     keys := SECRET_SIZE - STRIPE_LEN
     for b in 0..blocks:
-        for s in 0..stripes:
-            acc = accumulate(
-                acc,
-                input,
-                start + b * block + s * STRIPE_LEN,
-                s * SECRET_CONSUME_RATE,
-            )
+        acc = accumulate(acc, input, start + b * block, 0, stripes)
         acc = Lanes {
             a: scrambled(acc.a, keys),
             b: scrambled(acc.b, keys + 16),
@@ -267,14 +269,8 @@ fn long(input: &List[u8], start: usize, n: usize) -> Hash128:
             d: scrambled(acc.d, keys + 48),
         }
     last := ((n - 1) - block * blocks) / STRIPE_LEN
-    for s in 0..last:
-        acc = accumulate(
-            acc,
-            input,
-            start + blocks * block + s * STRIPE_LEN,
-            s * SECRET_CONSUME_RATE,
-        )
-    acc = accumulate(acc, input, start + n - STRIPE_LEN, keys - SECRET_LASTACC_START)
+    acc = accumulate(acc, input, start + blocks * block, 0, last)
+    acc = accumulate(acc, input, start + n - STRIPE_LEN, keys - SECRET_LASTACC_START, 1)
     len := u64(n)
     lo := merge(acc, SECRET_MERGEACCS_START, len.wrapping_mul(PRIME64_1))
     hi := merge(acc, keys - SECRET_MERGEACCS_START, ~len.wrapping_mul(PRIME64_2))

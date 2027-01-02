@@ -1,0 +1,70 @@
+## Bytes at the end of a list and over others in it, each by one look at the list's room
+## and one store or one block copy. Nothing fills the room first, as `resize` does.
+##
+## `pkg.hash.put_alone` has the same for stage0, which lets no package use `std.rt`.
+use std.rt.bytes.ByteBuffer
+use std.rt.memory.{AsSpan, copy_bytes, store_u32, store_u64, string_bytes}
+
+fn check(there: bool) -> void:
+    if !there:
+        panic("the bytes to copy are not there")
+
+## Adds the four bytes of `v`, the lowest first.
+pub fn push_u32(out: &mut List[u8], v: u32) -> void:
+    store_u32(out.spare(4).address, v)
+    out.advance(4)
+
+## Adds the eight bytes of `v`.
+pub fn push_u64(out: &mut List[u8], v: u64) -> void:
+    store_u64(out.spare(8).address, v)
+    out.advance(8)
+
+## Adds the bytes of `from` from `start` up to `end`.
+pub fn push_bytes(out: &mut List[u8], from: &List[u8], start: usize, end: usize) -> void:
+    check(start <= end && end <= from.len())
+    copy_bytes(out.spare(end - start).address, from.span_base().address + start, end - start)
+    out.advance(end - start)
+
+## Puts the same bytes in `out` from `at` on, in place of those there.
+pub fn put_bytes(out: &mut List[u8], at: usize, from: &List[u8], start: usize, end: usize) -> void:
+    check(start <= end && end <= from.len() && at <= out.len() && end - start <= out.len() - at)
+    copy_bytes(out.span_base().address + at, from.span_base().address + start, end - start)
+
+## Adds the bytes of `text`.
+pub fn push_text(out: &mut List[u8], text: string) -> void:
+    copy_bytes(out.spare(text.len()).address, string_bytes(text).address, text.len())
+    out.advance(text.len())
+
+tests:
+    use pkg.hash.le.{u32_at, u64_at}
+    use std.testing.assert_equal
+
+    it("writes what it reads, in a list that grows"):
+        let mut out: List[u8] = [7]
+        for n in 0u32..40:
+            push_u32(&mut out, n * 0x01020305)
+            push_u64(&mut out, u64(n) * 0x0102030405060709)
+        assert_equal(out.len(), 1 + 12 * 40)
+        text := "a text of more than sixteen bytes"
+        push_text(&mut out, text)
+        assert_equal(out.slice(1 + 12 * 40), text.to_utf8())
+        for n in 0u32..40:
+            at := 1 + 12 * usize(n)
+            assert_equal(u32_at(&out, at), n * 0x01020305)
+            assert_equal(u64_at(&out, at + 4), u64(n) * 0x0102030405060709)
+
+    it("copies bytes of any number behind others and over them"):
+        from := [for k in 0u8..200 => k]
+        for size in 0usize..100:
+            let mut out: List[u8] = [1, 2, 3]
+            push_bytes(&mut out, &from, 5, 5 + size)
+            let mut want: List[u8] = [1, 2, 3]
+            want.extend([for k in 0..size => u8(k + 5)])
+            assert_equal(&out, &want)
+            put_bytes(&mut out, 1, &from, 90, 90 + size)
+            for k in 0..size:
+                want[1 + k] = u8(k + 90)
+            assert_equal(&out, &want)
+
+    it("copies no bytes past the end", expect_panic="explicit-panic"):
+        push_bytes(&mut [], &[1, 2, 3], 2, 4)
