@@ -21,7 +21,7 @@ use pkg.emit.encode.leb
 use pkg.emit.sym.DataAddr
 use pkg.emit.tables.{ROOT, TOOLCHAIN}
 use pkg.hash.xxh3.{Hash128, xxh3_128}
-use pkg.link.spread.{Thing, spread}
+use pkg.link.spread.{PART_ALIGN, Thing, spread_apart}
 use pkg.types.wire.writer
 use pkg.wasm_opt.ins.{ABSOLUTE, NONE, PENDING}
 
@@ -95,6 +95,11 @@ pub struct Block:
     pub asked: u32
     ## Where it stands in the data.
     pub at: u32
+
+impl Block:
+    ## Whether the program writes it, as [`is_writable`] says of a symbol.
+    pub fn is_writable(&self) -> bool:
+        self.of._1 != 0 || (!self.filled && self.size > 0)
 
 # An immutable symbol's bytes in the laid-out data, and whether the module
 # needs them.
@@ -347,7 +352,7 @@ impl Data:
                 out.gap = out.zeros(gap, gap_align)
             if !rw.is_empty():
                 cur := STATIC_BASE + u32(out.bytes.len())
-                aligned := (cur + 65535) & ~65535
+                aligned := (cur + PART_ALIGN - 1) & ~(PART_ALIGN - 1)
                 if aligned > cur:
                     _ := out.zeros(aligned - cur, 1)
                 out.rw_offset = aligned
@@ -371,52 +376,15 @@ impl Data:
     ## leaves them ([`spread`]).
     pub fn spread_out(&self, tables: List[Thing]) -> Layout:
         n := self.data.len()
-        if self.os_memory:
-            let mut ro_ids: List[usize] = []
-            let mut rw_ids: List[usize] = []
-            for k in 0..n:
-                if is_writable(&self.data[k]):
-                    rw_ids.push(k)
-                else:
-                    ro_ids.push(k)
-            let mut things = [for k in &ro_ids => Thing {
-                key: self.key(&self.data[*k]),
-                size: self.data[*k].slot.unwrap_or(u32(self.data[*k].bytes.len())),
-                align: self.data[*k].align,
-            }]
-            ro_count := things.len()
-            things.extend(tables)
-            places := spread(&things)
-            let mut out = Layout { memory64: self.memory64, at: List::filled(n, NONE) }
-            let mut order: List[usize] = []
-            for k in &places.order:
-                out.reserve(places.at[*k])
-                if usize(*k) < ro_count:
-                    id := ro_ids[usize(*k)]
-                    order.push(id)
-                    out.at[id] = out.put(&self.data[id])
-                else:
-                    _ := out.zeros(things[*k].size, 1)
-            out.reserve(places.end)
-            out.tables = [for k in ro_count..things.len() => STATIC_BASE + places.at[k]]
-            if !rw_ids.is_empty():
-                cur := STATIC_BASE + u32(out.bytes.len())
-                aligned := (cur + 65535) & ~65535
-                if aligned > cur:
-                    _ := out.zeros(aligned - cur, 1)
-                out.rw_offset = aligned
-                for id in &rw_ids:
-                    order.push(*id)
-                    out.at[*id] = out.put(&self.data[*id])
-            self.point(&order, &mut out)
-            return out
         let mut things = [for d in &self.data => Thing {
             key: self.key(d),
             size: d.slot.unwrap_or(u32(d.bytes.len())),
             align: d.align,
         }]
+        let mut writes = [for d in &self.data => self.os_memory && is_writable(d)]
+        writes.extend(List::filled(tables.len(), false))
         things.extend(tables)
-        places := spread(&things)
+        let (places, apart) = spread_apart(&things, &writes, STATIC_BASE)
         let mut out = Layout { memory64: self.memory64, at: List::filled(n, NONE) }
         let mut order: List[usize] = []
         for k in &places.order:
@@ -428,6 +396,8 @@ impl Data:
                 _ := out.zeros(things[*k].size, 1)
         out.reserve(places.end)
         out.tables = [for k in n..things.len() => STATIC_BASE + places.at[k]]
+        if apart > 0:
+            out.rw_offset = STATIC_BASE + apart
         self.point(&order, &mut out)
         out
 
@@ -495,16 +465,19 @@ pub fn known_by(
     xxh3_128(&w.bytes).lo
 
 ## The layout of the data `bytes` whose symbols have the addresses `at`, those
-## with bytes stand at `chunks`, in order, and the address words at `pointers`.
+## with bytes stand at `chunks`, in order, and the address words at `pointers`, in
+## order. What the program writes is from `rw_offset` on, where it stands apart.
 pub fn laid_out(
     bytes: List[u8],
     at: List[u32],
     chunks: List[(usize, usize)],
     pointers: List[u32],
     memory64: bool = false,
+    rw_offset: u32 = 0,
 ) -> Layout:
     Layout {
         memory64,
+        rw_offset,
         bytes,
         at,
         chunks: [for (from, to) in &chunks => Chunk { from, to }],

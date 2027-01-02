@@ -67,7 +67,7 @@ pub fn library!(
             documents.push(later_file(f.path, f.stamp, &of, at))
             continue
         let (start, len) = f.skim_range()
-        skim := BlobSlice { bytes: manifest.bytes.clone(), start, len }
+        skim := BlobSlice::part(manifest.bytes.clone(), start, len)
         sources.push(later_file(f.path, f.stamp, &of, at, skim=.Some(skim)))
     for file in own:
         sources.push(file)

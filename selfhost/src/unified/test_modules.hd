@@ -324,7 +324,7 @@ impl Keeping:
             w.u8(if built.wasm.is_some(): 1 else: 0)
             for wasm in built.wasm.as_ref():
                 w.u32(u32(wasm.len))
-                w.bytes(wasm.bytes.get(), wasm.start, wasm.start + wasm.len)
+                w.bytes(wasm.backing(), wasm.start, wasm.start + wasm.len)
             w.u8(if built.here: 1 else: 0)
             w.str(built.file)
             w.str(built.classes)
@@ -334,7 +334,7 @@ impl Keeping:
 
 # The modules and the runs that `bytes` has. The modules share its buffer.
 fn read_kept(bytes: &BlobSlice) -> (List[Built], List[AskedRun])?:
-    held := bytes.bytes.get()
+    held := bytes.backing()
     let mut c = cursor(bytes.start, bytes.start + bytes.len)
     if c.u32(held) != FORM:
         return .None

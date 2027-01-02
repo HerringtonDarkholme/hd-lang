@@ -312,7 +312,7 @@ let SAID: List[string] = ["hd.capabilities", "hd.build", "hd.c"]
 ##
 ## Cost: a step for each section, and a copy of those.
 pub fn put_said(w: &mut Writer, module: &BlobSlice) -> void:
-    held := module.bytes.get()
+    held := module.backing()
     match spans(held, module.start, module.start + module.len):
         .Ok(all) =>
             w.u8(1)
@@ -341,7 +341,7 @@ let LINES: List[string] = ["hd.lines", "hd.positions", STARTS, C_FUNCTIONS]
 ## Cost: a step for each section and each function, and a copy of those
 ## sections. No code is read.
 pub fn put_lines(w: &mut Writer, module: &BlobSlice, beside: &BlobSlice) -> Result[void, string]:
-    held := module.bytes.get()
+    held := module.backing()
     all := spans(held, module.start, module.start + module.len)?
     let mut sections = pick(held, &all, &[IMPORTS], &LINES)
     for s in &all:
@@ -351,7 +351,7 @@ pub fn put_lines(w: &mut Writer, module: &BlobSlice, beside: &BlobSlice) -> Resu
             w.text(STARTS)
             w.bytes.extend(starts_of(&starts))
             sections.push((CUSTOM, w.bytes))
-    more := beside.bytes.get()
+    more := beside.backing()
     own := spans_after(more, beside.start, beside.start + beside.len)?
     sections.extend(pick(more, &own, &[], &LINES))
     w.len(sections.len())
@@ -386,11 +386,11 @@ pub fn kept_form(
     profiles: bool,
 ) -> Result[BlobSlice, string]:
     cut := if profiles: ["hd.inlined", "hd.names", "name"] else: ["hd.inlined", "hd.names"]
-    held := linked.bytes.get()
+    held := linked.backing()
     all := spans(held, linked.start, linked.start + linked.len)?
     let naming: List[u8] = []
     if profiles:
-        beside := lines.bytes.get()
+        beside := lines.backing()
         own := spans_after(beside, lines.start, lines.start + lines.len)?
         let mut sections = pick(held, &all, &[IMPORTS, FUNCTIONS], &NAMING)
         sections.extend(pick(beside, &own, &[], &NAMING))
@@ -399,11 +399,11 @@ pub fn kept_form(
 
 # The text of `linked`, with `names` for its functions.
 fn text_of(linked: &BlobSlice, names: &List[(u32, string)]) -> Result[List[u8], string]:
-    held := linked.bytes.get()
+    held := linked.backing()
     all := spans(held, linked.start, linked.start + linked.len)?
     naming := name_section(&pick(held, &all, &[IMPORTS, FUNCTIONS], &["name", C_FUNCTIONS]), names)?
     named := rebuilt(linked, &all, &["name"], &BlobSlice::empty(), &naming)
-    wat(named.bytes.get(), .Flat)
+    wat(named.backing(), .Flat)
 
 # `module` without the custom sections `cut`, and with `lines` and `naming`
 # after the others.
@@ -414,7 +414,7 @@ fn rebuilt(
     lines: &BlobSlice,
     naming: &List[u8],
 ) -> BlobSlice:
-    held := module.bytes.get()
+    held := module.backing()
     let mut out = bytes_out(module.len + lines.len + naming.len())
     # What is copied next starts here.
     let from = module.start
@@ -423,7 +423,7 @@ fn rebuilt(
             out.bytes(held, from, s.head)
             from = s.to
     out.bytes(held, from, module.start + module.len)
-    out.bytes(lines.bytes.get(), lines.start, lines.start + lines.len)
+    out.bytes(lines.backing(), lines.start, lines.start + lines.len)
     out.bytes(naming, 0, naming.len())
     BlobSlice::from_list(out.done())
 
@@ -468,7 +468,7 @@ tests:
         (CUSTOM, w.bytes)
 
     fn names_of(module: &BlobSlice) -> List[string]:
-        held := module.bytes.get()
+        held := module.backing()
         [for s in spans(held, module.start, module.start + module.len).unwrap() => (if (
             s.id
             != CUSTOM
@@ -568,7 +568,7 @@ tests:
         let mut more: List[u8] = [9, 9, 9]
         more.extend(around.clone())
         more.push(9)
-        linked := BlobSlice { bytes: Arc::new(more), start: 3, len: around.len() }
+        linked := BlobSlice::part(Arc::new(more), 3, around.len())
         positions := module([custom("hd.positions", [0, 0, 0, 0])])
         lines := positions.sub(8, positions.len - 8).unwrap()
         kept := kept_form(&linked, &lines, false).unwrap()
