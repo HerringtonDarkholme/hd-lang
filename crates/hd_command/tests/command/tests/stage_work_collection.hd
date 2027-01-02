@@ -12,9 +12,10 @@ it("does linear work on dispatch tables", timeout=15minutes):
     linear!(
         [
             shape("diamond-depth", fn(n): diamond(0, n), 6).nested(),
-            shape("diamond-width", fn(n): diamond(n, 20), 40),
+            # Of a size that the noise of a release build is small beside.
+            shape("diamond-width", fn(n): diamond(n, 20), 160),
             # The one line of `main`, stated `n` times.
-            shape("diamond-coercions", fn(n): diamond(10, 20).replace(line, line.repeat(n)), 40),
+            shape("diamond-coercions", fn(n): diamond(10, 20).replace(line, line.repeat(n)), 160),
             shape("late-slots", fn(n): late_slots(n, 20), 60)
         ]
     )
