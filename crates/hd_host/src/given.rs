@@ -2,6 +2,7 @@
 //! providers that it has: the suites of the compiler give a program the host traits that
 //! it declares itself (`selfhost/src/suites/fixtures.hd`).
 
+use std::collections::BTreeMap;
 use std::sync::{PoisonError, RwLock};
 
 use hd_engine::{Caller, Val};
@@ -43,16 +44,19 @@ impl Import {
     }
 }
 
+/// Imports by module and name.
+type Imports = BTreeMap<(&'static str, &'static str), &'static Import>;
+
 struct Given {
     /// Every import that was ever given: an instance keeps its own.
-    known: Vec<&'static Import>,
-    now: Vec<&'static Import>,
+    known: Imports,
+    now: Imports,
     answers: Option<Answers>,
 }
 
 static GIVEN: RwLock<Given> = RwLock::new(Given {
-    known: Vec::new(),
-    now: Vec::new(),
+    known: Imports::new(),
+    now: Imports::new(),
     answers: None,
 });
 
@@ -62,17 +66,18 @@ static GIVEN: RwLock<Given> = RwLock::new(Given {
 /// cost: an import that no earlier call had stays in memory.
 pub fn give(imports: &[(String, String)], answers: Answers) {
     let mut given = GIVEN.write().unwrap_or_else(PoisonError::into_inner);
-    let mut now = Vec::with_capacity(imports.len());
+    let mut now = Imports::new();
     for (module, name) in imports {
-        let known = (given.known.iter()).find(|i| i.module == module && i.name == name);
-        now.push(known.copied().unwrap_or_else(|| {
+        let known = find_in(&given.known, module, name);
+        let import = known.unwrap_or_else(|| {
             let import = Box::leak(Box::new(Import {
                 module: module.clone().leak(),
                 name: name.clone().leak(),
             }));
-            given.known.push(import);
+            given.known.insert((import.module, import.name), import);
             import
-        }));
+        });
+        now.insert((import.module, import.name), import);
     }
     given.now = now;
     given.answers = Some(answers);
@@ -80,7 +85,15 @@ pub fn give(imports: &[(String, String)], answers: Answers) {
 
 pub(crate) fn find(module: &str, name: &str) -> Option<&'static Import> {
     let given = GIVEN.read().unwrap_or_else(PoisonError::into_inner);
-    (given.now.iter().copied()).find(|i| i.module == module && i.name == name)
+    find_in(&given.now, module, name)
+}
+
+fn find_in<'a>(
+    imports: &BTreeMap<(&'a str, &'a str), &'static Import>,
+    module: &'a str,
+    name: &'a str,
+) -> Option<&'static Import> {
+    imports.get(&(module, name)).copied()
 }
 
 pub(crate) fn call(

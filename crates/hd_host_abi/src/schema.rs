@@ -339,8 +339,8 @@ impl Writer {
                 let (num, mutable, list) = match *param {
                     crate::c::Param::Ref { num, mutable } => (num, mutable, false),
                     crate::c::Param::List { num, mutable } => (num, mutable, true),
-                    // ruled out: `Contract::validate` admits only these
-                    // two rows, and only it builds a contract's bytes.
+                    // ruled out: hd's check of a contract (`selfhost/src/host_abi/schema.hd`)
+                    // admits only these two rows.
                     _ => (crate::c::Num::U8, false, false),
                 };
                 self.0

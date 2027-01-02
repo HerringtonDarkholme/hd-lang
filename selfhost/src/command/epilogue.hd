@@ -52,7 +52,7 @@ fn read_ended(r: &mut Reader) -> Ended:
         failure: read_text(r),
         trap: [for _ in 0..r.count() => (r.u32(), r.u32())],
         module: r.blob(),
-        profile: read_text(r).map(fn(path): (path, read_profiled(r))),
+        profile: read_text(r).map(fn(path): (path, read_profiled(r)))
     }
 
 fn read_profiled(r: &mut Reader) -> Profiled:

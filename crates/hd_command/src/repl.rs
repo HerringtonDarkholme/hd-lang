@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 
 use hd_base::wire::{Reader, Writer};
-use hd_run::{RunEnd, artifact::Native, journal::End};
+use hd_run::{RunEnd, artifact::Native, durable::End};
 
 use crate::asked;
 use crate::asked::talk::Talk;
@@ -151,7 +151,6 @@ fn guest(session: &mut dyn Session, job: &[u8]) -> Result<Option<Vec<u8>>, Strin
         "clear" => {
             asked::whole(&r)?;
             session.clear()?;
-            put_state(session, &mut out);
         }
         "close" => return asked::whole(&r).map(|()| None),
         kind => return Err(format!("a session has no guest's job `{kind}`")),
@@ -162,7 +161,7 @@ fn guest(session: &mut dyn Session, job: &[u8]) -> Result<Option<Vec<u8>>, Strin
 const ON_NODE: &str = "internal: the session runs on Node";
 
 /// Replays `sources` in `native`, the program of the last input, and then runs
-/// input `live`; into `out` what it did, and the state of the record.
+/// input `live`; into `out` what it did.
 fn run(
     session: &mut dyn Session,
     native: &Native,
@@ -180,17 +179,9 @@ fn run(
             out.str(&why);
         }
     }
-    put_state(session, out);
     // The input's output that ends without a line ending shows before the next
     // prompt.
     let _ = std::io::stdout().flush();
-}
-
-/// Whether the record of host calls has room, and whether it became full since
-/// this was asked last.
-fn put_state(session: &mut dyn Session, out: &mut Writer) {
-    out.u8(session.recording().into());
-    out.u8(session.take_journal_notice().into());
 }
 
 fn numbers(r: &mut Reader<'_>) -> Vec<u32> {
