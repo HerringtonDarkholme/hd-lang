@@ -431,7 +431,6 @@ fn serve(
         sample: None,
         network: crate::Network::NONE,
         c: &[],
-        program: None,
         engine: None,
         bindings: None,
         of_hd: true,

@@ -1,17 +1,15 @@
-//! A module to machine code: threads check its functions part by part and make
-//! a program of it, then take each part to QBE's input and through QBE, and all
-//! of them are linked into one image.
+//! A module to machine code, which a program in hd makes (`selfhost/src/native`).
+//! Here are the check of a module that hd did not link, and how that program gets its own
+//! code: of the words that it has of itself, through QBE and a link.
 
 #[cfg(feature = "compiler")]
-mod kept;
+mod maker;
 pub mod meta;
 pub mod program;
 #[cfg(feature = "compiler")]
 pub mod qbe;
 #[cfg(feature = "compiler")]
-mod translate;
-#[cfg(feature = "compiler")]
-pub mod units;
+mod units;
 
 /// A bit of a location word, for code of a function that has made its frame.
 pub const FRAMED: u32 = 0x8000_0000;
@@ -25,36 +23,10 @@ pub const NOWHERE: u32 = u32::MAX;
 /// Words per inlined-site row in an image's `SITES` table.
 pub const SITE_WORDS: usize = 4;
 
+#[cfg(all(test, feature = "compiler"))]
+pub use maker::own_words;
 #[cfg(feature = "compiler")]
-use std::ops::Range;
-#[cfg(feature = "compiler")]
-use std::sync::atomic::AtomicUsize;
-#[cfg(feature = "compiler")]
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
-
-#[cfg(feature = "compiler")]
-use wasmparser::{Parser, Payload, ValidPayload, Validator, WasmFeatures};
-
-#[cfg(feature = "compiler")]
-use crate::Result;
-#[cfg(feature = "compiler")]
-use crate::layout::{self, EVERY_REQUEST, Layout};
-#[cfg(feature = "compiler")]
-use hd_base::SliceSort as _;
-#[cfg(feature = "compiler")]
-use kept::{Facts, Function};
-#[cfg(feature = "compiler")]
-use meta::{Meta, bad};
-#[cfg(feature = "compiler")]
-use program::Program;
-#[cfg(feature = "compiler")]
-use qbe::{Loc, Site};
-#[cfg(feature = "compiler")]
-use translate::{Part, Work};
-#[cfg(feature = "compiler")]
-pub use translate::{StageFiles, keep_stage, stage_image};
-#[cfg(feature = "compiler")]
-use units::{Asks, Before, Last, Translated, Unit, Units};
+pub use maker::{StageFiles, image_of, keep_stage};
 
 /// The choices that a module's code depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,14 +46,26 @@ pub struct Options {
 
 #[cfg(feature = "compiler")]
 mod builder {
-    use super::*;
+    use std::ops::Range;
+    use std::sync::{Mutex, PoisonError};
+
+    use hd_base::SliceSort as _;
+    use wasmparser::{
+        BinaryReader, FuncToValidate, FuncValidatorAllocations, FunctionBody, Parser, Payload,
+        ValidPayload, Validator, ValidatorResources, WasmFeatures,
+    };
+
+    use super::meta::{Meta, bad};
+    use super::qbe::{self, Loc, Site};
+    use super::units::{Unit, units};
+    use super::{FRAMED, INLINED, NO_LOC, NOWHERE};
+    use crate::Result;
+    use crate::layout::{EVERY_REQUEST, Layout};
+
     /// The section with the program of a module for this engine
     /// (`selfhost/src/link/write.hd`). Of Wasm's sections it has only those that a
     /// host reads.
     const PROGRAM: &str = "hd.program";
-    /// The section with the C libraries' methods that a module calls
-    /// (`selfhost/src/host_abi/c.hd`).
-    const C_TABLES: &str = "hd.c";
 
     /// The code of a module, which runs at any address.
     #[derive(Default)]
@@ -137,18 +121,13 @@ mod builder {
             | WasmFeatures::WIDE_ARITHMETIC
     }
 
-    /// The section `name` of a module, if it has one.
+    /// Whether hd's own link wrote the module `wasm` for this engine.
     ///
     /// cost: a step for each section and each function.
-    fn section<'a>(module: &'a [u8], name: &str) -> Option<&'a [u8]> {
-        Parser::new(0)
-            .parse_all(module)
-            .find_map(|part| match part {
-                Ok(Payload::CustomSection(section)) if section.name() == name => {
-                    Some(section.data())
-                }
-                _ => None,
-            })
+    pub fn has_program(wasm: &[u8]) -> bool {
+        Parser::new(0).parse_all(wasm).any(
+            |part| matches!(part, Ok(Payload::CustomSection(section)) if section.name() == PROGRAM),
+        )
     }
 
     /// Checks all of `wasm` but its functions' code, which it cuts into parts.
@@ -174,12 +153,32 @@ mod builder {
         Ok(parts)
     }
 
-    fn place_of(range: &Range<u64>) -> Range<usize> {
-        range.start as usize..range.end as usize
+    /// Some functions that follow one another.
+    #[derive(Default)]
+    struct Part {
+        /// How many bytes their bodies are.
+        size: usize,
+        /// The checks of each, and where its body is.
+        checks: Vec<(FuncToValidate<ValidatorResources>, Range<usize>)>,
     }
 
-    fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
-        of.lock().unwrap_or_else(PoisonError::into_inner)
+    impl Part {
+        /// Checks its functions.
+        fn validate(self, wasm: &[u8]) -> Result<()> {
+            let mut allocations = FuncValidatorAllocations::default();
+            for (check, body) in self.checks {
+                let mut validator = check.into_validator(allocations);
+                let start = body.start as u64;
+                let body = FunctionBody::new(BinaryReader::new(&wasm[body], start));
+                validator.validate(&body).map_err(bad)?;
+                allocations = validator.into_allocations();
+            }
+            Ok(())
+        }
+    }
+
+    fn place_of(range: &Range<u64>) -> Range<usize> {
+        range.start as usize..range.end as usize
     }
 
     /// What a module is compiled to.
@@ -191,290 +190,43 @@ mod builder {
         pub code: Code,
     }
 
-    /// Where the instance's part is ([`layout::end`]), which can be another place
-    /// at each call.
-    fn end_of(meta: &Meta) -> Result<i64> {
-        layout::end(meta).ok_or_else(|| bad("the module has too many globals and tables"))
-    }
-
-    /// Compiles the module `wasm`, but for the code that the store has.
-    pub fn compile(
-        wasm: &[u8],
-        options: Options,
-        mut store: Option<Units<'_>>,
-    ) -> Result<Compiled> {
-        let (known, before) = match store.as_mut().and_then(Units::last) {
-            Some(Last::Same(known)) => (Some(known), None),
-            Some(Last::Other(before)) => (None, Some(before)),
-            None => (None, None),
-        };
-        let is_known = known.is_some();
-        let (made, meta, end) = if let Some(known) = known {
-            let meta = Meta::read(Program::of(&known.rest)?)?;
-            let end = end_of(&meta)?;
-            (known, meta, end)
-        } else {
-            translated(wasm, options, store.as_mut(), before)?
-        };
-        // One that shares another's memory has its place in this process.
-        if let Some(store) = store.filter(|_| !is_known && !layout::is_beside(end)) {
-            store.keep(&made);
-        }
-        let layout = Layout::new(&meta, made.places, end)
-            .ok_or_else(|| bad("the translation left a place out"))?;
-        let code = link(&meta, &made.units)?;
-        Ok(Compiled {
-            rest: made.rest,
-            meta,
-            layout,
-            code,
-        })
-    }
-
     /// Checks all of `wasm`, a module that hd's own link did not write, before hd
     /// makes its code.
     pub fn check(wasm: &[u8]) -> Result<()> {
         let parts = parts(wasm)?;
-        pool()?.install(|| {
-            use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
-            parts
-                .into_par_iter()
-                .try_for_each(|part| part.validate(wasm))
-        })
-    }
-
-    /// Checks the functions of `parts` and makes the program of `wasm` meanwhile.
-    fn checked(
-        pool: &rayon::ThreadPool,
-        wasm: &[u8],
-        parts: Vec<Part>,
-        options: Options,
-    ) -> Result<Vec<u8>> {
-        let threads = options.threads.min(pool.current_num_threads());
-        let threads = threads.min(parts.len());
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        let others = cores.min(parts.len()).saturating_sub(1);
         let left = Mutex::new(parts.into_iter());
-        let error = Mutex::new(None);
-        let mut program = Err(bad("no thread made the program"));
         let check = || {
             loop {
                 // Its own statement, so that others take parts meanwhile.
-                let Some(part) = lock(&left).next() else {
-                    return;
+                let Some(part) = left.lock().unwrap_or_else(PoisonError::into_inner).next() else {
+                    return Ok(());
                 };
-                if let Err(why) = part.validate(wasm) {
-                    lock(&error).get_or_insert(why);
-                }
+                part.validate(wasm)?;
             }
         };
-        // cost: a task for each thread, and one for the program.
-        pool.scope(|scope| {
-            scope.spawn(|_| program = translate::program_of(wasm));
-            (0..threads).for_each(|_| scope.spawn(|_| check()));
-        });
-        match lock(&error).take() {
-            Some(error) => Err(error),
-            None => program,
-        }
-    }
-
-    /// Cuts the functions of `program` into parts, each the first one's number and
-    /// how many it has, but for those that `is_left` says to leave, by their numbers
-    /// without the imports.
-    fn cut(
-        program: Program<'_>,
-        imported: u32,
-        is_left: impl Fn(usize) -> bool,
-    ) -> Result<Vec<(u32, u32)>> {
-        let mut parts: Vec<(u32, u32)> = Vec::new();
-        let mut size = PART;
-        for (k, [_, bytes, _, _]) in program.rows(program::CODES)?.enumerate() {
-            if is_left(k) {
-                // What follows one is no part with what is before it.
-                size = PART;
-                continue;
-            }
-            let function = imported + count_of(k)?;
-            if size >= PART {
-                parts.push((function, 0));
-                size = 0;
-            }
-            size += bytes as usize;
-            if let Some((_, count)) = parts.last_mut() {
-                *count += 1;
-            }
-        }
-        Ok(parts)
-    }
-
-    /// The code of all functions by their numbers, after the glue, which the first of
-    /// the `parts` has: that of a part, or that which is `still` there.
-    fn in_order(parts: Vec<Vec<Unit>>, still: Vec<Option<Unit>>, imported: u32) -> Vec<Unit> {
-        let mut parts = parts.into_iter();
-        let mut units = parts.next().unwrap_or_default();
-        let mut made = parts.flatten().peekable();
-        for (function, unit) in (imported..).zip(still) {
-            let is_made = |made: &Unit| made.place.symbols.first() == Some(&function);
-            units.extend(unit.or_else(|| made.next_if(is_made)));
-        }
-        units.extend(made);
-        units
-    }
-
-    fn count_of(count: usize) -> Result<u32> {
-        u32::try_from(count).map_err(bad)
-    }
-
-    /// Translates the module `wasm`, which it checks if hd's link did not write it for
-    /// this engine: what is made of it, what an instance reads of it, and where the
-    /// instance's part of the heap ends. Of the functions that the module `before` had
-    /// too it takes the code from there.
-    fn translated(
-        wasm: &[u8],
-        options: Options,
-        store: Option<&mut Units<'_>>,
-        before: Option<Before>,
-    ) -> Result<(Translated, Meta, i64)> {
-        let linked = options.linked.then(|| section(wasm, PROGRAM)).flatten();
-        let checks = if linked.is_none() {
-            parts(wasm)?
-        } else {
-            Vec::new()
-        };
-        let pool = pool()?;
-        // A thread waits for the tasks, which no caller may do that is a worker of
-        // another pool: it would run that pool's other tasks meanwhile, above the
-        // locks that it holds.
-        let compile = |asks: Asks| {
-            let made;
-            let bytes = if let Some(program) = linked {
-                program
-            } else {
-                made = checked(pool, wasm, checks, options)?;
-                &made
-            };
-            let program = Program::of(bytes)?;
-            let rest = program.without_code(section(wasm, "name").unwrap_or_default())?;
-            // What an instance reads later is in `rest`.
-            let meta = Meta::read(Program::of(&rest)?)?;
-            let end = end_of(&meta)?;
-            let work = Arc::new(Work {
-                choices: u8::from(options.epochs)
-                    | (u8::from(options.counts) << 1)
-                    | (u8::from(options.records) << 2),
-                c_tables: section(wasm, C_TABLES).unwrap_or_default().to_vec(),
-                end,
-                parts: OnceLock::new(),
-                taken: AtomicUsize::new(0),
-                made: Mutex::default(),
-            });
-            let most = options.threads.min(pool.current_num_threads());
-            // On this thread, which is none of the pool's, as it waits for one of them.
-            let (facts, still) = pool.in_place_scope(|scope| {
-                let start = |count: usize| {
-                    for asks in std::iter::repeat_n(asks.clone(), count) {
-                        // cost: a task for each thread, at most one for each part.
-                        scope.spawn(|_| work.run(bytes, asks, None));
-                    }
-                };
-                let plan = || -> Result<(Facts, Vec<Option<Unit>>)> {
-                    let imported = meta.imported_funcs;
-                    let all = |k: usize| k == usize::MAX;
-                    if !asks.is_some() {
-                        work.set_parts(cut(program, imported, all)?);
-                        start(most.min(work.count()));
-                        return Ok((Facts::default(), Vec::new()));
-                    }
-                    // The glue is the first thread's, whatever the parts are.
-                    if before.is_none() {
-                        work.set_parts(cut(program, imported, all)?);
-                        start(most.min(work.count()) - 1);
-                    }
-                    let (to, answer) = mpsc::channel();
-                    let first = asks.clone();
-                    // cost: one task, which makes the glue and then takes parts as the others do.
-                    scope.spawn(|_| work.run(bytes, first, Some(to)));
-                    let codes = kept::codes(program)?;
-                    // None where that thread stopped with an error, which is in `made`.
-                    let Ok(answer) = answer.recv() else {
-                        return Ok((Facts::default(), Vec::new()));
-                    };
-                    let facts = Facts::of(&answer, &codes, imported, count_of(meta.known.len())?);
-                    let Some(before) = before else {
-                        return Ok((facts, Vec::new()));
-                    };
-                    let still = asks.still(before.facts.still(before.units, &facts, &codes));
-                    let is_moved =
-                        |k: usize| facts.functions.get(k).is_some_and(Function::is_moved);
-                    let is_left =
-                        |k: usize| is_moved(k) || still.get(k).is_some_and(Option::is_some);
-                    let parts = cut(program, imported, is_left)?;
-                    let more = most.min(parts.len()).saturating_sub(1);
-                    work.set_parts(parts);
-                    start(more);
-                    Ok((facts, still))
-                };
-                let planned = plan();
-                // No thread waits for parts that an error kept from being known.
-                if work.parts.get().is_none() {
-                    work.set_parts(Vec::new());
-                }
-                planned
-            })?;
-            let made = std::mem::take(&mut *lock(&work.made));
-            if let Some(error) = made.error {
-                return Err(error);
-            }
-            let units = made.parts.into_iter().collect::<Option<Vec<_>>>();
-            let units = units.ok_or_else(|| bad("the translation left a part out"))?;
-            let made = Translated {
-                rest,
-                places: made.places,
-                units: in_order(units, still, meta.imported_funcs),
-                facts,
-            };
-            Ok((made, meta, end))
-        };
-        let (asks, asked) = store.as_deref().map(Units::asks).unzip();
-        let asks = asks.unwrap_or_default();
         std::thread::scope(|scope| {
-            // cost: one thread; the store is asked once for each part.
-            let made = scope.spawn(|| compile(asks));
-            if let (Some(store), Some(asked)) = (store, asked) {
-                store.serve(&asked);
-            }
-            made.join()
-                .map_err(|_| bad("a thread that compiles stopped"))?
+            // cost: a thread for each core, at most one for each part.
+            let others: Vec<_> = (0..others).map(|_| scope.spawn(check)).collect();
+            others.into_iter().fold(check(), |checked, other| {
+                let other = other.join().unwrap_or_else(|_| Err(bad("a check stopped")));
+                checked.and(other)
+            })
         })
     }
 
-    /// Stack size for compiler worker threads. QBE's passes are iterative, so a
-    /// modest stack suffices regardless of function size.
+    /// Stack size of a thread that runs QBE, whose passes are iterative.
     const STACK: usize = 4 << 20;
-
-    /// The threads that compile, as many as cores, of which a module may take
-    /// fewer.
-    fn pool() -> Result<&'static rayon::ThreadPool> {
-        static POOL: OnceLock<std::result::Result<rayon::ThreadPool, String>> = OnceLock::new();
-        let made = POOL.get_or_init(|| {
-            let name = |k| format!("hd-compile-{k}");
-            rayon::ThreadPoolBuilder::new()
-                .stack_size(STACK)
-                .thread_name(name)
-                .build()
-                .map_err(|error| error.to_string())
-        });
-        made.as_ref().map_err(crate::Error::msg)
-    }
 
     /// Compiles the words of a module's glue and functions, which came with it.
     pub fn of_words(meta: &Meta, parts: &[Vec<u32>]) -> Result<Code> {
-        // Threads of their own: those of the pool may wait for the outcome.
-        let units = std::thread::scope(|scope| {
+        let made = std::thread::scope(|scope| {
             let threads = parts
                 .iter()
                 .map(|part| {
                     let builder = std::thread::Builder::new().stack_size(STACK);
-                    builder.spawn_scoped(scope, move || Asks::default().units(part))
+                    builder.spawn_scoped(scope, move || units(part))
                 })
                 .collect::<std::io::Result<Vec<_>>>()?;
             let join = |thread: std::thread::ScopedJoinHandle<'_, _>| {
@@ -485,7 +237,7 @@ mod builder {
                 .map(join)
                 .collect::<Result<Vec<Vec<Unit>>>>()
         });
-        link(meta, &units?.into_iter().flatten().collect::<Vec<_>>())
+        link(meta, &made?.into_iter().flatten().collect::<Vec<_>>())
     }
 
     /// Marker `Odbgloc` base emitted by `selfhost/src/qbe/func.hd` right before
@@ -682,11 +434,12 @@ mod builder {
     }
 }
 #[cfg(feature = "compiler")]
-pub use builder::{Code, Compiled, check, compile, of_words};
+pub use builder::{Code, Compiled, check, has_program, of_words};
 
 #[cfg(all(test, feature = "compiler"))]
 mod tests {
     use super::builder::named;
+    use super::qbe::{Loc, Site};
     use super::*;
 
     #[test]

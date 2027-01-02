@@ -100,16 +100,6 @@ impl TrapTable {
         TrapTable(entries.into_boxed_slice())
     }
 
-    /// Wraps an already-sorted boxed slice of `(pc_offset, trap_code)` pairs.
-    #[must_use]
-    pub fn from_sorted(entries: Box<[(u32, u8)]>) -> TrapTable {
-        debug_assert!(
-            entries.windows(2).all(|w| w[0].0 <= w[1].0),
-            "TrapTable entries must be sorted by pc_offset"
-        );
-        TrapTable(entries)
-    }
-
     /// Looks up the raw trap code at `pc_offset` in O(log n).
     #[must_use]
     pub fn lookup_code(&self, pc_offset: u32) -> Option<u8> {

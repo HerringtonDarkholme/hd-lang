@@ -10,7 +10,6 @@
 ##
 ## Cost: for a program without such methods nothing, and else one pass over their
 ## parameters. A call is a load for each argument and the call itself.
-use std.collections.Map
 use pkg.host_abi.c.{Method, Num, Table, decode}
 use pkg.qbe.func.Func
 use pkg.qbe.il.{Arg, F32, F64, I16, I32, I64, I8, U16, U8}
@@ -29,8 +28,9 @@ pub fn callers(f: &mut Func, section: List[u8]) -> Result[void, string]:
     module := &env.module
     for k in 0..module.host_functions.len():
         let (of, name) = module.host_functions[k]
-        for method in methods.get(&(text(f, of)?, text(f, name)?)):
-            caller(f, u32(module.c_functions.len() + k), *method)
+        called := (text(f, of)?, text(f, name)?)
+        for at in methods.binary_search_by_key(&called, fn(row): row._0).ok():
+            caller(f, u32(module.c_functions.len() + k), &methods[at]._1)
     .Ok(())
 
 fn text(f: &Func, place: (usize, usize)) -> Result[string, string]:
@@ -39,14 +39,16 @@ fn text(f: &Func, place: (usize, usize)) -> Result[string, string]:
         .Ok(text) => .Ok(text)
         .Err(_) => .Err("an import's name is no text")
 
-# The methods by the module and the name of the import that calls each. That of a method
-# which may wait only starts it.
-fn by_import(tables: &List[Table]) -> Map[(string, string), *Method]:
-    let mut out: Map[(string, string), *Method] = {}
+# The methods, sorted by the module and the name of the import that calls each. That of a
+# method which may wait only starts it. No `Map`, whose seed is the host's to give: the
+# engine's own program makes this code too, and has no host (`compile/maker.rs`).
+fn by_import(tables: &List[Table]) -> List[((string, string), Method)]:
+    let mut out: List[((string, string), Method)] = []
     for table in tables:
         for method in &table.methods:
             name := if method.suspends: "${method.name}.start" else: method.name
-            _ := out.insert((table.module, name), box(method.clone()))
+            out.push(((table.module, name), method.clone()))
+    out.sort_by_key(fn(row): row._0)
     out
 
 # The code of the import `index`. It takes the address of C's function and that of the

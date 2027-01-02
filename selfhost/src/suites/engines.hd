@@ -58,14 +58,10 @@ struct Reply:
     exit: i32 = 0
     stdoutLen: usize
     stderrLen: usize
-    # How many functions hd's own engine took from its cache, and compiled.
-    reused: u64 = 0
-    compiled: u64 = 0
 
 # What a program wrote, and its status.
 struct Ended:
     status: i32
-    code: (u64, u64) = (0, 0)
     stdout: List[u8]
     stderr: List[u8]
 
@@ -90,7 +86,6 @@ impl Worker:
         .Ok(
             Ended {
                 status: reply.status + reply.exit,
-                code: (reply.reused, reply.compiled),
                 stdout: self.answers.take!(reply.stdoutLen)?,
                 stderr: self.answers.take!(reply.stderrLen)?,
             },
@@ -107,8 +102,6 @@ pub struct Engines:
     ## The program that is hd's own engine, and this one.
     pub native: Path
     pub exe: Path
-    ## How many functions hd's own engine took from its cache, and compiled.
-    pub code: (u64, u64) = (0, 0)
     idle: Map[Kind, List[Worker]] = {}
 
 pub fn engines(root: Path, kept: Path, property: Path, native: Path, exe: Path) -> *mut Engines:
@@ -163,7 +156,6 @@ impl Engines:
                 .None => self.start!(kind)?
             asked := Header { ...header.clone(), id: worker.uses, wasmLen: wasm.len() }
             for ended in worker.run!(asked, wasm.clone()).ok():
-                self.code = (self.code._0 + ended.code._0, self.code._1 + ended.code._1)
                 if worker.uses < USES:
                     self.idle.get_or_insert(kind, []).push(worker)
                 return .Ok(.Some(ended))

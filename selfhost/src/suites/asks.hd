@@ -46,8 +46,6 @@ pub enum Ask:
     Log(line: string)
     ## The JSON of the seconds since the job began.
     Clock
-    ## What the native engine's code cache did.
-    CodeCache
 
 pub struct Asks:
     pub desk: Arc[Desk]

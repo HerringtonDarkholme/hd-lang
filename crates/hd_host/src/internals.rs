@@ -131,8 +131,8 @@ pub mod cancel {
 pub mod checked_report {
     pub use crate::checked_report::*;
 }
-pub mod code_cache {
-    pub use crate::code_cache::*;
+pub mod code_store {
+    pub use crate::code_store::*;
 }
 pub mod codec {
     pub use crate::codec::*;

@@ -25,7 +25,7 @@ use std::sync::{
 
 use hd_base::Hash128;
 use hd_host::standalone::{Images, OpenError, StandaloneConfig, open_embedded, package};
-use hd_host::{HostIo, RunOptions, precompile_reusing, precompile_stage, run_native};
+use hd_host::{HostIo, RunOptions, precompile_program, precompile_stage, run_native};
 use hd_program::{FRAMES, Programs};
 use hd_run::{Consent, Grants, HostSetup, Limit, Limits, RunEnd, artifact};
 use hd_testkit::builds::{Wanted, build};
@@ -72,8 +72,7 @@ fn compile_hd_to_native(source: &str, release: bool) -> Vec<u8> {
     hd_run::cut_section(&mut wasm, "hd.inlined");
     hd_run::cut_section(&mut wasm, "hd.names");
 
-    let machine = precompile_reusing(&wasm, 2, b"standalone-test", false, true)
-        .expect("precompile to native");
+    let machine = precompile_program(&wasm, 2, false).expect("precompile to native");
     artifact::encode(machine, &wasm, Hash128(0x1234_5678_9abc_def0)).expect("encode HDNATIV2")
 }
 
