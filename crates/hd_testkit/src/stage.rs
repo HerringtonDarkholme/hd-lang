@@ -442,7 +442,7 @@ pub fn javascript(contract: &[u8], tables: &[u8]) -> Result<String, String> {
     binding(job)
 }
 
-/// The Rust companion (`cli.host.package.native-artifact-companion`) of the
+/// The Rust companion (`cli.host.package.companion-artifact`) of the
 /// encoded package host `contract`, as `hd build` writes it.
 ///
 /// # Errors

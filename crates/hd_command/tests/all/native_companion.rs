@@ -1,5 +1,5 @@
 //! The Rust companion `NAME.host.rs` that `hd build --engine native` writes
-//! (`cli.host.package.native-artifact-companion`), compiled here and run with a
+//! (`cli.host.package.companion-artifact`), compiled here and run with a
 //! Rust provider in this process. What a build writes and when is tested in
 //! `tests/command/tests/native_companion.hd`.
 

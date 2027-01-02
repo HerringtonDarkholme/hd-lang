@@ -86,10 +86,9 @@ it("compiles one module on the threads that it was given", timeout=10minutes):
         at := case!("wasm-run-built", "jobs-$jobs")
         at.own_objects!()
         exits(&on!(&at, "native", ["build"]), 0)
-        for args in [["run"], ["build/debug/greeter.wasm"]]:
-            let (ran, events) = traced!(&at, args, [("HD_JOBS", jobs)])
-            assert_equal((ran.status, ran.stdout), (0, "hello\n"), ran.stderr)
-            assert(events.contains(&compiled), "${debug(events)}")
+        let (ran, events) = traced!(&at, ["run"], [("HD_JOBS", jobs)])
+        assert_equal((ran.status, ran.stdout), (0, "hello\n"), ran.stderr)
+        assert(events.contains(&compiled), "${debug(events)}")
         tested := place!("tests-$jobs", [("main.hd", test.clone().unwrap())])
         tested.own_objects!()
         let (ran, events) = traced!(&tested, ["test", "--release", "main.hd"], [("HD_JOBS", jobs)])
@@ -580,7 +579,7 @@ it("refuses each provider that is denied", timeout=5minutes):
         ]
         at := place!("denied-$key", [])
         write_bytes!(at.root.join("main.wasm"), module).unwrap()
-        ran := both!(&at, ["--cap", "$key=false", "main.wasm"])
+        ran := on!(&at, "node", ["--cap", "$key=false", "main.wasm"])
         assert_equal((ran.status, ran.stdout), (101, ""), ran.stderr)
         assert(ran.stderr.contains(key), ran.stderr)
 
@@ -618,11 +617,10 @@ it("wraps a panic that the host raises in a fact", timeout=5minutes):
     exits(&late, 3)
     assert(late.stderr.contains("$said time-limit: "), late.stderr)
 
-# `hd build --engine native` builds for `native` (`docs/compiler/optimizer.md`
-# (optimization pipelines) §5), and `hd FILE.wasm` runs the module on the
-# engine it was tuned for. A module of one target runs on every engine, so Node
-# runs it too.
-it("builds for `native` what every engine runs", timeout=5minutes):
+# A program runs on the engine of its target (`cli.target.runs-on`): a Wasm module on
+# Node, also where the environment asks for `native`, and an image on `native`. An
+# `--engine` that names the other one is an error.
+it("runs each artifact on the engine of its target", timeout=5minutes):
     at := place!(
         "shop",
         [
@@ -633,12 +631,23 @@ it("builds for `native` what every engine runs", timeout=5minutes):
     for how in [["--engine", "native"], ["--engine=native", "--release", "--format", "native"]]:
         exits(&at.hd!(["build", how...]), 0)
     for (engine, module) in [
-        ("native", "build/debug/shop.wasm"),
         ("native", "build/release/shop.native"),
         ("node", "build/debug/shop.wasm"),
     ]:
         ran := at.hd!(["--engine", engine, module])
         assert_equal((ran.status, ran.stdout), (0, "ok\n"), "$engine $module: ${ran.stderr}")
+    wide := ["run", "--target", "wasm64"]
+    for args in [["build/debug/shop.wasm"], ["run", "--target", "wasm32"], wide.clone()]:
+        let (ran, events) = traced!(&at, args.clone())
+        assert_equal((ran.status, ran.stdout), (0, "ok\n"), ran.stderr)
+        assert(!events.contains(&"native load image"), debug(&events))
+    for (args, why) in [
+        (["build/debug/shop.wasm"], "a Wasm module runs on Node"),
+        (wide, "target `wasm64` runs on Node"),
+    ]:
+        refused := at.hd!([args..., "--engine", "native"])
+        assert_equal((refused.status, refused.stdout), (101, ""))
+        assert(refused.stderr.contains(why), refused.stderr)
 
 # The `clpack` entries of the cache of `at`: path, identity and modification
 # time, by path. Each is its owner's alone, by a mode that Windows does not have.
@@ -685,34 +694,32 @@ it("compiles no function in a warm run", timeout=10minutes):
     )
     assert_equal(code_packs!(&at).len(), last)
 
-it("compiles only what an edit changed in a run and in a run of a .wasm file", timeout=10minutes):
+it("compiles only what an edit changed in a run", timeout=10minutes):
     main := program!("engine_parity/code_cache.hd")
     at := place!("edited", [("hd.toml", prints("shop")), ("src/main.hd", main.clone())])
     at.own_objects!()
-    for args in [["run"], ["build/debug/shop.wasm"]]:
-        let packs = 0
-        for cents in [250, 251, 252, 250]:
-            at.write!([("src/main.hd", main.replace("250", "$cents"))])
-            exits(&at.hd!(["build", "--engine", "native"]), 0)
-            let (ran, events) = traced!(&at, args.clone())
-            exits(&ran, 0)
-            # Code of the program before the edit would print that one's numbers.
-            total := cents + 425
-            assert_equal(ran.stdout, "tea: $cents\ncake: 425\ntotal $total\n")
-            count := code_packs!(&at).len()
-            if cents == 250 && packs == 0:
-                packs = count
-                continue
-            # An edit back finds the code from before it.
-            most := if cents == 250: 0 else: 2
-            few := [for n in 0..=most => "native: compiled $n, reused "]
-            assert(
-                events.any(fn(event):
-                    few.any(fn(start): event.starts_with(*start))
-                ),
-                "${debug(&args)}, $cents: ${debug(&events)}",
-            )
-            assert_equal(count, packs, "one pack for each program")
+    let packs = 0
+    for cents in [250, 251, 252, 250]:
+        at.write!([("src/main.hd", main.replace("250", "$cents"))])
+        let (ran, events) = traced!(&at, ["run"])
+        exits(&ran, 0)
+        # Code of the program before the edit would print that one's numbers.
+        total := cents + 425
+        assert_equal(ran.stdout, "tea: $cents\ncake: 425\ntotal $total\n")
+        count := code_packs!(&at).len()
+        if cents == 250 && packs == 0:
+            packs = count
+            continue
+        # An edit back finds the code from before it.
+        most := if cents == 250: 0 else: 2
+        few := [for n in 0..=most => "native: compiled $n, reused "]
+        assert(
+            events.any(fn(event):
+                few.any(fn(start): event.starts_with(*start))
+            ),
+            "$cents: ${debug(&events)}",
+        )
+        assert_equal(count, packs, "one pack for each program")
 
 # `module.process.environment-edits` and `module.process.current-dir`, on a
 # host program: the child sees the program's environment with the command's

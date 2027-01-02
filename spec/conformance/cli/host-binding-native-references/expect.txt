@@ -4,5 +4,5 @@ run: hd run --engine node
 stdout: read -10000000000, bump 42, sum 6, total 60
 stdout: fill 3 -1 7, double 1.0 3.0
 # The Rust companion borrows each one for the call: `&T`, `&mut T`, `&[T]` or `&mut [T]`.
-run: hd build --engine native
+run: hd build --engine native --format native
 same-text: build/debug/native_refs.host.rs expected.host.rs

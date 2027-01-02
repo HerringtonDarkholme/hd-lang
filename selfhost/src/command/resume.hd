@@ -146,7 +146,6 @@ fn how!(
     let .Some((config, program_path)) = config_of!(RunDisk::reads(), root, id) else:
         return Resume {}
     let mut how = Resume {
-        artifact: config.artifact,
         setup: resume_setup(&config, options.time_limit, options.json),
         has_limit: options.time_limit.or(config.time_limit_ms).is_some(),
         cwd: config.cwd,
@@ -320,6 +319,7 @@ tests:
         let mut o = JsonObject::new()
         o.set("abi", number(u64(abi)))
         o.set("args", .Array([]))
+        o.set("artifact", .Text("program.native"))
         if cancelled:
             o.set("cancelled", .Bool(true))
         o.set("cwd", .Text("/work"))
@@ -370,7 +370,7 @@ tests:
         world.write!("$dir/run.json", run_json)
         world.write!("$dir/lock", lock_text)
         world.write_bytes!("$dir/journal", journal)
-        world.write_bytes!("$dir/program.wasm", no_sections())
+        world.write_bytes!("$dir/program.native", no_sections())
         if locked:
             world.locked.push("$dir/lock")
 
@@ -506,7 +506,7 @@ tests:
         id := "0".repeat(32)
         dir := "/work/.hd/runs/$id"
         program := wasm_of(&world.compiler.sections())
-        world.write_bytes!("$dir/program.wasm", program.clone())
+        world.write_bytes!("$dir/program.native", program.clone())
         library := "hd:pkg:disk,disk,shop,x86_64-unknown-linux-gnu,$LIBRARY"
         for (package, file, why) in [
             (Option.Some("/work"), "src/main.hd", ""),

@@ -5,10 +5,10 @@ run: hd run --engine native --format json
 exit: 101
 stdout-json: []
 stderr-json: [{"kind":"diagnostic","code":"native-provider-missing","severity":"error","message":null},{"kind":"summary","errors":1,"status":101}]
-run: hd build/debug/host_probe.wasm --engine native --format json
-exit: 101
-stdout-json: []
-stderr-json: [{"kind":"diagnostic","code":"native-provider-missing","severity":"error","message":null},{"kind":"summary","errors":1,"status":101}]
+# A Wasm module runs on Node, where the same trait has its provider.
+run: hd build/debug/host_probe.wasm
+stdout: guest started
+stdout: 7
 run: hd run --engine node
 stdout: guest started
 stdout: 7

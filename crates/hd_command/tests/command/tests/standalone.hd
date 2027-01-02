@@ -18,8 +18,8 @@ fn app!(source: string, capabilities: string) -> Place $ FsWrite + TestRunner:
     place!("app", [("hd.toml", manifest), ("src/main.hd", source)])
 
 # The executable that `hd build` makes of the package `app` in `at`.
-fn built!(at: &Place, more: List[string] = []) -> Path $ Env + FsRead + FsWrite + Process + Sys:
-    exits(&at.hd!(["build", "--release", "--engine", "native", more...]), 0)
+fn built!(at: &Place) -> Path $ Env + FsRead + FsWrite + Process + Sys:
+    exits(&at.hd!(["build", "--release", "--engine", "native"]), 0)
     at.root.join("build/release/app" + (if is_on("windows"): ".exe" else: ""))
 
 # Runs the executable `file` with no program of the system in reach.
@@ -83,21 +83,17 @@ it("an executable that is denied what it needs does not start", timeout=5minutes
     assert_equal((denied.status, denied.stdout), (101, ""))
     assert(denied.stderr.contains("denied-capability: the program needs Env"), denied.stderr)
 
-# A program over a Wasm memory has another one make its calls of the system, which its
-# executable holds too.
-it("an executable over a Wasm memory starts children and opens sockets", timeout=5minutes):
+it("an executable starts children and opens sockets", timeout=5minutes):
     at := app!(
         program!("standalone/reaches.hd"),
         "Args = true\nConsole = true\nNet = true\nProcess = true\n",
     )
-    for target in ["native", "wasm64"]:
-        made := built!(&at, ["--target", target])
-        reached := ran!(&at, made, ["$made"])
-        assert_equal(
-            (reached.status, reached.stdout, reached.stderr),
-            (0, "started a child\nno server: true\n", ""),
-            target,
-        )
+    made := built!(&at)
+    reached := ran!(&at, made, ["$made"])
+    assert_equal(
+        (reached.status, reached.stdout, reached.stderr),
+        (0, "started a child\nno server: true\n", ""),
+    )
 
 # The eight bytes at `at`, as a number.
 fn number(file: &List[u8], at: usize) -> usize:

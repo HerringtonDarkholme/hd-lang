@@ -35,7 +35,6 @@ use pkg.driver.request.{
     F_HAS_HOSTS,
     F_HAS_SESSION,
     F_MAP_INSTRUCTIONS,
-    F_NATIVE_TARGET,
     F_OPTIMIZED,
     F_RELEASE_PROFILE,
     F_RENDER_TIR,
@@ -142,7 +141,14 @@ pub fn make(
     program: &Program,
 ) -> Result[Made, string]:
     emits := is_emit(goal)
-    let mut on = Drive { wasm_target: if *goal == Goal.Bodies: "wasm32" else: program.wasm_target }
+    let mut on = Drive {
+        wasm_target: if *goal == Goal.Bodies:
+            "wasm32"
+        else if build.target == "native":
+            "native"
+        else:
+            program.wasm_target
+    }
     let mut req = request(driver, goal, build, program, &mut on)?
     let .Some(last) = program.repl.filter(fn(_it): emits || *goal == Goal.Bodies) else:
         return run(driver, on, &req)
@@ -222,15 +228,12 @@ pub fn request(
             flag(build.release, F_OPTIMIZED)
             | flag(build.release && (links || session), F_RELEASE_PROFILE)
             | flag(build.checked, F_CHECKED | F_VERIFY_TIR)
-            | flag(build.target == "native", F_NATIVE_TARGET)
             | target_flags(on.wasm_target)
             | flag(emits || *goal == Goal.Functions, F_MAP_INSTRUCTIONS)
             | flag(program.single_file && !alone, F_SINGLE_FILE)
             | flag(lists_hosts, F_HAS_HOSTS)
             | flag(xxh3_128(&program.text.to_utf8()).lo % 4 == 0, F_VERIFY_HITS)
         )
-        native := build.target == "native" && *goal != Goal.Wasm
-        req.features_native = [native, native, native]
         probe.profile = program.profile.clone()
     if alone:
         probe.render_tir = [if in_std: "std/$STD_CASE_MODULE/*" else: "app/*"]

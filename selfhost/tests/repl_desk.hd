@@ -12,6 +12,7 @@ use std.time.{Clock, ManualClock, Timestamp}
 use pkg.cache.host.host_locks
 use pkg.cache.locks.Locks
 use pkg.command.compile.ask_wire
+use pkg.command.engine.Choice
 use pkg.command.machine.FakeLauncher
 use pkg.command.session.{Shell, open_session}
 use pkg.deps.machine.Machine
@@ -157,7 +158,7 @@ impl Bench:
             Process=ScriptedProcess::new(),
             Sys=ScriptedSys::new({ "current_dir": "/w", "os": "linux" }),
         ):
-            open_session!(.Native, true, "/w").unwrap()
+            open_session!(Choice { engine: .Native, named: false }, true, "/w").unwrap()
         assert(reports.is_empty())
         shell.unwrap()
 

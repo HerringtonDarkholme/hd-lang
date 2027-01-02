@@ -11,10 +11,10 @@
 ## Cost: an installation compiles each executable. The start of an installed
 ## program reads the registry, and the program's files once for their hash.
 use pkg.command.build.{unless_failed, unless_reported}
-use pkg.command.compile.{Builds, Features, How, Library, Module, module, native, prebuilt, write}
-use pkg.command.engine.{Choice, Engine, chosen}
+use pkg.command.compile.{Builds, How, Library, Module, Subject, module, native, prebuilt, write}
+use pkg.command.engine.{Choice, Engine, chosen, default_target, for_target}
 use pkg.command.limits.real
-use pkg.command.loaded.{Installed, installed}
+use pkg.command.loaded.{Installed, installed, refitted}
 use pkg.command.options.Options
 use pkg.command.places.here
 use pkg.command.providers.{Consent, Hosts, select}
@@ -348,6 +348,8 @@ impl Record:
 struct Built:
     name: string
     module: Module
+    ## Whether it is for the target `native`, so a native image of it is kept.
+    image: bool
     grants: List[(string, Grant)]
     libraries: List[Library]
 
@@ -392,27 +394,13 @@ fn install!(
 ] $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Process + Sys:
     path := unless_failed(root_of(line.root), reporter)?
     choice := unless_failed(chosen(line.flags.engine), reporter)?
-    image := choice.engine.in_process() && !line.portable
-    if line.flags.target == .Some("native"):
-        if !choice.engine.in_process():
-            return .Err(
-                reporter.fail(
-                    "`--target native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
-                ),
-            )
-        if line.portable:
-            return .Err(
-                reporter.fail(
-                    "`--format wasm` needs a Wasm target (`wasm32` or `wasm64`), not `native`",
-                ),
-            )
-    default := if image: "native" else: "wasm32"
-    builds := Builds { target: line.flags.target, jobs: .None, default, named_engine: choice.named }
+    default := if line.portable: "wasm32" else: default_target(choice.engine)
+    builds := Builds { target: line.flags.target, default, engine_stays: true }
     word := line.operand.unwrap_or("")
     source := unless_failed(installed!(word, &builds), reporter)?
     built := compiled!(&source, line, choice, reporter)?
     root := unless_failed(locked!(path), reporter)?
-    put := root.put!(&source, &built, image)
+    put := root.put!(&source, &built)
     root.lock.dispose!()
     unless_failed(put, reporter)?
     for program in &built:
@@ -431,12 +419,14 @@ fn compiled!(
     program := &package.program
     if program.unread:
         return .Err(reporter.stop(&program.problems))
-    if (!choice.engine.in_process() || line.portable) && program.target == .Some("native"):
+    subject := package.subject()
+    if line.portable && subject.program.native():
         return .Err(
             reporter.fail(
-                "target `native` needs the native engine without `--format wasm`; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
+                "`--format wasm` needs a Wasm target (`wasm32` or `wasm64`), not `native`",
             ),
         )
+    _ := unless_failed(for_target(choice, subject.program.target, free=subject.free), reporter)?
     if program.executables.is_empty():
         return .Err(reporter.fail("the installation source has no executables"))
     for (key, grant) in &program.capabilities:
@@ -444,25 +434,39 @@ fn compiled!(
             return .Err(reporter.fail("installation denied: package grants capability `$key`"))
     let mut names: Set[string] = Set::new()
     let mut built: List[Built] = []
-    subject := package.subject()
     for executable in &program.executables:
         name := executable.name
         if !is_name(name) || !names.insert(name.to_ascii_lowercase()):
             return .Err(reporter.fail("invalid or duplicate installed executable name `$name`"))
-        features := if line.portable: Features.Portable else: .Own
-        how := How { release: true, engine: choice.engine, features }
-        made := unless_failed(module!(&subject, .Some(executable.file), &how), reporter)?
-        module := unless_reported(&made._0, made._1, reporter)?
+        let mut module = release!(&subject, executable.file, reporter)?
+        let mut image = subject.program.native()
+        # A portable one has to run on Node.
+        choice := if line.portable: Choice { engine: .Node, named: true } else: choice
+        for other in unless_failed(refitted!(&subject, &module, choice), reporter)?:
+            module = release!(&other, executable.file, reporter)?
+            image = other.program.native()
         for refusal in without_c(&module):
             return .Err(reporter.fail(refusal))
         consent := Consent::new(&program.capabilities, &[])
-        homes := Hosts.Packages(package.homes.clone())
-        found := match select!(.Native, &module.contract, &module.tables, &homes, &consent):
+        # Its libraries are copied, and Node loads none.
+        let (engine, homes) = if image:
+            (Engine.Native, Hosts.Packages(package.homes.clone()))
+        else:
+            (Engine.Node, Hosts.Copied([]))
+        found := match select!(engine, &module.contract, &module.tables, &homes, &consent):
             .Ok(found) => found
             .Err(report) => return .Err(reporter.stop(&[report]))
         grants := unless_failed(real!(&program.capabilities, package.files.directory), reporter)?
-        built.push(Built { name, module, grants, libraries: found.libraries })
+        built.push(Built { name, module, image, grants, libraries: found.libraries })
     .Ok(built)
+
+fn release!(
+    subject: &Subject,
+    file: string,
+    reporter: &mut Reporter,
+) -> Result[Module, u8] $ Console + Launcher:
+    made := unless_failed(module!(subject, .Some(file), &How { release: true }), reporter)?
+    unless_reported(&made._0, made._1, reporter)
 
 ## The refusal of a program with a host trait that has only a JavaScript
 ## provider (`cli.install.provider-unavailable`).
@@ -517,7 +521,6 @@ impl Root:
         &self,
         source: &Installed,
         built: &List[Built],
-        image: bool,
     ) -> Result[void, string] $ Clock + Console + FsRead + FsWrite + Launcher + Process:
         owner := match &source.fetched:
             .Some(fetched) => "host:${fetched.host}"
@@ -544,7 +547,7 @@ impl Root:
         let mut after = before.clone()
         for name in &removed:
             _ := after.commands.remove(name)
-        prepared := self.prepare!(source, owner, built, image, generation, &bare, &mut after)
+        prepared := self.prepare!(source, owner, built, generation, &bare, &mut after)
         for why in prepared.err():
             for name in &bare:
                 _ := remove_file!(self.bin(*name))
@@ -562,7 +565,6 @@ impl Root:
         source: &Installed,
         owner: string,
         built: &List[Built],
-        image: bool,
         generation: string,
         bare: &List[string],
         after: &mut Registry,
@@ -595,12 +597,12 @@ impl Root:
                 generation,
                 abi: RUNTIME_ABI_REVISION,
                 sha256: "",
-                format: if image: "native" else: "wasm",
+                format: if program.image: "native" else: "wasm",
                 capabilities: json_of(&program.grants),
                 c,
             }
             artifact := "${self.path.join("installed").join(record.artifact())}"
-            if image:
+            if program.image:
                 native!(program.module.number, false, artifact)?
             else:
                 write!(program.module.number, artifact)?
@@ -647,7 +649,7 @@ fn uninstalled!(
     .Ok(name)
 
 ## `hd --installed ROOT NAME -- ARGS`: the installed program NAME, which runs
-## as `hd run` runs one, on the engine of its artifact or of `HD_ENGINE`.
+## as `hd run` runs one, on the engine of its artifact.
 pub fn launched!(
     args: List[string],
 ) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Process + Sys:
@@ -659,12 +661,7 @@ pub fn launched!(
     ready := match installed_program!(args[0], args[1]):
         .Ok(ready) => ready
         .Err(why) => return fail(why)
-    engine := if ready.module.image:
-        Choice { engine: .Native, named: true }
-    else:
-        match chosen(.None):
-            .Ok(engine) => engine
-            .Err(why) => return fail(why)
+    engine := Choice { engine: if ready.module.image: .Native else: .Node, named: true }
     start!(ready, Options { engine, args: args.slice(3, args.len()) }, &mut reporter)
 
 ## The program `name` of the root at `path`, once each file of it has the hash
@@ -743,11 +740,7 @@ tests:
         at := "/r/installed/${record.generation}/shop.wasm"
         assert_equal(
             world.compiler.lines(),
-            [
-                "sets jobs=0 /work",
-                "driver module 0 entry=main release node portable",
-                "write 7 $at",
-            ],
+            ["sets jobs=0 /work", "driver module 0 entry=main release", "write 7 $at"],
         )
         assert_equal((record.source, record.revision), ("path:/work", "local"))
         assert_equal(
@@ -794,7 +787,11 @@ tests:
         )
         assert_equal(world.run!(run, ". --root=/r --engine native --format wasm")._0, 0)
         assert_equal(registry!(&world).commands[&"shop"].format, "wasm")
-        assert(world.compiler.lines().iter().any(fn(line): line.ends_with("release node portable")))
+        assert(
+            world.compiler.lines()
+                .iter()
+                .any(fn(line): *line == "driver module 0 entry=main release")
+        )
 
     it("a new installation takes the place of the last one, and an uninstallation removes it"):
         world := shop!(two())
@@ -834,7 +831,7 @@ tests:
         # The hash of each file is checked before the program starts.
         for (changed, why) in [
             (library, "installed C provider `disk` hash mismatch"),
-            ("$at/b.wasm", "installed artifact hash mismatch"),
+            ("$at/b.native", "installed artifact hash mismatch"),
         ]:
             world.write!(changed, "other")
             assert_equal(

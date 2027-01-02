@@ -58,7 +58,7 @@ use pkg.durable.journal.Rows
 use pkg.durable.machine.{Machine, Probe}
 use pkg.durable.replay.{Stop, Waited}
 use pkg.durable.rows.{End, Event, FORMAT, Names, Panic, Scope}
-use pkg.durable.runs.{Artifact, Config, Refused, go_on, journal_of, parse_id, publish}
+use pkg.durable.runs.{Config, Refused, go_on, journal_of, parse_id, publish}
 use pkg.durable.session.{End as InputEnd, Session}
 use pkg.hash.xxh3.Hash128
 use pkg.host_abi.table.RUNTIME_ABI_REVISION
@@ -415,7 +415,7 @@ impl Jobs:
             .Err(r.str()))
         if !r.ok():
             return .Err("a durable job is malformed")
-        match go_on!(self.machine()?, root, id, has_native, providers, .Wasm, &now):
+        match go_on!(self.machine()?, root, id, has_native, providers, &now):
             .Ok(engine) =>
                 w.u8(REFUSAL_OK)
                 put_flag(w, engine.replaying())
@@ -620,7 +620,7 @@ tests:
             providers: ["a.b"],
             program: "main.hd",
             profile: "default",
-            engine: "wasmtime",
+            engine: "native",
             limits: [("Env", .Some(["HOST"])), ("HttpClient", .None)],
             consent: [("a.B", true)],
             time_limit_ms: .Some(9),

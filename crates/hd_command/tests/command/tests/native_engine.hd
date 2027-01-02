@@ -22,10 +22,10 @@ fn ended!(
     ran := at.command!(args).env("HD_ENGINE", engine).run!().expect("hd")
     (ran.status, ran.stdout, ran.stderr)
 
-it("does what Node does in each profile and for each target", timeout=5minutes):
+it("does what Node does in each profile", timeout=5minutes):
     at := shop!(program!("native_engine/mean.hd"))
-    # cost: six runs.
-    for how in [[], ["--release"], ["--target", "wasm64"]]:
+    # cost: four runs.
+    for how in [[], ["--release"]]:
         args := ["run", how...]
         node := ended!(&at, "node", args.clone())
         assert_equal((node._0, node._1), (3, "mean 249.75\n"), node._2)
@@ -105,20 +105,19 @@ it("goes on after a stack that is full, and has its frames", timeout=5minutes):
 
 it("stops a durable run that goes on with hd resume", timeout=5minutes):
     at := place!("waits", [("main.hd", program!("native_engine/waits.hd"))])
-    # One whose program is a Wasm module, as those that hd 0.0.16 started: the program
-    # of a run on the machine's memory goes on with no engine but `native`.
-    how := ["--engine", "native", "--target", "wasm32", "--durable", "main.hd"]
+    how := ["--engine", "native", "--durable", "main.hd"]
     let mut run = held!(&at, how, ["before"], rows=3)
     run.stop!()
-    # Which engine goes on shows only here: both do the same.
     config := ".hd/runs/${run.id}/run.json"
     pinned := at.read!(config)
     other := pinned.replace("\"engine\": \"native\"", "\"engine\": \"later\"")
     assert(other != pinned, pinned)
     at.write!([(config, other)])
     refused(&at.hd!(["resume", run.id]), "the engine `later`, which this hd does not have")
-    # As hd 0.0.16 names it.
-    at.write!([(config, pinned.replace("\"engine\": \"native\"", "\"engine\": \"wasmtime\""))])
+    # A run of a Wasm program, which hd 0.0.17 and earlier could start.
+    at.write!([(config, pinned.replace("  \"artifact\": \"program.native\",\n", ""))])
+    refused(&at.hd!(["resume", run.id]), "the run pins a Wasm program")
+    at.write!([(config, pinned)])
     ran := at.hd!(["resume", run.id])
     assert_equal((ran.status, ran.stdout), (0, "after\n"), ran.stderr)
 

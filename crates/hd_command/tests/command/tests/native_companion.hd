@@ -1,8 +1,6 @@
-## `hd build --engine native` writes the Rust companion `NAME.host.rs`
-## beside `NAME.wasm` (`cli.host.package.native-artifact-companion`): the same
-## text on every build (`native-deterministic`), and a `.wasm` byte-identical
-## to the Node build's (`native-wasm-identity`). A build that needs no
-## companion leaves none behind. What the companion does in a Rust program is
+## `hd build --format native` writes the Rust companion `NAME.host.rs` beside
+## `NAME.native` (`cli.host.package.companion-artifact`): the same text on every
+## build (`native-deterministic`). A build that needs none leaves none behind. What the companion does in a Rust program is
 ## tested in `tests/all/native_companion.rs`.
 use pkg.{Place, exits, place, prints, program}
 use std.fs.{FsRead, FsWrite, create_dir_all, remove_file}
@@ -41,37 +39,37 @@ fn build!(at: &Place, engine: string, how: List[string]) -> void $ Env + FsRead 
 # Every output form: the package's executable and `hd build FILE`, in the dev
 # and release profiles. Each is its arguments, and its output without the end.
 fn forms() -> List[(List[string], string)]:
-    portable := ["--release", "--format", "wasm"]
     [
         ([], "build/debug/probe"),
-        (portable.clone(), "build/release/probe"),
+        (["--release"], "build/release/probe"),
         (["src/main.hd"], "build/debug/files/main"),
-        ([portable..., "src/main.hd"], "build/release/files/main"),
+        (["--release", "src/main.hd"], "build/release/files/main"),
     ]
 
-it("writes the same companion and the module of Node", timeout=5minutes):
+it("writes the same companion each time, and none beside a Wasm module", timeout=5minutes):
     at := hosted!()
     # cost: three builds of each form.
     for (how, out) in forms():
-        build!(&at, "native", how.clone())
+        image := [how.clone()..., "--format", "native"]
+        build!(&at, "native", image.clone())
         text := at.read!("$out.host.rs")
-        module := at.bytes!("$out.wasm")
+        assert(at.has!("$out.native"), out)
         assert(at.has!("$out.host.mjs"), out)
         assert(text.contains("pub trait Server {"), "$out:\n$text")
         assert(text.contains("pub fn server(mut self"), "$out:\n$text")
 
-        build!(&at, "native", how.clone())
+        build!(&at, "native", image)
         assert_equal(at.read!("$out.host.rs"), text, "$out: deterministic")
 
-        build!(&at, "node", how)
-        assert(at.bytes!("$out.wasm") == module, "$out: same module")
-        assert(!at.has!("$out.host.rs"), "$out: a Node build leaves no Rust companion")
+        build!(&at, "native", [how..., "--format", "wasm"])
+        assert(at.has!("$out.wasm"), out)
+        assert(!at.has!("$out.host.rs"), "$out: a Wasm build leaves no Rust companion")
 
 it("writes no companion for a module without package host traits", timeout=5minutes):
     at := plain!()
     for (how, out) in forms():
-        build!(&at, "native", how)
-        assert(at.has!("$out.wasm"), out)
+        build!(&at, "native", [how..., "--format", "native"])
+        assert(at.has!("$out.native"), out)
         assert(!at.has!("$out.host.rs"), out)
         assert(!at.has!("$out.host.mjs"), out)
 

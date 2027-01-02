@@ -137,7 +137,7 @@ library root: other packages import its items as `dep.money.NAME`) and
 - `hd add ../money` adds `money = { path = "../money" }` under
   `[dependencies]`; the code then says `use dep.money.greet`.
 - `hd run NAME` runs `tasks/NAME.hd` or the executable NAME.
-- `hd build` writes `build/debug/NAME.wasm`; `hd FILE.wasm` runs it.
+- `hd build` writes `build/debug/NAME.wasm`; `hd FILE.wasm` runs it on Node.
 - `hd check` in a package skips test code; add `--tests` while you work.
 - `HD_CACHE=DIR` moves the compiled cache, for example to a scratch
   directory in a sandbox.

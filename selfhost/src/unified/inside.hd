@@ -743,8 +743,7 @@ impl Inside:
             w.u8(0)
             w.u64(at)
         else:
-            linked := r.u8() == 1
-            module := Module { wasm: BlobSlice::from_list(r.blob()), linked }
+            module := Module { wasm: BlobSlice::from_list(r.blob()), linked: true }
             w.u8(2)
             self.image!(module, code == TIMED, .Own)?.write(w)
         w.raw(&r.rest())

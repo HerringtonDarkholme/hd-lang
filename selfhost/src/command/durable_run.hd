@@ -7,7 +7,7 @@
 ## | --- | --- |
 ## | a blob | how it runs ([`setup_of`]) |
 ## | 1 or 2 | whether its code has checks of the time ([`code_of`]) |
-## | 0 and a number, or 1, a flag and a blob | its module: one of this command, or its bytes, and whether they are of a native program, which only hd's own engine reads |
+## | 0 and a number, or 1 and a blob | its module: one of this command, or its bytes |
 ## | a list | its C libraries |
 ## | a text | the directory that it starts in |
 ## | two flags | whether the run goes on from where it stopped, and whether its journal has calls to replay |
@@ -22,10 +22,9 @@ use pkg.command.run_disk.RunDisk
 use pkg.command.serving.{records, serving}
 use pkg.durable.engine.{Engine, Now}
 use pkg.durable.rows.FORMAT
-use pkg.durable.runs.{Artifact, Config, Refused, go_on, parse_id, publish}
+use pkg.durable.runs.{Config, Refused, go_on, parse_id, publish}
 use pkg.hash.xxh3.xxh3_128
 use pkg.host.Launcher
-use pkg.host_abi.sections.sections_of
 use pkg.host_abi.table.RUNTIME_ABI_REVISION
 use pkg.types.wire.Writer
 use std.console.eprintln
@@ -49,7 +48,7 @@ pub struct Durable:
 
 enum Program:
     Kept(module: u64)
-    Stored(native: bool, bytes: List[u8])
+    Stored(bytes: List[u8])
 
 struct Guest:
     setup: List[u8]
@@ -58,24 +57,6 @@ struct Guest:
     libraries: List[Library]
     cwd: string
     resumed: bool
-
-## What the program's module is of. The section `hd.program` of one for hd's
-## own engine starts with this.
-let NATIVE: List[u8] = [0x68, 0x64, 0x70, 0x32]
-
-# Cost: the heads of the module's sections.
-fn artifact_of(program: &List[u8]) -> Artifact:
-    name := "hd.program"
-    native := sections_of(program, &[], &[name])
-        .is_ok_and(fn(sections):
-            sections.iter()
-                # The name of a custom section, after its length, is part of it.
-                .any(
-                    fn(section):
-                        section._1.iter().skip(1 + name.len()).take(4).copied().eq(NATIVE.clone())
-                )
-        )
-    if native: .Native else: .Wasm
 
 # The run's clocks start now: the monotonic one counts from here.
 fn clocks() -> Now $ Clock:
@@ -94,9 +75,8 @@ fn ran!(guest: &Guest, engine: Engine) -> Result[u8, string] $ Launcher:
         .Kept(number) =>
             w.u8(0)
             w.u64(number)
-        .Stored(native, bytes) =>
+        .Stored(bytes) =>
             w.u8(1)
-            put_flag(&mut w, native)
             w.blob(bytes)
     put_libraries(&mut w, &guest.libraries)
     w.str(guest.cwd)
@@ -120,7 +100,6 @@ pub fn start!(
         abi: RUNTIME_ABI_REVISION,
         providers: run.providers.clone(),
         program: start.name,
-        artifact: artifact_of(&disk.program),
         profile: "default",
         engine: start.engine.name(),
         limits: start.limits.pinned(),
@@ -155,9 +134,7 @@ pub fn start!(
 
 ## How a stopped run goes on.
 pub struct Resume:
-    ## The artifact that it pins, and the identities of the providers that serve
-    ## its program, or why none do.
-    pub artifact: Artifact = .Wasm
+    ## The identities of the providers that serve its program, or why none do.
     pub providers: Result[List[string], string] = .Ok([])
     pub libraries: List[Library] = []
     pub setup: List[u8] = []
@@ -176,14 +153,14 @@ pub fn resume!(
         return .Err("a malformed run id")
     disk := RunDisk::runs()
     has_native := $.use(Launcher).engines().split(" ").any(fn(name): name == "native")
-    engine := match go_on!(disk, root, number, has_native, how.providers, how.artifact, &clocks()):
+    engine := match go_on!(disk, root, number, has_native, how.providers, &clocks()):
         .Ok(engine) => engine
         .Err(why) => return .Err(why_refused(id, &why))
     guest := Guest {
         setup: how.setup,
         code: if how.has_limit: 2 else: 1,
         # Its bytes are those that the run pins.
-        program: .Stored(artifact_of(&disk.program) == .Native, replace(&mut disk.program, [])),
+        program: .Stored(replace(&mut disk.program, [])),
         libraries: how.libraries,
         cwd: how.cwd,
         resumed: true,
@@ -195,23 +172,3 @@ pub fn why_refused(id: string, why: &Refused) -> string:
     match why:
         .Missing => "no durable run has the id $id"
         _ => "durable run $id: ${why.why()}"
-
-tests:
-    use pkg.command.testing.custom
-    use pkg.host_abi.bytes.Writer as Bytes
-
-    it("only a program for hd's own engine is a native one"):
-        for (sections, artifact) in [
-            ([], Artifact.Wasm),
-            ([custom("hd.program", NATIVE.clone())], Artifact.Native),
-            ([custom("hd.program", [0x68, 0x64, 0x70, 0x31])], Artifact.Wasm),
-            ([custom("hd.program", [0x68])], Artifact.Wasm),
-            ([custom("hd.other", NATIVE.clone())], Artifact.Wasm),
-        ]:
-            let mut w = Bytes {}
-            w.bytes.extend([0u8, 0x61, 0x73, 0x6D, 1, 0, 0, 0])
-            for (id, body) in sections:
-                w.byte(id)
-                w.len(body.len())
-                w.bytes.extend(body)
-            assert_equal(artifact_of(&w.bytes), artifact)

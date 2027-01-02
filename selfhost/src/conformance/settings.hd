@@ -137,6 +137,10 @@ impl Settings:
             return .Err(
                 "HD_CONFORMANCE_TARGET=native requires HD_CONFORMANCE_ENGINE=native or native-only",
             )
+        if engines != .Node && target != "native":
+            return .Err(
+                "HD_CONFORMANCE_TARGET=$target runs on Node; leave out HD_CONFORMANCE_ENGINE=$engine",
+            )
         tier := given.set("TIER")
         if tier.is_some_and(fn(t): t != "lang" && t != "std"):
             return .Err("HD_CONFORMANCE_TIER must be lang or std")

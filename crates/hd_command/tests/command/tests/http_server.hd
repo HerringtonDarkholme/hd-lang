@@ -14,7 +14,6 @@ use std.time.minutes
 # Runs `hd` beside a client that asks until something listens, and stops it
 # once the client has its answer.
 let NATIVE: List[string] = ["--engine", "native"]
-let WASM: List[string] = ["--target", "wasm32", "--engine", "native"]
 
 let ASK: string = [
     "\"\$0\" \"\$@\" > said 2> errors & hd=\$!",
@@ -110,9 +109,6 @@ fn wire!(
         .unwrap()
     assert_equal((ran.stdout, ran.status), (program!("http_server/$name.txt"), 0), ran.stderr)
 
-it("serves a Wasm program on the granted port and refuses another", timeout=2minutes):
-    serves!(WASM.clone())
-
 it("frames, bounds and stops requests on Node", timeout=2minutes):
     wire!(["--engine", "node"], "wire")
 
@@ -124,9 +120,3 @@ it("answers in turn and refuses what has two meanings on Node", timeout=2minutes
 
 it("answers in turn and refuses what has two meanings on `native`", timeout=2minutes):
     wire!(NATIVE.clone(), "raw")
-
-it("frames, bounds and stops the requests of a Wasm program", timeout=2minutes):
-    wire!(WASM.clone(), "wire")
-
-it("answers in turn and refuses what has two meanings in a Wasm program", timeout=2minutes):
-    wire!(WASM.clone(), "raw")

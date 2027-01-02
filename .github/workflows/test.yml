@@ -1871,6 +1871,6 @@ jobs:
           suite=specification_conformance_passes_except_known_failures
           HD_CONFORMANCE_SHARD=0/25 HD_CONFORMANCE_PHASE=runtime \
             timeout --verbose "$LIMIT" bash scripts/hd-suites.sh conformance --exact "$suite" || status=1
-          HD_CONFORMANCE_ONLY=wasm64,std/thread/ HD_CONFORMANCE_ENGINE=native \
+          HD_CONFORMANCE_TARGET=native HD_CONFORMANCE_ONLY=wasm64,std/thread/ HD_CONFORMANCE_ENGINE=native \
             timeout --verbose "$LIMIT" bash scripts/hd-suites.sh conformance --exact "$suite" || status=1
           exit "$status"

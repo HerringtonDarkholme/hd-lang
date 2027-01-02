@@ -1,7 +1,6 @@
 ## What the host says to a module that does not keep the contract of its imports
-## (`docs/compiler/wasm.md` §15), on each engine: a panic that names the breach.
-## No hd program can ask for these, so the modules are made by hand.
-use pkg.session.engines
+## (`docs/compiler/wasm.md` §15): a panic that names the breach. No hd program can
+## ask for these, so the modules are made by hand.
 use pkg.wasm.{Import, calling}
 use pkg.{Place, place}
 use std.fs.{FsRead, FsWrite, write_bytes}
@@ -10,7 +9,7 @@ use std.process.Process
 use std.testing.{TestRunner, assert, assert_equal}
 use std.time.minutes
 
-# Runs `wasm` with `flags` on each engine, which ends with the panic `said`.
+# Runs `wasm` with `flags`, which ends with the panic `said`.
 fn breaks!(
     at: &Place,
     what: string,
@@ -19,18 +18,16 @@ fn breaks!(
     flags: List[string] = [],
 ) -> void $ Env + FsRead + FsWrite + Process:
     write_bytes!(at.root.join("call.wasm"), wasm).expect("a module")
-    # cost: one run for each engine.
-    for engine in engines():
-        ran := at.hd!(["--engine", engine, flags.clone()..., "call.wasm"])
-        assert_equal(
-            (ran.stderr, ran.stdout, ran.status),
-            ("panic: host-contract: $said\n", "", 3),
-            "$what on $engine",
-        )
+    ran := at.hd!([flags..., "call.wasm"])
+    assert_equal(
+        (ran.stderr, ran.stdout, ran.status),
+        ("panic: host-contract: $said\n", "", 3),
+        what,
+    )
 
 it("refuses the end of a call that does not wait", timeout=5minutes):
     at := place!("stale", [])
-    # cost: one run of each method on each engine.
+    # cost: one run of each method.
     for (from, names) in [
         ("hd:FsRead", ["read_bytes", "read_text", "list_dir", "stat"]),
         (
@@ -81,7 +78,7 @@ it("refuses a handle that it never made, whatever the grants", timeout=4minutes)
     # The host, as text, and one byte to send there.
     to := fn(host: string) -> List[u8]: [u8(host.len()), host.to_utf8()..., 1, 120]
     let none: List[u8] = []
-    # cost: one run of each call on each engine.
+    # cost: one run of each call.
     for (name, args, buffer) in [
         ("TcpStream.read.start", [99, 0], none.clone()),
         ("TcpStream.write.start", [99, 2], [1, 120]),
@@ -105,7 +102,5 @@ it("links a function that a module imports twice", timeout=2minutes):
     read := Import { from: "hd:FsRead", name: "read_text.start", params: 1, results: 2 }
     wasm := calling([read.clone(), read], [2], [1, 120])
     write_bytes!(at.root.join("call.wasm"), wasm).expect("a module")
-    # cost: one run for each engine.
-    for engine in engines():
-        ran := at.hd!(["--engine", engine, "call.wasm"])
-        assert_equal((ran.stdout, ran.stderr, ran.status), ("", "", 0), engine)
+    ran := at.hd!(["call.wasm"])
+    assert_equal((ran.stdout, ran.stderr, ran.status), ("", "", 0))

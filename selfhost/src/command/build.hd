@@ -8,7 +8,6 @@
 use pkg.command.basis.Place
 use pkg.command.compile.{
     CTables,
-    Features,
     How,
     Image,
     Library,
@@ -21,7 +20,7 @@ use pkg.command.compile.{
     write,
 }
 use pkg.command.denied.{Needs, denied}
-use pkg.command.engine.{Engine, for_module}
+use pkg.command.engine.{for_module, for_target}
 use pkg.command.keep.{Kept, keep, kept_reports, one, reports_bytes}
 use pkg.command.limits.{Limits, limits}
 use pkg.command.loaded.{Package, load, no_package, worked_on}
@@ -72,7 +71,7 @@ pub struct Wanted:
     ## Whether a native image looks at the time.
     pub epochs: bool = false
     ## Whether `hd run` runs it: its host traits may then choose the engine
-    ## (`cli.host.package.native-cli-choice`).
+    ## (`cli.host.package.cli-choice`).
     pub runs: bool = false
     ## Capability grants from the package manifest, baked into standalone
     ## native executables.
@@ -186,17 +185,32 @@ pub fn artifact!(
     options: &Options,
     reporter: &mut Reporter,
 ) -> Result[Module, u8] $ Console + Env + FsRead + FsWrite + Launcher + Sys:
-    engine := options.engine.engine
-    if !wanted.runs && !engine.in_process() && options.build_format == .Native:
-        return .Err(
-            stopped(reporter, "`--format native` needs the native engine; add `--engine native`"),
-        )
-    exe := (
-        !wanted.runs
-        && engine.in_process()
-        && options.release
-        && options.build_format == .Default
-    )
+    target := wanted.of.program.target
+    for_native := wanted.of.program.native()
+    if !wanted.runs:
+        in_process := options.engine.engine.in_process()
+        _ := unless_failed(for_target(options.engine, target, free=wanted.of.free), reporter)?
+        let refused: string? = if options.build_format == .Native && !in_process:
+            .Some("`--format native` needs the native engine; add `--engine native`")
+        else if options.build_format == .Native && !for_native:
+            .Some(
+                "`--format native` needs the target `native`, and `[build] target` names `$target`",
+            )
+        else if (
+            for_native
+            && (
+                options.build_format == .Wasm
+                || !options.release && options.build_format == .Default
+            )
+        ):
+            .Some(
+                "the target `native` writes a native artifact; pass `--release` or `--format native`, or pass `--target wasm32` or `--target wasm64` for portable `.wasm`",
+            )
+        else:
+            .None
+        for why in refused:
+            return .Err(stopped(reporter, why))
+    exe := !wanted.runs && for_native && options.release && options.build_format == .Default
     if exe && !wanted.files && wanted.name == "files":
         return .Err(
             stopped(
@@ -205,7 +219,7 @@ pub fn artifact!(
             ),
         )
     bare_native := (
-        engine.in_process()
+        for_native
         && ((wanted.runs && options.release) || (!wanted.runs && options.build_format == .Native))
     )
     image := exe || bare_native
@@ -239,8 +253,6 @@ pub fn artifact!(
     config_key := baked.as_ref().map(fn(b): b._2)
     let mut how = How {
         release: options.release,
-        engine,
-        features: if !image: Features.Portable else if wanted.runs && !options.engine.named: Features.Chosen else: Features.Own,
         c_tables: wanted.c_tables,
         image: if image:
             .Some(Image { epochs: wanted.epochs, there: .Some(there), config_key })
@@ -280,7 +292,7 @@ pub fn artifact!(
         .Some((lim, consent, _)) =>
             standalone_plan = .Some(resolve_standalone!(wanted, &built, lim, consent, reporter)?)
         .None => ()
-    written := write_all!(directory, wanted.name, engine, &built)
+    written := write_all!(directory, wanted.name, for_native, &built)
     unless_failed(written, reporter)?
     match &baked:
         .Some((lim, consent, _)) =>
@@ -311,10 +323,7 @@ pub fn artifact!(
 ## Whether a native image of `built` can run: a build that nothing runs makes
 ## one all the same.
 fn runs_here(wanted: &Wanted, options: &Options, built: &Module) -> bool:
-    (
-        !wanted.runs
-        || for_module(options.engine, &built.contract, &built.tables) == .Ok(options.engine.engine)
-    )
+    !wanted.runs || for_module(options.engine, &built.contract, &built.tables) == .Ok(.Native)
 
 fn has_companions!(directory: Path, name: string, built: &Module) -> bool $ FsRead:
     if built.contract.interfaces.is_empty():
@@ -328,24 +337,20 @@ fn is_file!(path: Path) -> bool $ FsRead:
     stat!(path).ok().and_then(fn(found): found).is_some_and(fn(found): found.kind == .File)
 
 ## Writes what goes beside the module `name` in `directory`: with `HD_WAT` its
-## text, the JavaScript glue of its package host traits, and for an engine in
-## this process their Rust companion (`cli.host.package.native-artifact-companion`), without
-## changing the module (`native-portable-identity`). A stale one of a build
-## that needs none goes.
+## text, the JavaScript glue of its package host traits, and for the target
+## `native` their Rust companion (`cli.host.package.companion-artifact`). A
+## stale one of a build that needs none goes.
 fn write_all!(
     directory: Path,
     name: string,
-    engine: Engine,
+    native: bool,
     built: &Module,
 ) -> Result[void, string] $ FsWrite:
     create_dir_all!(directory).map_err(told)?
     for text in built.text:
         write_text!(directory.join("$name.wat"), text).map_err(told)?
     hosted := !built.contract.interfaces.is_empty()
-    let companion: string? = if hosted && engine.in_process():
-        .Some(native_rust(&built.contract)?)
-    else:
-        .None
+    let companion: string? = if hosted && native: .Some(native_rust(&built.contract)?) else: .None
     let glue: string? = if hosted: .Some(javascript(&built.contract, &built.tables)) else: .None
     beside!(directory.join("$name.host.mjs"), glue)?
     beside!(directory.join("$name.host.rs"), companion)
@@ -526,7 +531,7 @@ tests:
             "",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=main node portable",
+                "driver module 0 entry=main",
                 "write 7 /work/build/debug/shop.wasm",
             ],
         ),
@@ -534,7 +539,7 @@ tests:
             "--release --jobs 3 --target wasm64",
             [
                 "sets jobs=3 /work",
-                "driver module 0 entry=main target=wasm64 release node portable",
+                "driver module 0 entry=main target=wasm64 release",
                 "write 7 /work/build/release/shop.wasm",
             ],
         ),
@@ -542,7 +547,7 @@ tests:
             "--release --engine native",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=main target=native release native own image exe there=/work/build/release/shop",
+                "driver module 0 entry=main target=native release image exe there=/work/build/release/shop",
                 "executable 7 /work/build/release/shop shop limits: consent:",
             ],
         ),
@@ -550,7 +555,7 @@ tests:
             "--engine native",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=main node portable",
+                "driver module 0 entry=main",
                 "write 7 /work/build/debug/shop.wasm",
             ],
         ),
@@ -558,7 +563,7 @@ tests:
             "--engine native --format native",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=main target=native native own image there=/work/build/debug/shop.native",
+                "driver module 0 entry=main target=native image there=/work/build/debug/shop.native",
                 "native 7 /work/build/debug/shop.native",
             ],
         ),
@@ -566,7 +571,7 @@ tests:
             "--release --engine native --format native",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=main target=native release native own image there=/work/build/release/shop.native",
+                "driver module 0 entry=main target=native release image there=/work/build/release/shop.native",
                 "native 7 /work/build/release/shop.native",
             ],
         ),
@@ -574,7 +579,7 @@ tests:
             "--release --engine native --format wasm",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=main release node portable",
+                "driver module 0 entry=main release",
                 "write 7 /work/build/release/shop.wasm",
             ],
         ),
@@ -582,7 +587,7 @@ tests:
             "--release --engine native src/a.hd",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=a target=native release native own image exe there=/work/build/release/files/a",
+                "driver module 0 entry=a target=native release image exe there=/work/build/release/files/a",
                 "executable 7 /work/build/release/files/a a limits: consent:",
             ],
         ),
@@ -590,7 +595,7 @@ tests:
             "--engine native src/a.hd",
             [
                 "sets jobs=0 /work",
-                "driver module 0 entry=a node portable",
+                "driver module 0 entry=a",
                 "write 7 /work/build/debug/files/a.wasm",
             ],
         ),
@@ -641,10 +646,15 @@ tests:
             assert_equal(world.run!(run, line), (0, "", ""))
             world.files!("/work/build/debug")
         at := "/work/build/debug/shop"
-        assert_equal(built!("--engine native"), "$at.host.mjs $at.host.rs $at.wasm $at.wat")
         assert_equal(built!("--engine node"), "$at.host.mjs $at.wasm $at.wat")
+        # Only an image is for an embedder in Rust.
+        assert_equal(
+            built!("--engine native --format native"),
+            "$at.host.mjs $at.host.rs $at.native $at.wasm $at.wat",
+        )
+        assert_equal(built!("--engine native"), "$at.host.mjs $at.native $at.wasm $at.wat")
         world.compiler.contract = Contract {}
-        assert_equal(built!(""), "$at.wasm $at.wat")
+        assert_equal(built!(""), "$at.native $at.wasm $at.wat")
 
     it("refuses a package executable named `files` for standalone release builds"):
         world := World::new!(

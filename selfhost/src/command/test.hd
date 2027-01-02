@@ -8,10 +8,10 @@
 ## Cost: the build and the cases; besides them, one step for each case and
 ## result, a sort of the cases, and what the records cost.
 use pkg.command.denied.denied
-use pkg.command.compile.{Builds, How, Subject, module}
-use pkg.command.engine.{Choice, Engine, chosen as chosen_engine, for_module}
+use pkg.command.compile.{Builds, How, Module, Subject, module}
+use pkg.command.engine.{Choice, chosen as chosen_engine, default_target, for_module, for_target}
 use pkg.command.limits.{Limits, limits}
-use pkg.command.loaded.{Package, alone, load, one, whose}
+use pkg.command.loaded.{Package, alone, load, one, refitted, whose}
 use pkg.command.places.here
 use pkg.command.providers.{Consent, Hosts, select}
 use pkg.command.report.{HD_FAILURE, fail}
@@ -38,11 +38,16 @@ use std.host.{Env, Sys}
 use std.path.Path
 use std.time.Clock
 
+let NOT_DURABLE: string = "a durable run needs the native engine and the target `native`; add `--engine native`"
+
 struct Options:
     json: bool = false
     ## `--affected`: only the test programs whose fingerprint is not that of
     ## their last full pass (`cli.test.affected`).
     affected: bool = false
+    ## What the command line and the environment say of the engine. That of a unit's
+    ## tests is in `selection`.
+    choice: Choice
     selection: Selection
     settings: Settings
     ## `--shrink-fresh`: each shrink attempt runs in a new instance
@@ -55,7 +60,11 @@ struct Options:
 fn options(args: List[string]) -> Result[Options, string] $ Env + Launcher:
     let mut words = Words::new(args)
     let mut flags = Flags {}
-    let mut out = Options { selection: Selection {}, settings: Settings {} }
+    let mut out = Options {
+        choice: Choice { engine: .Node, named: false },
+        selection: Selection {},
+        settings: Settings {},
+    }
     while true:
         let .Some(word) = words.next() else:
             break
@@ -86,24 +95,19 @@ fn options(args: List[string]) -> Result[Options, string] $ Env + Launcher:
             _ if word.starts_with("-") => return .Err("`hd test` has no option `$word`")
             _ if out.selection.file.is_some() => return .Err("`hd test` takes at most one FILE")
             _ => out.selection.file = .Some(word)
-    choice := chosen_engine(flags.engine)?
-    out.selection.engine = choice.engine
-    # `cli.test.durable.engine`: the instances of steps are those of an
-    # engine in this process.
-    if out.durable && !out.selection.engine.in_process():
-        return .Err("a durable run needs the native engine; add `--engine native`")
-    if !out.selection.engine.in_process() && flags.target == .Some("native"):
-        return .Err(
-            "`--target native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
-        )
-    default := if out.selection.engine.in_process(): "native" else: "wasm32"
+    out.choice = chosen_engine(flags.engine)?
+    for target in flags.target:
+        out.choice = for_target(out.choice, target)?
+    if out.durable && !out.choice.engine.in_process():
+        return .Err(NOT_DURABLE)
+    default := default_target(out.choice.engine)
     out.json = flags.json
     out.selection.packages = flags.packages
     out.selection.builds = Builds {
         target: flags.target,
         jobs: flags.jobs,
         default,
-        named_engine: choice.named,
+        engine_stays: out.choice.named,
     }
     out.settings.release = out.selection.release
     out.settings.time_limit = flags.time_limit
@@ -119,7 +123,7 @@ fn seed(value: string) -> Result[i64, string]:
 pub fn run!(
     args: List[string],
 ) -> u8 $ Clock + Console + Env + FsRead + FsWrite + Launcher + Machine + Sys:
-    options := match options(args):
+    let mut options = match options(args):
         .Ok(options) => options
         .Err(why) => return fail(why)
     let mut report = TestReport::new(options.json)
@@ -130,13 +134,13 @@ pub fn run!(
         .Ok(hd) => hd
         .Err(why) => return report.reporter.fail(why)
     for unit in &units:
-        if (
-            !options.selection.engine.in_process()
-            && unit.package.as_ref().is_some_and(fn(p): p.program.target == .Some("native"))
-        ):
-            return report.reporter.fail(
-                "target `native` needs the native engine; add `--engine native`, or pass `--target wasm32` or `--target wasm64`",
-            )
+        options.selection.engine = match for_target(options.choice, unit.driver.target):
+            .Ok(choice) => choice.engine
+            .Err(why) => return report.reporter.fail(why)
+        # `cli.test.durable.engine`: the instances of steps are those of an
+        # engine in this process.
+        if options.durable && !options.selection.engine.in_process():
+            return report.reporter.fail(NOT_DURABLE)
         match test_unit!(unit, &options, hd, &mut report):
             .Ok(()) => ()
             .Err(status) => return status
@@ -436,9 +440,9 @@ fn starts(plan: &Plan, chosen: &List[Chosen]) -> bool:
 ## The package's executables and tasks, for the runner's `Process` provider
 ## (`cli.test.builds-executables`, `cli.test.process`): each a checked build
 ## with the grants that `hd run NAME` gives it. Each contract chooses its engine
-## (`cli.host.package.native-cli-choice`), but a run on Node has only Node.
+## (`cli.host.package.cli-choice`), but a run on Node has only Node.
 ##
-## Cost: a build of each, one after another.
+## Cost: a build of each, one after another, or two where its contract chooses Node.
 fn children!(
     of: &Unit,
     options: &Options,
@@ -451,20 +455,20 @@ fn children!(
     engine := options.selection.engine
     # The report of the tests has what is wrong with the manifest.
     subject := Subject { ...package.subject(), problems: [] }
-    how := How { release: options.selection.release, checked: true, engine, features: .Chosen }
+    how := How { release: options.selection.release, checked: true }
+    choice := Choice { engine, named: engine == .Node }
     hosts := Hosts.Packages(package.homes.clone())
     for (list, grants) in [
         (&program.executables, &program.capabilities),
         (&program.tasks, &of.grants),
     ]:
         for runnable in list:
-            let (reports, built) = match module!(&subject, .Some(runnable.file), &how):
-                .Ok(built) => built
+            let mut built = child!(&subject, runnable.file, &how, report)?
+            other := match refitted!(&subject, &built, choice):
+                .Ok(other) => other
                 .Err(why) => return .Err(report.reporter.fail(why))
-            _ := report.reporter.reports(&reports)
-            let .Some(built) = built else:
-                return .Err(report.reporter.finish(HD_FAILURE))
-            choice := Choice { engine, named: engine == .Node }
+            for other in other:
+                built = child!(&other, runnable.file, &how, report)?
             engine := match for_module(choice, &built.contract, &built.tables):
                 .Ok(engine) => engine
                 .Err(refusal) => return .Err(report.reporter.stop(&[refusal]))
@@ -479,6 +483,18 @@ fn children!(
                 Child { name: runnable.name, module: built, engine, limits, consent, providers },
             )
     .Ok(children)
+
+fn child!(
+    subject: &Subject,
+    file: string,
+    how: &How,
+    report: &mut TestReport,
+) -> Result[Module, u8] $ Console + Launcher:
+    let (reports, built) = match module!(subject, .Some(file), how):
+        .Ok(built) => built
+        .Err(why) => return .Err(report.reporter.fail(why))
+    _ := report.reporter.reports(&reports)
+    built.ok_or_else(fn(): report.reporter.finish(HD_FAILURE))
 
 ## Runs the cases of `order` and prints the outcome of every one.
 fn run_cases!(
@@ -609,7 +625,7 @@ tests:
     use pkg.command.testing.{put_body, put_sections, read_seen_run, taken}
     use pkg.deps.testing.FakeMachine
     use pkg.diag.record.write_reports
-    use pkg.driver.request.{F_NATIVE_TARGET, F_OPTIMIZED, F_RELEASE_PROFILE}
+    use pkg.driver.request.{F_OPTIMIZED, F_OS_MEMORY, F_RELEASE_PROFILE}
     use pkg.types.wire.{Reader, Writer, reader, writer}
     use std.console.MemoryConsole
     use std.fs.{MemoryFs, create_dir_all, write_text}
@@ -766,7 +782,7 @@ tests:
                     root_id := sets.first().map_or(0u64, fn(set): set.id)
                     checked := if cmd.flags & F_RELEASE_PROFILE == 0: 1 else: 0
                     opt := if cmd.flags & F_OPTIMIZED != 0: 1 else: 0
-                    nat := if cmd.flags & F_NATIVE_TARGET != 0: 1 else: 0
+                    nat := if cmd.flags & F_OS_MEMORY != 0: 1 else: 0
                     units.push("$root_id ${cmd.entry} $checked $opt $nat")
                     # A module without a need, and not an image.
                     w.u8(1)
@@ -818,7 +834,7 @@ tests:
         ("--seed x", "`--seed x`: N is a whole number"),
         ("--fast", "`hd test` has no option `--fast`"),
         ("a.hd b.hd", "`hd test` takes at most one FILE"),
-        ("--durable --engine node", "a durable run needs the native engine; add `--engine native`"),
+        ("--durable --engine node", NOT_DURABLE),
         ("a.hd -p x", "`hd test` takes a FILE or `-p NAME`, not both"),
         ("/w/src", "`/w/src` is a directory, not a FILE; select a package member with `-p NAME`"),
         ("a.txt", "`a.txt` is not an .hd file"),

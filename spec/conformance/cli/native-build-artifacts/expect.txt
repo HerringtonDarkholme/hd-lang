@@ -17,8 +17,16 @@ file: build/debug/profile.wasm
 no-file: build/debug/profile.native
 run: hd build --engine node --release
 file: build/release/profile.wasm
-run: hd --engine native build/release/profile.wasm
+# A Wasm module runs on Node, whatever the default engine is, and never on `native`.
+run: hd build/release/profile.wasm
 stdout: module profile
+run: hd --engine native build/release/profile.wasm
+exit: 101
+stderr: error: build/release/profile.wasm: a Wasm module runs on Node, and the native engine runs native programs alone; leave out `--engine native`, or build with `--format native` and run that file
+# `--format native` needs the target that the native engine runs.
+run: hd build --release --format native --target wasm64
+exit: 101
+stderr: error: `--format native` needs the target `native`, not `wasm64`
 # The selected source-file output uses the same native/portable choice.
 run: hd build --engine native --release --format native src/main.hd
 file: build/release/files/main.native

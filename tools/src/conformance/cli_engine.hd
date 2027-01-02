@@ -96,7 +96,7 @@ fn runs_code(words: &List[string]) -> bool?:
 ## takes by itself. A mode that forces an engine makes it the command's
 ## default through `HD_ENGINE`, as a build with that default would, so a step
 ## without `--engine` keeps `hd`'s own choice for a module that needs a
-## package host trait (`cli.host.package.native-cli-choice`). A session names
+## package host trait (`cli.host.package.cli-choice`). A session names
 ## its engine in every mode.
 pub fn select(words: &List[string], mode: &Mode, fallback: string) -> Selected:
     let .Some(test) = runs_code(words) else:

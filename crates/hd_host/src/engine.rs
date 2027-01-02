@@ -505,7 +505,7 @@ pub(crate) fn link_heap(
 
 /// The message of a run that needs epoch checks on code compiled without
 /// them: a plain release image's.
-pub(crate) const NO_EPOCHS: &str = "this native image was built without the checks that `--time-limit` and `--profile` need; run it with `hd run --release` from its package, which builds one with them, or from a `--format wasm` build";
+pub(crate) const NO_EPOCHS: &str = "this native image was built without the checks that `--time-limit` and `--profile` need; run it with `hd run --release` from its package, which builds one with them";
 
 /// Counts the instructions that a metered store's code ran since the last count.
 /// cost: one sum over its instances, for a run under `HD_WORK` alone.

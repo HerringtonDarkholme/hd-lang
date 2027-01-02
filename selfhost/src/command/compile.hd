@@ -39,7 +39,7 @@
 ##
 ## Cost: a job's bytes and its answer's, once each way.
 use pkg.command.basis.{Basis, Place as Where, put_place}
-use pkg.command.engine.{Engine, by_host}
+use pkg.command.engine.Engine
 use pkg.command.limits.{Limits, put_limits}
 use pkg.command.material.{Exported, Std, read_exported}
 use pkg.command.providers.{Consent, put_consent}
@@ -73,7 +73,6 @@ use pkg.driver.request.{
     F_HAS_QUERY,
     F_MAP_INSTRUCTIONS,
     F_METADATA_ONLY,
-    F_NATIVE_TARGET,
     F_OPTIMIZED,
     F_RELEASE_PROFILE,
     F_SINGLE_FILE,
@@ -323,6 +322,10 @@ impl DriverProgram:
         }
         ([SetRef.Registered(set)], req)
 
+    ## Whether it is built for the native engine, and not for Wasm.
+    pub fn native(&self) -> bool:
+        self.target == "native"
+
     ## Common `DriverRequest` flag bits shared across CLI modes.
     pub fn base_flags(&self, release_profile: bool) -> u32:
         let mut f: u32 = checks_of(self.compiler_flags)
@@ -334,29 +337,6 @@ impl DriverProgram:
         if self.has_hosts():
             f |= F_HAS_HOSTS
         f
-
-    ## Computes the 3-slot `features_native` vector (`[default, native_host, external_host]`).
-    pub fn features_for(&self, how: &How) -> List[bool] $ Launcher:
-        match how.features:
-            .Own =>
-                nat := how.engine == .Native
-                [nat, nat, nat]
-            .Portable => [false, false, false]
-            .Chosen =>
-                engines := by_host(how.engine)
-                let mut native_c = false
-                let mut external_js = false
-                for hp in &self.host_packages:
-                    for hp in hp.as_ref():
-                        for p in &hp.providers:
-                            if p.c.is_some():
-                                native_c = true
-                            else:
-                                external_js = true
-                def := engines.none == .Native
-                nat := if native_c: engines.native == .Native else: def
-                ext := if external_js: engines.script == .Native else: def
-                [def, nat, ext]
 
     ## Grants table for `F_HAS_GRANTS` (non-single-file builds).
     pub fn grants(&self) -> List[List[string]]:
@@ -676,8 +656,9 @@ pub struct Builds:
     ## (`cli.target.select`): `"native"` on the `native` engine, `"wasm32"` on
     ## Wasm-only engines and portable `.wasm` builds.
     pub default: string = "wasm32"
-    ## Whether `--engine` was explicitly named on the command line.
-    pub named_engine: bool = false
+    ## Whether what provides a program's host traits chooses no other engine: one is
+    ## named, or nothing runs the program.
+    pub engine_stays: bool = false
 
 impl Builds:
     ## The build target of a program whose manifest names `manifest`
@@ -691,6 +672,7 @@ impl Builds:
             _ => self.default
 
 ## A program that `hd` compiles, and what its reports need.
+@derive(Clone)
 pub struct Subject:
     pub program: DriverProgram = DriverProgram {}
     ## None when nothing is kept of it.
@@ -702,6 +684,9 @@ pub struct Subject:
     pub source: string = "src"
     ## A file of its own, as the command line has it.
     pub written: string? = .None
+    ## Whether nothing names its target, so what provides its host traits may still
+    ## choose that with the engine (`cli.host.package.cli-choice`).
+    pub free: bool = false
 
 impl Subject:
     # A file that the compiler lists, as reports name it.
@@ -807,36 +792,15 @@ pub fn owned!(loaded: &Loaded) -> Result[Result[List[Owners], List[Report]], str
             .Err(reports) => return .Ok(.Err(reports))
     .Ok(.Ok(owners))
 
-## The Wasm features that a module may use.
-@derive(Eq, Debug)
-pub enum Features:
-    ## Those of the engine it is for.
-    Own
-    ## Those that every engine has.
-    Portable
-    ## Those of the engine that its host traits choose
-    ## (`cli.host.package.native-cli-choice`).
-    Chosen
-
 ## How a program is compiled.
 pub struct How:
     pub release: bool = false
-    pub engine: Engine
-    pub features: Features
     ## Whether it is checked, as a program that a test starts is
     ## (`cli.profile.test`).
     pub checked: bool = false
     ## Whether the C tables of its package's host traits are wanted.
     pub c_tables: bool = false
     pub image: Image? = .None
-
-impl How:
-    ## The engine that its code is made for. A module that every engine may run is the
-    ## one for Node, whichever was named.
-    fn target(&self) -> Engine:
-        match self.features:
-            .Portable => .Node
-            _ => self.engine
 
 ## A native image that is wanted of a module.
 pub struct Image:
@@ -882,20 +846,11 @@ pub fn put_engine(w: &mut Writer, engine: Engine) -> void:
 
 ## Where the cache keeps the module of [`module!`].
 ##
-## Two builds of one program that differ only in how they spell the features of
-## an engine have one module: `hd run` finds what `hd build` made.
+## Its target is in the key of its toolchain.
 fn module_place(basis: &Basis, entry: string?, how: &How) -> Where:
     let mut h = stable("program")
     for flag in [how.release, how.checked, how.c_tables]:
         h.u8(if flag: 1 else: 0)
-    h.u8(if how.target() == .Node: 0 else: 1)
-    h.u8(
-        match how.features:
-            .Chosen if basis.hosted => 2
-            .Portable => 0
-            _ =>
-                if how.engine == .Node: 0 else: 1
-    )
     h.str(entry.unwrap_or(""))
     basis.place(h, fn(file):
         entry.is_none_or(fn(entry): in_program(entry, file))
@@ -922,7 +877,6 @@ pub fn module!(
     if program.stops():
         return .Ok((program.problems.clone(), .None))
     dp := &program.program
-    features := dp.features_for(how)
     let without: List[string] = match entry:
         .Some(entry_file) => [for (f, _) in &dp.root_files if !in_program(entry_file, f) => f]
         .None => []
@@ -948,7 +902,7 @@ pub fn module!(
         .None =>
             sm.u8(0)
             sm.u8(0)
-    sm.u8(if features[0]: 1 else: 0)
+    sm.u8(if dp.native(): 1 else: 0)
     set_ids := dp.set_ids()
     sm.len(set_ids.len())
     for sid in &set_ids:
@@ -960,8 +914,6 @@ pub fn module!(
         flags |= F_HAS_GRANTS
     if how.c_tables:
         flags |= F_C_TABLES
-    if how.target() == .Native:
-        flags |= F_NATIVE_TARGET
     if how.release:
         flags |= F_OPTIMIZED
     if (dp.compiler_flags & COMP_WAT) != 0:
@@ -975,7 +927,6 @@ pub fn module!(
         entry: entry_mod,
         flags,
         max_workers: 0,
-        features_native: features,
         packages: pkgs,
         grants: dp.grants(),
         source_dir: dp.source_dir,
@@ -1360,7 +1311,7 @@ tests:
     it("what is wrong with the manifest comes first, and an error there stops the build"):
         world := World::new!([])
         warning := Report { severity: .Warning, message: "w" }
-        how := How { engine: .Node, features: .Own }
+        how := How {}
         world.compiler.reports = [of("src/a.hd")]
         compiled := fn(job: List[u8]): world.compiler.answer(job)
         launcher := box(FakeLauncher { compiled })
