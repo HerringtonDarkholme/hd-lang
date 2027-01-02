@@ -24,7 +24,8 @@ struct Frag {
 	uint blk;
 	uint pos;  /* in code */
 	uint adr;  /* in the function, or Apart | in its cold part */
-	uint loop; /* for FAlign: how far its loop's last jump is, or 0 */
+	uint loop; /* for FAlign: how far the last jump of a short loop is, or
+	            * 0; for FJpad: whether it is in a short loop */
 	uint pad;  /* for FAlign and FJpad: its bytes */
 };
 
@@ -392,12 +393,16 @@ fraglen(Frag *f)
  * up to the next window if the jump is in two of them or up against the second.
  * That stops the decoded instructions of x86-64, which come from windows of 32
  * bytes; the processor joins a jump and its test. As LLVM's
- * -mbranches-within-32B-boundaries does, but in loops alone. */
+ * -mbranches-within-32B-boundaries does, but in short loops alone: a long one
+ * has no place among the decoded instructions to lose, or does work that the
+ * jump is a small part of. */
 static uint
 jumppad(Frag *f, uint a)
 {
 	uint n;
 
+	if (!f->loop)
+		return 0;
 	n = f[1].pos - f->pos + fraglen(f+1);
 	return a / Window != (a + n) / Window ? -a % Window : 0;
 }
@@ -432,9 +437,10 @@ loopcost(Frag *f, Frag *end, uint a)
 	return (a + Window-1) / Window + pads;
 }
 
-/* The bytes in front of loop f at address a. A loop starts at a multiple of 16,
- * and a short one at the next one if it runs better there. GCC and LLVM do so
- * for -falign-loops=32, but for all loops, which makes more code. */
+/* The bytes in front of loop f at address a. A short loop starts at a multiple
+ * of 16, and at the next one if it runs better there. GCC and LLVM do so for
+ * -falign-loops=32, but for all loops, which makes more code. A long one starts
+ * at a multiple of 16 that is near, or else of 8: GCC's -falign-loops=16:11:8. */
 static uint
 looppad(Frag *f, uint a)
 {
@@ -442,27 +448,46 @@ looppad(Frag *f, uint a)
 	int here;
 
 	pad = -a & 15;
-	if (T.arm64 || !f->loop)
+	if (T.arm64)
 		return pad;
+	if (!f->loop)
+		return pad > 10 ? pad & 7 : pad;
 	here = loopcost(f, f + f->loop, a + pad);
 	if (here > 1 && (uint)loopcost(f, f + f->loop, a + pad + 16) < (uint)here)
 		pad += 16;
 	return pad;
 }
 
-/* finds the last jump of each loop of the hot part, by the blocks' places in
- * adr; O(frags) */
-static void
+/* Finds the last jump of each short loop of the hot part, by the blocks' places
+ * in adr, and the pads in such a loop. A loop is short whose code, but for the
+ * jumps and pads, is no longer than MaxLoop, so each frag is in few of them.
+ * Returns what the function's start is a multiple of: a loop knows its place in
+ * a window only if the function does. O(frags * MaxLoop) at most */
+static uint
 loops()
 {
-	Frag *f;
+	Frag *f, *g;
+	uint algn;
 
+	if (T.arm64)
+		return FnAlign;
 	for (f=frag; f<frag+nfrag && f->type!=FCold; f++)
 		if (f->type == FAlign)
 			adr[f->blk] = f - frag + 1;
-		else if (f->type == FJmp || f->type == FJcc)
-		if (adr[f->blk])
-			frag[adr[f->blk]-1].loop = f - frag - (adr[f->blk]-1);
+		else if ((f->type == FJmp || f->type == FJcc) && adr[f->blk]) {
+			g = &frag[adr[f->blk]-1];
+			if (f->pos - g->pos <= MaxLoop)
+				g->loop = f - g;
+		}
+	algn = FnAlign;
+	for (f=frag; f<frag+nfrag; f++)
+		if (f->type == FAlign && f->loop) {
+			algn = Window;
+			for (g=f+1; g<f+f->loop; g++)
+				if (g->type == FJpad)
+					g->loop = 1;
+		}
+	return algn;
 }
 
 static int
@@ -481,17 +506,19 @@ iscond(Frag *f)
  * and its far form is taken when the jump is not. So one from the hot part to
  * a cold block goes to a stub behind the hot part, a `b` to the block that
  * all jumps to it share: a bounds check that passes takes no jump. LLVM's
- * branch relaxation and BOLT's long jump pass do the same. */
-static void
+ * branch relaxation and BOLT's long jump pass do the same.
+ *
+ * Returns what the function's start is a multiple of. */
+static uint
 relax(uint len[2])
 {
 	Frag *f, *fe;
-	uint a, pos, to;
+	uint a, pos, to, algn;
 	int64_t d, lim;
 	int pass, chg;
 
 	fe = frag + nfrag;
-	loops();
+	algn = loops();
 	for (pass=0;; pass++) {
 		a = 0;
 		pos = 0;
@@ -549,6 +576,7 @@ relax(uint len[2])
 	a += code.n - pos;
 	len[1] = 0;
 	len[a >= Apart] = a & ~Apart;
+	return algn;
 }
 
 void
@@ -612,16 +640,11 @@ objfnend(Fn *fn)
 	uchar *p, *p0;
 	int s;
 
-	relax(len);
+	algn = relax(len);
 	end = len[0];
 	at = alloc(fn->njt * sizeof at[0]);
 	len[0] = tableplaces(fn, end + 4 * nstub, at);
 	t = &sec[QBE_TEXT];
-	/* a loop knows its place in a window only if the function does */
-	algn = FnAlign;
-	for (f=frag; f<frag+nfrag; f++)
-		if ((f->type == FAlign || f->type == FJpad) && !T.arm64)
-			algn = Window;
 	n = -t->n & (algn-1);
 	need(t, n + len[0]);
 	nops(t->p + t->n, n);

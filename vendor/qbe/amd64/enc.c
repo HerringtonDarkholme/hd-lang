@@ -98,6 +98,7 @@ static const Mn mns[] = {
 	{"xorps", FSse, 0, 1, 0x57}, {"xorpd", FSse, 0x66, 1, 0x57},
 	{"movss", FSseSt, 0xf3, 1, 0x10}, {"movsd", FSseSt, 0xf2, 1, 0x10},
 	{"movups", FSseSt, 0, 1, 0x10}, {"movaps", FSseSt, 0, 1, 0x28},
+	{"movlps", FSseSt, 0, 1, 0x12},
 	{"movd", FMovd}, {"movq", FMovd, .w=1},
 	{"cvttss2sil", FSseR, 0xf3, 1, 0x2c},
 	{"cvttss2siq", FSseR, 0xf3, 1, 0x2c, .w=1},
@@ -732,11 +733,12 @@ encins(TIns *t, Ins *i, E *e)
 	case FTest:
 		if (s->k == XImm) {
 			setimm(&c, s, sz, 0);
-			c.opc = 0xa9;
+			c.opc = 0xa8 + (sz > 1);
 			if (d->k == XReg && d->r == 0)
 				accimm(&c);
 			else {
-				c.opc = 0xf7;
+				c.opc = 0xf6 + (sz > 1);
+				c.byte = sz == 1;
 				encode(&c, 0, d);
 			}
 		} else {

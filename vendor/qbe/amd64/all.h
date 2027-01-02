@@ -216,6 +216,10 @@ void amd64_emitvcon(Con *, int, FILE *);
 /* isel.c */
 void amd64_isel(Fn *);
 
+/* zeros.c */
+int amd64_plain(Ins *);
+void amd64_zeros(Fn *);
+
 /* emit.c */
 typedef struct E E;
 struct E {
@@ -226,6 +230,8 @@ struct E {
 	int nclob;
 	Ref tmpmem; /* for the instructions made in emit.c */
 	Ref tmpcon;
+	int zero; /* XMM15 is 0 */
+	int clear; /* a register that is 0 for the next Oflag, or 0 */
 };
 int amd64_slot(Ref, E *);
 void amd64_sysv_emitfn(Fn *, FILE *);

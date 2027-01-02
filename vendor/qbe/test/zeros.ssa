@@ -1,0 +1,126 @@
+# zeros that are side by side in memory are stores of 16 bytes, in any order of
+# theirs, and not where something between them reads or writes what they do
+
+export
+function $fields(l %p, l %q) {
+@start
+	storel 0, %p
+	%p8 =l add %p, 8
+	storel 0, %p8
+	%p16 =l add %p, 16
+	storel %q, %p16
+	%p24 =l add %p, 24
+	storew 0, %p24
+	%p32 =l add %p, 32
+	storel 0, %p32
+	%p28 =l add %p, 28
+	storew 0, %p28
+	ret
+}
+
+# 40 bytes are two stores and one of half the register
+export
+function $over(l %p) {
+@start
+	%p8 =l add %p, 8
+	%p16 =l add %p, 16
+	%p24 =l add %p, 24
+	%p32 =l add %p, 32
+	storel 0, %p32
+	storel 0, %p8
+	storel 0, %p
+	storel 0, %p24
+	storel 0, %p16
+	ret
+}
+
+# the second zero may not come before the load of what it overwrites, which the
+# first one could pass
+export
+function l $read(l %p) {
+@start
+	%p8 =l add %p, 8
+	%p16 =l add %p, 16
+	%p24 =l add %p, 24
+	storel 0, %p
+	storel 0, %p16
+	%a =l loadl %p8
+	storel 0, %p8
+	%b =l loadl %p24
+	storel 0, %p24
+	%c =l mul %a, 10
+	%r =l add %c, %b
+	ret %r
+}
+
+# nor what is stored there before it, but the first one may be as late
+export
+function $written(l %p, l %q) {
+@start
+	%p8 =l add %p, 8
+	storel 0, %p
+	storel %q, %p8
+	storel 0, %p8
+	storel %q, %p
+	ret
+}
+
+# another address may be the same
+export
+function $other(l %p, l %q, l %v) {
+@start
+	%p8 =l add %p, 8
+	storel 0, %p
+	storel %v, %q
+	storel 0, %p8
+	ret
+}
+
+# the third begins in the first 16 bytes and ends in the next: the second store
+# is over a part of the first
+export
+function $odd(l %p) {
+@start
+	%p4 =l add %p, 4
+	%p12 =l add %p, 12
+	%p20 =l add %p, 20
+	storew 0, %p
+	storel 0, %p4
+	storel 0, %p12
+	storew 0, %p20
+	ret
+}
+
+# >>> driver
+# #include <assert.h>
+# #include <string.h>
+# typedef long long L;
+# extern void fields(L *, L), over(L *), written(L *, L), other(L *, L *, L), odd(L *);
+# extern L read(L *);
+# static L a[8];
+# static void fill(void) { int i; for (i=0; i<8; i++) a[i] = i + 1; }
+# static int is(L b, L c, L d, L e, L f, L g) {
+# 	L x[] = {b, c, d, e, f, g};
+# 	return !memcmp(a, x, sizeof x);
+# }
+# int main(void) {
+# 	fill(); fields(a, 7); assert(is(0, 0, 7, 0, 0, 6));
+# 	fill(); over(a); assert(is(0, 0, 0, 0, 0, 6));
+# 	fill(); assert(read(a) == 24 && is(0, 0, 0, 0, 5, 6));
+# 	fill(); written(a, 7); assert(is(7, 0, 3, 4, 5, 6));
+# 	fill(); other(a, a, 7); assert(is(7, 0, 3, 4, 5, 6));
+# 	fill(); other(a, a+1, 7); assert(is(0, 0, 3, 4, 5, 6));
+# 	fill(); odd(a); assert(is(0, 0, 0, 4, 5, 6));
+# 	return 0;
+# }
+# <<<
+
+# >>> code amd64
+# fields 2 ^movups
+# over 2 ^movups
+# over 1 ^movlps
+# over 0 ^movq
+# written 1 ^mov .*0x8.*; xorps .*; movups .*; mov 
+# other 0 ^movups
+# odd 2 ^movups
+# <<<

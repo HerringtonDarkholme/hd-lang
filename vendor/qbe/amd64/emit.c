@@ -162,6 +162,14 @@ static char cmov[][2][16] = {
 #undef X
 };
 
+/* without the move of 0, see clearfirst() */
+static char setcc[][16] = {
+#define X(c, s, _) \
+	[c] = "set" s " %B=",
+	CMP(X)
+#undef X
+};
+
 static char *rname[][4] = {
 	[RAX] = {"rax", "eax", "ax", "al"},
 	[RBX] = {"rbx", "ebx", "bx", "bl"},
@@ -269,6 +277,7 @@ getarg(char c, Ins *i)
 static void emitins(Ins, E *);
 static Tpl omaptpl[sizeof omap / sizeof omap[0]][NCls];
 static Tpl cmovtpl[NCmp][2][NCls];
+static Tpl setcctpl[NCmp][NCls];
 
 static void
 emitcopy(Ref r1, Ref r2, int k, E *e)
@@ -607,6 +616,10 @@ Nolea:
 	default:
 		if (isxsel(i.op))
 			goto case_Oxsel;
+		if (INRANGE(i.op, Oflag, Oflag1) && e->clear == (int)i.to.val) {
+			emitt(setcc[i.op-Oflag], setcctpl[i.op-Oflag], &i, e);
+			break;
+		}
 		if (amd64_vec[i.op].form) {
 			amd64_emitvec(i, e->fn, e->f);
 			break;
@@ -617,6 +630,21 @@ Nolea:
 		 * detailed below */
 		o = findomap(i.op, i.cls);
 		emitt(omap[o].fmt, omaptpl[o], &i, e);
+		break;
+	case Ostored:
+	case Ostorev:
+		if (rtype(i.arg[0]) != RCon)
+			goto Table;
+		/* zeros, see zeros.c */
+		n = i.op == Ostorev;
+		i.arg[0] = i.to = TMP(XMM0+15);
+		if (!e->zero)
+			emitf("xorps %D=, %D=", &i, e);
+		e->zero = 1;
+		if (n)
+			emitf("movups %D0, %M1", &i, e);
+		else
+			emitf("movlps %D0, %M1", &i, e);
 		break;
 	case Onop:
 		/* just do nothing for nops, they are inserted
@@ -891,6 +919,17 @@ Nolea:
 		if (!req(i.to, R))
 			emitcopy(i.to, TMP(RSP), Kl, e);
 		break;
+	case Oxtest:
+		/* the low byte says the same of a small constant, whose top bit
+		 * is clear as the result's is */
+		if (rtype(i.arg[0]) == RCon
+		&& e->fn->con[i.arg[0].val].type == CBits
+		&& e->fn->con[i.arg[0].val].bits.i == (e->fn->con[i.arg[0].val].bits.i & 127)) {
+			i.cls = Kw;
+			emitf("testb %B0, %B1", &i, e);
+			break;
+		}
+		goto Table;
 	case Oswap:
 		if (KBASE(i.cls) == 0)
 			goto Table;
@@ -1157,6 +1196,40 @@ emittail(Ins *i, int framed, E *e, int *rclob, int nclr)
 	emitf("jmpq *%L0", &to, e);
 }
 
+/* Before the comparison at i, sets the register to 0 that the byte of its result
+ * goes to, unless the comparison reads that. An xor does it in a quarter of what
+ * a move of 0 takes, which must not change the flags, and the processor knows
+ * that what the register held is not used. As LLVM's X86FixupSetCC. */
+static void
+clearfirst(Ins *i, Ins *end, E *e)
+{
+	Ins *f;
+	Mem *m;
+	Ref r;
+	int a;
+
+	e->clear = 0;
+	if (i->op != Oxcmp && i->op != Oxtest)
+		return;
+	for (f=i+1; f!=end && (f->op == Onop || f->op == Odbgloc); f++)
+		;
+	if (f == end || !INRANGE(f->op, Oflag, Oflag1) || f->op-Oflag >= NCmpI
+	|| !isreg(f->to))
+		return;
+	for (a=0; a<2; a++) {
+		r = i->arg[a];
+		if (req(r, f->to))
+			return;
+		if (rtype(r) == RMem) {
+			m = &e->fn->mem[r.val];
+			if (req(m->base, f->to) || req(m->index, f->to))
+				return;
+		}
+	}
+	e->clear = f->to.val;
+	emitins((Ins){.op = Oxor, .cls = Kw, .to = f->to, .arg = {f->to, f->to}}, e);
+}
+
 static void
 emitblks(E *e, int *rclob, int nclr)
 {
@@ -1225,8 +1298,14 @@ emitblks(E *e, int *rclob, int nclr)
 				live = 0;
 		}
 		tail = b->jmp.type == Jtail ? lastcall(b) : 0;
-		for (i=b->ins; i!=&b->ins[b->nins] && i!=tail; i++)
+		e->zero = 0;
+		for (i=b->ins; i!=&b->ins[b->nins] && i!=tail; i++) {
+			if (!amd64_plain(i))
+				e->zero = 0;
+			if (!INRANGE(i->op, Oflag, Oflag1) && i->op != Odbgloc)
+				clearfirst(i, &b->ins[b->nins], e);
 			emitins(*i, e);
+		}
 		lbl = 1;
 		switch (b->jmp.type) {
 		case Jhlt:
@@ -1316,6 +1395,7 @@ amd64_sysv_emitfn(Fn *fn, FILE *f)
 	E *e;
 
 	e = &(E){.f = f, .fn = fn};
+	amd64_zeros(fn);
 	emitstart(fn, e);
 	e->fp = fn->nofp || (fn->leaf && !fn->vararg && !fn->dynalloc)
 		? RSP : RBP;

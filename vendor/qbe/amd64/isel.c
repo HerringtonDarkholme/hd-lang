@@ -1760,6 +1760,7 @@ memside(Ins *i)
 	case Omul:
 		return i->cls == Kv ? -1 : 2;
 	case Osub:
+		return i->cls == Kv ? -1 : 1;
 	case Odiv:
 		return KBASE(i->cls) == 1 && i->cls != Kv ? 1 : -1;
 	}
@@ -1841,8 +1842,15 @@ foldoperandloads(Fn *fn)
 					continue;
 				if (i->op == Oxcmp && !req(a->index, R))
 					continue;
+				/* the result of a subtraction can't have a register
+				 * of the address, as it is written before that is
+				 * read: only one that is no result's will do */
+				if (i->op == Osub && KBASE(i->cls) == 0
+				&& (!isreg(a->base) || !req(a->index, R)))
+					continue;
 			} else if (rtype(m) != RTmp
-			|| (isreg(m) && !(BIT(m.val) & T.rglob)))
+			|| (isreg(m) && !(BIT(m.val) & T.rglob))
+			|| (!isreg(m) && i->op == Osub && KBASE(i->cls) == 0))
 				continue;
 			if (!uses) {
 				uses = alloc(fn->ntmp * sizeof uses[0]);

@@ -1,5 +1,6 @@
-# in an object, no jump of a loop is in two windows of 32 bytes, nor is what it
-# tests in the one before: short loops, which move for that, and long ones
+# in an object, no jump of a short loop is in two windows of 32 bytes, nor is what
+# it tests in the one before, and the loop starts at a multiple of 16; a long one
+# starts at a multiple of 8
 
 export
 function w $sums(l %p, w %n) {
@@ -277,9 +278,9 @@ function w $sums(l %p, w %n) {
 # #if defined(OBJ) && defined(__x86_64__)
 # 	unsigned char *f = (unsigned char *)sums, *p;
 # 	uintptr_t a;
-# 	int n = 0;
+# 	int n = 0, far = 0;
 # 	assert((uintptr_t)f % 32 == 0);
-# 	/* cmp of two registers, and jb back to a multiple of 16 */
+# 	/* cmp of two registers, and jb back to a multiple of 8 */
 # 	for (p=f; p<f+3000 && n<10; p++) {
 # 		if (p[0] != 0x39)
 # 			continue;
@@ -289,12 +290,17 @@ function w $sums(l %p, w %n) {
 # 			a = (uintptr_t)p + 8 + (int)(p[4] | p[5] << 8 | 0xffff0000u);
 # 		else
 # 			continue;
-# 		if (a % 16)
+# 		if (a % 8)
 # 			continue;
 # 		n++;
+# 		if ((uintptr_t)p - a > 128) {
+# 			far++;
+# 			continue;
+# 		}
+# 		assert(a % 16 == 0);
 # 		assert((uintptr_t)p / 32 == ((uintptr_t)p + (p[2] == 0x72 ? 4 : 8)) / 32);
 # 	}
-# 	assert(n == 10);
+# 	assert(n == 10 && far > 0 && far < 7);
 # #endif
 # 	return 0;
 # }

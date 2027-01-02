@@ -1,0 +1,71 @@
+# shorter instructions of the same meaning: a test of bits in the low byte, and
+# a comparison's 0 or 1 in a register that an xor cleared before it
+
+export
+function w $bit(l %p, w %x) {
+@start
+	%a =w and %x, 64
+	jnz %a, @one, @next
+@next
+	%l =w loadw %p
+	%b =w and %l, 2
+	jnz %b, @two, @none
+@one
+	ret 1
+@two
+	ret 2
+@none
+	ret 3
+}
+
+# the constant's top bit would be the sign of the byte
+export
+function w $wide(w %x) {
+@start
+	%a =w and %x, 128
+	jnz %a, @one, @next
+@one
+	ret 1
+@next
+	ret 2
+}
+
+export
+function w $less(w %x, w %y, w %z) {
+@start
+	%a =w csltw %x, %y
+	%b =w csltw %y, %z
+	%c =w shl %b, 1
+	%r =w add %a, %c
+	ret %r
+}
+
+# the result is in a register of the comparison
+export
+function l $same(l %x) {
+@start
+	%p =l add %x, 8
+	%y =l loadl %p
+	%c =l ceql %y, %x
+	ret %c
+}
+
+# >>> driver
+# extern int bit(int *, int), wide(int), less(int, int, int);
+# extern long long same(void *);
+# int main(void) {
+# 	int a = 2, b = 5;
+# 	void *s[2] = {s, s};
+# 	return !(bit(&a, 64) == 1 && bit(&a, 191) == 2 && bit(&b, 0) == 3
+# 	&& wide(128) == 1 && wide(127) == 2 && wide(256) == 2
+# 	&& less(-1, 0, 1) == 3 && less(1, 0, 1) == 2 && less(0, 1, 1) == 1
+# 	&& same(s) == 1 && (s[1] = 0, same(s) == 0));
+# }
+# <<<
+
+# >>> code amd64
+# bit 2 ^testb? .*(%[a-ds]+il|%[a-d]l|\(%)
+# wide 1 ^test .*\$0x80,%e
+# less 0 \$0x0
+# less 2 ^xor
+# <<<
