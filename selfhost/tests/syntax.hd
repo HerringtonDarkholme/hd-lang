@@ -112,7 +112,7 @@ it("parses every valid source without a diagnostic"):
     for folder in [
         "../lib/std",
         "../examples",
-        "../crates/hd_driver/tests/syntax/corpus",
+        "../tests/syntax/corpus",
         "../crates/hd_command/tests/cases/samples",
     ]:
         paths.extend(sources!(folder))
@@ -141,8 +141,8 @@ it("reports each rejected parse case of the conformance suite"):
             !known.contains(&row[0])
         assert_equal(passes, !known.contains(&row[0]), reason="${row[0]}: ${debug(reported)}")
 
-let CASES: string = "../crates/hd_driver/tests/syntax/cases/"
-let DRIVER_CASES: string = "../crates/hd_driver/tests/cases/"
+let CASES: string = "../tests/syntax/cases/"
+let DRIVER_CASES: string = "../tests/cases/"
 
 # The snippets of a case that holds one per block: its blocks between blank
 # lines. A block that ends in a comment belongs to the code after it.
@@ -169,7 +169,7 @@ fn titled(text: string) -> List[string]:
     [for (i, part) in parts.iter().enumerate() => if i == 0: *part + "\n" else: "#${*part}\n"]
 
 it("the tree of each stage case is sound"):
-    paths := sources!("../crates/hd_driver/tests/syntax/cases")
+    paths := sources!("../tests/syntax/cases")
     assert(!paths.is_empty())
     for path in paths:
         assert(sound(&parse(read_bytes!(path).expect("a case"))), reason="$path")

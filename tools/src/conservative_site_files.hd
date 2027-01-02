@@ -29,7 +29,7 @@ pub fn options(args: List[string]) -> Result[Map[string, string], ToolError]:
 enum InvocationError:
     @error("$error")
     Process(@from error: ProcessError)
-    @error("count-reasons command deadline exceeded")
+    @error("count reasons command deadline exceeded")
     Deadline(@from error: TimedOut)
 
 pub fn build_reports!(
@@ -39,33 +39,11 @@ pub fn build_reports!(
     input: Path,
     runner: string?,
 ) -> Result[void, ToolError] $ Process + Clock + FsWrite:
-    arguments := ["count_reasons", "--exact", "--ignored", "--nocapture"]
-    command := if runner.is_some():
-        Command::new(string(cwd.join(runner.unwrap_or("")).normalize()))
-            .args(arguments)
-            .current_dir(root.join("crates/hd_driver"))
-    else:
-        Command::new("cargo")
-            .args(
-                [
-                    "test",
-                    "-q",
-                    "-j",
-                    "2",
-                    "-p",
-                    "hd_driver",
-                    "--test",
-                    "count_reasons",
-                    "--",
-                    arguments...,
-                ],
-            )
-            .current_dir(root)
-    _ := command.env("HD_CORPUS_OUT", string(input))
-        .env("HD_CACHE", string(output.join("cache")))
-        .env("CARGO_BUILD_JOBS", "2")
-        .env("RUST_TEST_THREADS", "2")
-        .env("HD_TEST_JOBS", "2")
+    arguments := ["reasons", string(input)]
+    command := match runner:
+        .Some(program) => Command::new(string(cwd.join(program).normalize())).args(arguments)
+        .None => Command::new("bash").args(["scripts/hd-suites.sh", arguments...])
+    _ := command.current_dir(root).env("HD_TEST_JOBS", "2")
     # Cost: one bounded existing runner, never a child per report row.
     let result: Result[ProcessOutput, InvocationError] = apply!(timeout(600s, cleanup=2s)):
         command.run!().map_err(fn(error): InvocationError.Process(error))
@@ -135,11 +113,11 @@ tests:
     use std.time.{ManualClock, Timestamp}
 
     it("conservative runner preserves argv, cwd and inherited env"):
-        let runners: List[string?] = [.Some("bin/count_reasons"), .None]
+        let runners: List[string?] = [.Some("bin/suites"), .None]
         for runner in runners:
             fs := MemoryFs::new()
             process := ScriptedProcess::new()
-            program := if runner.is_some(): "/work/bin/count_reasons" else: "cargo"
+            program := if runner.is_some(): "/work/bin/suites" else: "bash"
             process.reply(program, .Ok(ProcessOutput { stdout: "built\n" }))
             process.reply(
                 program,
@@ -176,38 +154,14 @@ tests:
             calls := process.received()
             assert_equal(calls.len(), 2)
             call := &calls[0]
-            filter := ["count_reasons", "--exact", "--ignored", "--nocapture"]
-            expected_args := if runner.is_some():
-                filter
-            else:
-                [
-                    "test",
-                    "-q",
-                    "-j",
-                    "2",
-                    "-p",
-                    "hd_driver",
-                    "--test",
-                    "count_reasons",
-                    "--",
-                    filter...,
-                ]
-            assert_equal(&call.args, &expected_args)
+            expected := ["reasons", "/input"]
             assert_equal(
-                call.current_dir,
-                .Some(Path(if runner.is_some(): "/repo/crates/hd_driver" else: "/repo"))
+                &call.args,
+                &(if runner.is_some(): expected else: ["scripts/hd-suites.sh", expected...])
             )
+            assert_equal(call.current_dir, .Some(Path("/repo")))
             assert(!call.env_cleared)
-            assert_equal(
-                &call.env,
-                &[
-                    ("HD_CORPUS_OUT", .Some("/input")),
-                    ("HD_CACHE", .Some("/output/cache")),
-                    ("CARGO_BUILD_JOBS", .Some("2")),
-                    ("RUST_TEST_THREADS", .Some("2")),
-                    ("HD_TEST_JOBS", .Some("2")),
-                ],
-            )
+            assert_equal(&call.env, &[("HD_TEST_JOBS", .Some("2"))])
 
     it("conservative CI sabotage fails an increase unless Cost-OK explains it"):
         fs := MemoryFs::new()

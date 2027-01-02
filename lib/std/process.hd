@@ -50,15 +50,43 @@
 # (spec/cli/command-line.md#r-cli.test.process).
 use std.encoding.Serialize
 use std.fs.File
+use std.fs_grant_internal.{OsGrant, os_grant}
 use std.format.DebugWriter
 use std.error.Error
 use std.io.{Cursor, IoError, Read, Write}
 use std.path.Path
 use std.rt.{Drop}
 use std.rt.{marking}
+use std.ops.defer
+use std.ready_internal.{changes, quoted, shares, system_text}
 use std.rt
-use std.rt.{Kept, host_scope, kept, process_id}
-use std.rt.file
+use std.rt.AsSpan
+use std.rt.{
+    EACCES,
+    ENOENT,
+    EPERM,
+    EPIPE,
+    Held,
+    Kept,
+    Source,
+    add_source,
+    host_child,
+    host_scope,
+    is_routed,
+    kept,
+    new_pipe,
+    process_id,
+    read_list,
+    read_more,
+    route,
+    routed,
+    unwaiting,
+    waiting,
+    working_directory,
+    would_block,
+    write_some,
+}
+use std.task.join
 
 ## The exit status a `main` returns: a small number the process ends with.
 ##
@@ -1047,85 +1075,724 @@ pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process:
 # --- The system's own processes ---
 
 # The compiler puts this provider before the host's in a native program
-# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`).
+# (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`). The program starts its children
+# itself, on Linux and macOS, each checked against the grant that it runs with
+# (`host_scope`), and waits for them in `std.rt.reactor`. The host still has the calls of
+# a run that may not make them itself, and of a command that it alone can make: one with
+# a file of the host's own (r-std-fs.special-file), and any on a system that says nothing
+# when a child ends.
+#
+# Prior art: Go's `os/exec`, whose input and outputs are a task each, and Tokio's
+# `kill_on_drop`. Cost: a call is its system calls and no thread.
 fn os_process[W < Process & 'static](wire: W) -> *mut dyn Process:
     # The provider outlives this call, which the program's entry makes once.
-    if host_scope("FsRead") != "" || host_scope("FsWrite") != "":
-        box(OsProcess { wire: kept(wire) })
-    else:
-        box(wire)
+    match (host_scope("Process"), os_grant("FsWrite")):
+        ("", _) => box(wire)
+        # The host has both or neither.
+        (_, .None) => box(wire)
+        (scope, .Some(writes)) =>
+            let only: List[string]? = .None
+            if scope != "*":
+                # Nothing else begins with a zero, so the first is no name.
+                only = .Some(scope.split("\0").skip(1).collect())
+            box(OsProcess { wire: kept(wire), only, writes })
 
-# The host's provider for a program whose files are its own (`OsReader` of `std.fs`).
+# No call holds any of it while it waits (`OWN_HANDLES` of
+# `selfhost/src/host_abi/table.hd`).
 struct OsProcess[W]:
     wire: Kept[W]
+    # The programs that the grant names, or .None for a grant with no limit.
+    only: List[string]?
+    # What it may append to.
+    writes: OsGrant
 
 OS_STALE := "stdio source is closed or already moved"
 
-# `to` as the host has it: a file that the program holds itself (`OsFile` of `std.fs`)
-# goes as the system's number of it, and is added to `given`.
-fn os_give(to: Stdio?, given: &mut List[*mut file.Held]) -> Result[Stdio?, ProcessError]:
-    let .Some(.Handle(source)) = to else:
-        return .Ok(to)
-    if source.kind != 0 || !file.is_routed(source.id):
-        return .Ok(to)
-    let .Some(held) = file.routed(source.id) else:
-        return .Err(.Other(OS_STALE))
-    given.push(held)
-    # Above every id of the host's own (`crates/hd_host/src/process/routing.rs`).
-    .Ok(.Some(.Handle(StdioSource { kind: 0, id: (1u64 << 32) | u64(held.number) })))
+# What a command gives to its child: the program's own open files, and the files that its
+# outputs are appended to, which its grant covers.
+struct OsGiven:
+    appended_output: rt.Place? = .None
+    appended_errors: rt.Place? = .None
+    input: *mut Held? = .None
+    output: *mut Held? = .None
+    errors: *mut Held? = .None
 
-# Closes the files that went to a child, which has its own of them by then
-# (r-std-process.stdio.transfer), unless nothing took them.
-fn os_gave[T](
-    got: Result[T, ProcessError],
-    given: &List[*mut file.Held],
-) -> Result[T, ProcessError]:
+impl OsGiven:
+    # Closes them: the child has its own of them by then, if it started
+    # (r-std-process.stdio.transfer).
+    fn close(&self) -> void:
+        for held in [self.input, self.output, self.errors]:
+            for file in held:
+                file.close()
+
+# The open file of the program that `to` is, if it is one; an error if it was one.
+fn os_held(to: &(Stdio?)) -> Result[*mut Held?, ProcessError]:
+    let .Some(.Handle(source)) = to else:
+        return .Ok(.None)
+    if !is_routed(source.id):
+        return .Ok(.None)
+    held := routed(source.id)
+    if held.is_none(): .Err(.Other(OS_STALE)) else: .Ok(held)
+
+# `to` for the host, which knows `held` by the system's number of it: above every id of
+# its own (`crates/hd_host/src/process/routing.rs`).
+fn os_shown(to: Stdio?, held: *mut Held?) -> Stdio?:
+    for file in held:
+        # Whoever gets the file has its calls wait.
+        if file.source.is_some():
+            waiting(file.number)
+        return .Some(.Handle(StdioSource { kind: 0, id: (1u64 << 32) | u64(file.number) }))
+    to
+
+# What a command is started for, which says where a stream goes that it says nothing of.
+@derive(Eq)
+enum OsUse:
+    # `run!` and `output_bytes!`, which feed it and take what it writes.
+    Capture
+    # `status!`, which leaves it this process's own streams.
+    Share
+    Spawn
+
+fn os_has_zero(text: string) -> bool:
+    text.contains("\0")
+
+# The first reason that no child may have `command`, in the words of each host.
+fn os_malformed(command: &Command) -> string?:
+    if os_has_zero(command.program):
+        return .Some("program name contains a NUL byte")
+    for (at, argument) in command.args.iter().enumerate():
+        if os_has_zero(*argument):
+            return .Some("process argument $at contains a NUL byte")
+    for (at, (name, _)) in command.env.iter().enumerate():
+        if name.is_empty() || name.contains("=") || os_has_zero(name):
+            return .Some("process environment name $at is empty or holds = or a NUL byte")
+    for (at, (_, value)) in command.env.iter().enumerate():
+        if value.is_some_and(os_has_zero):
+            return .Some("process environment value $at contains a NUL byte")
+    if command.current_dir.is_some_and(fn(dir): os_has_zero(string(dir))):
+        return .Some("working directory contains a NUL byte")
+    if command.stdout == .Some(Stdio.Stdout):
+        return .Some("Stdio.Stdout is valid only for stderr")
+    for (name, to) in [("stdout", &command.stdout), ("stderr", &command.stderr)]:
+        match to:
+            .Some(.Append(path)) if os_has_zero(string(path)) =>
+                return .Some("$name output path contains a NUL byte")
+            _ => pass
+    .None
+
+# The path `text` from the directory `base`, which only one that is not absolute needs.
+fn os_from(base: &(Path?), text: string) -> Result[List[u8], i64]:
+    bytes := text.to_utf8()
+    if text.starts_with("/"):
+        return .Ok(bytes)
+    here := working_directory()?
+    match base:
+        .Some(dir) => .Ok(rt.child_under(&rt.child_under(&here, string(dir).to_utf8()), bytes))
+        .None => .Ok(rt.child_under(&here, bytes))
+
+# What the error `error` of starting `program` is, as the host's are (`run_error` of
+# `crates/hd_host/src/process/native.rs`).
+fn os_not_run(program: string, error: i64) -> ProcessError:
+    match -error:
+        code if code == ENOENT => .NotFound(program)
+        code if code == EACCES || code == EPERM => .PermissionDenied(program)
+        _ => os_failed(program, system_text(error))
+
+fn os_failed(program: string, why: string) -> ProcessError:
+    .Other("cannot run ${quoted(program)}: $why")
+
+impl[W < Process] OsProcess[W]:
+    fn refused(&self, program: string) -> bool:
+        self.only.as_ref().is_some_and(fn(names): !names.contains(&program))
+
+    # What `command` gives to its child, if nothing refuses it before its program is looked
+    # up, in the order of each host's own (`start` of
+    # `crates/hd_host/src/process/native.rs`). Both grants come before either file is open.
+    fn check(&self, command: &Command, to: OsUse) -> Result[OsGiven, ProcessError]:
+        if self.refused(command.program):
+            return .Err(.NotGranted)
+        if command.program.is_empty():
+            return .Err(.NotFound(command.program))
+        for why in os_malformed(command):
+            return .Err(.Other(why))
+        for dir in command.current_dir:
+            found := os_from(&.None, string(dir))
+            there := found.is_ok_and(fn(path): rt.is_directory(&path))
+            if string(dir).is_empty() || !there:
+                return .Err(.Other("working directory not found: ${string(dir)}"))
+        appended_output := self.appended(&command.stdout)?
+        appended_errors := self.appended(&command.stderr)?
+        if to == .Spawn:
+            match &command.input:
+                .Some(.Append(_)) => return .Err(.Other("standard input cannot append to a path"))
+                .Some(.Stdout) => return .Err(.Other("Stdio.Stdout is valid only for stderr"))
+                _ => pass
+        .Ok(
+            OsGiven {
+                appended_output,
+                appended_errors,
+                input: if to == .Spawn: os_held(&command.input)? else: .None,
+                output: os_held(&command.stdout)?,
+                errors: os_held(&command.stderr)?,
+            }
+        )
+
+    # Where the file is that `to` appends to, if it does.
+    fn appended(&self, to: &(Stdio?)) -> Result[rt.Place?, ProcessError]:
+        match to:
+            .Some(.Append(path)) =>
+                match self.writes.place(path):
+                    .Ok(place) => .Ok(.Some(place))
+                    # ruled out: no other error, as `os_malformed` has seen the path.
+                    .Err(_) => .Err(.OutputNotGranted(string(path)))
+            _ => .Ok(.None)
+
+    # Whether the host must start `command`, whose files `given` are the program's own.
+    fn is_hosts(&self, command: &Command, given: &OsGiven, to: OsUse) -> bool:
+        if !rt.child_can_watch():
+            return true
+        input := if to == .Spawn: command.input else: .None
+        streams := [
+            (input, given.input),
+            (command.stdout, given.output),
+            (command.stderr, given.errors),
+        ]
+        streams.iter()
+            .any(fn(stream):
+                match &stream._0:
+                    .Some(.Handle(_)) => stream._1.is_none()
+                    _ => false
+            )
+
+    # `command` for the host. The program closes what it gave once the child has it, but
+    # not if nothing took it.
+    fn shown(&self, command: Command, given: &OsGiven) -> Command:
+        input := os_shown(command.input, given.input)
+        stdout := os_shown(command.stdout, given.output)
+        stderr := os_shown(command.stderr, given.errors)
+        Command { ...command, input, stdout, stderr }
+
+# Closes the files that went to a child of the host's.
+fn os_gave[T](got: Result[T, ProcessError], given: &OsGiven) -> Result[T, ProcessError]:
     taken := match &got:
         .Err(.Other(why)) => why != OS_STALE
         .Err(.OutputNotGranted(_)) => false
         _ => true
     if taken:
-        for held in given:
-            held.close()
+        given.close()
     got
 
-# `command` as the host has it. Only `spawn!` uses its input.
-fn os_routed(
-    command: Command,
-    given: &mut List[*mut file.Held],
-    spawns: bool,
-) -> Result[Command, ProcessError]:
-    input := if spawns: os_give(command.input, given)? else: command.input
-    stdout := os_give(command.stdout, given)?
-    stderr := os_give(command.stderr, given)?
-    .Ok(Command { ...command, input, stdout, stderr })
+# One end of a pipe to a child.
+struct OsPipe:
+    file: *mut Held
+    # How many bytes the last read took.
+    usual: usize = 0
+
+impl !Copy for OsPipe
+impl !Clone for OsPipe
+
+# The child of a pipe that nobody has any more hears of its end, but not while a value
+# of `Stdio` may still name it.
+impl Drop for OsPipe:
+    fn drop(&mut self) -> void:
+        if !marking() && !self.file.has_id():
+            self.file.close()
+
+impl OsPipe:
+    # The pipe's end `file`, which the thread hears of.
+    fn of(file: i32) -> Result[*mut OsPipe, i64]:
+        unwaiting(file)
+        held := Held::new(file)
+        match add_source(file):
+            .Ok(source) => held.source = .Some(source)
+            .Err(error) =>
+                held.close()
+                return .Err(error)
+        # The program may take it from the child, which has it as well.
+        .Ok(box(OsPipe { file: held }))
+
+    fn is_open(&self) -> bool:
+        self.file.number >= 0
+
+# Writes `bytes`, and waits while the child leaves the pipe full: 0, or the error, or
+# .None once the pipe is closed.
+fn os_feed!(pipe: *mut OsPipe, bytes: List[u8]) -> i64?:
+    let sent: usize = 0
+    while sent < bytes.len():
+        if !pipe.is_open():
+            return .None
+        got := write_some(pipe.file.number, bytes.span_base().address + sent, bytes.len() - sent)
+        if got >= 0:
+            shares!()
+            sent += usize(got)
+        else if got != -would_block():
+            return .Some(got)
+        else:
+            for source in pipe.file.source:
+                changes!(source, true)
+    .Some(0)
+
+# What the pipe has, at most `max` bytes, or nothing at its end: an error, or .None once
+# the pipe is closed.
+fn os_take!(pipe: *mut OsPipe, max: usize) -> Result[List[u8], i64]?:
+    shares!()
+    while true:
+        if !pipe.is_open():
+            return .None
+        match read_list(pipe.file.number, max, pipe.usual):
+            .Ok(bytes) =>
+                pipe.usual = bytes.len()
+                return .Some(.Ok(bytes))
+            .Err(error) =>
+                if error != -would_block():
+                    return .Some(.Err(error))
+        for source in pipe.file.source:
+            changes!(source, false)
+    .None
+
+# All that the pipe has to its end.
+fn os_drain!(pipe: *mut OsPipe?) -> Result[List[u8], i64]:
+    let mut out: List[u8] = []
+    for from in pipe:
+        while from.is_open():
+            got := read_more(from.file.number, &mut out)
+            if got == 0:
+                break
+            if got > 0:
+                shares!()
+            else if got != -would_block():
+                return .Err(got)
+            else:
+                for source in from.file.source:
+                    changes!(source, false)
+        from.file.close()
+    .Ok(out)
+
+struct OsChildState:
+    name: string
+    # Its number, which is its group's too.
+    number: i32
+    # What changes when it ends.
+    ends: *mut Source
+    ended: rt.Ending? = .None
+    # This process's ends of its pipes, and whether the program has taken each.
+    input: *mut OsPipe? = .None
+    output: *mut OsPipe? = .None
+    errors: *mut OsPipe? = .None
+    took_input: bool = false
+    took_output: bool = false
+    took_errors: bool = false
+
+impl OsChildState:
+    # Nothing is sent to a child that was reaped: its number may be another's.
+    fn signal(&self, signal: i32) -> void:
+        if self.ended.is_none():
+            rt.signal_group(self.number, signal)
+
+    # Whether the child has ended, and reaps it then. macOS may say that it ended a little
+    # before it can be reaped, and says so once: that wait is for the kernel alone.
+    fn look(&mut self) -> Result[rt.Ending?, i64]:
+        if self.ended.is_none():
+            for ending in rt.child_reap(self.number, self.ends.fresh)?:
+                self.ended = .Some(ending)
+                host_child(self.number, false)
+                self.ends.then = .None
+                self.ends.close()
+        .Ok(self.ended)
+
+    fn close_pipes(&mut self) -> void:
+        for pipe in [self.input, self.output, self.errors]:
+            for held in pipe:
+                held.file.close()
+
+# Waits until the child has ended, and reaps it.
+fn os_end!(child: *mut OsChildState) -> Result[rt.Ending, i64]:
+    while true:
+        for ending in child.look()?:
+            return .Ok(ending)
+        changes!(child.ends, false)
+    .Err(0)
+
+# Kills the child's group if it runs still, and leaves it to the reactor to reap it: a
+# killed process may take its time. The host does that if the program ends first.
+fn os_abandon(child: *mut OsChildState) -> void:
+    if child.ended.is_some():
+        return
+    child.signal(rt.KILL)
+    child.ends.then = .Some(fn() -> void: _ := child.look())
+    _ := child.look()
+
+# The files of a child while it is being started.
+struct OsStreams:
+    # Those to close once it has them.
+    opened: List[i32] = []
+
+impl OsStreams:
+    fn open(&mut self, got: i64) -> Result[i32, i64]:
+        if got < 0:
+            return .Err(got)
+        self.opened.push(i32(got))
+        .Ok(i32(got))
+
+    # A pipe whose end of this process is the one to read, or with `writes` the other:
+    # the child's end, and that.
+    fn pipe(&mut self, writes: bool) -> Result[(i32, *mut OsPipe), i64]:
+        let (read, write) = new_pipe()?
+        let (mine, other) = if writes: (write, read) else: (read, write)
+        self.opened.push(other)
+        .Ok((other, OsPipe::of(mine)?))
+
+    # Where a stream goes that is no pipe: `own` is the number that this process's has,
+    # and `at` the file that it is appended to.
+    fn place(
+        &mut self,
+        to: &(Stdio?),
+        own: i32,
+        held: *mut Held?,
+        at: &(rt.Place?) = &.None,
+    ) -> Result[i32, string]:
+        for file in held:
+            if file.source.is_some():
+                waiting(file.number)
+            return .Ok(file.number)
+        match to:
+            .Some(.Null) =>
+                null := rt.open_file(
+                    &rt.Place::at(rt.c_path("/dev/null")),
+                    &rt.Opening { read: true, write: true },
+                )
+                self.open(null).map_err(system_text)
+            .Some(.Append(path)) =>
+                # ruled out: `check` gives the place of each.
+                let .Some(at) = at else:
+                    return .Err("no place for ${string(path)}")
+                got := rt.open_file(at, &rt.Opening { append: true, create: true })
+                if got < 0:
+                    full := os_from(&.None, string(path)).map_err(system_text)?
+                    shown := string::from_utf8_lossy(full)
+                    return .Err("cannot open output path $shown: ${system_text(got)}")
+                self.open(got).map_err(system_text)
+            _ => .Ok(own)
+
+fn os_pipes(to: &(Stdio?), use_: OsUse) -> bool:
+    match to:
+        .Some(.Piped) => use_ != .Share
+        .None => use_ == .Capture
+        _ => false
+
+# Starts the child of `command`, which nothing refuses any more.
+fn os_start(
+    command: &Command,
+    given: &OsGiven,
+    to: OsUse,
+    streams: &mut OsStreams,
+) -> Result[*mut OsChildState, ProcessError]:
+    program := command.program
+    failed := fn(error: i64) -> ProcessError: os_not_run(program, error)
+    let searched: List[u8] = []
+    # The last of its edits decides, as it does for the child.
+    let edited = false
+    for (name, value) in &command.env:
+        if name == "PATH":
+            edited = true
+            searched = value.map(fn(v): v.to_utf8()).unwrap_or([])
+    if !edited && !command.env_cleared:
+        searched = rt.child_variable("PATH").unwrap_or([])
+    directory := match command.current_dir:
+        .Some(dir) => os_from(&.None, string(dir)).map_err(failed)?
+        .None => working_directory().map_err(failed)?
+    path := rt.child_find(program, &directory, &searched)
+        .map_err(failed)?
+        .ok_or(ProcessError.NotFound(program))?
+    let mut arguments = rt.Words::new()
+    # Each host tells a program its own name by the file that was found.
+    arguments.add_bytes(&path)
+    for argument in &command.args:
+        arguments.add(*argument)
+
+    # Its streams.
+    let input: *mut OsPipe? = .None
+    let output: *mut OsPipe? = .None
+    let errors: *mut OsPipe? = .None
+    let mut files = (0i32, 1i32, 2i32)
+    why := fn(text: string) -> ProcessError: os_failed(program, text)
+    if to == .Capture || to == .Spawn && command.input == .Some(Stdio.Piped):
+        let (child, mine) = streams.pipe(true).map_err(failed)?
+        files._0 = child
+        input = .Some(mine)
+    else if to == .Spawn:
+        files._0 = streams.place(&command.input, 0, given.input).map_err(why)?
+    if os_pipes(&command.stdout, to):
+        let (child, mine) = streams.pipe(false).map_err(failed)?
+        files._1 = child
+        output = .Some(mine)
+    else:
+        files._1 = streams.place(&command.stdout, 1, given.output, &given.appended_output)
+            .map_err(why)?
+    if command.stderr == .Some(Stdio.Stdout):
+        files._2 = files._1
+    else if os_pipes(&command.stderr, to):
+        let (child, mine) = streams.pipe(false).map_err(failed)?
+        files._2 = child
+        errors = .Some(mine)
+    else:
+        files._2 = streams.place(&command.stderr, 2, given.errors, &given.appended_errors)
+            .map_err(why)?
+
+    changed := command.env_cleared || !command.env.is_empty()
+    let mut starting = rt.Starting { path: rt.c_bytes(&path), arguments, files }
+    if changed:
+        starting.environment = .Some(rt.child_environment(&command.env, command.env_cleared))
+    if command.current_dir.is_some():
+        starting.directory = .Some(rt.c_bytes(&directory))
+    got := rt.child_start(&starting)
+    if got < 0:
+        return .Err(failed(got))
+    number := i32(got)
+    host_child(number, true)
+    match os_heard_end(number):
+        # The handle and the tasks that feed it and read it share the child.
+        .Ok(ends) => .Ok(box(OsChildState { name: program, number, ends, input, output, errors }))
+        .Err(error) =>
+            # Nothing can wait for it then, which takes as long as killing it does.
+            rt.signal_group(number, rt.KILL)
+            _ := rt.child_reap(number, true)
+            host_child(number, false)
+            .Err(os_failed(program, system_text(error)))
+
+# What changes when the child `number` has ended, and is fresh from then on.
+fn os_heard_end(number: i32) -> Result[*mut Source, i64]:
+    opened := rt.child_watch(number)
+    if opened < 0:
+        return .Err(opened)
+    got := add_source(i32(opened))
+    match got:
+        .Ok(ends) => ends.fresh = false
+        .Err(_) => rt.close_file(i32(opened))
+    got
+
+fn os_begin(
+    command: &Command,
+    given: &OsGiven,
+    to: OsUse,
+) -> Result[*mut OsChildState, ProcessError]:
+    let mut streams = OsStreams {}
+    started := os_start(command, given, to, &mut streams)
+    for opened in streams.opened:
+        rt.close_file(opened)
+    given.close()
+    started
+
+# Runs a command to its end, as `run!` does.
+fn os_run!(command: &Command, given: &OsGiven) -> Result[ProcessOutputBytes, ProcessError]:
+    child := os_begin(command, given, .Capture)?
+    defer(fn() -> void:
+        os_abandon(child)
+        child.close_pipes()
+    )
+    bytes := command.stdin_bytes.clone().unwrap_or_else(fn(): command.stdin.to_utf8())
+    # A failure to read ends the whole group, which may have the other pipes open.
+    drains := fn!(pipe: *mut OsPipe?) -> Result[List[u8], i64]:
+        got := os_drain!(pipe)
+        if got.is_err():
+            child.signal(rt.KILL)
+        got
+    let (fed, out, err) = join!(
+        os_feed_all(child.input, bytes),
+        drains(child.output),
+        drains(child.errors),
+    )
+    let (status, signal) = os_end!(child).map_err(fn(e): os_not_run(child.name, e))?
+    stdout := out.map_err(fn(e): os_not_run(child.name, e))?
+    stderr := err.map_err(fn(e): os_not_run(child.name, e))?
+    # A child may end its input without reading all of it (r-std-process.stdin.unread).
+    if fed != 0 && fed != -EPIPE:
+        return .Err(os_not_run(child.name, fed))
+    .Ok(ProcessOutputBytes { stdout, stderr, status, signal, program: child.name })
+
+# Writes the child's whole input, then ends it.
+fn os_feed_all!(pipe: *mut OsPipe?, bytes: List[u8]) -> i64:
+    let .Some(to) = pipe else:
+        return 0
+    got := os_feed!(to, bytes)
+    to.file.close()
+    got.unwrap_or(0)
 
 impl[W < Process] Process for OsProcess[W]:
     fn id(&self) -> u32:
         process_id()
 
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]:
-        let mut given: List[*mut file.Held] = []
-        command := os_routed(command, &mut given, false)?
-        os_gave(self.wire.as_mut().run!(command), &given)
+        given := self.check(&command, .Capture)?
+        if self.is_hosts(&command, &given, .Capture):
+            return os_gave(self.wire.as_mut().run!(self.shown(command, &given)), &given)
+        got := os_run!(&command, &given)?
+        .Ok(
+            ProcessOutput {
+                stdout: string::from_utf8_lossy(got.stdout),
+                stderr: string::from_utf8_lossy(got.stderr),
+                status: got.status,
+                signal: got.signal,
+                program: got.program,
+            },
+        )
 
     fn output_bytes!(&mut self, command: Command) -> Result[ProcessOutputBytes, ProcessError]:
-        let mut given: List[*mut file.Held] = []
-        command := os_routed(command, &mut given, false)?
-        os_gave(self.wire.as_mut().output_bytes!(command), &given)
+        given := self.check(&command, .Capture)?
+        if self.is_hosts(&command, &given, .Capture):
+            return os_gave(self.wire.as_mut().output_bytes!(self.shown(command, &given)), &given)
+        os_run!(&command, &given)
 
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
-        let mut given: List[*mut file.Held] = []
-        command := os_routed(command, &mut given, false)?
-        os_gave(self.wire.as_mut().status!(command), &given)
+        given := self.check(&command, .Share)?
+        if self.is_hosts(&command, &given, .Share):
+            return os_gave(self.wire.as_mut().status!(self.shown(command, &given)), &given)
+        child := os_begin(&command, &given, .Share)?
+        let mut terminal = rt.give_terminal(child.number)
+        defer(fn() -> void:
+            os_abandon(child)
+            terminal.take_back()
+        )
+        os_end!(child).map(fn(ending): ending._0).map_err(fn(e): os_not_run(child.name, e))
 
     fn which!(&mut self, name: string) -> Result[Path?, ProcessError]:
-        self.wire.as_mut().which!(name)
+        if self.refused(name):
+            return .Err(.NotGranted)
+        if os_has_zero(name):
+            return .Err(.Other("program name contains a NUL byte"))
+        if name.is_empty():
+            return .Ok(.None)
+        found := working_directory()
+            .and_then(
+                fn(here): rt.child_find(name, &here, &rt.child_variable("PATH").unwrap_or([]))
+            )
+        match found:
+            .Ok(.None) => .Ok(.None)
+            .Ok(.Some(path)) =>
+                match string::from_utf8(path):
+                    .Ok(text) => .Ok(.Some(Path(text)))
+                    .Err(_) => .Err(.Other("executable path is not UTF-8"))
+            .Err(error) if error == -EACCES || error == -EPERM => .Err(.PermissionDenied(name))
+            .Err(error) => .Err(.Other(system_text(error)))
 
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
-        let mut given: List[*mut file.Held] = []
-        command := os_routed(command, &mut given, true)?
-        os_gave(self.wire.as_mut().spawn!(command), &given)
+        given := self.check(&command, .Spawn)?
+        if self.is_hosts(&command, &given, .Spawn):
+            return os_gave(self.wire.as_mut().spawn!(self.shown(command, &given)), &given)
+        child := os_begin(&command, &given, .Spawn)?
+        # `Child` has the handle, and ends it.
+        .Ok(box(OsChild { child }))
+
+# The handle of a child, which shares it with the tasks that wait for it.
+struct OsChild:
+    child: *mut OsChildState
+
+impl ChildProcess for OsChild:
+    fn id(&mut self) -> u32:
+        u32(self.child.number)
+
+    fn kill(&mut self) -> void:
+        self.child.signal(rt.KILL)
+
+    fn terminate(&mut self) -> void:
+        self.child.signal(rt.TERMINATE)
+
+    fn try_wait!(&mut self) -> Result[i32?, ProcessError]:
+        match self.child.look():
+            .Ok(ended) =>
+                .Ok(ended.map(fn(ending): ending._0))
+            .Err(error) => .Err(.Other("try_wait: ${system_text(error)}"))
+
+    fn wait!(&mut self) -> Result[ProcessOutput, ProcessError]:
+        child := self.child
+        defer(fn() -> void: os_abandon(child))
+        for pipe in child.input:
+            pipe.file.close()
+        let (out, err) = join!(
+            os_drain(if child.took_output: .None else: child.output),
+            os_drain(if child.took_errors: .None else: child.errors)
+        )
+        stdout := out.map_err(fn(e): os_not_run(child.name, e))?
+        stderr := err.map_err(fn(e): os_not_run(child.name, e))?
+        let (status, signal) = os_end!(child).map_err(fn(e): os_not_run(child.name, e))?
+        .Ok(
+            ProcessOutput {
+                stdout: string::from_utf8_lossy(stdout),
+                stderr: string::from_utf8_lossy(stderr),
+                status,
+                signal,
+                program: child.name,
+            },
+        )
+
+    fn take_stdin(&mut self) -> (*mut dyn ChildStdin)?:
+        child := self.child
+        if child.took_input:
+            return .None
+        child.took_input = true
+        # The program's handle of a pipe is another owner of it.
+        child.input.map(fn(pipe) -> *mut dyn ChildStdin: box(OsChildStdin { pipe }))
+
+    fn take_stdout(&mut self) -> (*mut dyn ChildOutput)?:
+        child := self.child
+        if child.took_output:
+            return .None
+        child.took_output = true
+        # The program's handle of a pipe is another owner of it.
+        child.output.map(fn(pipe) -> *mut dyn ChildOutput: box(OsChildOutput { pipe }))
+
+    fn take_stderr(&mut self) -> (*mut dyn ChildOutput)?:
+        child := self.child
+        if child.took_errors:
+            return .None
+        child.took_errors = true
+        # The program's handle of a pipe is another owner of it.
+        child.errors.map(fn(pipe) -> *mut dyn ChildOutput: box(OsChildOutput { pipe }))
+
+    fn release(&mut self) -> void:
+        os_abandon(self.child)
+
+struct OsChildStdin:
+    pipe: *mut OsPipe
+
+impl Write for OsChildStdin:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        pipe := self.pipe
+        if !pipe.is_open():
+            return .Err(.Closed)
+        match os_feed!(pipe, bytes):
+            .Some(0) => .Ok(())
+            .Some(error) => .Err(.Other("write: ${system_text(error)}"))
+            .None => .Err(.Closed)
+
+    fn flush!(&mut self) -> Result[void, IoError]:
+        if self.pipe.is_open(): .Ok(()) else: .Err(.Closed)
+
+impl ChildStdin for OsChildStdin:
+    fn close(&mut self) -> void:
+        self.pipe.file.close()
+
+    fn host_handle(&self) -> u64?:
+        .Some(route(self.pipe.file))
+
+struct OsChildOutput:
+    pipe: *mut OsPipe
+
+impl Read for OsChildOutput:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        pipe := self.pipe
+        if !pipe.is_open():
+            return .Err(.Closed)
+        if max == 0:
+            return .Ok([])
+        match os_take!(pipe, max):
+            .Some(.Ok(bytes)) => .Ok(bytes)
+            .Some(.Err(error)) => .Err(.Other("read: ${system_text(error)}"))
+            .None => .Err(.Closed)
+
+impl ChildOutput for OsChildOutput:
+    fn host_handle(&self) -> u64?:
+        .Some(route(self.pipe.file))
 
 # Answers each program with the results scripted for it
 # (r-std-process.scripted.decl).

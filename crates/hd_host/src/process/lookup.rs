@@ -83,25 +83,12 @@ pub(crate) fn call(
     if name.is_empty() {
         return ready(Ok(None));
     }
-    #[cfg(feature = "compiler")]
-    if let Some(environment) = &host.environment
-        && host.testing.is_some()
-    {
-        return ready(Ok(environment
-            .children
-            .iter()
-            .any(|child| child.name == name)
-            .then_some(Path(name))));
+    if let Some(answer) = super::command::find(host, name.as_bytes()) {
+        return Ret::ready(answer);
     }
-    #[cfg(feature = "compiler")]
-    let cwd = host.environment.as_ref().map(|e| e.cwd.clone());
-    #[cfg(not(feature = "compiler"))]
-    let cwd: Option<std::path::PathBuf> = None;
-    let env = host.env_overlay.edits();
-    let cleared = host.env_overlay.cleared;
     pending(
         host.reactor.offload(async move {
-            let result = match resolve(name.clone().into(), cwd, env, cleared).await {
+            let result = match resolve(name.clone().into(), None, Vec::new(), false).await {
                 Ok(path) => path
                     .map(text)
                     .transpose()

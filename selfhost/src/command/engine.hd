@@ -35,7 +35,7 @@ pub fn named(name: string) -> Result[Engine, string]:
         "native" => .Ok(.Native)
         _ => .Err("`$name` is no engine; the engines are `node` and `native`")
 
-let NO_NATIVE: string = "this build of hd has no native engine; rebuild with `--features native`"
+let NO_NATIVE: string = "this build of hd has no native engine"
 
 ## A command's engine, and whether `--engine` named it: only a named one is
 ## kept for a program that needs a package host trait

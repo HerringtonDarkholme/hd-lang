@@ -148,7 +148,7 @@ checks of its declared type. Their providers are fixture code:
 | scalars only, never waits | one function with Wasm parameters and results | `hd:Clock` `now() -> i64` |
 | structured values, never waits | `(len: i32) -> i32`: arguments in the exchange buffer, result length back | `hd:Env` `get` |
 | may wait | `name.start(len) -> (i32 status, i32 value)`, then `name.finish(h) -> i32` | `hd:FsRead` `read_text.start`, `read_text.finish` |
-| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish` (`RUNTIME_IMPORTS` of `selfhost/src/host_abi/table.hd`) | |
+| runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64`, `path_is_windows`, `heap`, `thread_spawn`, `thread_watch.start`/`.finish`, `step_mode`, `step.start`/`.finish`, `idle(watch) -> i64` (`RUNTIME_IMPORTS` of `selfhost/src/host_abi/table.hd`) | |
 | host primitive | `hd:prim` `name`, no receiver, never waits | `string_lower` |
 
 An `i32` argument is unsigned on both hosts: a length, an address, a
@@ -233,19 +233,96 @@ walks the path one open directory at a time, and the call acts on the last name
 below the directory that the walk opened, following no link there. So nothing
 that changes between the check and the call leads out of the grant. The host
 still has special files, whose calls may wait, and all files of Windows. A file that the
-program holds itself goes to a child process as the system's number of it in `StdioSource.id`, which
-the host opens once more before the program closes its own (`OsProcess` of
-`lib/std/process.hd`). The clocks and random bytes are such calls too (`OsClock` of
-`lib/std/time.hd`, `OsRandom` of `lib/std/random.hd`): a sleep is still one of the
-host's timers, and an `Instant` has the host's start, as a server's handlers also read the
-host's clock. So is console output, if it goes to the process's own streams
-(`HostIo::process`): `OsConsole` of `lib/std/console.hd` writes what a stream takes at
-once, and the host writes the rest, so only the host waits for a full stream. An
-adapter that keeps the host's provider has it at an address (`kept` of
+program holds itself goes to a child process of the host's as the system's number of it in
+`StdioSource.id`, which the host opens once more before the program closes its own
+(`OsProcess` of `lib/std/process.hd`). The sockets of Linux and macOS are such calls too (`OsNet`,
+`OsStream`, `OsListener` and `OsUdp` of `lib/std/net.hd`, over
+`lib/std/rt/socket.hd`), but the host looks names up, by the system's resolver on a
+thread of its own. Several tasks may wait on one such handle, as on one of the host's,
+so no loan of it is checked at run time: `OWN_HANDLES` beside `OWN_PROVIDERS` lists
+these types. The child processes of Linux and macOS are such calls as well (`OsProcess`,
+`OsChild`, `OsChildStdin` and `OsChildOutput` of `lib/std/process.hd`, over
+`lib/std/rt/process.hd`): `posix_spawn`, pipes that do not wait, and `waitpid` once the
+child's pidfd, or on macOS a `kqueue` with its process, says that it ended. The program
+tells the host of each child's start and end (`hd:rt/child`), since only the host
+outlives the program's code: it kills the groups that are left when the program ends
+or an interrupt does (`crates/hd_host/src/process/own.rs`). The host still starts a
+child that has a file of the host's own, and every child of a system that refuses
+`pidfd_open`. The HTTP client of Linux and macOS is hd over those sockets (`OwnHttp` of `lib/std/http_client_internal.hd`, whose messages
+`lib/std/http1_internal.hd` reads and writes), with TLS by rustls
+(`crates/hd_engine/src/os/tls.rs`). It checks each hop's host against the grant before it
+looks the name up. An `Http` that a method of the host returns, such as the HTTP
+server's `client`, stays the host's. So is the HTTP server (`OwnServer` of
+`lib/std/http_server_internal.hd`): no task owns a connection, whose state goes on in calls of
+the reactor (`Source.then`, `Alarm::calls`) and wakes the tasks that wait for it. The host only
+says where to listen (`HD_SERVER_PORT`) and closes a pipe on SIGTERM (`host_stop`). The clocks, random bytes and console output are such calls too (`OsClock` of
+`lib/std/time.hd`, `OsRandom` of `lib/std/random.hd`): console output only if it goes to
+the process's own streams (`HostIo::process`). `OsConsole` of `lib/std/console.hd` writes
+what a stream takes at once, and the host writes the rest, so only the host waits for a
+full stream. An adapter that keeps the host's provider has it at an address (`kept` of
 `lib/std/rt/memory.hd`), not behind a counted reference. Calls that wait at once, such as
-two sleeps, would each have a loan on one object and conflict. A provider that holds a
-reference may also be in a cycle, which links the cycle collector, 10 KB, into the
-smallest program. A Wasm program has none of this.
+two lookups of a name, would each have a loan on one object and conflict. A provider that
+holds a reference may also be in a cycle, which links the cycle collector, 10 KB, into
+the smallest program.
+
+**Calls that another program makes.** A run with a journal or a replay, a REPL session, a
+test case and a Wasm program may not make such a call themselves: what their own heap
+holds decides when the cycle collector runs, so a replay that makes fewer calls would
+drop values at other moments, and Wasm memory has no address for the system. Their
+sockets, child processes, HTTP client and HTTP server are hd all the same. The host gives the calls to a
+second instance (`crates/hd_host/src/served.rs`), a small hd program that is
+`std.remote.serve_calls` alone and runs on a thread of its own, `hd-serve`, with the
+run's grants and its environment. It decodes each call, makes it with the providers above
+and replies with the encoded result (`lib/std/served_internal.hd`), so what a journal
+records is what it was, and the boundary's encoding does not change. A call that waits is
+an operation of the reactor as any other (`Done::Served`); `abort` ends it in the other
+program first, and a result that came too late goes back, so that the next read finds its
+bytes (`std-net.cancel.read`). The first such call of a run starts the instance. `hd`
+compiles the program the first time that a cache lacks it, in two or three seconds, and keeps
+the image beside those of the stages (`crates/hd_command/src/engine/served.rs`); it then
+starts in a millisecond. Each call costs two switches between threads, about 25
+microseconds. The clients that a server's request hands out are the program's own
+(`crates/hd_host/src/request_clients.rs`).
+
+A command may name a file that the host has open. The host checks such a command as that
+program will, since one that is refused takes no file, and lets go of the file: what it
+sends has the system's number of a copy, which is that program's from when it takes the
+message (`crates/hd_host/src/process/sent.rs`). The pipes of children are that program's own. It
+reaps the children and its host kills what is left, so an interrupt and the end of the
+run find them as in a native run. An `abort` returns once the call has ended there, and
+with it the child that nobody waits for.
+
+A test case starts the programs of its package, by name (`cli.test.process`), and each is
+a process: `hd` itself, whose first word is `--run-pack` and whose second is a file with
+the program's image, its grants and the places of its C libraries
+(`standalone::pack`, `crates/hd_command/src/engine/in_process.rs`), which `hd test` writes
+once for each program and removes at its end. For a program of Node's engine it is Node.
+The host looks the name up, checks the command in the case's directory, and sends one with
+absolute paths (`crates/hd_host/src/process/command.rs`).
+
+So the host has no sockets, HTTP client, HTTP server or children of its own on Linux and
+macOS: `crates/hd_host/src/{net,http,server}` and most of `process`, with ureq, hyper and
+rustls under them, are for Windows alone. A program that embeds the engine there and runs
+a program that may not call the system itself has to offer the serving program
+(`hd_host::served::offer`), or each of its calls of the network or of a child ends the run
+with an internal error.
+
+The files of these runs are the host's (`crates/hd_host/src/fs`): a call on a file waits for
+nothing, and two switches between threads would take many times as long as the call
+([docs/future-work/SERVED_FILES.md](../../docs/future-work/SERVED_FILES.md)).
+
+**Who sleeps.** Where a native program waits for times or for its own open files, it
+sleeps itself, in `epoll_wait` or `kevent` (`lib/std/rt/reactor.hd`), and not in
+`hd:rt/block`. When every task waits, its idle hook asks `hd:rt/idle(watch)`
+(`Host::idle`): 0 if the host has a delivery or a timer that is due, else the
+nanoseconds until its next deadline (a timer of its own, the time limit, a
+cleanup's limit), or a negative number for none. From then on the next delivery
+writes 8 bytes to the open file `watch`, once, which wakes the program, and the
+hook leaves the delivery to `hd:rt/block`. The program keeps the file until its process
+ends, or until it has asked with a negative `watch` (`end_reactor`), as the program that
+serves another's calls does. The clock is the system's own for both sides (`reactor::now_ns`). Each side takes its turn when both have something, so neither
+waits for the other. Where the program waits for nothing of its own, the hook
+returns at once and the host sleeps as before.
 
 ### 17.3 The Exchange Buffer
 
@@ -384,8 +461,8 @@ the variant index and the path.
   (`console`, `sys` for `Clock`, `Sys`, `Random`, `Args` and `Env`, `fs`,
   `process`, `http`, `net`, `server::provider` for `HttpServer`,
   `workers`, `testing::provider`, and `profiles` for the fixtures); the plumbing they share is `runtime/` (the reactor and its
-  handles, the `hd-io` runtime, the epoch ticker) and `host/offload.rs`
-  (a `.start` that offloads, and its `.finish`). A provider decodes its arguments and encodes its result with the
+  handles, the threads for calls that block, the epoch ticker) and
+  `host/offload.rs` (the `.start` and `.finish` of what something else does). A provider decodes its arguments and encodes its result with the
   generated std types. It decodes every argument before any grant or
   handle check, as the JS host does, so a malformed argument is the
   `host-contract` panic on both engines whatever the grants.
@@ -396,7 +473,10 @@ the variant index and the path.
   so the linker drops them; `hd build --release` takes that runtime for a
   program that imports none of the three. Code that every runtime reaches
   must take the run's `Network` and never name `ALL`; a test looks for
-  TLS in the stub.
+  TLS in the stub. Only Windows has these providers. On Linux and macOS a
+  program calls the system itself, and the executable of one over a Wasm
+  memory that imports any of the three, or `Process`, carries the serving program
+  (§17.2).
 - **The runtime without the network is static on Linux.** A release links
   `hd-runtime-min-offline` with musl (`scripts/static-runtime.sh`): a dynamic
   linker, glibc and `libgcc_s` are most of what a small program's start
@@ -408,21 +488,24 @@ the variant index and the path.
   no library, so on Linux a program with a C provider has `hd-runtime`, as
   one with the network has. `cargo install` builds all of them with the host's C
   library.
-- **The `hd-io` runtime** is one process-wide tokio current-thread
-  runtime, driven on a dedicated `hd-io` thread and started by the first
-  offloaded operation (`runtime/io.rs`). A `.start` that cannot finish at
-  once spawns a task there and returns its handle; the task delivers its
-  result into its instance's reactor inbox (`runtime/reactor.rs`). Timers
+- **What another thread does**: a `.start` that cannot finish at once
+  returns a handle and gives an `Answer` (`runtime/reactor.rs`) to whoever
+  has the result later: a worker, a step instance, the serving program, or a
+  thread that blocks in the system, such as in the open of a FIFO
+  (`runtime/pool.rs`; each call has a free thread or a new one, and idle
+  threads end). It puts the result in its instance's reactor inbox, and says
+  whether anyone still wants it. Timers
   and standard-input lines complete through the same inbox, but a wait that
   only input can end reads it on the program's own thread; a console
-  write never waits (`host/output.rs` blocks until the stream takes it). One runtime per process, not one
-  per worker thread, is better: a program that never offloads starts no
-  thread, and workers share one I/O driver.
+  write never waits (`host/output.rs` blocks until the stream takes it). On
+  Windows the providers of the network and of children also run tasks on one
+  tokio runtime, on a thread named `hd-io` that the first of them starts
+  (`runtime/io.rs`). Linux and macOS have no such runtime.
 - **The driver loop** (§14.4) runs in `hd_host`: poll, then wait
   on the reactor's condvar for the next completion (a timer's deadline or
   a delivery), then wake and poll again. **`hd:rt/block`** waits the
   same way inside a host call (§14.9).
-- **Abort**: `hd:rt/abort(h)` aborts the task; HTTP requests and timers
+- **Abort**: `hd:rt/abort(h)` ends the operation; HTTP requests and timers
   stop for real
   ([`req.cancel.external-abort`](../../spec/lang/11-requirements-and-suspension.md#r-req.cancel.external-abort)).
   A blocking special-file operation (a FIFO) only has its result dropped.
@@ -544,9 +627,10 @@ exit retains its meaning even when its code matches a host status.
   companion supplies typed provider traits and dispatch. Registration
   and the application grant are both required (`native.rs`, `host/package.rs`).
 - Portable-Wasm compiled modules are cached in process, keyed by their
-  bytes (`cache.rs`); their machine code persists function by function in
-  `clpack` entries (`code_cache.rs`). Release builds for `native` separately
-  publish reusable `.native` native artifacts. Their loader maps the open
+  bytes (`cache.rs`), and compiled whole. The program `hd` keeps machine code
+  function by function in `clpack` entries (`selfhost/src/native/pack.hd`),
+  which this crate reads and writes for it (`code_store.rs`). It
+  publishes reusable `.native` native artifacts. Their loader maps the open
   image through `Module::deserialize_open_file`, confining the unsafe
   contract to that artifact boundary. See
   [compile caches](../../docs/compiler/engines-and-test-runner.md#182-compile-caches).

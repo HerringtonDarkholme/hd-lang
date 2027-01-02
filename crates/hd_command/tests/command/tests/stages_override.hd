@@ -7,16 +7,7 @@ use std.host.Env
 use std.process.{Process, ProcessOutput}
 use std.testing.TestRunner
 
-let STAGES: List[string] = [
-    "cache.wasm",
-    "code.wasm",
-    "durable.wasm",
-    "front.wasm",
-    "hd.wasm",
-    "host_abi.wasm",
-    "driver.wasm",
-    "opt.wasm",
-]
+let STAGES: List[string] = ["frames.wasm", "hd_native.wasm"]
 
 # A directory with a copy of `target/stages` (manifest + runtime `.wasm` files).
 fn copied!(name: string) -> Place $ Env + FsRead + FsWrite + TestRunner:
@@ -63,9 +54,8 @@ it("reports a damaged stages manifest"):
 it("reports a stage file changed without updating the manifest"):
     at := copied!("changed-wasm")
     exits(&check!(&at, "valid"), 0)
-    # `hd.wasm` is never built into `hd_native`, so a cold cache always reads it
-    # when running `hd fmt`.
-    path := at.root.join("stages/hd.wasm")
+    # A cold cache always reads the program `hd`: no `hd` is built with it.
+    path := at.root.join("stages/hd_native.wasm")
     let mut bytes = read_bytes!(path).unwrap()
     bytes.push(0u8)
     write_bytes!(path, bytes).unwrap()

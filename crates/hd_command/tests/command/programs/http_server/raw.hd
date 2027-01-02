@@ -1,0 +1,106 @@
+use std.cli.{Args, args}
+use std.http.{HttpServer, Request, Response, ServerLimits, serve}
+use std.io.Read
+use std.net.{Net, connect}
+use std.process.{Command, Process}
+use std.task.join
+use std.time.{Clock, ms, s, sleep}
+
+fn handle!(request: Request) -> Response $ Clock:
+    match request.url.path:
+        "/slow" =>
+            sleep!(ms(20))
+            Response::status(.Ok).set_text("slow")
+        "/read" =>
+            let mut reader = request.body.reader().expect("an unread body")
+            let mut read: List[u8] = []
+            while true:
+                match reader.read!(3):
+                    .Ok(chunk) =>
+                        if chunk.is_empty():
+                            break
+                        read.extend(chunk)
+                    # Whoever hears of it, it is no whole body.
+                    .Err(_) => return Response::status(.BadRequest)
+            Response::status(.Ok).set_text(string::from_utf8_lossy(read))
+        path => Response::status(.Ok).set_text(path)
+
+# The status and the body of each answer to what `parts` says, one write for each, until
+# the server closes.
+fn said!(port: u16, parts: List[string]) -> string $ Net + Clock:
+    stream := connect!("127.0.0.1", port).expect("a server")
+    _ := stream.set_timeout(.Some(s(5)))
+    for part in parts:
+        # A server may answer and close before it has all.
+        if stream.write!(part.to_utf8()).is_err():
+            break
+    let mut all: List[u8] = []
+    while true:
+        match stream.read!(4096):
+            .Ok(bytes) =>
+                if bytes.is_empty():
+                    break
+                all.extend(bytes)
+            .Err(error) => return "$error"
+    _ := stream.close()
+    let mut answers: List[string] = []
+    for answer in string::from_utf8_lossy(all).split("HTTP/1.1 "):
+        if answer.is_empty():
+            continue
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap_or((answer, "no end"))
+        status := head.split(" ").next().unwrap_or("")
+        answers.push(if body.is_empty() || status == "400": status else: "$status $body")
+    answers.join(", ")
+
+fn get(path: string, last: bool = false) -> string:
+    "GET $path HTTP/1.1\r\nHost: h\r\n${(if last: "Connection: close\r\n" else: "")}\r\n"
+
+fn post(headers: string, body: string) -> string:
+    "POST /read HTTP/1.1\r\nHost: h\r\n$headers\r\n$body"
+
+CHUNKS := "5\r\nabcde\r\n6;x=y\r\nfghijk\r\n0\r\nT: v\r\n\r\n"
+
+fn ask!(port: u16) -> void $ Clock + Console + Net + Process:
+    # cost: until the server listens.
+    while connect!("127.0.0.1", port).is_err():
+        sleep!(ms(5))
+    last := get("/last", last=true)
+    chunked := "Transfer-Encoding: chunked\r\n"
+    println("in turn: ${said!(port, [get("/a") + get("/slow") + get("/b") + last])}")
+    bodies := post(chunked, CHUNKS) + post("Content-Length: 5\r\n", "vwxyz") + last
+    println("bodies: ${said!(port, [bodies])}")
+    println("byte by byte: ${said!(port, [for c in bodies.chars() => "$c"])}")
+    # Each of these has another meaning to someone (RFC 9112 §11.2), so none is served, nor
+    # is what follows it.
+    next := get("/smuggled", last=true)
+    for (what, request) in [
+        ("no host", "GET / HTTP/1.1\r\n\r\n"),
+        ("line feeds alone", "GET / HTTP/1.1\nHost: h\n\n"),
+        ("a space before the colon", "GET / HTTP/1.1\r\nHost : h\r\n\r\n"),
+        ("a folded line", "GET / HTTP/1.1\r\nHost: h\r\nA: b\r\n c\r\n\r\n"),
+        ("no version", "GET /\r\n\r\n"),
+        ("length and chunks", post("Content-Length: 3\r\n$chunked", CHUNKS)),
+        ("chunks and length", post("${chunked}Content-Length: 3\r\n", CHUNKS)),
+        ("two lengths", post("Content-Length: 5\r\nContent-Length: 6\r\n", "abcdef")),
+        ("a length with a sign", post("Content-Length: +5\r\n", "abcde")),
+        ("no such coding", post("Transfer-Encoding: xchunked\r\n", CHUNKS)),
+        ("a coding that is none", post("Transfer-Encoding: identity\r\n", "abc")),
+        ("chunks twice", post("Transfer-Encoding: chunked, chunked\r\n", CHUNKS)),
+        ("a size that is none", post(chunked, "zz\r\nabcde\r\n0\r\n\r\n")),
+        ("a chunk that goes on", post(chunked, "5\r\nabcdeX\r\n0\r\n\r\n")),
+        ("a size with a line feed alone", post(chunked, "5\nabcde\r\n0\r\n\r\n")),
+    ]:
+        println("$what: ${said!(port, [request + next])}")
+    _ := Command::new("sh").args(["-c", "kill -TERM \$(cat pid)"]).run!()
+
+fn listen!() -> string $ Clock + HttpServer:
+    # The limit of the body has each upload come in two parts.
+    limits := ServerLimits { concurrency: 8, body: 4 }
+    $.with(HttpServer=$.use(HttpServer).with_limits(limits)):
+        match serve!(handle):
+            .Ok(()) => "stopped"
+            .Err(error) => "$error"
+
+pub fn main!() -> void $ Args + Clock + Console + HttpServer + Net + Process:
+    port := args()[0].parse::[u16]().expect("a port")
+    println(join!(listen(), ask(port))._0)

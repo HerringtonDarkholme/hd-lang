@@ -8,7 +8,7 @@
 ## Cost: linear in the program, mostly in block copies.
 use pkg.emit.code.{F32, F64, I32, I64, V128}
 use pkg.emit.encode.class
-use pkg.link.data.STATIC_BASE
+use pkg.link.data.{Layout, STATIC_BASE, without_zeros}
 use pkg.link.number.{Settled, Start}
 use pkg.link.write.{Numbered, Outside, What}
 use pkg.low.program.{
@@ -27,6 +27,7 @@ use pkg.low.program.{
     CONST_RODATA,
     CONST_VECTOR,
     DATA,
+    DATA_ROW,
     ELEMENTS,
     EXPORTS,
     FIXUP_RODATA,
@@ -47,7 +48,8 @@ use pkg.low.program.{
     REFERS,
     REFER_ROW,
     RODATA,
-    RODATA_RW_OFFSET,
+    RODATA_PART,
+    RODATA_SHAPE,
     SIGNATURE,
     SIGNATURES,
     STEPPED,
@@ -269,22 +271,33 @@ impl Bodies:
             out.data(&s.layout.bytes, &s.segments, data, threads, memory64)
         .Ok(out.to.done())
 
-    # Writes native `.rodata` bytes (with `STATIC_BASE` null-guard prefix so
-    # symbol offsets match byte offsets directly) and 64-bit load-time fixups.
+    # Writes the data of a program with the system's memory. Code names it by its
+    # offset from one address, and the writable part starts at a multiple of the
+    # largest page that a system has, so the file leaves out the zeros between, as an
+    # ELF file does whose segments stand apart in memory alone.
     fn rodata(&mut self, s: &Settled) -> void:
-        if s.layout.bytes.is_empty():
+        bytes := &s.layout.bytes
+        if bytes.is_empty():
             return
-        prefix := List::filled(usize(STATIC_BASE), u8(0))
-        _ := self.to.bytes(BYTES, &prefix, 0, prefix.len())
-        _ := self.to.bytes(BYTES, &s.layout.bytes, 0, s.layout.bytes.len())
-        if s.layout.rw_offset > 0:
-            self.to.row(DATA, &[RODATA_RW_OFFSET, s.layout.rw_offset, 0])
+        parts := without_zeros(bytes, &s.segments, 4 * DATA_ROW)
+        size := STATIC_BASE + u32(bytes.len())
+        self.to.row(DATA, &[RODATA_SHAPE, s.layout.rw_offset, size])
+        for (from, to) in &parts:
+            self.to.row(DATA, &[RODATA_PART, STATIC_BASE + u32(from), u32(to - from)])
+            _ := self.to.bytes(BYTES, bytes, from, to)
+        # Both are in order. An address in a symbol that the file has not stays out.
+        let next: usize = 0
         for w in &s.layout.pointers:
-            target := s.layout.read_ptr(*w)
-            self.to.row(DATA, &[FIXUP_RODATA, STATIC_BASE + *w, u32(target)])
+            while next < s.segments.len() && s.segments[next]._1 <= usize(*w):
+                next += 1
+            if next < s.segments.len() && s.segments[next]._0 <= usize(*w):
+                self.address(&s.layout, *w)
         for w in &s.words:
-            target := s.layout.read_ptr(*w)
-            self.to.row(DATA, &[FIXUP_RODATA, STATIC_BASE + *w, u32(target)])
+            self.address(&s.layout, *w)
+
+    # Says that the word `at` of the data is an address of the data.
+    fn address(&mut self, layout: &Layout, at: u32) -> void:
+        self.to.row(DATA, &[FIXUP_RODATA, STATIC_BASE + at, u32(layout.read_ptr(at))])
 
     # Adds the static data in `segments` of `bytes`, as [`data_rows`] says.
     fn data(

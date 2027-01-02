@@ -1,6 +1,6 @@
 # Standard-Library Bootstrap
 
-`hd_driver::Host` receives an explicit `StandardLibrary` source provider.
+A run receives std as a source provider of its own (`selfhost/src/unified/library.hd`).
 No compiler binary embeds `lib/std`. Native distributions ship the original
 plain source tree, documentation and tests beside `hd`, plus a matching
 `hd-std.manifest`. `HD_STD` overrides that directory; development builds use
@@ -20,9 +20,9 @@ The last release writes both files from `lib/std`
 
 Browser builds emit a separate content-addressed source bundle, stripping
 comments, tests and native-only sections. The worker fetches that asset
-alongside the compiler and initializes its `StandardLibrary` before compiling.
+alongside the compiler and initializes its std before compiling.
 Both providers add the compiler's virtual `rt/entry/mod.hd` from
-`hd_driver::RT_SOURCE`; this compiler-generated glue remains embedded.
+`lib/rt_entry.hd`; this compiler-generated glue remains embedded.
 
 ## Prelude
 
@@ -58,7 +58,7 @@ wins.
 | `std.ops` | `Fn`, `SuspendFn` | function-type syntax lowers to these constructors; `Tuple` stays in `ops.hd` |
 | `std.meta` | `Structure` and its members | derivation templates receive this sealed view from the compiler |
 | `std.testing` | `it` | intrinsic body (`test_case`) |
-| `std.rt.entry` | `entry_status`, `entry_status_error`, `entry_status_dyn_ref`, `host_provider`, `entry_write` | hd functions in the virtual `rt/entry/mod.hd` (`hd_driver::RT_SOURCE`) report entry and test results over the `entry_write` intrinsic |
+| `std.rt.entry` | `entry_status`, `entry_status_error`, `entry_status_dyn_ref`, `host_provider`, `entry_write` | hd functions in the virtual `rt/entry/mod.hd` (`lib/rt_entry.hd`) report entry and test results over the `entry_write` intrinsic |
 
 | Fixed, non-exporting prelude use | Why the compiler needs it |
 | --- | --- |
@@ -105,15 +105,21 @@ memory, count, crossing and remaining runtime keys are listed only in
 | `fn_call`, `fn_mut_call` | the bodies of `Fn.call` and `FnMut.call_mut`, in `ops.hd` | compiler |
 | `ref_identity` | `identity_of[T](target: &T) -> RefIdentity`, in `cmp.hd` | compiler |
 | `mem_ref_address` | `address_of[T](target: &T) -> usize`, in `rt/memory.hd`; `rt/crossing.hd` keeps a private copy | compiler |
+| `mem_keep` | `keep_alive[T](value: &T)`, in `rt/memory.hd`: a use of a value that no pass removes, with no code | compiler |
 | `caller_location`, `caller_args` | `Location::caller()` and `Location::caller_args()`, in `meta.hd` | compiler |
 | `descriptor_glue_mask` | `() -> usize`, in `rt/checked_report/mod.hd` | compiler |
 | `snapshot_update` | `(site: string) -> bool`, in `testing.hd` | host primitive |
+| `host_child` | `(process: i32, runs: bool) -> void`, in `rt/sys.hd`; the `hd:rt` `child` import | compiler |
+| `host_idle` | `(watch: i32) -> i64`, in `rt/sys.hd`; the `hd:rt` `idle` import | compiler |
+| `host_names` | `(name: string, to: i32) -> void`, in `rt/sys.hd`; the `hd:rt` `names` import | compiler |
 | `host_scope` | `(capability: string) -> string`, in `rt/sys.hd` | host primitive |
+| `host_served` | `(asks: i32, at: usize, bytes: usize) -> i64`, in `rt/sys.hd`; the `hd:rt` `served` import | compiler |
+| `host_stop` | `(to: i32) -> void`, in `rt/sys.hd`; the `hd:rt` `stop` import | compiler |
 | `panic` | `panic_with(category: string, message: string) -> void`, in `rt/bytes.hd`; `rt/alloc.hd` and `rt/checked/mod.hd` keep private copies that return `never` | compiler |
 | `facts_of` | `[F](f: F) -> Facts`, in `meta.hd` | compiler |
 | `downcast_ref`, `downcast_mut` | inherent methods of `dyn Inspectable` in `meta.hd` and `dyn Error` in `error.hd` | compiler |
 | `type_id_of` | `TypeId.of[T < Inspectable]() -> TypeId`, in `meta.hd` | compiler |
-| `block_on`, `task_cleanup_frame`, `task_abandon`, `task_pending_frame`, `task_race_frame`, `task_all_frame`, `task_wait_frame` | `task.hd`; `time.hd`, `host.hd` and `sync.hd` declare `task_wait_frame` too | compiler |
+| `block_on`, `task_cleanup_frame`, `task_abandon`, `task_pending_frame`, `task_race_frame`, `task_all_frame`, `task_wait_frame` | `task.hd`; `time.hd`, `ready_internal.hd`, `host.hd` and `sync.hd` declare `task_wait_frame` too | compiler |
 | `task_wait_cell`, `task_wait_signal`, `task_idle_hook` | `rt/wait.hd` | compiler |
 | `debug_texts`, `dbg_printer`, `dbg_write`, `repl_write` | `format.hd` | compiler |
 | `panic_message`, `task_all`, `test_case`, `entry_write` | seeded items and `rt/entry/mod.hd` | compiler |
@@ -192,7 +198,7 @@ The compiler's units are module groups, not these layers
 `std.cmp` and `std.hash` re-export. It follows ordinary module imports.
 Core and runtime modules see only `std.core`'s prelude row; explicit
 imports determine their other dependencies. The entry
-glue (`hd_driver::RT_SOURCE`, module `std.rt.entry`) and the checked
+glue (`lib/rt_entry.hd`, module `std.rt.entry`) and the checked
 runtime use `std.format`, `std.process`, `std.error` and `std.encoding.json`, so
 each is a layer of its own under `rt/`, above the root. Every other
 prelude origin is in layer `std`, so the fixed uses give every other

@@ -1,0 +1,200 @@
+## What the compiler's threads ask of the disk: of the cache there, and the texts
+## of sources that no thread has asked for before. They hold no
+## capability, and a file call suspends, so one task of the first thread does
+## the calls ([`pkg.unified.clerk`]), and the threads' requests wait here for it.
+##
+## The bytes cross uncopied: a [`BlobSlice`] of what was read or is to be
+## written.
+##
+## Cost: a request that wants an answer wakes the clerk and is woken by it, about
+## 20 µs; one that wants none takes the lock once. So a batch of keys is one
+## request.
+use pkg.unified.sync.{Condvar, Mutex}
+use pkg.cache.key.Key
+use pkg.cache.run.Owner
+use pkg.hash.xxh3.Hash128
+use pkg.unified.blobs.BlobSlice
+use pkg.unified.later.Wanted
+
+## An entry to keep.
+@derive(Clone)
+pub struct Keep:
+    pub key: Key
+    pub toolchain: Hash128
+    ## It, or the list of its parts.
+    pub stored: BlobSlice
+    ## The parts, each with the slice that it is.
+    pub parts: List[(Key, BlobSlice)] = []
+    ## The number of its put in this process's memory.
+    pub put: u64
+
+## What a caller does about an entry that it misses.
+@derive(Eq, Debug)
+pub enum Miss:
+    ## Nothing that another command may count on.
+    Nothing
+    ## Nothing, but it waits for a command that computes the entry now.
+    Waits
+    ## It computes the entry, and puts or abandons it before long.
+    Owes
+
+@derive(Clone)
+pub enum Ask:
+    ## The entries of `keys`.
+    Find(ticket: u32, keys: List[Key], miss: Miss, owner: Owner)
+    Keep(Keep)
+    ## Has these texts read, into the places that they have. The answer is empty.
+    Read(ticket: u32, wanted: List[Wanted])
+    ## Nobody computes the entry any more.
+    Abandon(Key)
+    ## The parts are there, and wrong: the next entry that has them writes them.
+    Lost(List[Key])
+    ## Writes what was put before this.
+    Publish
+
+## What the clerk does next.
+pub enum Next:
+    Do(Ask)
+    Nothing
+    Closed
+
+struct State:
+    asks: List[Ask] = []
+    # The first of `asks` that nobody took.
+    next: usize = 0
+    tickets: u32 = 0
+    answers: Map[u32, List[BlobSlice?]] = {}
+    closed: bool = false
+
+pub struct Desk:
+    state: Mutex[State]
+    asked: Condvar
+    answered: Condvar
+
+fn taken(state: &mut State) -> Next:
+    if state.next < state.asks.len():
+        ask := state.asks[state.next].clone()
+        state.next += 1
+        # The list starts again once all of it is taken, or half of a long one.
+        if state.next == state.asks.len():
+            state.asks.clear()
+            state.next = 0
+        else if state.next >= 1024 && state.next * 2 > state.asks.len():
+            state.asks = state.asks.split_off(state.next)
+            state.next = 0
+        return .Do(ask)
+    if state.closed: .Closed else: .Nothing
+
+impl Desk:
+    pub fn new() -> Desk:
+        Desk { state: Mutex::new(State {}), asked: Condvar::new(), answered: Condvar::new() }
+
+    ## Has `ask`, which wants no answer, done after what was asked before it.
+    pub fn post(&self, ask: Ask) -> void:
+        self.state.lock(fn(state): state.asks.push(ask.clone()))
+        self.asked.notify_one()
+
+    ## The whole entries of `keys` as they are stored, in their order.
+    pub fn find(&self, keys: List[Key], miss: Miss, owner: Owner) -> List[BlobSlice?]:
+        self.asked_for(fn(ticket): Ask.Find(ticket, keys.clone(), miss, owner))
+
+    ## Comes back once each of the texts was read, or found wrong.
+    pub fn read(&self, wanted: List[Wanted]) -> void:
+        _ := self.asked_for(fn(ticket): Ask.Read(ticket, wanted.clone()))
+
+    # Has the ask of a ticket done, and waits for its answer.
+    fn asked_for(&self, ask: fn(u32) -> Ask) -> List[BlobSlice?]:
+        ticket := self.state.lock(fn(state):
+            state.tickets += 1
+            state.asks.push(ask(state.tickets))
+            state.tickets
+        )
+        self.asked.notify_one()
+        found := self.answered.wait_while(
+            &self.state,
+            fn(state): !state.answers.contains_key(&ticket),
+            fn(state): state.answers.remove(&ticket)
+        )
+        # ruled out: the wait ends once it is there.
+        found.unwrap()
+
+    pub fn answer(&self, ticket: u32, found: List[BlobSlice?]) -> void:
+        self.state.lock(fn(state): _ := state.answers.insert(ticket, found.clone()))
+        self.answered.notify_all()
+
+    ## What to do next, or [`Next.Nothing`].
+    pub fn look(&self) -> Next:
+        self.state.lock(taken)
+
+    ## As [`Desk.look`], but the thread waits until there is something.
+    pub fn wait(&self) -> Next:
+        self.asked.wait_while(&self.state, fn(state): state.asks.is_empty() && !state.closed, taken)
+
+    ## Opens it again after [`Desk.close`].
+    pub fn open(&self) -> void:
+        self.state.lock(fn(state): state.closed = false)
+
+    ## Tells the clerk that no more is asked.
+    pub fn close(&self) -> void:
+        self.state.lock(fn(state): state.closed = true)
+        self.asked.notify_all()
+
+tests:
+    use std.sync.Arc
+    use std.testing.{assert, assert_equal}
+    use std.thread.{Scope, scope}
+
+    fn key(n: u64) -> Key:
+        Key { kind: .Check, hash: Hash128 { lo: n, hi: 0 } }
+
+    it("answers each thread what it asked, and does all before it closes"):
+        desk := Arc::new(Desk::new())
+        posted := scope(fn(s: &mut Scope) -> usize:
+            let mut askers: List[Handle[u64]] = []
+            for t in 0..3u64:
+                mine := desk.clone()
+                askers.push(
+                    s.spawn(fn() -> u64:
+                        let sum: u64 = 0
+                        for n in 0..200u64:
+                            if n % 3 == 0:
+                                mine.get().post(.Abandon(key(n)))
+                            asked := t * 1000 + n + 1
+                            found := mine.get().find([key(asked), key(0)], .Nothing, Owner {})
+                            let .Some(slice) = &found[0] else:
+                                return 0
+                            sum += if slice.len == usize(asked) + 1 && found[1].is_none(): 1 else: 0
+                        sum
+                    )
+                )
+            ends := desk.clone()
+            _ := s.spawn(fn() -> void: clerk(ends.get()))
+            for asker in askers:
+                assert_equal(asker.join(), 200)
+            desk.get().close()
+            0
+        )
+        assert_equal(posted, 0)
+        assert(
+            match desk.get().wait():
+                .Closed => true
+                _ => false
+        )
+
+    # Gives the key N a blob of N + 1 bytes, and 0 none.
+    fn clerk(desk: &Desk) -> void:
+        while true:
+            match desk.wait():
+                .Do(.Find(ticket, keys, _, _)) =>
+                    desk.answer(
+                        ticket,
+                        [for k in keys => if k.hash.lo == 0:
+                            .None
+                        else:
+                            .Some(BlobSlice::from_list(List::filled(usize(k.hash.lo) + 1, 0u8)))]
+                    )
+                .Do(_) => pass
+                .Nothing => pass
+                .Closed => return
+
+    use std.thread.Handle

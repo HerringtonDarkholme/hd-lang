@@ -12,7 +12,7 @@ this catalog links those descriptions rather than maintaining a second copy.
 ## Conventions
 
 WAT excerpts below are copied from linked
-[stage baselines](../../crates/hd_driver/tests/wasm/baselines/).
+[stage baselines](../../tests/wasm/baselines/).
 They retain the baseline's local names and instruction order. An excerpt
 is a function or instruction sequence, not necessarily a complete module.
 Fixture imports stand in for runtime helpers or separately emitted callees;
@@ -99,7 +99,7 @@ static literals and interior views is described in
 [§23.7](wasm.md#237-strings-lists-and-maps)
 and [§23.15](wasm.md#2315-string-emission-and-host-primitives).
 
-From [a-string-literal.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-string-literal.wat):
+From [a-string-literal.wat](../../tests/wasm/baselines/emitter/a-string-literal.wat):
 
 ```wat
 i32.const 109 ;; &"hello"
@@ -163,7 +163,7 @@ and [counted objects](wasm.md#234-counted-objects).
 An optional reference uses address 0 for absence. Other optional values
 use an enum tag and payload slots. See
 [§23.3](wasm.md#233-values).
-From [option-unwrap-or.wat](../../crates/hd_driver/tests/wasm/baselines/calls/option-unwrap-or.wat),
+From [option-unwrap-or.wat](../../tests/wasm/baselines/calls/option-unwrap-or.wat),
 `unwrap_or` inlines, and a scalar option's tag picks its payload or the
 fallback:
 
@@ -326,7 +326,7 @@ whole-program allocation count or engine speedup.
 ### Arithmetic And Overflow Checks
 
 Checks follow the build profile. From
-[a-top-level-binding.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-top-level-binding.wat),
+[a-top-level-binding.wat](../../tests/wasm/baselines/emitter/a-top-level-binding.wat),
 a checked `i32` addition of 1 tests the operand before adding:
 
 ```wat
@@ -367,7 +367,7 @@ and [string emission](wasm.md#2315-string-emission-and-host-primitives).
 
 ### Indexing And Slicing
 
-From [a-field-read-through-a-list-element.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-field-read-through-a-list-element.wat),
+From [a-field-read-through-a-list-element.wat](../../tests/wasm/baselines/emitter/a-field-read-through-a-list-element.wat),
 a field read through an element calls the list's `index` instance and
 loads from the address it returns:
 
@@ -390,7 +390,7 @@ for slices and proved indices.
 ### Path Mutation And Compound Assignment
 
 A field write evaluates the place and stores its scalar leaves. From
-[a-field-write-through-a-list-element.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-field-write-through-a-list-element.wat):
+[a-field-write-through-a-list-element.wat](../../tests/wasm/baselines/emitter/a-field-write-through-a-list-element.wat):
 
 ```wat
 local.get $bodies
@@ -419,7 +419,7 @@ writes each piece
 ([`expr.interp.builder.sized`](../../spec/lang/05-expressions.md#r-expr.interp.builder.sized);
 [TIR](tir.md)). A custom `Display.write` writes to
 a `StringBuilder`. Concatenation allocates the summed length and copies
-both sides; from [constant-plus-constant.wat](../../crates/hd_driver/tests/wasm/baselines/arithmetic/constant-plus-constant.wat),
+both sides; from [constant-plus-constant.wat](../../tests/wasm/baselines/arithmetic/constant-plus-constant.wat),
 `"id " + name`, whose constant side is stored directly:
 
 ```wat
@@ -471,7 +471,7 @@ There is no payload-object cast after matching an inline enum.
 
 ### Loops
 
-From [range-for.wat](../../crates/hd_driver/tests/wasm/baselines/loops/range-for.wat),
+From [range-for.wat](../../tests/wasm/baselines/loops/range-for.wat),
 the range loop tests the unsigned index, binds it, and advances before
 the body:
 
@@ -511,7 +511,7 @@ Their elements use inline layouts, not per-field arrays.
 ### Method Calls: Static, Bound, `dyn`
 
 Static and resolved trait calls target concrete instances. From
-[a-call-of-a-small-function.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-call-of-a-small-function.wat):
+[a-call-of-a-small-function.wat](../../tests/wasm/baselines/emitter/a-call-of-a-small-function.wat):
 
 ```wat
 local.get $a
@@ -525,7 +525,7 @@ Dynamic dispatch loads a method slot from the static vtable and uses
 
 ### Closure Calls
 
-From [a-closure-call.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-closure-call.wat),
+From [a-closure-call.wat](../../tests/wasm/baselines/emitter/a-closure-call.wat),
 the call passes the closure, the argument and an empty context, then loads
 the code's function-table slot from the closure:
 
@@ -545,7 +545,7 @@ for direct known-target calls, adapters and environment cleanup.
 
 Concrete providers pass as data/vtable pairs. A function-value call also
 passes one context address. From
-[a-function-value-call-builds-a-context.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-function-value-call-builds-a-context.wat):
+[a-function-value-call-builds-a-context.wat](../../tests/wasm/baselines/emitter/a-function-value-call-builds-a-context.wat):
 
 ```wat
 local.get $t0
@@ -632,7 +632,7 @@ and [error derivation](back-half.md#1314-error-derivation).
 ### Explicit Panics And Unreachable Code
 
 A panic calls its report helper and is followed by `unreachable`.
-From [a-top-level-binding.wat](../../crates/hd_driver/tests/wasm/baselines/emitter/a-top-level-binding.wat),
+From [a-top-level-binding.wat](../../tests/wasm/baselines/emitter/a-top-level-binding.wat),
 a failed overflow check takes this path:
 
 ```wat

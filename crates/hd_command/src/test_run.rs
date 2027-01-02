@@ -12,17 +12,12 @@ use hd_base::wire::{Reader, Writer};
 
 use crate::asked::{flag, module, whole};
 use crate::lock;
-use crate::test_cmd::{Package, package};
+use crate::test_cmd::package;
 
-#[cfg(not(feature = "native"))]
-#[path = "test_run/absent.rs"]
-mod in_process;
-#[cfg(feature = "native")]
 mod in_process;
 
 /// The kinds of the events of a run.
 const END: u8 = 0;
-#[cfg(feature = "native")]
 const CASE: u8 = 1;
 const FAILED: u8 = 2;
 const LINE: u8 = 3;
@@ -53,9 +48,8 @@ fn start(
     *lock(&EVENTS) = Some(events);
     // cost: one thread for each run of test cases.
     std::thread::Builder::new()
-        .stack_size(hd_driver::sched::pool::WORKER_STACK)
+        .stack_size(crate::WORKER_STACK)
         .spawn(move || {
-            crate::publish_beside();
             let tell = Tell(tell);
             if let Err(why) = run(&tell) {
                 tell.event(FAILED, |w| w.str(&why));
@@ -69,6 +63,7 @@ fn start(
 /// `test run`: runs cases on the package's engine, which is in this process.
 pub(crate) fn here(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package()?;
+    skip_used(r);
     let run = in_process::Run::read(package, r)?;
     whole(r)?;
     start(move |tell| run.go(tell))
@@ -78,7 +73,8 @@ pub(crate) fn here(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
 /// where the test programs go too.
 pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     let package = package()?;
-    let property = property(r)?;
+    skip_used(r);
+    let property = flag(r).then(|| module(r)).transpose()?;
     let directory = PathBuf::from(r.str());
     let programs: Vec<_> = (0..r.count()).map(|_| r.u32() as usize).collect();
     whole(r)?;
@@ -88,10 +84,15 @@ pub(crate) fn on_node(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
             std::fs::write(&path, wasm).map_err(|e| format!("{}: {e}", path.display()))
         };
         if let Some(engine) = property {
-            write("engine.wasm", &engine)?;
+            write("engine.wasm", engine.wasm()?)?;
         }
         for (i, at) in programs.into_iter().enumerate() {
-            write(&format!("program-{i}.wasm"), program(&package, at)?)?;
+            let module = package
+                .built
+                .get(at)
+                .and_then(|built| built.module.as_ref());
+            let module = module.ok_or("internal: a test program was not built")?;
+            write(&format!("program-{i}.wasm"), module.wasm()?)?;
         }
         let closed = crate::node::run_batch(&directory, package.root(), &mut |line| {
             tell.event(LINE, |w| w.str(line));
@@ -132,14 +133,13 @@ pub(crate) fn tested(r: &mut Reader<'_>) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// The module of a test program.
-fn program(package: &Package, at: usize) -> Result<&[u8], String> {
-    let built = package.built.get(at);
-    let wasm = built.and_then(|built| built.wasm.as_deref());
-    wasm.ok_or_else(|| "internal: a test program was not built".to_owned())
-}
-
-/// The module of the property engine (`std.testing.engine`), if a property runs.
-fn property(r: &mut Reader<'_>) -> Result<Option<Vec<u8>>, String> {
-    flag(r).then(|| Ok(module(r)?.wasm)).transpose()
+/// The programs and the other modules that a run has, which it starts with: the program
+/// `hd` has given their code where it compiles (`selfhost/src/unified/inside.hd`).
+fn skip_used(r: &mut Reader<'_>) {
+    for _ in 0..r.count() {
+        let _ = r.u32();
+    }
+    for _ in 0..r.count() {
+        let _ = r.u64();
+    }
 }

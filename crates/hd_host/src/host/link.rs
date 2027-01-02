@@ -79,6 +79,7 @@ fn dispatch_call(
         value,
         payload,
         directory,
+        #[cfg(windows)]
         server,
     } = if let Some(site) = site {
         let host = caller.data();
@@ -129,6 +130,7 @@ fn dispatch_call(
     Ok(Delivery {
         payload,
         directory,
+        #[cfg(windows)]
         server,
     })
 }
@@ -358,6 +360,7 @@ impl Site {
                 value,
                 payload,
                 directory: None,
+                #[cfg(windows)]
                 server: None,
             })
         };

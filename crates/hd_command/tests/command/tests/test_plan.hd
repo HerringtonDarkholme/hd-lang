@@ -1,7 +1,7 @@
 ## What `hd test` builds of a package's test cases (`docs/compiler/engines-and-test-runner.md`
 ## §19.1, §19.2): one program that a second run finds, whose size and entries
 ## grow with the cases as little as they can. The cases that a build lists are
-## stage cases (`crates/hd_driver/tests/cases/test-plan/`).
+## stage cases (`tests/cases/test-plan/`).
 use pkg.cached.Kept
 use pkg.checked.{Package, package}
 use pkg.program

@@ -44,6 +44,9 @@
 # (src/commands/http-host.ts).
 use std.convert.From
 use std.url.{Url, UrlError}
+use std.http_client_internal.own_http
+use std.http_server_internal.own_server
+use std.ip_internal.ip_address
 pub use std.url_internal.{FormError}
 use std.url_internal.{
     url_invalid_message,
@@ -52,8 +55,6 @@ use std.url_internal.{
     message_form_decode,
     message_form_encode,
     url_host_valid,
-    url_ipv4,
-    url_ipv6,
 }
 use std.crypto.sha256.Sha256
 use std.task.{CleanupEnd, TimedOut, apply, join, map_join, race, timeout}
@@ -63,7 +64,7 @@ use std.io.{IoError, Read, Write}
 use std.collections.Deque
 use std.ops.AsyncDisposable
 use std.mem.replace
-use std.rt.{utf8_valid_len, string_from_bytes, WaitCell, wait_cell, wait_signal}
+use std.rt.{WaitCell, host_scope, string_from_bytes, utf8_valid_len, wait_cell, wait_signal}
 use std.text.{StringBuilder, Parse}
 use std.hash.Hasher
 use std.format.DebugWriter
@@ -2975,7 +2976,7 @@ pub struct DnsResolver:
 ## Validates each server as a literal IPv4 or IPv6 address.
 pub fn dns_servers(servers: List[string]) -> Result[DnsResolver, HttpConfigError]:
     for server in &servers:
-        if !url_ipv4(server) && !url_ipv6(server):
+        if ip_address(server).is_none():
             return .Err(.InvalidDnsServer(*server))
     .Ok(DnsResolver { servers: servers })
 
@@ -3130,6 +3131,15 @@ fn unsupported(name: string) -> *mut dyn Http:
 fn host_provider[W < WireHttp & 'static](wire: W) -> *mut dyn Http:
     # Both boxes escape: the returned trait provider retains its erased wire provider.
     box(HostHttp { wire: box(wire), settings: HostSettings {} })
+
+# A native program sends its requests itself, unless the host keeps them (`OWN_PROVIDERS`
+# of `selfhost/src/host_abi/table.hd`).
+fn os_http[W < WireHttp & 'static](wire: W) -> *mut dyn Http:
+    match host_scope("Http"):
+        "" => host_provider(wire)
+        scope =>
+            # Every derived provider has the one client, which no call changes.
+            box(HostHttp { wire: box(own_http(scope)), settings: HostSettings {} })
 
 # A host provider's transport settings; each derived provider holds its own
 # copy, so no setting call changes the provider it was called on.
@@ -4126,6 +4136,14 @@ pub trait WireServer:
 fn server_provider[W < WireServer & 'static](wire: W) -> *mut dyn HttpServer:
     # Both boxes escape: the provider retains its erased wire server.
     box(HostServer { wire: box(wire), limits: ServerLimits {}, shared: HostShared::new() })
+
+# A native program serves over its own sockets, unless the host keeps them (`OWN_PROVIDERS`
+# of `selfhost/src/host_abi/table.hd`).
+fn os_server[W < WireServer & 'static](wire: W) -> *mut dyn HttpServer:
+    match host_scope("HttpServer"):
+        "" => server_provider(wire)
+        # The server hands out the host's own clients, so it keeps the host's provider.
+        scope => server_provider(own_server(scope, .Some(box(wire))))
 
 # What one `serve!` over a host learns: the limits in force, and which
 # requests carry request-scoped handles.

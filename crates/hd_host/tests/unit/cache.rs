@@ -1,7 +1,6 @@
 mod tests {
     use std::sync::Arc;
 
-    use hd_cache::MemoryStore;
     use hd_host::internals::ModuleExt;
     use hd_host::{EngineConfig, NativeEngine};
 
@@ -22,7 +21,6 @@ mod tests {
     #[test]
     fn identical_bytes_compile_once_across_wrappers() {
         let bytes = empty_module();
-        let store = MemoryStore::default();
         // Two separate wrappers, one shared engine: one compilation.
         let config = EngineConfig {
             compilation_jobs: 2,
@@ -30,11 +28,11 @@ mod tests {
         };
         let first = NativeEngine::new(config).unwrap();
         let second = NativeEngine::new(config).unwrap();
-        let a = first.load(&bytes, &store).unwrap();
-        let b = second.load(&bytes, &store).unwrap();
+        let a = first.load(&bytes).unwrap();
+        let b = second.load(&bytes).unwrap();
         assert!(Arc::ptr_eq(a.code(), b.code()));
         // Different bytes still compile separately.
-        let other = first.load(&other_module(), &store).unwrap();
+        let other = first.load(&other_module()).unwrap();
         assert!(!Arc::ptr_eq(a.code(), other.code()));
     }
 
@@ -42,11 +40,10 @@ mod tests {
     fn distinct_configs_compile_separately() {
         // A different engine config must not alias the default's artifact.
         let bytes = empty_module();
-        let store = MemoryStore::default();
         let default_engine = NativeEngine::new(EngineConfig::default()).unwrap();
         let release_engine = NativeEngine::new(EngineConfig::run(None, false)).unwrap();
-        let a = default_engine.load(&bytes, &store).unwrap();
-        let b = release_engine.load(&bytes, &store).unwrap();
+        let a = default_engine.load(&bytes).unwrap();
+        let b = release_engine.load(&bytes).unwrap();
         assert!(!Arc::ptr_eq(a.code(), b.code()));
     }
 
@@ -66,21 +63,20 @@ mod tests {
         const EXTRA: u32 = 8;
         let total = u32::try_from(hd_host::internals::cache::CAPACITY).unwrap() + EXTRA;
         let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-        let store = MemoryStore::default();
         // Fill past the bound with distinct modules, hitting each once.
-        let first = engine.load(&numbered_module(0), &store).unwrap();
+        let first = engine.load(&numbered_module(0)).unwrap();
         for n in 1..total {
-            engine.load(&numbered_module(n), &store).unwrap();
+            engine.load(&numbered_module(n)).unwrap();
         }
         // The oldest entry evicted: reloading recompiles.
-        let recompiled = engine.load(&numbered_module(0), &store).unwrap();
+        let recompiled = engine.load(&numbered_module(0)).unwrap();
         assert!(!Arc::ptr_eq(first.code(), recompiled.code()));
         // A recent entry still hits the shared compilation, twice in a row.
         let last = total - 1;
-        let kept = engine.load(&numbered_module(last), &store).unwrap();
+        let kept = engine.load(&numbered_module(last)).unwrap();
         assert!(Arc::ptr_eq(
             kept.code(),
-            engine.load(&numbered_module(last), &store).unwrap().code()
+            engine.load(&numbered_module(last)).unwrap().code()
         ));
     }
 }

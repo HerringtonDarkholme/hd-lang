@@ -107,42 +107,48 @@ fn verified_objects() -> std::path::PathBuf {
         objects: shared_folder("hd-verified-objects"),
         images: shared().images.clone(),
     };
-    if cfg!(feature = "native") {
-        for args in [&["run"][..], &["run", "--release"]] {
-            prime(&of, true, args);
-        }
+    for args in [&["run"][..], &["run", "--release"]] {
+        prime(&of, true, args);
     }
     of.objects
 }
 
-/// The compiler's programs with their images, as a release has them
-/// (`HD_STAGES`): those that [`shared`] made, but the lexer's, so that a test
-/// sees a command make one. Node runs no image.
-///
-/// cost: a copy of each program, 32 MB in all, and of the images.
-fn released() -> Option<hd_testkit::Scratch> {
-    if cfg!(not(feature = "native")) {
-        return None;
-    }
-    let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "released-stages");
-    let stages = hd_stages::StageDir::dev().expect("checkout stages");
-    let version = env!("CARGO_PKG_VERSION");
-    (stages.copy_to(&dir, &hd_stages::Program::RUN, version)).expect("the programs");
-    copy_images(&dir, |program| program != "driver");
-    Some(dir)
+/// Writes to `dir` the programs that `hd` runs, as a release of `version` has
+/// them, with `edit` done to each.
+fn write_programs(dir: &std::path::Path, version: &str, edit: impl Fn(&str, &mut Vec<u8>)) {
+    let programs = hd_program::Programs::dev().expect("the checkout's programs");
+    std::fs::create_dir_all(dir).expect("a folder");
+    let entries = hd_program::SHIPPED.map(|program| {
+        let mut module = programs.read(program).expect("a program");
+        edit(program, &mut module);
+        let file = format!("{program}.wasm");
+        std::fs::write(dir.join(&file), &module).expect("write a program");
+        (file, hd_base::hash128(&module))
+    });
+    let manifest = hd_program::format_manifest(version, &entries);
+    std::fs::write(dir.join(hd_program::MANIFEST), manifest).expect("the manifest");
 }
 
-/// Copies the shared images of the programs that `wanted` names into `to`.
+/// The programs with their images, as a release has them
+/// (`HD_STAGES`): those that [`shared`] made.
+///
+/// cost: a copy of each program, 100 MB in all, and of the images.
+fn released() -> hd_testkit::Scratch {
+    let dir = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "released-stages");
+    write_programs(&dir, env!("CARGO_PKG_VERSION"), |_, _| ());
+    copy_images(&dir);
+    dir
+}
+
+/// Copies the shared images into `to`.
 ///
 /// cost: one look at each shared image, of which there are a dozen.
-fn copy_images(to: &std::path::Path, wanted: impl Fn(&str) -> bool) {
+fn copy_images(to: &std::path::Path) {
     std::fs::create_dir_all(to).expect("the images' folder");
     for entry in std::fs::read_dir(&shared().images).expect("the shared images") {
         let from = entry.expect("an image").path();
         let name = from.file_name().unwrap_or_default().to_string_lossy();
-        // A name is the program's, `-` and the image's key.
-        let program = name.rsplit_once('-').map_or("", |(program, _)| program);
-        if name.ends_with(".native") && wanted(program) {
+        if name.ends_with(".native") {
             std::fs::copy(&from, to.join(&*name)).expect("a copy");
         }
     }
@@ -207,7 +213,6 @@ fn hd_cmd(root: &std::path::Path, cache: &std::path::Path) -> std::process::Comm
 }
 
 /// `hd ARGS` in `root`, over the cache beside it (`root.cache`).
-#[cfg(feature = "native")]
 fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
     hd_cmd(root, &root.with_extension("cache"))
         .args(args)
@@ -215,14 +220,12 @@ fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
         .expect("run hd")
 }
 
-#[cfg(feature = "native")]
 #[test]
 fn hd_stages_override_checks_version_and_runs_altered_stage() {
-    use hd_stages::{MANIFEST, Program, StageDir, format_manifest};
+    use hd_program::HD;
     let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "stages-override");
     let stages = scratch.join("stages");
-    let dev = StageDir::dev().expect("checkout stages");
-    dev.copy_to(&stages, &Program::RUN, "0.0.1").expect("copy");
+    write_programs(&stages, "0.0.1", |_, _| ());
     let file = scratch.join("main.hd");
     std::fs::write(&file, "pub fn main() -> void: pass\n").expect("write");
     let run = |cache: &std::path::Path| {
@@ -236,28 +239,19 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
     let wrong = run(&scratch.join("wrong-cache"));
     assert_eq!(wrong.status.code(), Some(101));
     assert!(String::from_utf8_lossy(&wrong.stderr).contains("from hd 0.0.1"));
-    // Append a valid Wasm custom section `"hd.test"` to `front.wasm`, update the
-    // manifest, and confirm `hd` runs the altered stage file (even when `hd_native`
-    // holds a different built-in `front`) under a fresh `.native` cache key.
-    let mut front = dev.read(Program::Front).expect("front");
-    front.extend_from_slice(b"\0\x09\x07hd.test*");
-    std::fs::write(stages.join("front.wasm"), &front).expect("write front");
-    let front_hash = hd_base::hash128(&front);
-    let entries: Vec<_> = Program::RUN
-        .into_iter()
-        .map(|p| {
-            let h = if p == Program::Front {
-                front_hash
-            } else {
-                dev.hash(p).expect("hash")
-            };
-            (p.file_name(), h)
-        })
-        .collect();
-    std::fs::write(stages.join(MANIFEST), format_manifest("", &entries)).expect("manifest");
+    // Append a valid Wasm custom section `"hd.test"` to the program `hd`, update
+    // the manifest, and confirm `hd` runs the altered file under a fresh
+    // `.native` cache key.
+    //
+    // cost: a native compile of the program, 18 s of processor time.
+    write_programs(&stages, "", |program, module| {
+        if program == HD {
+            module.extend_from_slice(b"\0\x09\x07hd.test*");
+        }
+    });
+    let altered = std::fs::read(stages.join("hd_native.wasm")).expect("the program");
+    let altered = hd_base::hash128(&altered);
     let cache = scratch.join("altered-cache");
-    // The run is not about the image of the program `hd`.
-    copy_images(&cache.join("native/stages"), |program| program == "hd");
     let ok = run(&cache);
     assert!(
         ok.status.success(),
@@ -265,21 +259,20 @@ fn hd_stages_override_checks_version_and_runs_altered_stage() {
         String::from_utf8_lossy(&ok.stderr)
     );
     let key = hd_host::stage_key(false).expect("stage key");
-    let (_, expected) = Program::Front.image_key(key, front_hash);
+    let (_, expected) = hd_program::image_key(HD, key, altered);
     assert!(
         cache.join("native/stages").join(&expected).is_file(),
         "missing {expected}"
     );
 }
 
-#[cfg(feature = "native")]
 #[test]
 fn hd_stage_images_ships_native_without_wasm() {
     let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "stage-images-no-wasm");
     let shipped = scratch.join("shipped");
     // Reuse the suite's prebuilt `.native` images so `hd --stage-images` only
     // verifies them and writes `hd-stages.manifest` (no redundant 5s compile).
-    copy_images(&shipped, |_| true);
+    copy_images(&shipped);
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_hd"))
         .args(["--stage-images", &shipped.to_string_lossy()])
         .output()
@@ -289,7 +282,7 @@ fn hd_stage_images_ships_native_without_wasm() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(shipped.join(hd_stages::MANIFEST).is_file());
+    assert!(shipped.join(hd_program::MANIFEST).is_file());
     let mut native_count = 0usize;
     let mut has_frames = false;
     for entry in std::fs::read_dir(&shipped).expect("read shipped dir") {
@@ -401,7 +394,6 @@ fn hd_jobs_one_runs_a_ten_thousand_call_chain_in_check_fmt_and_repl() {
     );
 }
 
-#[cfg(feature = "native")]
 #[test]
 fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
     let scratch = hd_testkit::Scratch::new(env!("CARGO_TARGET_TMPDIR"), "standalone-e2e");
@@ -580,15 +572,18 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
     let net_exe = net_pkg
         .join("build/release")
         .join(if cfg!(windows) { "net.exe" } else { "net" });
-    let listening = std::process::Command::new(&net_exe)
-        .output()
-        .expect("run net exe");
-    assert_eq!(
-        String::from_utf8_lossy(&listening.stdout),
-        "LISTENING\n",
-        "{}",
-        String::from_utf8_lossy(&listening.stderr)
-    );
+    let listens = || {
+        let listening = std::process::Command::new(&net_exe)
+            .output()
+            .expect("run net exe");
+        assert_eq!(
+            String::from_utf8_lossy(&listening.stdout),
+            "LISTENING\n",
+            "{}",
+            String::from_utf8_lossy(&listening.stderr)
+        );
+    };
+    listens();
     // Given the runtime without the network, it is refused when it is built.
     let offline = scratch.join("hd-runtime-min-offline");
     std::fs::write(&offline, "not read").expect("offline");
@@ -602,13 +597,22 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
         !refused.status.success() && why.contains("has none of them"),
         "{why}"
     );
-    // A label of TLS's keys: TLS is the largest part of the network's providers.
+    // A label of TLS's keys, for which the runtime has rustls.
     let has_tls = |exe: &std::path::Path| {
         let bytes = std::fs::read(exe).expect("read exe");
         bytes.windows(6).any(|at| at == b"tls13 ")
     };
-    assert!(has_tls(&net_exe), "the whole runtime has TLS");
+    assert!(has_tls(&net_exe), "the whole runtime");
     assert!(!has_tls(&exe), "a runtime without the network has TLS");
+    // A program over a Wasm memory takes along the program that serves its sockets.
+    let wasm = ["--engine", "native", "--target", "wasm32"];
+    let built = run_hd(&net_pkg, &[&["build", "--release"][..], &wasm].concat());
+    assert!(
+        built.status.success(),
+        "hd build failed:\n{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    listens();
 
     // 7. Package named `files`: standalone release build collides with
     //    `build/release/files/` and is refused cleanly in both orders.
@@ -681,7 +685,5 @@ fn standalone_build_reuse_moved_scopes_denied_and_host_packages() {
 }
 
 mod in_hd;
-#[cfg(feature = "native")]
 mod native_companion;
-#[cfg(feature = "native")]
 mod native_parity;

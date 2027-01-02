@@ -124,6 +124,8 @@ fn run(
     let options = hd_host::RunOptions {
         bindings: Some(&bindings),
         of_hd: true,
+        // The other threads of a command may wait for what this one had to do.
+        ends_with_thread: Some(crate::HD_FAILURE),
         ..Default::default()
     };
     // SAFETY: the image is this `hd`'s own, which it made in its cache and
@@ -291,9 +293,42 @@ fn encode(answered: &Answered, out: &mut Encoder<'_>) -> HostResult<()> {
 
 #[cfg(test)]
 mod tests {
-    use hd_testkit::stages::Wanted;
+    use hd_testkit::builds::{Wanted, build};
 
     use super::*;
+
+    /// Makes the image of the program `main`, for [`ran`].
+    fn make(dir: &std::path::Path, main: &str) -> Result<(), String> {
+        let host = include_str!("../../../../selfhost/src/host.hd");
+        let of = Wanted {
+            files: &[("src/main.hd", main), ("src/host.hd", host)],
+            // Its image is made of a module for V8, as that of `hd` itself is.
+            build: "release",
+            hosts: &["host.Compiler", "host.Launcher", "host.Page"],
+            ..Wanted::default()
+        };
+        let wasm = build(&[], &of).module();
+        let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;
+        std::fs::write(dir.join("program.native"), bytes).map_err(|e| e.to_string())
+    }
+
+    /// Runs the program that [`make`] left in `dir` as `hd` runs its own, with `args`.
+    fn ran(
+        dir: &std::path::Path,
+        args: Vec<String>,
+        out: Box<dyn std::io::Write + Send>,
+    ) -> Result<RunEnd, String> {
+        let io = HostIo {
+            out,
+            err: Box::new(std::io::stderr()),
+            input: None,
+            process: false,
+        };
+        let native = hd_run::artifact::Native::open(&dir.join("program.native"))?;
+        let contract = hd_host_abi::schema::from_wasm(&native.metadata)?.ok_or("no contract")?;
+        let setup = super::super::setup(&contract, args);
+        command(native, &contract, &setup, io, &Arc::default())
+    }
 
     /// The lock files that the engine gives a program: what
     /// `tests/command/tests/launcher.hd` has a program on Node do.
@@ -301,48 +336,63 @@ mod tests {
     fn a_program_locks_files() -> Result<(), String> {
         let root = std::env::temp_dir();
         let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-launcher-native");
-        let wasm = hd_testkit::stages::module(&Wanted {
-            files: &[
-                (
-                    "src/main.hd",
-                    include_str!("../../tests/command/programs/launcher/locks.hd"),
-                ),
-                (
-                    "src/host.hd",
-                    include_str!("../../../../selfhost/src/host.hd"),
-                ),
-            ],
-            // Its image is made of a module for V8, as that of `hd` itself is.
-            build: "release",
-            hosts: &["host.Compiler", "host.Launcher", "host.Page"],
-            ..Wanted::default()
-        });
-        let contract = hd_host_abi::schema::from_wasm(&wasm)?.ok_or("no contract")?;
-        let image = dir.join("locks.native");
-        let bytes = crate::engine::program_image(&wasm, hd_base::hash128(&wasm))?;
-        std::fs::write(&image, bytes).map_err(|e| e.to_string())?;
         let said = dir.join("out.txt");
-        let io = HostIo {
-            out: Box::new(std::fs::File::create(&said).map_err(|e| e.to_string())?),
-            err: Box::new(std::io::stderr()),
-            input: None,
-            process: false,
-        };
+        let out = std::fs::File::create(&said).map_err(|e| e.to_string())?;
         let path = dir.join("own.lock").to_string_lossy().into_owned();
-        let native = hd_run::artifact::Native::open(&image)?;
-        let end = command(
-            native,
-            &contract,
-            &super::super::setup(&contract, vec![path]),
-            io,
-            &Arc::default(),
-        )?;
+        let main = include_str!("../../tests/command/programs/launcher/locks.hd");
+        make(&dir, main)?;
+        let end = ran(&dir, vec![path], Box::new(out))?;
         assert_eq!(end, RunEnd::Exit(0));
         let expected = include_str!("../../tests/command/programs/launcher/locks.txt");
         assert_eq!(
             std::fs::read_to_string(&said).map_err(|e| e.to_string())?,
-            expected.replace("9.8.7", crate::disk::TOOLCHAIN)
+            expected.replace("9.8.7", crate::TOOLCHAIN)
         );
+        Ok(())
+    }
+
+    /// A fault of `hd` in one of its threads ends the command, though another waits for
+    /// what that thread was to do (#3384). The process ends with it, so that is this test
+    /// again in a process of its own.
+    #[test]
+    fn a_thread_that_stops_ends_the_command() -> Result<(), String> {
+        const INNER: &str = "HD_TEST_STOPPED_THREAD";
+        if let Some(dir) = std::env::var_os(INNER) {
+            let end = ran(dir.as_ref(), Vec::new(), Box::new(std::io::sink()))?;
+            return Err(format!("the program ended: {end:?}"));
+        }
+        let root = std::env::temp_dir();
+        let dir = hd_testkit::Scratch::new(&root.to_string_lossy(), "hd-launcher-stops");
+        make(
+            &dir,
+            include_str!("../../tests/command/programs/launcher/stops.hd"),
+        )?;
+        let why = |e: std::io::Error| e.to_string();
+        let said = dir.join("err.txt");
+        // cost: one process, for a fixed program of this test.
+        let mut child = std::process::Command::new(std::env::current_exe().map_err(why)?)
+            .args(["a_thread_that_stops_ends_the_command", "--nocapture"])
+            .env(INNER, &*dir)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::fs::File::create(&said).map_err(why)?)
+            // cost: the same process.
+            .spawn()
+            .map_err(why)?;
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let status = loop {
+            if let Some(status) = child.try_wait().map_err(why)? {
+                break status;
+            }
+            if std::time::Instant::now() > until {
+                child.kill().map_err(why)?;
+                child.wait().map_err(why)?;
+                return Err("the command waits for its stopped thread".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        let said = std::fs::read_to_string(&said).map_err(why)?;
+        assert_eq!(status.code(), Some(i32::from(crate::HD_FAILURE)), "{said}");
+        assert!(said.contains("the thread has a fault"), "{said}");
         Ok(())
     }
 }

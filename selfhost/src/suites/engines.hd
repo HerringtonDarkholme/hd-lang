@@ -1,0 +1,255 @@
+## The processes that run what a case builds: Node, with the host that `hd` has
+## there, and hd's own engine. Each takes one program at a time and gives each a
+## fresh instance, so a run that ends its process fails alone.
+##
+## Cost: a process starts when none of its kind is idle, so there are at most as
+## many of a kind as jobs; a run is its module's bytes over a pipe and an answer.
+use pkg.cases.build.Ran
+use pkg.conformance.suite.{Done, Run, Work}
+use pkg.hash.xxh3.xxh3_128
+use pkg.suites.asks.{json, read}
+use pkg.suites.frames.{Messages, framed}
+use pkg.types.wire.writer
+use std.encoding.json.{Json, decode, encode}
+use std.encoding.{Deserialize, Serialize}
+use std.io.IoError
+use std.path.Path
+use std.process.{Child, ChildStdin, Command, Process, Stdio}
+use std.task.race
+use std.text.StringBuilder
+use std.time.{Clock, Duration, elapsed, monotonic, sleep}
+
+## What runs a program.
+@derive(Eq, Hash)
+pub enum Kind:
+    ## Node as the conformance suite has it (`host/conformance-worker.ts`).
+    Node
+    ## Node as a lone program has it (`host/stage-host.ts`).
+    Lone
+    ## hd's own engine (`crates/hd_host/src/bin/suite_engine.rs`).
+    Native
+
+# Another process replaces one of Node after so many runs, against growth of V8's
+# heap.
+let USES: usize = 500
+
+# The status with which hd's own engine says that it cannot run a program, and why
+# in its standard error.
+let REFUSED: i32 = -1
+
+# What a program is run with.
+@derive(Serialize, Clone)
+struct Header:
+    id: usize
+    wasmLen: usize
+    profile: string? = .None
+    scenario: string? = .None
+    args: List[string] = []
+    stdinLen: usize = 0
+    # Its test cases, as `test:init:kind` with commas between them, or none for its
+    # entry, and the file of the first, which says what rights they have.
+    `tests`: string? = .None
+    file: string? = .None
+
+@derive(Deserialize)
+struct Reply:
+    id: usize = 0
+    status: i32 = 0
+    exit: i32 = 0
+    stdoutLen: usize
+    stderrLen: usize
+
+# What a program wrote, and its status.
+struct Ended:
+    status: i32
+    stdout: List[u8]
+    stderr: List[u8]
+
+struct Worker:
+    child: Child
+    stdin: *mut dyn ChildStdin
+    answers: Messages
+    uses: usize = 0
+
+impl Worker:
+    fn run!(&mut self, asked: Header, wasm: List[u8]) -> Result[Ended, IoError]:
+        let mut out = framed(string::from_utf8_lossy(json(asked)))
+        out.extend(wasm)
+        self.stdin.write!(out)?
+        header := self.answers.header!()?.ok_or(IoError.UnexpectedEof)?
+        reply := read::[Reply](header.to_utf8())
+        # It answers in order, so another number means that the stream lost its
+        # place.
+        if reply.id != 0 && reply.id != self.uses:
+            return .Err(.Other("an answer out of order"))
+        self.uses += 1
+        .Ok(
+            Ended {
+                status: reply.status + reply.exit,
+                stdout: self.answers.take!(reply.stdoutLen)?,
+                stderr: self.answers.take!(reply.stderrLen)?,
+            },
+        )
+
+## The engines of a suite.
+pub struct Engines:
+    ## The checkout.
+    pub root: Path
+    ## Where files that outlive the run go.
+    pub kept: Path
+    ## The module of the property engine (`std.testing.engine`).
+    pub property: Path
+    ## The program that is hd's own engine, and this one.
+    pub native: Path
+    pub exe: Path
+    idle: Map[Kind, List[Worker]] = {}
+
+pub fn engines(root: Path, kept: Path, property: Path, native: Path, exe: Path) -> *mut Engines:
+    box(Engines { root, kept, property, native, exe })
+
+impl Engines:
+    fn start!(*mut self, kind: Kind) -> Result[Worker, string] $ Process:
+        # No part of this is lent while the process starts: another job may start
+        # one.
+        command := match kind:
+            .Native => Command::new("${self.native}")
+            .Node => Command::new("node").arg("${self.root.join("host/conformance-worker.ts")}")
+            .Lone => Command::new("node").arg("${self.root.join("host/stage-host.ts")}")
+        child := command.envs(
+            [
+                # Keeps the code of the host across starts, which halves the
+                # time of one.
+                ("NODE_COMPILE_CACHE", "${self.kept.join("node-compile-cache")}"),
+                ("HD_TEST_ENGINE", "${self.property}"),
+                ("HD_TEST_EXECUTABLE", "${self.exe}"),
+            ],
+        )
+            .input(.Piped)
+            .stdout(.Piped)
+            .stderr(.Inherit)
+            .spawn!()
+            .map_err(fn(why): "${command.program} does not start: $why")?
+        let mut child = child
+        # ruled out: both are pipes.
+        stdin := child.take_stdin().unwrap()
+        stdout := child.take_stdout().unwrap()
+        .Ok(Worker { child, stdin, answers: Messages::new(stdout) })
+
+    ## Starts an engine of `kind` if none is idle.
+    pub fn warm!(*mut self, kind: Kind) -> void $ Process:
+        if self.idle.get_or_insert(kind, []).is_empty():
+            # The run that needs it says why it does not start.
+            for worker in self.start!(kind).ok():
+                self.idle.get_or_insert(kind, []).push(worker)
+
+    # A run that ends the process is tried `tries` times.
+    fn run!(
+        *mut self,
+        kind: Kind,
+        tries: usize,
+        header: Header,
+        wasm: &List[u8],
+    ) -> Result[Ended?, string] $ Process:
+        for _ in 0..tries:
+            let mut worker = match self.idle.get_or_insert(kind, []).pop():
+                .Some(worker) => worker
+                .None => self.start!(kind)?
+            asked := Header { ...header.clone(), id: worker.uses, wasmLen: wasm.len() }
+            for ended in worker.run!(asked, wasm.clone()).ok():
+                if worker.uses < USES:
+                    self.idle.get_or_insert(kind, []).push(worker)
+                return .Ok(.Some(ended))
+        .Ok(.None)
+
+    ## Runs a program of the conformance suite. One that ends its engine twice fails
+    ## as a program that crashes its own process.
+    pub fn done!(*mut self, run: Run, wasm: List[u8]) -> Result[Done, string] $ Process + Clock:
+        kind := match run.engine:
+            "node" => Kind.Node
+            "native" => Kind.Native
+            other => return .Err("no engine `$other`")
+        started := monotonic()
+        let mut header = Header { id: 0, wasmLen: 0, profile: run.profile }
+        match run.work:
+            .Entry(scenario) => header.scenario = scenario
+            .Tests(cases) =>
+                let mut rows: List[string] = []
+                for case in &cases:
+                    for (test, init) in case.run:
+                        rows.push("$test:$init:${case.kind}")
+                header.`tests` = .Some(rows.join(","))
+                header.file = cases.first().map(fn(case): case.file)
+        ended := self.run!(kind, 2, header, &wasm)?
+            .unwrap_or(Ended { status: 1, stdout: [], stderr: [] })
+        # A program that the engine does not take.
+        if ended.status == REFUSED:
+            return .Err(string::from_utf8_lossy(ended.stderr))
+        let mut wrote = writer()
+        wrote.u64(u64(ended.stdout.len()))
+        wrote.raw(&ended.stdout)
+        wrote.raw(&ended.stderr)
+        .Ok(
+            Done {
+                status: ended.status,
+                stdout: string::from_utf8_lossy(ended.stdout),
+                stderr: string::from_utf8_lossy(ended.stderr),
+                digest: xxh3_128(&wrote.bytes).hex(),
+                seconds: elapsed(started).as_secs_f64(),
+            },
+        )
+
+## Runs the program of a stage case, or its test cases `chosen`, whose records are
+## without what changes from run to run.
+pub fn ran!(
+    engines: *mut Engines,
+    native: bool,
+    chosen: string?,
+    limit: Duration,
+    wasm: List[u8],
+) -> Result[Ran, string] $ Process + Clock:
+    kind := if native: Kind.Native else: .Lone
+    header := Header { id: 0, wasmLen: 0, `tests`: chosen }
+    ends := fn!() -> Result[Ended?, string]?: .Some(engines.run!(kind, 1, header.clone(), &wasm))
+    late := fn!() -> Result[Ended?, string]?:
+        sleep!(limit)
+        .None
+    # The program that runs late holds its engine, which ends with it.
+    let .Some(ended) = race!(ends(), late()) else:
+        return .Ok(.Overran)
+    let .Some(ended) = ended? else:
+        return .Ok(.Failed("its engine crashed"))
+    if ended.status == REFUSED:
+        return .Ok(.Failed(string::from_utf8_lossy(ended.stderr)))
+    stdout := if native && chosen.is_some(): stable(ended.stdout) else: ended.stdout
+    # Its low 8 bits, as a process exit reports it.
+    .Ok(.Ended(u8(ended.status & 255), stdout, ended.stderr))
+
+# The fields of a test case's record in the order that the Node host writes them
+# (`host/cases.ts`).
+let FIELDS: List[string] = [
+    "test", "row", "rows", "input", "notice", "shrink", "overruns", "status", "trapped", "stdout",
+    "stderr",
+]
+
+# The records `lines` in the order of Node's fields, without their times and the
+# offsets of their traps, as `host/stage-host.ts` gives its own.
+fn stable(lines: List[u8]) -> List[u8]:
+    out := StringBuilder::new()
+    for line in string::from_utf8_lossy(lines).lines():
+        if line.is_empty():
+            continue
+        let .Ok(.Object(record)) = decode::[Json](line) else:
+            out.push("$line\n")
+            continue
+        let mut left = record
+        _ := left.remove("us")
+        _ := left.remove("frames")
+        let mut fields: List[string] = []
+        for name in &FIELDS:
+            text := *name
+            for value in left.remove(text):
+                fields.push("${encode(text).unwrap()}:${encode(value.clone()).unwrap()}")
+        for (text, value) in left:
+            fields.push("${encode(text).unwrap()}:${encode(value.clone()).unwrap()}")
+        out.push("{${fields.join(",")}}\n")
+    out.build().to_utf8()

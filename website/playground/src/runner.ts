@@ -1,4 +1,4 @@
-// The results the playground's runner (rust-runner.ts) reports, shared by
+// The results the playground's runner (project-runner.ts) reports, shared by
 // the worker, the page, the website's tour, and the tests.
 
 /** `run` runs `main` or the top-level code, `check` type-checks, `test` runs the test cases. */

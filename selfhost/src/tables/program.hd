@@ -172,7 +172,7 @@ fn whole(cx: &mut Cx, asked: &List[(u32, u32)], roots: &List[u32]) -> Made[void]
 # The host's provider of key `k`.
 fn key(cx: &mut Cx, k: u32) -> Made[Key]:
     wrap := cx.refs.get(&k).copied()
-    bridge := cx.env.host_bridge(k)
+    bridge := cx.env.host_bridge(k, false)
     wire := match &bridge:
         .Some(b) => b.wire
         .None => k

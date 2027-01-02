@@ -4,7 +4,15 @@ use std::ffi::OsStr;
 use std::process::Command;
 use std::sync::Once;
 
-use hd_stages::node::NODE_ENGINE;
+/// The oldest Node that hd runs on: `engines.node` of the repository's
+/// `package.json`.
+fn oldest() -> &'static str {
+    let package = include_str!("../../../package.json");
+    let engines = package
+        .split_once("\"engines\"")
+        .map_or("", |(_, rest)| rest);
+    engines.split('"').nth(3).unwrap_or_default()
+}
 
 /// Node's program, once this process knows that it is new enough.
 ///
@@ -16,18 +24,27 @@ pub fn binary() -> &'static OsStr {
     CHECKED.call_once(|| {
         // cost: one process start for each test process.
         let mut command = Command::new("node");
-        command.arg("--version").stdout(std::process::Stdio::piped());
+        command
+            .arg("--version")
+            .stdout(std::process::Stdio::piped());
         let ran = hd_base::process::synchronized(|| command.spawn())
             .and_then(std::process::Child::wait_with_output);
-        let version = ran.map_or_else(|e| e.to_string(), |out| {
-            String::from_utf8_lossy(&out.stdout).trim().to_owned()
-        });
+        let version = ran.map_or_else(
+            |e| e.to_string(),
+            |out| String::from_utf8_lossy(&out.stdout).trim().to_owned(),
+        );
         let major = |version: &str| -> Option<u32> {
-            version.trim_start_matches('v').split('.').next()?.parse().ok()
+            version
+                .trim_start_matches('v')
+                .split('.')
+                .next()?
+                .parse()
+                .ok()
         };
+        let oldest = oldest();
         assert!(
-            major(&version) >= major(NODE_ENGINE),
-            "the tests need Node.js {NODE_ENGINE} or later on PATH, which has: {version}. Install it."
+            major(&version) >= major(oldest),
+            "the tests need Node.js {oldest} or later on PATH, which has: {version}. Install it."
         );
     });
     OsStr::new("node")

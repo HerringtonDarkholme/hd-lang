@@ -24,11 +24,11 @@ use std::sync::{
 };
 
 use hd_base::Hash128;
-use hd_host::standalone::{OpenError, StandaloneConfig, open_embedded, package};
-use hd_host::{HostIo, RunOptions, precompile_reusing, precompile_stage, run_native};
+use hd_host::standalone::{Images, OpenError, StandaloneConfig, open_embedded, package};
+use hd_host::{HostIo, RunOptions, precompile_program, precompile_stage, run_native};
+use hd_program::{FRAMES, Programs};
 use hd_run::{Consent, Grants, HostSetup, Limit, Limits, RunEnd, artifact};
-use hd_stages::{Program, StageDir};
-use hd_testkit::stages::{Wanted, module};
+use hd_testkit::builds::{Wanted, build};
 
 trait Ran {
     /// As `output`, once the executable is free: on Linux a test on another
@@ -58,7 +58,7 @@ fn workspace_root() -> PathBuf {
 }
 
 fn compile_hd_to_native(source: &str, release: bool) -> Vec<u8> {
-    let mut wasm = module(&Wanted {
+    let of = Wanted {
         files: &[("main.hd", source)],
         build: if release {
             "release native"
@@ -67,18 +67,18 @@ fn compile_hd_to_native(source: &str, release: bool) -> Vec<u8> {
         },
         positions: true,
         ..Wanted::default()
-    });
+    };
+    let mut wasm = build(&[], &of).module();
     hd_run::cut_section(&mut wasm, "hd.inlined");
     hd_run::cut_section(&mut wasm, "hd.names");
 
-    let machine = precompile_reusing(&wasm, 2, b"standalone-test", false, true)
-        .expect("precompile to native");
+    let machine = precompile_program(&wasm, 2, false).expect("precompile to native");
     artifact::encode(machine, &wasm, Hash128(0x1234_5678_9abc_def0)).expect("encode HDNATIV2")
 }
 
 fn build_frames_image() -> Vec<u8> {
-    let dir = StageDir::dev().expect("checkout stages");
-    let wasm = dir.read(Program::Frames).expect("frames.wasm");
+    let dir = Programs::dev().expect("checkout stages");
+    let wasm = dir.read(FRAMES).expect("frames.wasm");
     let key = hd_host::stage_key(false).expect("stage key");
     let native = precompile_stage(&wasm, 2, false).expect("precompile frames");
     artifact::encode(native, &wasm, key).expect("encode frames HDNATIV2")
@@ -121,6 +121,15 @@ fn dummy_native_image() -> Vec<u8> {
         .expect("encode dummy HDNATIV2")
 }
 
+/// A program's image with neither of the others.
+fn alone(native: &[u8]) -> Images<'_> {
+    Images {
+        native,
+        frames: &[],
+        serving: &[],
+    }
+}
+
 #[test]
 fn elf_and_pe_package_roundtrip_and_refuse_corruption() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -145,7 +154,12 @@ fn elf_and_pe_package_roundtrip_and_refuse_corruption() {
         ("elf", b"\x7fELFstub-bytes-padding-test".to_vec()),
         ("pe", b"MZstub-bytes-padding-test".to_vec()),
     ] {
-        let packed = package(&stub, &native_bytes, &config, Some(&fake_frames)).expect("package");
+        let images = Images {
+            native: &native_bytes,
+            frames: &fake_frames,
+            serving: &native_bytes,
+        };
+        let packed = package(&stub, &images, &config).expect("package");
         let path = tmp.path().join(format!("app-{label}"));
         std::fs::write(&path, &packed).expect("write");
 
@@ -159,8 +173,11 @@ fn elf_and_pe_package_roundtrip_and_refuse_corruption() {
             opened.read_frames().expect("lazy frames read"),
             Some(fake_frames.clone())
         );
+        let serving = opened.serving().expect("a valid image").expect("an image");
+        assert_eq!(serving.offset() % 65_536, 0, "{label} alignment");
+        assert_eq!(serving.key, Hash128(42));
 
-        // Cut file (< 48B trailer) is refused as corrupted.
+        // Cut file (< 64B trailer) is refused as corrupted.
         let cut_tiny = tmp.path().join(format!("cut-tiny-{label}"));
         std::fs::write(&cut_tiny, &packed[..16]).expect("write");
         assert!(matches!(
@@ -170,12 +187,12 @@ fn elf_and_pe_package_roundtrip_and_refuse_corruption() {
 
         // Cut file (truncated inside trailer/payload) is refused before mapping.
         let cut_mid = tmp.path().join(format!("cut-mid-{label}"));
-        std::fs::write(&cut_mid, &packed[..packed.len() - 24]).expect("write");
+        std::fs::write(&cut_mid, &packed[..packed.len() - 32]).expect("write");
         assert!(open_embedded(&cut_mid).is_err());
 
         // Corrupted payload_offset (unaligned) inside a valid-magic trailer is refused.
         let mut bad_off = packed.clone();
-        let trailer_start = bad_off.len() - 48;
+        let trailer_start = bad_off.len() - 64;
         bad_off[trailer_start..trailer_start + 8].copy_from_slice(&13u64.to_le_bytes());
         let bad_off_path = tmp.path().join(format!("bad-off-{label}"));
         std::fs::write(&bad_off_path, &bad_off).expect("write");
@@ -193,6 +210,18 @@ fn elf_and_pe_package_roundtrip_and_refuse_corruption() {
             open_embedded(&bad_len_path),
             Err(OpenError::Corrupted(_))
         ));
+
+        // A serving image that is not page-aligned, or has an offset alone, is refused.
+        for (field, value) in [(40, serving.offset() + 1), (48, 0)] {
+            let mut bad = packed.clone();
+            bad[trailer_start + field..][..8].copy_from_slice(&value.to_le_bytes());
+            let bad_path = tmp.path().join(format!("bad-serving-{field}-{label}"));
+            std::fs::write(&bad_path, &bad).expect("write");
+            assert!(matches!(
+                open_embedded(&bad_path),
+                Err(OpenError::Corrupted(_))
+            ));
+        }
 
         // Corrupted HDNATIV2 tail magic inside payload is refused.
         let mut bad_tail = packed.clone();
@@ -229,7 +258,7 @@ fn engine_version_mismatch_is_refused_with_clear_message() {
         denied_message: None,
         c_libraries: Vec::new(),
     };
-    let packed = package(stub, &native_bytes, &config, None).expect("package");
+    let packed = package(stub, &alone(&native_bytes), &config).expect("package");
     let path = tmp.path().join("ver-test");
     std::fs::write(&path, &packed).expect("write");
 
@@ -264,15 +293,15 @@ fn standalone_exe_without_the_network_runs_the_same() {
     standalone_exe_runs(&find_runtime_stub(true));
 }
 
-/// Only `Network::ALL` names the network's providers, so a stub that is not
-/// given it must not hold them. TLS is the largest part.
+/// Windows has the network's providers in Rust, and Linux and macOS their TLS. Only `Network::ALL`
+/// names them, so no other stub may hold them.
 #[test]
 fn a_runtime_without_the_network_has_no_tls() {
     let has_tls = |offline| {
         let stub = std::fs::read(find_runtime_stub(offline)).expect("read stub");
         stub.windows(6).any(|at| at == b"tls13 ")
     };
-    assert!(has_tls(false));
+    assert!(has_tls(false), "the whole runtime");
     assert!(!has_tls(true), "something names `Network::ALL`");
 }
 
@@ -337,8 +366,11 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
         denied_message: None,
         c_libraries: Vec::new(),
     };
-    let packed = package(&stub_bytes, &native_bytes, &config, Some(&frames_bytes))
-        .expect("package standalone exe");
+    let images = Images {
+        frames: &frames_bytes,
+        ..alone(&native_bytes)
+    };
+    let packed = package(&stub_bytes, &images, &config).expect("package standalone exe");
     let exe_name = if cfg!(windows) {
         "my-standalone.exe"
     } else {
@@ -478,7 +510,8 @@ pub fn main!() -> ExitCode $ Args + Console + Env + FsRead:
         ),
         c_libraries: Vec::new(),
     };
-    let deny_packed = package(&stub_bytes, &native_bytes, &deny_cfg, None).expect("package denied");
+    let deny_packed =
+        package(&stub_bytes, &alone(&native_bytes), &deny_cfg).expect("package denied");
     let deny_path = tmp.path().join(format!("denied-{exe_name}"));
     std::fs::write(&deny_path, &deny_packed).expect("write denied");
     #[cfg(unix)]

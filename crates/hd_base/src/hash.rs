@@ -34,7 +34,6 @@ impl BuildHasher for FixedState {
 
     #[inline]
     fn build_hasher(&self) -> FixedHasher {
-        crate::work::add(crate::work::Counter::Hashes, 1);
         FixedHasher(self.0)
     }
 }
@@ -102,23 +101,12 @@ impl Hasher for FixedHasher {
     }
 }
 
-// Native builds retain std's implementation. The browser uses hashbrown
-// without inline-more to avoid duplicating its generic table machinery.
-#[cfg(target_arch = "wasm32")]
-pub use hashbrown::{hash_map, hash_set};
-#[cfg(not(target_arch = "wasm32"))]
 pub use std::collections::{hash_map, hash_set};
 
 /// An in-run hash map with a fixed seed.
-#[cfg(target_arch = "wasm32")]
-pub type HashMap<K, V> = hashbrown::HashMap<K, V, FixedState>;
-#[cfg(not(target_arch = "wasm32"))]
 pub type HashMap<K, V> = std::collections::HashMap<K, V, FixedState>;
 
 /// An in-run hash set with a fixed seed.
-#[cfg(target_arch = "wasm32")]
-pub type HashSet<T> = hashbrown::HashSet<T, FixedState>;
-#[cfg(not(target_arch = "wasm32"))]
 pub type HashSet<T> = std::collections::HashSet<T, FixedState>;
 
 #[cfg(test)]

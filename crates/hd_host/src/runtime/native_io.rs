@@ -2,6 +2,9 @@
 
 use std::io::{self, ErrorKind};
 
+/// The most bytes that one read of a pipe, a device or a socket asks for.
+pub(crate) const CHUNK: usize = 65536;
+
 /// Rust classifies most native failures directly. Preserve access-refusal
 /// categories for Windows errors which std currently leaves unclassified;
 /// do not translate platform messages or reproduce another host's errno names.

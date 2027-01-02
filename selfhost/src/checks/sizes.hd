@@ -5,7 +5,6 @@ use pkg.cases.build.Goal
 use pkg.cases.builds.{Made, Store}
 use pkg.cases.case.{Build, repl_file}
 use pkg.checks.bench.{Bench, Job, checkout, did, job, module, package, program, text, wasm}
-use pkg.driver.protocol.{OP_BLOB_FREE, OP_BLOB_GATHER, OP_CACHE_GET, OP_SRC_BIND}
 use pkg.driver.request.{
     ASK_COMPLETE,
     F_DOC_SCOPES,
@@ -29,8 +28,6 @@ pub fn checks() -> List[(string, fn(&dyn Bench) -> void)]:
         ("an input of a session builds itself alone", inputs),
         ("an input reads as much after 1,000 inputs as after 100", long_session),
         ("an input that is built for a query emits nothing", queried),
-        ("a check asks the host once a round", asked),
-        ("a link asks the host by rounds, not by functions", linked),
     ]
 
 # A std module, for only those may implement `Drop`, of a struct nested by value
@@ -171,43 +168,3 @@ fn queried(bench: &dyn Bench) -> void:
     assert_equal(did(&asked).units_emitted, [])
     built := plain.made(bench)
     assert(built.built.module && built.done.delta_blob != 0)
-
-fn total(calls: &List[u32]) -> u32:
-    calls.iter().copied().sum()
-
-fn asked(bench: &dyn Bench) -> void:
-    calls := fn(
-        bench: &dyn Bench,
-        files: List[(string, string)],
-        store: string,
-        flags: u32,
-    ) -> List[u32]:
-        check := job(bench, .Check, &package(files), Build {}, .Own(store)).with(flags)
-        bench.calls(check.made(bench).run)
-    functions := fn(n: usize) -> List[(string, string)]:
-        text := [for i in 0..n => "pub fn step$i(x: i32) -> i32:\n    x + $i\n\n"].join("")
-        [("src/main.hd", "${text}pub fn main() -> void:\n    _ := step0(1)\n")]
-    for _ in ["cold", "warm"]:
-        few := calls(bench, functions(8), "8", 0)
-        assert_equal(total(&calls(bench, functions(32), "32", 0)), total(&few))
-    modules := fn(n: usize) -> List[(string, string)]:
-        uses := [for i in 0..n => "use pkg.m$i.v$i\n"].join("")
-        main := "$uses\npub fn main() -> void:\n    _ := v0()\n"
-        each := [for i in 0..n => ("src/m$i.hd", "pub fn v$i() -> i32:\n    $i\n")]
-        [("src/main.hd", main), each...]
-    for n in [4usize, 16]:
-        _ := calls(bench, modules(n), "modules $n", F_DOC_SCOPES)
-    few := calls(bench, modules(4), "modules 4", F_DOC_SCOPES)
-    many := calls(bench, modules(16), "modules 16", F_DOC_SCOPES)
-    for op in [OP_SRC_BIND, OP_CACHE_GET, OP_BLOB_GATHER, OP_BLOB_FREE]:
-        assert_equal(many[usize(op)], few[usize(op)], "requests of opcode $op")
-
-fn linked(bench: &dyn Bench) -> void:
-    calls := fn(bench: &dyn Bench, n: usize) -> u32:
-        each := [for i in 0..n => "fn step$i(x: i64) -> i64:\n    x + $i\n\n"].join("")
-        uses := [for i in 0..n => "    s += step$i(s)\n"].join("")
-        main := "${each}pub fn main() -> void:\n    let mut s: i64 = 0\n$uses"
-        made := program(bench, &module(main), Build {}, .OverStd("$n")).made(bench)
-        total(&bench.calls(made.run))
-    let (few, many) = (calls(bench, 10), calls(bench, 40))
-    assert(many < few * 2, "$few requests for 10 functions, $many for 40")

@@ -1,5 +1,5 @@
 ## The specification's conformance suite (`spec/conformance/README.md`): which
 ## cases run, what a case's fixture is, how a run of it is judged, and what the
-## run says at its end. `src/bin/conformance_stage.hd` runs it, and
-## `crates/hd_driver/tests/conformance.rs` drives the stages and runs the programs.
+## run says at its end. `pkg.suites.conformance` runs it, and compiles
+## the cases.
 pub use self.{builds, case, examples, headers, judge, probes, run, settings, std_tests, suite}

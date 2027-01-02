@@ -75,60 +75,9 @@ pub async fn resolve_with(
     }
 }
 
-/// Resolves names with the configured-family policy shared by Net and Http.
+/// Resolves names by the system, as Net and Http do.
 pub(crate) fn lookup_addresses(address: impl ToSocketAddrs) -> io::Result<Vec<SocketAddr>> {
-    configured_lookup(
-        || address.to_socket_addrs().map(Iterator::collect),
-        configured_families,
-    )
-}
-
-/// Injectable lookup and configured-family probe; the pair is (IPv4, IPv6).
-pub fn configured_lookup(
-    lookup: impl FnOnce() -> io::Result<Vec<SocketAddr>>,
-    configured: impl FnOnce() -> (bool, bool),
-) -> io::Result<Vec<SocketAddr>> {
-    let addresses = lookup()?;
-    #[cfg(windows)]
-    {
-        let _ = configured;
-        Ok(addresses)
-    }
-    #[cfg(not(windows))]
-    {
-        let (ipv4, ipv6) = configured();
-        let keep = |address: &SocketAddr| if address.is_ipv4() { ipv4 } else { ipv6 };
-        // A route probe may miss an otherwise usable family. Preserve the
-        // original candidates when filtering would leave no way to connect.
-        if addresses.iter().any(keep) {
-            Ok(addresses.into_iter().filter(keep).collect())
-        } else {
-            Ok(addresses)
-        }
-    }
-}
-
-/// Approximate `AI_ADDRCONFIG` using safe route selection, once per lookup.
-/// Connecting a UDP socket chooses a local address without sending a packet.
-#[cfg(not(windows))]
-fn configured_families() -> (bool, bool) {
-    fn configured(bind: &str, destination: &str) -> bool {
-        std::net::UdpSocket::bind(bind)
-            .and_then(|socket| {
-                socket.connect(destination)?;
-                socket.local_addr()
-            })
-            .is_ok_and(|address| !address.ip().is_unspecified() && !address.ip().is_loopback())
-    }
-    (
-        configured("0.0.0.0:0", "192.0.2.1:9"),
-        configured("[::]:0", "[2001:db8::1]:9"),
-    )
-}
-
-#[cfg(windows)]
-fn configured_families() -> (bool, bool) {
-    (true, true)
+    address.to_socket_addrs().map(Iterator::collect)
 }
 
 /// A TCP stream and what its operations share.
@@ -198,10 +147,6 @@ pub fn bind(udp: bool, address: SocketAddr) -> io::Result<Bound> {
         Some(if udp { Protocol::UDP } else { Protocol::TCP }),
     )?;
     socket.set_nonblocking(true)?;
-    #[cfg(unix)]
-    if !udp {
-        socket.set_reuse_address(true)?;
-    }
     // tokio's sockets set neither the dual-stack option nor the backlog.
     if address.is_ipv6() {
         socket.set_only_v6(false)?;

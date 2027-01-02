@@ -68,7 +68,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--logs', nargs=2, required=True)
     parser.add_argument('--run', required=True)
-    parser.add_argument('--output', type=Path, default=Path(__file__).resolve().parent.parent / 'crates/hd_driver/tests/data/conformance-shards.tsv')
+    parser.add_argument('--output', type=Path, default=Path(__file__).resolve().parent.parent / 'tests/data/conformance-shards.tsv')
     args = parser.parse_args()
     table, totals = generate(args.logs, args.run)
     args.output.write_text(table)

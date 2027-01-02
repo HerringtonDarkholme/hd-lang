@@ -1,0 +1,274 @@
+## The instructions of Wasm by their opcodes: the name of each in the text format
+## ([WebAssembly core, 6.5](https://webassembly.github.io/spec/core/text/instructions.html)),
+## what comes after the opcode, and how many values it takes and gives.
+##
+## Cost: [`instructions`] reads the table once for a module; an instruction is found by
+## its index.
+use std.cmp.min
+
+## What comes after an opcode, by the letter that [`NAMED`] has for it. A digit
+## is a memory argument, whose natural alignment is two to that; with an `o`
+## after it, a lane comes too.
+pub enum Operands:
+    Nothing
+    Memory(natural: u32, lane: bool)
+    ## `b`: what a block takes and gives; `e`, `d`: `else` and `end`.
+    Block
+    Else
+    End
+    ## `label`, `leave`: a label; `labels`: a list of them. Code goes on after the
+    ## first alone.
+    Label(goes_on: bool)
+    Labels
+    ## `return`: none, and code does not go on.
+    Return
+    ## `f`: a function.
+    Function
+    ## `call`, `indirect`: a function that it calls, or a type and a table that has
+    ## functions of it; with `_last`, in the place of this one.
+    Call(last: bool)
+    Indirect(last: bool)
+    ## `y`: types.
+    Types
+    ## `x`: an index.
+    Index
+    ## `u`: an index that is written when it is not 0.
+    Other
+    ## `m`: a segment, and then such an index, which is written first.
+    Segment
+    ## `p`: two indices, which are written when one is not 0.
+    Pair
+    ## `i`, `l`, `r`, `s`, `w`: a number.
+    I32
+    I64
+    F32
+    F64
+    V128
+    ## `o`, `q`: a lane, or 16.
+    Lanes(count: u32)
+    ## `h`: what a null refers to.
+    Heap
+    ## `z`: a byte that says nothing.
+    Zero
+
+pub struct Instruction:
+    pub name: string
+    pub operands: Operands
+    ## How many values it takes and gives, without those that depend on the module:
+    ## what a label, a call or a block takes and gives.
+    pub takes: usize
+    pub gives: usize
+
+fn operands(letters: string) -> Operands:
+    for natural in letters.slice(0, min(letters.len(), 1)).parse::[u32]().ok():
+        return .Memory(natural, letters.len() > 1)
+    match letters:
+        "" => .Nothing
+        "b" => .Block
+        "e" => .Else
+        "d" => .End
+        "label" => .Label(true)
+        "leave" => .Label(false)
+        "labels" => .Labels
+        "return" => .Return
+        "f" => .Function
+        "call" => .Call(false)
+        "call_last" => .Call(true)
+        "indirect" => .Indirect(false)
+        "indirect_last" => .Indirect(true)
+        "y" => .Types
+        "x" => .Index
+        "u" => .Other
+        "m" => .Segment
+        "p" => .Pair
+        "i" => .I32
+        "l" => .I64
+        "r" => .F32
+        "s" => .F64
+        "w" => .V128
+        "o" => .Lanes(1)
+        "q" => .Lanes(16)
+        "h" => .Heap
+        "z" => .Zero
+        _ => panic("no operands are `$letters`")
+
+# The instructions by their opcodes: a prefix, or 0 for none, the first opcode,
+# and what it and those after it are, a `-` where there is none. Two digits after
+# a `:` are how many values it takes and gives, where that is not two and one.
+let NAMED: List[(u32, u32, string)] = [
+    (
+        0x00,
+        0x0,
+        """
+unreachable:00 nop:00 block:00/b loop:00/b if:00/b else:00/e
+""",
+    ),
+    (
+        0x00,
+        0xB,
+        """
+end:00/d br:00/leave br_if:00/label br_table:00/labels return:00/return call:00/call
+call_indirect:00/indirect return_call:00/call_last return_call_indirect:00/indirect_last
+""",
+    ),
+    (
+        0x00,
+        0x1A,
+        """
+drop:10 select:31 select:31/y - - - local.get:01/x local.set:10/x local.tee:11/x global.get:01/x
+global.set:10/x table.get:11/x table.set:20/x - i32.load:11/2 i64.load:11/3 f32.load:11/2
+f64.load:11/3 i32.load8_s:11/0 i32.load8_u:11/0 i32.load16_s:11/1 i32.load16_u:11/1
+i64.load8_s:11/0 i64.load8_u:11/0 i64.load16_s:11/1 i64.load16_u:11/1 i64.load32_s:11/2
+i64.load32_u:11/2 i32.store:20/2 i64.store:20/3 f32.store:20/2 f64.store:20/3 i32.store8:20/0
+i32.store16:20/1 i64.store8:20/0 i64.store16:20/1 i64.store32:20/2 memory.size:01/u
+memory.grow:11/u i32.const:01/i i64.const:01/l f32.const:01/r f64.const:01/s i32.eqz:11 i32.eq
+i32.ne i32.lt_s i32.lt_u i32.gt_s i32.gt_u i32.le_s i32.le_u i32.ge_s i32.ge_u i64.eqz:11 i64.eq
+i64.ne i64.lt_s i64.lt_u i64.gt_s i64.gt_u i64.le_s i64.le_u i64.ge_s i64.ge_u f32.eq f32.ne
+f32.lt f32.gt f32.le f32.ge f64.eq f64.ne f64.lt f64.gt f64.le f64.ge i32.clz:11 i32.ctz:11
+i32.popcnt:11 i32.add i32.sub i32.mul i32.div_s i32.div_u i32.rem_s i32.rem_u i32.and i32.or
+i32.xor i32.shl i32.shr_s i32.shr_u i32.rotl i32.rotr i64.clz:11 i64.ctz:11 i64.popcnt:11 i64.add
+i64.sub i64.mul i64.div_s i64.div_u i64.rem_s i64.rem_u i64.and i64.or i64.xor i64.shl i64.shr_s
+i64.shr_u i64.rotl i64.rotr f32.abs:11 f32.neg:11 f32.ceil:11 f32.floor:11 f32.trunc:11
+f32.nearest:11 f32.sqrt:11 f32.add f32.sub f32.mul f32.div f32.min f32.max f32.copysign f64.abs:11
+f64.neg:11 f64.ceil:11 f64.floor:11 f64.trunc:11 f64.nearest:11 f64.sqrt:11 f64.add f64.sub
+f64.mul f64.div f64.min f64.max f64.copysign i32.wrap_i64:11 i32.trunc_f32_s:11 i32.trunc_f32_u:11
+i32.trunc_f64_s:11 i32.trunc_f64_u:11 i64.extend_i32_s:11 i64.extend_i32_u:11 i64.trunc_f32_s:11
+i64.trunc_f32_u:11 i64.trunc_f64_s:11 i64.trunc_f64_u:11 f32.convert_i32_s:11 f32.convert_i32_u:11
+f32.convert_i64_s:11 f32.convert_i64_u:11 f32.demote_f64:11 f64.convert_i32_s:11
+f64.convert_i32_u:11 f64.convert_i64_s:11 f64.convert_i64_u:11 f64.promote_f32:11
+i32.reinterpret_f32:11 i64.reinterpret_f64:11 f32.reinterpret_i32:11 f64.reinterpret_i64:11
+i32.extend8_s:11 i32.extend16_s:11 i64.extend8_s:11 i64.extend16_s:11 i64.extend32_s:11
+""",
+    ),
+    (
+        0x00,
+        0xD0,
+        """
+ref.null:01/h ref.is_null:11 ref.func:01/f
+""",
+    ),
+    (
+        0xFC,
+        0x0,
+        """
+i32.trunc_sat_f32_s:11 i32.trunc_sat_f32_u:11 i32.trunc_sat_f64_s:11 i32.trunc_sat_f64_u:11
+i64.trunc_sat_f32_s:11 i64.trunc_sat_f32_u:11 i64.trunc_sat_f64_s:11 i64.trunc_sat_f64_u:11
+memory.init:30/m data.drop:00/x memory.copy:30/p memory.fill:30/u table.init:30/m elem.drop:00/x
+table.copy:30/p table.grow/x table.size:01/x table.fill:30/x memory.discard:20/u i64.add128:42
+i64.sub128:42 i64.mul_wide_s:22 i64.mul_wide_u:22
+""",
+    ),
+    (
+        0xFD,
+        0x0,
+        """
+v128.load:11/4 v128.load8x8_s:11/3 v128.load8x8_u:11/3 v128.load16x4_s:11/3 v128.load16x4_u:11/3
+v128.load32x2_s:11/3 v128.load32x2_u:11/3 v128.load8_splat:11/0 v128.load16_splat:11/1
+v128.load32_splat:11/2 v128.load64_splat:11/3 v128.store:20/4 v128.const:01/w i8x16.shuffle/q
+i8x16.swizzle i8x16.splat:11 i16x8.splat:11 i32x4.splat:11 i64x2.splat:11 f32x4.splat:11
+f64x2.splat:11 i8x16.extract_lane_s:11/o i8x16.extract_lane_u:11/o i8x16.replace_lane/o
+i16x8.extract_lane_s:11/o i16x8.extract_lane_u:11/o i16x8.replace_lane/o i32x4.extract_lane:11/o
+i32x4.replace_lane/o i64x2.extract_lane:11/o i64x2.replace_lane/o f32x4.extract_lane:11/o
+f32x4.replace_lane/o f64x2.extract_lane:11/o f64x2.replace_lane/o i8x16.eq i8x16.ne i8x16.lt_s
+i8x16.lt_u i8x16.gt_s i8x16.gt_u i8x16.le_s i8x16.le_u i8x16.ge_s i8x16.ge_u i16x8.eq i16x8.ne
+i16x8.lt_s i16x8.lt_u i16x8.gt_s i16x8.gt_u i16x8.le_s i16x8.le_u i16x8.ge_s i16x8.ge_u i32x4.eq
+i32x4.ne i32x4.lt_s i32x4.lt_u i32x4.gt_s i32x4.gt_u i32x4.le_s i32x4.le_u i32x4.ge_s i32x4.ge_u
+f32x4.eq f32x4.ne f32x4.lt f32x4.gt f32x4.le f32x4.ge f64x2.eq f64x2.ne f64x2.lt f64x2.gt f64x2.le
+f64x2.ge v128.not:11 v128.and v128.andnot v128.or v128.xor v128.bitselect:31 v128.any_true:11
+v128.load8_lane/0o v128.load16_lane/1o v128.load32_lane/2o v128.load64_lane/3o
+v128.store8_lane:20/0o v128.store16_lane:20/1o v128.store32_lane:20/2o v128.store64_lane:20/3o
+v128.load32_zero:11/2 v128.load64_zero:11/3 f32x4.demote_f64x2_zero:11 f64x2.promote_low_f32x4:11
+i8x16.abs:11 i8x16.neg:11 i8x16.popcnt:11 i8x16.all_true:11 i8x16.bitmask:11 i8x16.narrow_i16x8_s
+i8x16.narrow_i16x8_u f32x4.ceil:11 f32x4.floor:11 f32x4.trunc:11 f32x4.nearest:11 i8x16.shl
+i8x16.shr_s i8x16.shr_u i8x16.add i8x16.add_sat_s i8x16.add_sat_u i8x16.sub i8x16.sub_sat_s
+i8x16.sub_sat_u f64x2.ceil:11 f64x2.floor:11 i8x16.min_s i8x16.min_u i8x16.max_s i8x16.max_u
+f64x2.trunc:11 i8x16.avgr_u i16x8.extadd_pairwise_i8x16_s:11 i16x8.extadd_pairwise_i8x16_u:11
+i32x4.extadd_pairwise_i16x8_s:11 i32x4.extadd_pairwise_i16x8_u:11 i16x8.abs:11 i16x8.neg:11
+i16x8.q15mulr_sat_s i16x8.all_true:11 i16x8.bitmask:11 i16x8.narrow_i32x4_s i16x8.narrow_i32x4_u
+i16x8.extend_low_i8x16_s:11 i16x8.extend_high_i8x16_s:11 i16x8.extend_low_i8x16_u:11
+i16x8.extend_high_i8x16_u:11 i16x8.shl i16x8.shr_s i16x8.shr_u i16x8.add i16x8.add_sat_s
+i16x8.add_sat_u i16x8.sub i16x8.sub_sat_s i16x8.sub_sat_u f64x2.nearest:11 i16x8.mul i16x8.min_s
+i16x8.min_u i16x8.max_s i16x8.max_u - i16x8.avgr_u i16x8.extmul_low_i8x16_s
+i16x8.extmul_high_i8x16_s i16x8.extmul_low_i8x16_u i16x8.extmul_high_i8x16_u i32x4.abs:11
+i32x4.neg:11 - i32x4.all_true:11 i32x4.bitmask:11 - - i32x4.extend_low_i16x8_s:11
+i32x4.extend_high_i16x8_s:11 i32x4.extend_low_i16x8_u:11 i32x4.extend_high_i16x8_u:11 i32x4.shl
+i32x4.shr_s i32x4.shr_u i32x4.add - - i32x4.sub - - - i32x4.mul i32x4.min_s i32x4.min_u
+i32x4.max_s i32x4.max_u i32x4.dot_i16x8_s - i32x4.extmul_low_i16x8_s i32x4.extmul_high_i16x8_s
+i32x4.extmul_low_i16x8_u i32x4.extmul_high_i16x8_u i64x2.abs:11 i64x2.neg:11 - i64x2.all_true:11
+i64x2.bitmask:11 - - i64x2.extend_low_i32x4_s:11 i64x2.extend_high_i32x4_s:11
+i64x2.extend_low_i32x4_u:11 i64x2.extend_high_i32x4_u:11 i64x2.shl i64x2.shr_s i64x2.shr_u
+i64x2.add - - i64x2.sub - - - i64x2.mul i64x2.eq i64x2.ne i64x2.lt_s i64x2.gt_s i64x2.le_s
+i64x2.ge_s i64x2.extmul_low_i32x4_s i64x2.extmul_high_i32x4_s i64x2.extmul_low_i32x4_u
+i64x2.extmul_high_i32x4_u f32x4.abs:11 f32x4.neg:11 - f32x4.sqrt:11 f32x4.add f32x4.sub f32x4.mul
+f32x4.div f32x4.min f32x4.max f32x4.pmin f32x4.pmax f64x2.abs:11 f64x2.neg:11 - f64x2.sqrt:11
+f64x2.add f64x2.sub f64x2.mul f64x2.div f64x2.min f64x2.max f64x2.pmin f64x2.pmax
+i32x4.trunc_sat_f32x4_s:11 i32x4.trunc_sat_f32x4_u:11 f32x4.convert_i32x4_s:11
+f32x4.convert_i32x4_u:11 i32x4.trunc_sat_f64x2_s_zero:11 i32x4.trunc_sat_f64x2_u_zero:11
+f64x2.convert_low_i32x4_s:11 f64x2.convert_low_i32x4_u:11 i8x16.relaxed_swizzle
+i32x4.relaxed_trunc_f32x4_s:11 i32x4.relaxed_trunc_f32x4_u:11 i32x4.relaxed_trunc_f64x2_s_zero:11
+i32x4.relaxed_trunc_f64x2_u_zero:11 f32x4.relaxed_madd:31 f32x4.relaxed_nmadd:31
+f64x2.relaxed_madd:31 f64x2.relaxed_nmadd:31 i8x16.relaxed_laneselect:31
+i16x8.relaxed_laneselect:31 i32x4.relaxed_laneselect:31 i64x2.relaxed_laneselect:31
+f32x4.relaxed_min f32x4.relaxed_max f64x2.relaxed_min f64x2.relaxed_max i16x8.relaxed_q15mulr_s
+i16x8.relaxed_dot_i8x16_i7x16_s i32x4.relaxed_dot_i8x16_i7x16_add_s:31
+""",
+    ),
+    (
+        0xFE,
+        0x0,
+        """
+memory.atomic.notify/2 memory.atomic.wait32:31/2 memory.atomic.wait64:31/3 atomic.fence:00/z
+""",
+    ),
+    (
+        0xFE,
+        0x10,
+        """
+i32.atomic.load:11/2 i64.atomic.load:11/3 i32.atomic.load8_u:11/0 i32.atomic.load16_u:11/1
+i64.atomic.load8_u:11/0 i64.atomic.load16_u:11/1 i64.atomic.load32_u:11/2 i32.atomic.store:20/2
+i64.atomic.store:20/3 i32.atomic.store8:20/0 i32.atomic.store16:20/1 i64.atomic.store8:20/0
+i64.atomic.store16:20/1 i64.atomic.store32:20/2 i32.atomic.rmw.add/2 i64.atomic.rmw.add/3
+i32.atomic.rmw8.add_u/0 i32.atomic.rmw16.add_u/1 i64.atomic.rmw8.add_u/0 i64.atomic.rmw16.add_u/1
+i64.atomic.rmw32.add_u/2 i32.atomic.rmw.sub/2 i64.atomic.rmw.sub/3 i32.atomic.rmw8.sub_u/0
+i32.atomic.rmw16.sub_u/1 i64.atomic.rmw8.sub_u/0 i64.atomic.rmw16.sub_u/1 i64.atomic.rmw32.sub_u/2
+i32.atomic.rmw.and/2 i64.atomic.rmw.and/3 i32.atomic.rmw8.and_u/0 i32.atomic.rmw16.and_u/1
+i64.atomic.rmw8.and_u/0 i64.atomic.rmw16.and_u/1 i64.atomic.rmw32.and_u/2 i32.atomic.rmw.or/2
+i64.atomic.rmw.or/3 i32.atomic.rmw8.or_u/0 i32.atomic.rmw16.or_u/1 i64.atomic.rmw8.or_u/0
+i64.atomic.rmw16.or_u/1 i64.atomic.rmw32.or_u/2 i32.atomic.rmw.xor/2 i64.atomic.rmw.xor/3
+i32.atomic.rmw8.xor_u/0 i32.atomic.rmw16.xor_u/1 i64.atomic.rmw8.xor_u/0 i64.atomic.rmw16.xor_u/1
+i64.atomic.rmw32.xor_u/2 i32.atomic.rmw.xchg/2 i64.atomic.rmw.xchg/3 i32.atomic.rmw8.xchg_u/0
+i32.atomic.rmw16.xchg_u/1 i64.atomic.rmw8.xchg_u/0 i64.atomic.rmw16.xchg_u/1
+i64.atomic.rmw32.xchg_u/2 i32.atomic.rmw.cmpxchg:31/2 i64.atomic.rmw.cmpxchg:31/3
+i32.atomic.rmw8.cmpxchg_u:31/0 i32.atomic.rmw16.cmpxchg_u:31/1 i64.atomic.rmw8.cmpxchg_u:31/0
+i64.atomic.rmw16.cmpxchg_u:31/1 i64.atomic.rmw32.cmpxchg_u:31/2
+""",
+    ),
+]
+
+## The opcodes that start one of two parts, in the order of their tables.
+pub let PREFIXES: List[u32] = [0, 0xFC, 0xFD, 0xFE]
+
+## The tables of [`PREFIXES`], each by the opcode.
+pub fn instructions() -> List[List[Instruction?]]:
+    let mut out: List[List[Instruction?]] = [for _ in &PREFIXES => []]
+    for (prefix, first, names) in &NAMED:
+        let mut table = &mut out[PREFIXES.iter().position(fn(p): *p == prefix).unwrap()]
+        while table.len() < usize(first):
+            table.push(.None)
+        for named in names.split_whitespace():
+            let (shown, letters) = named.split_once("/").unwrap_or((named, ""))
+            let (name, effect) = shown.split_once(":").unwrap_or((shown, "21"))
+            table.push(
+                if name == "-":
+                    .None
+                else:
+                    .Some(
+                        Instruction {
+                            name,
+                            operands: operands(letters),
+                            takes: usize(effect.slice(0, 1).parse::[u32]().unwrap()),
+                            gives: usize(effect.slice(1, 2).parse::[u32]().unwrap()),
+                        },
+                    )
+            )
+    out

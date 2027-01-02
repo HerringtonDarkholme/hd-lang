@@ -3,7 +3,7 @@
 use pkg.tir.body.Proj
 use std.ops.Range
 
-## The kinds of a storage row (`hd_driver::tir::ir::Storage`).
+## The kinds of a storage row.
 pub let SLOT: u32 = 0
 pub let CELL: u32 = 1
 pub let STATIC: u32 = 2

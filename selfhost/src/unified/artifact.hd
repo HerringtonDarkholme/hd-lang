@@ -1,0 +1,616 @@
+## The modules and native images that a command builds, and the answers that say
+## what each is: the sink of a `SINK_ARTIFACT` job ([`pkg.command.compile`]),
+## and the table that keeps a module under its number until the command ends.
+##
+## Nothing here opens a file or runs code. The host opens a native image
+## ([`Found`]) and runs or translates the module that [`Kept`] gives. The cache
+## is two closures, so a test has a map in its place.
+##
+## Cost: a module's bytes are shared with what made them, the cache or the run,
+## until [`kept_form`] copies them once without the sections that only a build
+## reads. What a module says of itself is a step for each section and a copy of
+## those that say it.
+use std.ops.FnMut
+use pkg.command.basis.{Place, read_place}
+use pkg.diag.function_names.name_section
+use pkg.hash.stable.{ZERO, stable}
+use pkg.hash.xxh3.Hash128
+use pkg.host_abi.bytes.Writer as NamedBytes
+use pkg.host_abi.sections.{
+    C_FUNCTIONS,
+    CODE,
+    CUSTOM,
+    EXPORTS,
+    FUNCTIONS,
+    IMPORTS,
+    Span,
+    pick,
+    spans,
+    spans_after,
+}
+use pkg.host_abi.sections.C_FUNCTIONS
+use pkg.link.write.{STARTS, starts_of}
+use pkg.types.bytes_out.bytes_out
+use pkg.types.wire.{Reader, Writer, cursor, reader, writer}
+use pkg.unified.blobs.{BlobArena, BlobSlice}
+use pkg.wat.wat
+
+## A native image that the host has open.
+pub struct Native:
+    ## The host's number of it.
+    pub at: u64
+    ## What it was made from ([`Keys.native`]).
+    pub key: Hash128
+    ## Its module without code: all that it says of itself at a start.
+    pub metadata: BlobSlice
+
+## A module, or a native image in its place.
+pub struct Module:
+    ## The module's bytes; empty for a native image.
+    pub wasm: BlobSlice
+    pub native: Native? = .None
+    ## Whether this compiler linked it, in this command.
+    pub linked: bool = false
+    ## The key that its native image gets; zero when nothing may reuse that.
+    pub key: Hash128 = ZERO
+    ## What names the program over its edits: where its sources or its file are.
+    ## None for one that a durable run or another process handed over.
+    pub program: Hash128? = .None
+
+## A module that was not linked here: a file's, or a durable run's.
+pub fn module_of(wasm: BlobSlice, program: Hash128? = .None) -> Module:
+    Module { wasm, program }
+
+pub fn image_of(native: Native) -> Module:
+    Module { wasm: BlobSlice::empty(), key: native.key, native: .Some(native) }
+
+impl Module:
+    ## The sections that it has at a start: imports, exports and the host
+    ## contract.
+    pub fn metadata(&self) -> BlobSlice:
+        self.native.as_ref().map_or(self.wasm.clone(), fn(native): native.metadata.clone())
+
+## The modules of a command, each under its number.
+pub struct Kept:
+    modules: List[Module?] = []
+
+impl Kept:
+    pub fn new() -> Kept:
+        Kept {}
+
+    pub fn add(&mut self, module: Module) -> u64:
+        self.modules.push(.Some(module))
+        u64(self.modules.len() - 1)
+
+    ## The number that the next module gets.
+    pub fn next(&self) -> u64:
+        u64(self.modules.len())
+
+    ## The module `at`, which shares its bytes.
+    pub fn get(&self, at: u64) -> Result[Module, string]:
+        match self.modules.get_ref(usize(at)):
+            .Some(.Some(module)) => .Ok(module.clone())
+            _ => .Err("there is no module $at")
+
+    ## Takes the module `at`, whose number then names nothing.
+    pub fn take(&mut self, at: u64) -> Result[Module, string]:
+        module := self.get(at)?
+        self.modules[usize(at)] = .None
+        .Ok(module)
+
+    ## Has the number `at` name the native image that was made of its module.
+    pub fn set_native(&mut self, at: u64, native: Native) -> Result[void, string]:
+        _ := self.get(at)?
+        self.modules[usize(at)] = .Some(image_of(native))
+        .Ok(())
+
+## What the engine's own hashes are, which the host knows.
+pub struct Keys:
+    ## Of the code that it makes, with the sink's [`Image.epochs`].
+    pub native: Hash128
+    ## Of the program that a standalone executable starts as.
+    pub runtime: Hash128? = .None
+
+## The native image that a job wants.
+pub struct Image:
+    ## Whether its code looks at the time.
+    pub epochs: bool
+    ## Whether it is in a standalone executable.
+    pub standalone: bool
+    ## Where the last one may be.
+    pub there: string? = .None
+
+## What the host finds at [`Image.there`]: a native image, or the one in a
+## standalone executable.
+pub struct Found:
+    pub native: Native
+    ## For an executable, the hash of its configuration and that of the program
+    ## that it starts as.
+    pub baked: (Hash128, Hash128)? = .None
+
+## What `module!` of [`pkg.command.compile`] says of the module that it asks.
+pub struct ArtifactSink:
+    ## [`Module.program`] of what is built.
+    program: Hash128?
+    ## Where the cache keeps the module.
+    pub place: Place?
+    pub image: Image?
+    default_native: bool
+    ## The source sets that must still be as they were read for the cache to
+    ## take the module.
+    check_sets: List[u64]
+    # The key of its native image.
+    key: Hash128? = .None
+
+pub fn read_sink(bytes: List[u8]) -> Result[ArtifactSink, string]:
+    let mut r = reader(bytes)
+    program := if flag(&mut r): Option.Some(r.hash()) else: .None
+    place := if flag(&mut r): Option.Some(read_place(&mut r)) else: .None
+    let image: Image? = if flag(&mut r):
+        epochs := flag(&mut r)
+        standalone := flag(&mut r)
+        if standalone:
+            _ := r.hash()
+        .Some(Image { epochs, standalone })
+    else:
+        .None
+    there := if flag(&mut r): Option.Some(r.str()) else: .None
+    image = image.map(fn(image): Image { ...image, there })
+    default_native := flag(&mut r)
+    check_sets := [for _ in 0..r.count() => r.u64()]
+    if !r.ok() || !r.at_end():
+        return .Err("a malformed job for the compiler")
+    .Ok(ArtifactSink { program, place, image, default_native, check_sets })
+
+## What a command asks of each of its builds through the environment.
+pub struct Settings:
+    ## `HD_WAT`: the text of each module beside it.
+    pub texts: bool = false
+    ## Whether a native profiler reads the names of functions.
+    pub profiles: bool = false
+
+impl ArtifactSink:
+    ## Gives the job the hashes of the engine, which a job with an image needs
+    ## before the others.
+    ##
+    ## The key depends only on the module and the engine's settings, so
+    ## `hd run --release` reuses the code inside `build/release/NAME`
+    ## (`cli.run.native-release`). What a standalone executable has besides it,
+    ## [`ArtifactSink.fits`] checks.
+    pub fn keyed(&self, keys: &Keys) -> ArtifactSink:
+        let key: Hash128? = .None
+        if self.image.is_some():
+            for place in self.place.as_ref():
+                let mut h = stable("native-image")
+                h.hash(place.key)
+                h.hash(keys.native)
+                key = .Some(h.finish())
+        ArtifactSink { ...self.clone(), key }
+
+    ## Whether `found` is an image of the same inputs.
+    pub fn fits(&self, found: &Found, keys: &Keys) -> bool:
+        let .Some(image) = self.image.as_ref() else:
+            return false
+        if self.key != .Some(found.native.key):
+            return false
+        !image.standalone || found.baked.is_some_and(fn(baked): keys.runtime == .Some(baked._1))
+
+    ## The answer that gives the image of [`ArtifactSink.fits`].
+    pub fn reuse(&self, found: Found, kept: &mut Kept) -> List[u8]:
+        standalone := self.image.as_ref().is_some_and(fn(image): image.standalone)
+        config := if standalone: found.baked.map(fn(baked): baked._0) else: .None
+        without_reports(image_of(found.native), config, kept)
+
+    ## The answer without a run: what `read` has at the job's place.
+    pub fn try_cached[R < FnMut(&Place) -> BlobSlice?](
+        &self,
+        settings: &Settings,
+        mut read: R,
+        kept: &mut Kept,
+    ) -> Result[List[u8]?, string]:
+        for place in self.place.as_ref():
+            for wasm in read(place):
+                return .Ok(.Some(without_reports(self.module(wasm, self.key), .None, kept)))
+        if settings.texts && self.default_native:
+            return .Err("HD_WAT: a native image has no Wasm; build with `--format wasm`")
+        .Ok(.None)
+
+    fn module(&self, wasm: BlobSlice, key: Hash128?) -> Module:
+        Module { wasm, linked: true, key: key.unwrap_or(ZERO), program: self.program }
+
+    ## The answer to the run that gave `reply` and `blobs`: puts the lines of
+    ## its panics in the module, has `write` keep a build without a report
+    ## unless one of its source sets `changed`, and adds the module to `kept`.
+    ## An answer without a module stays as it is.
+    pub fn finish[C < FnMut(u64) -> bool, W < FnMut(&Place, &BlobSlice) -> void](
+        &self,
+        reply: List[u8],
+        blobs: &BlobArena,
+        settings: &Settings,
+        mut changed: C,
+        mut write: W,
+        kept: &mut Kept,
+    ) -> Result[List[u8], string]:
+        if reply.get(0) != .Some(1):
+            return .Ok(reply)
+        let mut r = reader(reply)
+        r.skip(1)
+        let (wasm_id, lines_id) = (r.u32(), r.u32())
+        names := [for _ in 0..r.count() => (r.u32(), r.str())]
+        c_tables := if flag(&mut r): Option.Some(r.blob()) else: .None
+        # The reports start with how many they are.
+        if !r.ok() || r.left() < 4:
+            return .Err("the compiler gave a malformed answer")
+        clean := r.u32_at(r.pos()) == 0
+        linked := blobs.get(wasm_id)?
+        let text: List[u8]? = if names.is_empty():
+            .None
+        else:
+            .Some(text_of(&linked, &names).map_err(fn(why): "HD_WAT: $why")?)
+        wasm := kept_form(&linked, &blobs.get(lines_id)?, settings.profiles)?
+        for place in self.place.as_ref():
+            if clean && !self.check_sets.any(fn(id): changed(*id)):
+                write(place, &wasm)
+        module := self.module(wasm, if clean: self.key else: .None)
+        let mut w = writer()
+        w.u8(1)
+        w.raw(&r.rest())
+        describe(&mut w, module, text.as_ref(), c_tables.as_ref(), .None, kept)
+        .Ok(w.bytes)
+
+fn flag(r: &mut Reader) -> bool:
+    r.u8() == 1
+
+fn put_flag(w: &mut Writer, flag: bool) -> void:
+    w.u8(if flag: 1 else: 0)
+
+## The answer to a `prebuilt` job: the module or image that a file has, or why
+## it cannot be read.
+pub fn prebuilt(module: Result[Module, string], kept: &mut Kept) -> List[u8]:
+    let mut w = writer()
+    put_flag(&mut w, module.is_ok())
+    match module:
+        .Ok(module) =>
+            put_flag(&mut w, module.native.is_some())
+            put_said(&mut w, &module.metadata())
+            w.u64(kept.add(module))
+        .Err(why) => w.str(why)
+    w.bytes
+
+fn without_reports(module: Module, config: Hash128?, kept: &mut Kept) -> List[u8]:
+    let mut w = writer()
+    w.u8(1)
+    w.u32(0)
+    describe(&mut w, module, .None, .None, config, kept)
+    w.bytes
+
+# Keeps `module`, and writes what `read_module` of `pkg.command.compile` reads.
+fn describe(
+    w: &mut Writer,
+    module: Module,
+    text: (&List[u8])?,
+    c_tables: (&List[u8])?,
+    config: Hash128?,
+    kept: &mut Kept,
+) -> void:
+    put_flag(w, module.native.is_some())
+    put_said(w, &module.metadata())
+    for part in [text, c_tables]:
+        put_flag(w, part.is_some())
+        for bytes in part:
+            w.blob(bytes)
+    put_flag(w, config.is_some())
+    for key in config:
+        w.hash(key)
+    w.u64(kept.add(module))
+
+# What [`pkg.host_abi.module.said`] reads.
+let SAID: List[string] = ["hd.capabilities", "hd.build", "hd.c"]
+
+## What a module says of itself, for `read_said` of [`pkg.command.compile`], or
+## why it has no sections.
+##
+## Cost: a step for each section, and a copy of those.
+pub fn put_said(w: &mut Writer, module: &BlobSlice) -> void:
+    held := module.bytes.get()
+    match spans(held, module.start, module.start + module.len):
+        .Ok(all) =>
+            w.u8(1)
+            said := [for s in all if s.id == IMPORTS || s.id == EXPORTS || s.is_named(
+                held,
+                &SAID,
+            ) => s]
+            w.len(said.len())
+            for s in &said:
+                w.u8(s.id)
+                w.len(s.to - s.from)
+                w.raw_span(held, s.from, s.to)
+        .Err(why) =>
+            w.u8(0)
+            w.str(why)
+
+# What names a panic's frames, beside the module's imports and the places of
+# its functions' code. C's functions are before these, as imports are.
+let LINES: List[string] = ["hd.lines", "hd.positions", STARTS, C_FUNCTIONS]
+
+## The sections of `module`, and of those `beside` it, that
+## [`pkg.diag.line_table.line_table`] reads, for
+## [`pkg.host_abi.sections.read_section`]. Each function's code is where its own
+## section says, or else where the code section has it.
+##
+## Cost: a step for each section and each function, and a copy of those
+## sections. No code is read.
+pub fn put_lines(w: &mut Writer, module: &BlobSlice, beside: &BlobSlice) -> Result[void, string]:
+    held := module.bytes.get()
+    all := spans(held, module.start, module.start + module.len)?
+    let mut sections = pick(held, &all, &[IMPORTS], &LINES)
+    for s in &all:
+        if s.id == CODE:
+            starts := code_starts(held, s, module.start)?
+            let mut w = NamedBytes {}
+            w.text(STARTS)
+            w.bytes.extend(starts_of(&starts))
+            sections.push((CUSTOM, w.bytes))
+    more := beside.bytes.get()
+    own := spans_after(more, beside.start, beside.start + beside.len)?
+    sections.extend(pick(more, &own, &[], &LINES))
+    w.len(sections.len())
+    for (id, bytes) in &sections:
+        w.u8(id)
+        w.blob(bytes)
+    .Ok(())
+
+# Where each function's code starts in the module that `held` has from `start`.
+fn code_starts(held: &List[u8], code: &Span, start: usize) -> Result[List[u32], string]:
+    let mut c = cursor(code.from, code.to)
+    let mut out: List[u32] = []
+    for _ in 0..c.small(held):
+        size := c.small(held)
+        out.push(u32(c.pos() - start))
+        if !c.ok() || size > u64(c.left()):
+            return .Err("a function body ends after the code section")
+        c.skip(usize(size))
+    .Ok(out)
+
+# The sections that name functions, or move their numbers.
+let NAMING: List[string] = ["name", "hd.names", "hd.positions", C_FUNCTIONS]
+
+## The module `linked` as a command keeps it: with the section `lines` of its
+## panics, and without what only the build reads. A native profiler names
+## functions by the section `name`, which then has hd's own names.
+##
+## Cost: one copy of the module; for a profiler also its names.
+pub fn kept_form(
+    linked: &BlobSlice,
+    lines: &BlobSlice,
+    profiles: bool,
+) -> Result[BlobSlice, string]:
+    cut := if profiles: ["hd.inlined", "hd.names", "name"] else: ["hd.inlined", "hd.names"]
+    held := linked.bytes.get()
+    all := spans(held, linked.start, linked.start + linked.len)?
+    let naming: List[u8] = []
+    if profiles:
+        beside := lines.bytes.get()
+        own := spans_after(beside, lines.start, lines.start + lines.len)?
+        let mut sections = pick(held, &all, &[IMPORTS, FUNCTIONS], &NAMING)
+        sections.extend(pick(beside, &own, &[], &NAMING))
+        naming = name_section(&sections, &[])?
+    .Ok(rebuilt(linked, &all, &cut, lines, &naming))
+
+# The text of `linked`, with `names` for its functions.
+fn text_of(linked: &BlobSlice, names: &List[(u32, string)]) -> Result[List[u8], string]:
+    held := linked.bytes.get()
+    all := spans(held, linked.start, linked.start + linked.len)?
+    naming := name_section(&pick(held, &all, &[IMPORTS, FUNCTIONS], &["name", C_FUNCTIONS]), names)?
+    named := rebuilt(linked, &all, &["name"], &BlobSlice::empty(), &naming)
+    wat(named.bytes.get(), .Flat)
+
+# `module` without the custom sections `cut`, and with `lines` and `naming`
+# after the others.
+fn rebuilt(
+    module: &BlobSlice,
+    all: &List[Span],
+    cut: &List[string],
+    lines: &BlobSlice,
+    naming: &List[u8],
+) -> BlobSlice:
+    held := module.bytes.get()
+    let mut out = bytes_out(module.len + lines.len + naming.len())
+    # What is copied next starts here.
+    let from = module.start
+    for s in all:
+        if s.is_named(held, cut):
+            out.bytes(held, from, s.head)
+            from = s.to
+    out.bytes(held, from, module.start + module.len)
+    out.bytes(lines.bytes.get(), lines.start, lines.start + lines.len)
+    out.bytes(naming, 0, naming.len())
+    BlobSlice::from_list(out.done())
+
+tests:
+    use pkg.command.basis.put_place
+    use std.sync.Arc
+
+    fn hash(lo: u64) -> Hash128:
+        Hash128 { lo, hi: 0 }
+
+    # A sink for an image with epoch checks, in an executable when it has a
+    # configuration.
+    fn native(config: Hash128?) -> ArtifactSink:
+        let mut w = writer()
+        w.u8(1)
+        w.hash(hash(1))
+        w.u8(1)
+        put_place(&mut w, &Place { toolchain: hash(2), key: hash(3) })
+        w.u8(1)
+        w.u8(1)
+        put_flag(&mut w, config.is_some())
+        for key in config:
+            w.hash(key)
+        w.u8(1)
+        w.str("build/shop")
+        w.u8(1)
+        w.len(0)
+        read_sink(w.bytes).unwrap()
+
+    fn module(sections: List[(u8, List[u8])]) -> BlobSlice:
+        let mut w = NamedBytes { bytes: [0, 0x61, 0x73, 0x6D, 1, 0, 0, 0] }
+        for (id, bytes) in sections:
+            w.byte(id)
+            w.len(bytes.len())
+            w.bytes.extend(bytes)
+        BlobSlice::from_list(w.bytes)
+
+    fn custom(name: string, bytes: List[u8]) -> (u8, List[u8]):
+        let mut w = NamedBytes {}
+        w.text(name)
+        w.bytes.extend(bytes)
+        (CUSTOM, w.bytes)
+
+    fn names_of(module: &BlobSlice) -> List[string]:
+        held := module.bytes.get()
+        [for s in spans(held, module.start, module.start + module.len).unwrap() => (if (
+            s.id
+            != CUSTOM
+        ):
+            "${s.id}"
+        else:
+            string::from_utf8_lossy(held.slice(s.from + 1, s.from + 1 + usize(held[s.from]))))]
+
+    it("an image is reused when all that it is made of is the same"):
+        keys := Keys { native: hash(5), runtime: .Some(hash(6)) }
+        image := native(.None).keyed(&keys)
+        baked := native(.Some(hash(4))).keyed(&keys)
+        # Both have the same code, so the same key.
+        key := image.key.unwrap()
+        assert_equal(baked.key, .Some(key))
+        assert(native(.None).keyed(&Keys { native: hash(9) }).key != .Some(key))
+        let cases: List[(Hash128, u64?, bool, bool)] = [
+            (key, .Some(6), true, true),
+            (key, .Some(7), true, false),
+            (key, .None, true, false),
+            (hash(8), .Some(6), false, false),
+        ]
+        for (key, runtime, plain, standalone) in cases:
+            found := Found {
+                native: Native { at: 11, key, metadata: module([]) },
+                baked: runtime.map(fn(of): (hash(4), hash(of)))
+            }
+            assert_equal(image.fits(&found, &keys), plain)
+            assert_equal(baked.fits(&found, &keys), standalone)
+            # Without the engine's hashes no image fits.
+            assert(!native(.None).fits(&found, &keys))
+
+    it("a reused image is in the table, and the answer has its configuration"):
+        let mut kept = Kept::new()
+        let configs: List[Hash128?] = [.None, .Some(hash(4))]
+        for config in configs:
+            sink := native(config)
+            found := Found {
+                native: Native { at: 11, key: hash(3), metadata: module([(IMPORTS, [0])]) },
+                baked: .Some((hash(4), hash(6))),
+            }
+            let mut r = reader(sink.reuse(found, &mut kept))
+            # It is built, has no reports, and is an image that says one section.
+            assert_equal((r.u8(), r.u32(), r.u8()), (1, 0, 1))
+            assert_equal((r.u8(), r.u32(), r.u8(), r.blob()), (1, 1, IMPORTS, [0u8]))
+            # No text and no C tables.
+            assert_equal((r.u8(), r.u8()), (0, 0))
+            assert_equal(if flag(&mut r): Option.Some(r.hash()) else: .None, config)
+            at := r.u64()
+            assert(r.ok() && r.at_end())
+            image := kept.take(at).unwrap().native.unwrap()
+            assert_equal((image.at, image.key), (11, hash(3)))
+
+    it("a native build has no text"):
+        let mut kept = Kept::new()
+        let answers: List[(bool, Result[List[u8]?, string])] = [
+            (false, .Ok(.None)),
+            (true, .Err("HD_WAT: a native image has no Wasm; build with `--format wasm`")),
+        ]
+        for (texts, answer) in answers:
+            settings := Settings { texts }
+            assert_equal(
+                native(.None).try_cached(&settings, fn(_place) -> BlobSlice?: .None, &mut kept),
+                answer,
+            )
+
+    it("an answer without a module stays as it is"):
+        let mut kept = Kept::new()
+        answer := native(.None)
+            .finish(
+                [0u8, 7, 7],
+                &BlobArena::new(),
+                &Settings {},
+                fn(_set): false,
+                fn(_place, _wasm): (),
+                &mut kept,
+            )
+        assert_equal(answer, .Ok([0u8, 7, 7]))
+        assert(kept.take(0).is_err())
+
+    it("a job that is cut short or too long is refused"):
+        for job in [[], [0u8, 0, 0, 0, 0, 1, 0, 0, 0], [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]:
+            assert_equal(read_sink(job).map(fn(_sink): 0), .Err("a malformed job for the compiler"))
+
+    it("a kept module has its lines, and for a profiler its functions' names"):
+        # One function, which hd's own section names `main`.
+        alone := module(
+            [
+                custom("hd.inlined", [1]),
+                (FUNCTIONS, [1, 0]),
+                custom("hd.names", [1, 0, 4, 0x6D, 0x61, 0x69, 0x6E]),
+                custom("hd.lines", [0]),
+            ],
+        )
+        # The linked module is a part of a larger buffer.
+        around := alone.to_list()
+        let mut more: List[u8] = [9, 9, 9]
+        more.extend(around.clone())
+        more.push(9)
+        linked := BlobSlice { bytes: Arc::new(more), start: 3, len: around.len() }
+        positions := module([custom("hd.positions", [0, 0, 0, 0])])
+        lines := positions.sub(8, positions.len - 8).unwrap()
+        kept := kept_form(&linked, &lines, false).unwrap()
+        assert_equal(names_of(&kept), ["3", "hd.lines", "hd.positions"])
+        named := kept_form(&linked, &lines, true).unwrap()
+        assert_equal(names_of(&named), ["3", "hd.lines", "hd.positions", "name"])
+        assert(string::from_utf8_lossy(named.to_list()).contains("main"))
+        broken := BlobSlice::from_list([1, 2, 3])
+        assert_equal(kept_form(&broken, &lines, false).map(fn(_kept): 0), .Err("not a Wasm module"))
+
+    it("lines count from where the code section has each function"):
+        # Functions of 2 and 3 bytes, after a section of 130.
+        linked := module(
+            [custom("big", List::filled(126, 0u8)), (CODE, [2, 2, 0, 11, 3, 0, 1, 11])],
+        )
+        let mut w = writer()
+        put_lines(&mut w, &linked, &BlobSlice::empty()).unwrap()
+        let mut r = reader(w.bytes)
+        assert_equal((r.u32(), r.u8()), (1, CUSTOM))
+        body := r.blob()
+        # After its name: two functions, the first 145 bytes in, the next 3 on.
+        assert_equal(body.slice(15, body.len()), [2u8, 0x91, 1, 3])
+        # C's functions are counted before these.
+        calls_c := module([custom(C_FUNCTIONS, [3]), (CODE, [1, 2, 0, 11])])
+        let mut w = writer()
+        put_lines(&mut w, &calls_c, &BlobSlice::empty()).unwrap()
+        assert_equal(reader(w.bytes).u32(), 2)
+        cut := module([(CODE, [1, 9, 0, 11])])
+        assert_equal(
+            put_lines(&mut writer(), &cut, &BlobSlice::empty()),
+            .Err("a function body ends after the code section"),
+        )
+
+    it("a file that does not read says why"):
+        let mut kept = Kept::new()
+        let mut r = reader(prebuilt(.Err("no such file"), &mut kept))
+        assert_equal((r.u8(), r.str()), (0, "no such file"))
+        # A file that is no module is in the table, and says that.
+        text := module_of(BlobSlice::from_list([1, 2]), program=.Some(hash(1)))
+        let mut r = reader(prebuilt(.Ok(text), &mut kept))
+        assert_equal((r.u8(), r.u8(), r.u8(), r.str(), r.u64()), (1, 0, 0, "not a Wasm module", 0))
+        module := kept.get(0).unwrap()
+        assert(!module.linked && module.key == ZERO)
+        kept.set_native(0, Native { at: 4, key: hash(2), metadata: BlobSlice::empty() }).unwrap()
+        assert_equal(kept.get(0).unwrap().native.unwrap().at, 4)

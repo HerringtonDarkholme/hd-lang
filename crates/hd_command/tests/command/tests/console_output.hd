@@ -75,6 +75,8 @@ it("ends at its time limit once its full pipe is read", timeout=2minutes):
     # cost: one run for each engine, of two seconds.
     for engine in engines():
         at := made!(engine, "stalled")
+        # Compiled before, so that it fills the pipe long before the reader starts.
+        exits(&at.hd!(["--engine", engine, "main.hd"]), 0)
         ran := at.shell!(
             "{ \"$0\" \"$@\" 2>err; echo $? >status; } | { sleep 2; cat >out; }; cat status",
             ["--engine", engine, "--time-limit=1s", "main.hd"],

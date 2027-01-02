@@ -1,0 +1,99 @@
+# The hd tests of std.rt.checked (docs/compiler/wasm.md §23.24), the
+# checked runtime. Only std may use a runtime module, so the conformance
+# runner adds this file to std as `std.rt_tests.checked_tests` and runs its
+# cases on the linear backend (selfhost/src/conformance/std_tests.hd).
+# Each case reads only the blocks it allocates itself.
+use std.rt.alloc.{block_bytes, block_of}
+use std.rt.checked.{allocate, free, live, quarantined_bytes, release, retain}
+use std.rt.memory.{load_u32, load_u8, load_u64, load_usize, store_u32, store_usize, word}
+use std.rt.checked_report.{collected, pointer}
+use std.rt.cycle.{collect, suspect, visit}
+
+POISON := 0xdededede
+FRESH := 0xa5a5a5a5
+
+fn trace_link(block: usize) -> void:
+    _ := visit(load_usize(block + 8))
+
+fn unexpected_release(address: usize) -> void:
+    panic("a white-only test graph has no outgoing release")
+
+fn free_collected(block: usize) -> void:
+    collected(block)
+    free(block)
+
+tests:
+    use std.testing.{assert, it}
+
+    it("a new block holds fresh bytes and counts as live"):
+        before := live()
+        a := allocate(40)
+        assert(live() == before + 1, "one more live block")
+        assert(usize(load_u32(a)) == FRESH, "its first word is fresh")
+        assert(load_u8(a + block_bytes(a) - 1) == 0xa5, "and so is its last byte")
+        free(a)
+        assert(live() == before, "a free takes it back")
+
+    it("a freed block is poisoned and kept from reuse in the quarantine"):
+        a := allocate(24)
+        free(a)
+        assert(usize(load_u32(a)) == POISON, "its first word is poison")
+        # Its last word links the quarantine's next block.
+        assert(
+            load_u8(a + block_bytes(a) - 1 - word()) == 0xde,
+            "and so is its last byte before the link",
+        )
+        b := allocate(24)
+        assert(b != a, "a new block is another slot")
+        free(b)
+
+    it("the quarantine stays within its budget as blocks pass through it"):
+        let i: usize = 0
+        while i < 40:
+            free(allocate(65536))
+            i = i + 1
+        assert(quarantined_bytes() <= 1048576, "the oldest blocks went back")
+        assert(quarantined_bytes() > 0, "the newest stay")
+
+    it("a large block is poisoned whole"):
+        run := allocate(70000)
+        assert(block_of(run + 69999) == run, "the run's last byte")
+        free(run)
+        assert(usize(load_u32(run + 69996)) == POISON, "its last word is poison")
+
+    it("counts change only on live blocks"):
+        a := allocate(16)
+        store_u32(a, 1)
+        # No release glue, so the cycle collector leaves it alone.
+        store_u32(a + 4, 0)
+        retain(a + 12)
+        assert(load_u32(a) == 2, "an interior address counts its block")
+        assert(release(a) == 0, "a count is left")
+        assert(release(a + 4) == a, "the last count gives the block")
+        free(a)
+        retain(16)
+        assert(release(16) == 0, "static data has no count")
+
+    it("collected white blocks increment their descriptor counters"):
+        a := allocate(32)
+        b := allocate(32)
+        store_u32(a, 1)
+        store_u32(b, 1)
+        store_u32(a + 4, 0x80000001)
+        store_u32(b + 4, 0x80000002)
+        store_usize(a + 8, b + 8)
+        store_usize(b + 8, a + 8)
+        suspect(a)
+        suspect(b)
+        collect(trace_link, unexpected_release, free_collected)
+        assert(load_u64(pointer() + 8) == 1, "the first descriptor was freed once")
+        assert(load_u64(pointer() + 16) == 1, "the second descriptor was freed once")
+
+    it("a deferred zero-count candidate does not increment cycle counters"):
+        block := allocate(32)
+        store_u32(block, 1)
+        store_u32(block + 4, 0x80000001)
+        suspect(block)
+        free(block)
+        collect(trace_link, unexpected_release, free_collected)
+        assert(pointer() == 0, "the zero-count sweep never allocates a counter array")

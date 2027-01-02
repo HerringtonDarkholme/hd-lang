@@ -3,7 +3,7 @@
 ##
 ## What a type or a declaration decides, the stage works out itself, one
 ## record for all of a type's facts. What the driver knows of a callee
-## (`crates/hd_driver/src/own_answers.rs`) is asked once in the stage's life,
+## is asked once in the stage's life,
 ## one record for it and its arguments. What a callee's summary decides may change
 ## until its component is built: the driver says when it is settled. Before,
 ## its record is kept for the job only, and says nothing of what it lends: the

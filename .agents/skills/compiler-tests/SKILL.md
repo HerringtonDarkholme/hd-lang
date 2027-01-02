@@ -28,13 +28,13 @@ Design record:
 
 | Path | Holds |
 | --- | --- |
-| `crates/hd_driver/tests/cases/<topic>/<name>.hd` | a case: plain hd, hand-written |
-| `crates/hd_driver/tests/baselines/<topic>/<name>.<view>` | its generated output, one file per view |
+| `tests/cases/<topic>/<name>.hd` | a case: plain hd, hand-written |
+| `tests/baselines/<topic>/<name>.<view>` | its generated output, one file per view |
 
 Cases of the tokens and tree views are under `tests/syntax/`, most of the wat
 view under `tests/wasm/`, each with its own `cases/` and `baselines/`, and the
 rest under `tests/`. The runner is `selfhost/src/cases`, which makes every
-view; `crates/hd_testkit/src/stages.rs` starts it and answers what a build is.
+view; `bash scripts/hd-suites.sh cases` runs it.
 Cases are discovered
 recursively; no generated output belongs in a source case. A baseline
 starts with a generated/do-not-edit banner.
@@ -132,13 +132,11 @@ native has a call or a test too many. Never snapshot a whole module.
 
 ## Running And Blessing
 
-- Run: `HD_STAGE_ONLY=<folder/ or case.hd>,... cargo test -p hd_driver
-  --features native --test stages`. This is the fast command: it runs only
-  those cases, on the std that the last such run compiled
-  ([crates/README.md](../../../crates/README.md) says when std is compiled
-  again). Without `HD_STAGE_ONLY` it runs every case, from nothing. A
-  mismatch prints a line diff (`-` baseline, `+` actual); a missing baseline
-  gives a blessing hint.
+- Run: `HD_STAGE_ONLY=<folder/ or case.hd>,... bash scripts/hd-suites.sh
+  cases`. It builds the suites with this checkout's `hd` after an edit
+  ([crates/README.md](../../../crates/README.md)), then runs only those cases.
+  Without `HD_STAGE_ONLY` it runs every case. A mismatch prints a line diff
+  (`-` baseline, `+` actual); a missing baseline gives a blessing hint.
 - Bless: the same command with `HD_BLESS=1` overwrites the
   baselines and deletes those whose case or dump is gone (a plain run
   fails on them), leaving source cases untouched. A case that lists
@@ -146,8 +144,8 @@ native has a call or a test too many. Never snapshot a whole module.
   diff before committing**: it is the review of what the compiler now emits. A blessed regression is a bug
   you just recorded as correct.
 - To explore a snippet through every stage, temporarily add a case under
-  `crates/hd_driver/tests/cases/` with `# @dump: tokens tree tir wat counts`,
-  bless it with that crate's command, and remove the scratch case and its
+  `tests/cases/` with `# @dump: tokens tree tir wat counts`,
+  bless it, and remove the scratch case and its
   baselines afterward.
 
 ## Recording Bad Emitted Code
@@ -172,14 +170,12 @@ be 0. Use `nice` and `-j 2`, with the dev profile.
 
 - `cargo fmt --check`, and `cargo clippy -p <touched crate> --all-targets
   -- -D warnings`.
-- The touched crates' tests (for `hd_driver`, name `--lib` and `--test`
-  targets).
+- The touched crates' tests.
 - Focused driver conformance, naming only the cases the change touches (a
   few dozen, not hundreds), in dev mode and then in checked mode; both are
   required (#1065, Checks Before A Push):
-  `HD_CONFORMANCE_ONLY=<names> cargo test -p hd_driver --features native
-  --test conformance
-  specification_conformance_passes_except_known_failures -- --exact`, then
+  `HD_CONFORMANCE_ONLY=<names> bash scripts/hd-suites.sh conformance --exact
+  specification_conformance_passes_except_known_failures`, then
   the same with `HD_CONFORMANCE_CHECKED=1`. Add a third run with
   `HD_CONFORMANCE_PIPELINE=optimized` when the change touches inlining or
   the release pipeline. Unfocused conformance runs on CI only.
@@ -191,10 +187,10 @@ be 0. Use `nice` and `-j 2`, with the dev profile.
   edit of a file outside `selfhost/` that its tests read (`lib/std`,
   `spec/conformance`, `crates`), run plain `hd test`: `--affected` sees the
   package's own files only.
-- `bash scripts/hd-tools.sh check-spec` only when spec files change; `cargo test -p
-  hd_driver --test stages` only when stage baselines can change.
+- `bash scripts/hd-tools.sh check-spec` only when spec files change; `bash
+  scripts/hd-suites.sh cases` only when stage baselines can change.
 - Diagnostic, fix-it, or diagnostic JSON changes also run both affected
-  snapshot targets before push: `cargo test -j 2 -p hd_driver --test stages`
+  snapshot targets before push: `bash scripts/hd-suites.sh cases`
   and `HD_CONFORMANCE_ONLY=<parts of the cases' names> bash scripts/hd-tools.sh
   cli-conformance --hd target/debug/hd`, after `cargo build -p hd_command
   --features native,testing`. Review every diff;
@@ -272,7 +268,7 @@ Every perf change reports the same table, so results compare across jobs.
 - **Sizes:**
   - hello.wasm in dev and release; unexplained growth blocks the commit;
   - each program's Wasm bytes;
-  - the web compiler's gzip size (`bash scripts/hd-tools.sh build-web-compiler`;
+  - the web compiler's served size (`pnpm run test:web-compiler`;
     the cap is 4 MB; `website/test/web-compiler-smoke.ts` records the owner decision).
 - **Compile time:** json release compile, cold cache, interleaved. The
   compiler must not get slower.

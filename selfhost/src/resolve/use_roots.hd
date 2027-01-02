@@ -12,7 +12,7 @@ pub let STD_ONLY: u8 = 5
 ## No root error.
 pub let ROOT_OK: u8 = 255
 
-## Dev-dependency access, as `hd_project::DevAccess`, ordered.
+## Dev-dependency access, ordered.
 pub let ACCESS_NONE: u8 = 0
 pub let ACCESS_UNIT: u8 = 1
 pub let ACCESS_ALL: u8 = 2
@@ -24,7 +24,7 @@ pub struct DevDep:
     pub root: string
     pub cyclic: bool
 
-## What the roots of one module's use paths name (`hd_project::UseRoots`).
+## What the roots of one module's use paths name.
 pub struct UseRoots:
     pub pkg: string
     pub base: string
@@ -33,6 +33,8 @@ pub struct UseRoots:
     pub dev: List[DevDep] = []
     pub access: u8 = ACCESS_NONE
     pub doc_test: bool = false
+    ## Whether the package may use `std.rt` as std does (`module.rt.own-compiler`).
+    pub own_compiler: bool = false
 
 fn segs(p: string) -> List[string]:
     let mut out: List[string] = []
@@ -92,7 +94,8 @@ impl UseRoots:
             return .Err(UNKNOWN_ROOT)
         for k in rest..path.len():
             out.push(path[k])
-        if out.len() >= 2 && out[0] == "std" && out[1] == "rt" && self.pkg != "std":
+        of_runtime := out.len() >= 2 && out[0] == "std" && out[1] == "rt"
+        if of_runtime && self.pkg != "std" && !self.own_compiler:
             return .Err(STD_ONLY)
         .Ok(out)
 

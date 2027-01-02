@@ -1,8 +1,0 @@
-# The stage that has one command's use of the compile cache (#3384):
-# `pkg.cache.jobs`. `crates/hd_cache/src/packed.rs` sends its jobs, and does
-# with the system what it asks for.
-use pkg.cache.jobs.serve
-use pkg.host.Compiler
-
-pub fn main!() -> void $ Compiler:
-    serve!($.use(Compiler))

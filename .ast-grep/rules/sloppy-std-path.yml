@@ -9,9 +9,7 @@ message: "the compiler names a std item by path; go through a known-items entry 
 files:
   - crates/hd_base/src/syntax.rs
   - crates/hd_base/src/syntax/**/*.rs
-  - crates/hd_driver/src/**/*.rs
 ignores:
-  - crates/hd_driver/src/paths.rs
   - crates/*/src/**/tests.rs
   - crates/*/src/**/*_tests.rs
   - crates/*/src/**/test_*.rs

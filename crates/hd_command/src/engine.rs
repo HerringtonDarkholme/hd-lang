@@ -6,25 +6,17 @@
 //! the engine in this process, or every one has a C provider, which selects it. `test_run.rs`
 //! runs the cases of `hd test`.
 //!
-//! It is the `native` cargo feature, off by default. The `dist` feature
-//! enables it for the optimized shipped compiler; developer and test builds
-//! with debug assertions keep Node as their default. `in_process.rs` and
-//! `stages.rs` have it; a build without the feature has `absent.rs` in place
-//! of the first, and naming the engine is an error.
+//! The one in this process is the default of the optimized shipped compiler
+//! (the `dist` feature); any other build keeps Node as its default.
 
 use std::path::Path;
 
 use hd_run::{HostSetup, Limits, RunEnd};
 
-#[cfg(feature = "native")]
-pub(crate) mod stages;
-
-#[cfg(not(feature = "native"))]
-#[path = "engine/absent.rs"]
-pub(crate) mod in_process;
 /// The engine in this process.
-#[cfg(feature = "native")]
 pub(crate) mod in_process;
+#[cfg(unix)]
+pub(crate) mod served;
 
 /// A durable run's engine, as the host holds it
 /// (`hd_host::Wrapped`).
@@ -81,10 +73,7 @@ impl EngineKind {
 
     /// The engines that this build has, its default first.
     fn all() -> Vec<EngineKind> {
-        let mut all = vec![Self::Node];
-        if NO_NATIVE.is_none() {
-            all.push(Self::Native);
-        }
+        let mut all = vec![Self::Node, Self::Native];
         if Self::default() == Self::Native {
             all.swap(0, 1);
         }
@@ -125,7 +114,7 @@ pub(crate) fn run(
             if sampling.is_some() {
                 return Err("guest profiling requires `--engine native`".into());
             }
-            if module.native.is_some() {
+            if matches!(module, crate::asked::build::Module::Native(_)) {
                 return Err("a .native module does not run on Node; build `--format wasm` for a portable module".into());
             }
             let site = site.ok_or("internal: the program has no directory to run in")?;
@@ -139,7 +128,6 @@ pub(crate) fn run(
 
 /// What stops the input that a session runs, or takes such a stop back
 /// (`hd_host::Stopper`).
-#[cfg(feature = "native")]
 pub(crate) trait Stop: Send + Sync {
     fn stop(&self);
     fn clear(&self);
@@ -148,13 +136,12 @@ pub(crate) trait Stop: Send + Sync {
 /// A session of the REPL on an engine in this process
 /// (`hd_host::NativeSession`). One on Node is the program's own
 /// (`selfhost/src/command/node_session.hd`).
-#[cfg(feature = "native")]
 pub(crate) trait Session {
     fn stopper(&self) -> std::sync::Arc<dyn Stop>;
 
     fn run(
         &mut self,
-        wasm: &[u8],
+        native: &hd_run::artifact::Native,
         sources: &[(u32, &str)],
         live: Option<u32>,
     ) -> Result<hd_host::Ran, String>;
@@ -168,107 +155,49 @@ pub(crate) trait Session {
 }
 
 /// A session on `kind` over this process's own streams, which the program `hd`
-/// shares; none on Node.
-#[cfg(feature = "native")]
-pub(crate) fn session(kind: EngineKind) -> Result<Option<Box<dyn Session>>, String> {
+/// shares, whose record of host calls `records` keeps; none on Node.
+pub(crate) fn session(
+    kind: EngineKind,
+    records: hd_run::journal::SharedStage,
+) -> Result<Option<Box<dyn Session>>, String> {
     match kind {
         EngineKind::Node => Ok(None),
-        EngineKind::Native => in_process::session().map(Some),
+        EngineKind::Native => in_process::session(records).map(Some),
     }
 }
 
-/// Whether ported stages run in a Node process: this build has no
-/// engine of its own. Their images are then immutable hash-named copies of their
-/// verified Wasm modules in the images folder.
-pub(crate) const STAGES_ON_NODE: bool = NO_NATIVE.is_some();
-
-/// Why this build runs nothing in its own process, if so.
-pub(crate) const NO_NATIVE: Option<&str> = if cfg!(feature = "native") {
-    None
-} else {
-    Some("this build of hd has no native engine; rebuild with `--features native`")
-};
-
-/// The runner of the ported stages' programs. On Node each verified module is
-/// copied once to an immutable hash-named file in the images folder (where the
-/// Node host's modules go too), so a concurrent `scripts/build-stages.sh`
-/// never swaps a stage after verification. `unusable` hears why there is no
-/// Node to run them on, or no image of one.
-pub(crate) fn stage_runner(
-    programs: &[hd_stages::Program],
-    unusable: fn(&str),
-) -> Result<std::sync::Arc<dyn hd_driver::selfhost::StageRunner>, String> {
-    let images = programs
-        .iter()
-        .map(|&p| Ok((p, crate::selfhost::stage_image(p)?)))
-        .collect::<Result<Vec<_>, String>>()?;
-    #[cfg(not(feature = "native"))]
-    {
-        let mut files = Vec::with_capacity(images.len());
-        for (program, image) in &images {
-            files.push((*program, image.file()?));
-        }
-        let stages: Vec<_> = files.iter().map(|(p, file)| (*p, &**file)).collect();
-        let host = crate::selfhost::keep(hd_stages::node::keep_host)?;
-        Ok(std::sync::Arc::new(hd_stages::node::NodeStages::new(
-            &stages,
-            &host,
-            crate::node::node_program(),
-            unusable,
-        )))
-    }
-    #[cfg(feature = "native")]
-    Ok(stages::stage_runner(images, unusable))
+/// Has the engine keep the code of its own stage, which makes QBE's input, beside
+/// the image of the program `hd`.
+pub(crate) fn keep_own_stage() {
+    hd_host::keep_stage(hd_host::StageFiles {
+        find: crate::selfhost::found,
+        keep: crate::selfhost::keep_image,
+    });
 }
 
-/// The key of what makes a stage's image from its Wasm.
-#[cfg_attr(not(feature = "native"), allow(clippy::unnecessary_wraps))]
-pub(crate) fn stage_image_key() -> Result<hd_base::Hash128, String> {
-    #[cfg(not(feature = "native"))]
-    return Ok(hd_base::hash128(b"stage-wasm-v1"));
-    #[cfg(feature = "native")]
-    stages::stage_key(hd_base::work::on())
+/// The key of what makes an image of a program in hd from its module.
+pub(crate) fn image_key() -> Result<hd_base::Hash128, String> {
+    hd_host::stage_key(hd_base::work::on())
 }
 
-/// The image of a stage's module, of key `key`: under `HD_WORK`, one whose
-/// code counts the instructions it runs. cost: one native compile,
-/// or on Node one copy.
-#[cfg_attr(not(feature = "native"), allow(clippy::unnecessary_wraps))]
+/// The image of the program that a standalone executable holds, of key `key`.
+/// cost: one native compile.
 pub(crate) fn stage_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    #[cfg(not(feature = "native"))]
-    {
-        let _ = key;
-        Ok(wasm.to_vec())
-    }
-    #[cfg(feature = "native")]
-    stages::precompile_stage(wasm, hd_base::work::on())
+    hd_host::precompile_stage(wasm, crate::default_jobs(), hd_base::work::on())
         .and_then(|native| hd_run::artifact::encode(native, wasm, key))
 }
 
 /// The image of the program `hd`, of key `key`, which the ordinary runner
-/// maps ([`stage_image`] is a stage's).
-#[cfg(feature = "native")]
+/// maps ([`stage_image`] is a stage's): under `HD_WORK`, one that counts.
 pub(crate) fn program_image(wasm: &[u8], key: hd_base::Hash128) -> Result<Vec<u8>, String> {
-    stages::precompile_stage(wasm, false)
+    hd_host::precompile_program(wasm, crate::default_jobs(), hd_base::work::on())
         .and_then(|native| hd_run::artifact::encode(native, wasm, key))
-}
-
-/// The key of the native compiler that makes [`program_image`].
-#[cfg(feature = "native")]
-pub(crate) fn program_key() -> Result<hd_base::Hash128, String> {
-    stages::stage_key(false)
 }
 
 /// Whether `path`, which its key names, is the whole image of `key`. On Node a
 /// module has no key inside: it is written elsewhere and renamed atomically,
 /// so one that is there under its hash-named path is whole.
 pub(crate) fn has_stage_image(path: &Path, key: hd_base::Hash128) -> bool {
-    #[cfg(not(feature = "native"))]
-    {
-        let _ = key;
-        path.is_file()
-    }
-    #[cfg(feature = "native")]
     hd_run::artifact::Native::open_key(path).is_ok_and(|found| found == key)
 }
 
@@ -281,7 +210,6 @@ mod tests {
     #[test]
     fn shipped_build_defaults_to_native() {
         assert_eq!(EngineKind::default(), EngineKind::Native);
-        assert!(super::NO_NATIVE.is_none());
     }
 
     #[cfg(not(all(feature = "dist", not(debug_assertions))))]

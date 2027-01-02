@@ -1,13 +1,12 @@
-// The request and response of the playground's compiler wasm, the four
-// exports of crates/hd_web (crates/hd_web/DESIGN.md §3.1). A request is the file
+// The request and response of the playground's compiler
+// (website/playground/DESIGN.md §3.1). A request is the file
 // count, each file's path and text, the entry path, then one goal byte and
 // the goal's own fields; counts, numbers and lengths are unsigned LEB128 and
 // strings UTF-8 (selfhost/src/lsp/web_wire.hd). The response is JSON text plus
-// the program's bytes. WAT uses those same Run bytes with the optional
-// hd_wat printer module. The hover and completion goals answer as the
+// the program's bytes. The hover and completion goals answer as the
 // language server does (encodePosition). The REPL goals build one module
 // of a REPL session per request (encodeReplStart, encodeReplInput,
-// encodeReplOutcome). The playground's Rust runner and the Node smoke test
+// encodeReplOutcome). The playground's runner and the Node smoke test
 // (website/test/web-compiler-smoke.ts) share this module.
 
 /**
@@ -35,25 +34,19 @@ export const GOAL = {
  * adds nothing.
  */
 export const OUTCOME = { joined: 0, dropped: 1, failed: 2 } as const;
-/** `hd_compile`'s status: compiled, compiled with errors, or a request that did not decode. */
+/** A response's status: compiled, compiled with errors, or a request that did not decode. */
 export const STATUS = { ok: 0, errors: 1, malformed: 2 } as const;
 
-/** The compiler wasm's exports. */
-export interface CompilerExports {
-  readonly memory: WebAssembly.Memory;
-  hd_input(len: number): number;
-  hd_std(): number;
-  hd_compile(): number;
-  /** Builds the property engine's module (std.testing.engine) into output 1. */
-  hd_engine(): number;
-  hd_output(kind: number): number;
-  hd_output_len(kind: number): number;
-  /** The buffer of a stage's request of `len` bytes; the page's host calls
-   * these three inside a stage's job (compiler-host.ts). */
-  hd_ask_input(len: number): number;
-  /** Answers the request, and gives the answer's length. */
-  hd_ask(): number;
-  hd_ask_output(): number;
+/** The playground's compiler (compiler-host.ts). */
+export interface Compiler {
+  /** Answers a request that this module encodes. */
+  compile(request: Uint8Array): Compiled;
+  /** The property engine's module (std.testing.engine) for the compiler's std. */
+  engine(): Uint8Array<ArrayBuffer>;
+  /** The text of a module that the compiler built. Throws for what has none. */
+  wat(wasm: Uint8Array): string;
+  /** How large its memory was at its last answer. It only grows. */
+  memoryBytes(): number;
 }
 
 /** One diagnostic of the response; a field the compiler cannot place is null. */
@@ -133,7 +126,9 @@ export interface Compiled {
   readonly status: number;
   readonly json: WireResponse;
   /** The programs one after another; empty when the compile produced none. */
-  readonly wasm: Uint8Array;
+  readonly wasm: Uint8Array<ArrayBuffer>;
+  /** The modules that the request checked, and did not find checked before. */
+  readonly checked: readonly string[];
 }
 
 /** The bytes of each of the test goal's programs, in order. */
@@ -250,23 +245,4 @@ export function encodeReplOutcome(input: number, outcome: number): Uint8Array {
   leb(out, input);
   out.push(outcome);
   return Uint8Array.from(out);
-}
-
-/** Sends `request` through the exports and reads both outputs. */
-export function compileRequest(exports: CompilerExports, request: Uint8Array): Compiled {
-  const ptr = exports.hd_input(request.length) >>> 0;
-  new Uint8Array(exports.memory.buffer, ptr, request.length).set(request);
-  const status = exports.hd_compile();
-  // The buffers live in the compiler's memory; copy them out before the
-  // next call reuses it.
-  const output = (kind: number): Uint8Array => {
-    const at = exports.hd_output(kind) >>> 0;
-    const count = exports.hd_output_len(kind) >>> 0;
-    return new Uint8Array(exports.memory.buffer, at, count).slice();
-  };
-  return {
-    status,
-    json: JSON.parse(new TextDecoder().decode(output(0))) as WireResponse,
-    wasm: output(1),
-  };
 }

@@ -45,6 +45,12 @@ pub fn homes(program: &Program, files: &List[Files]) -> List[Home]:
         out.push(Home { package: package.clone(), directory: of.directory, name: of.name })
     out
 
+pub fn put_consent(w: &mut Writer, consent: &List[(string, bool)]) -> void:
+    w.len(consent.len())
+    for (name, consents) in consent:
+        w.str(name)
+        w.u8(if consents: 1 else: 0)
+
 ## What the root's `[capabilities]` table and the flags say of loading a
 ## provider (`cli.host.package.manifest-consent`). A deny always wins
 ## (`cli.cap.order.deny`), and a flag's `true` consents to nothing
@@ -67,10 +73,11 @@ impl Consent:
 
     ## For the engine that loads what consents.
     pub fn write(&self, w: &mut Writer) -> void:
-        w.len(self.says.len())
-        for (name, consents) in &self.says:
-            w.str(*name)
-            w.u8(if *consents: 1 else: 0)
+        put_consent(w, &self.pinned())
+
+    ## What each trait says, as a durable run pins it.
+    pub fn pinned(&self) -> List[(string, bool)]:
+        [for (name, consents) in &self.says => (*name, *consents)]
 
     ## The first name of a trait that consents, when none is denied; or the
     ## denied one.

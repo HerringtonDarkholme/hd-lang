@@ -1,0 +1,111 @@
+# Compiles a module to the image that the engine runs ([`pkg.native.compile`]) and says how
+# long each round took, to compare with what the engine makes (`crates/hd_engine/src/compile`).
+#
+#     native-image [--threads N] [--rounds N] [--epochs] [--counts] [--plain] [--pack FILE KEY SALT] MODULE LIKE OUT
+#
+# The engine's choices are `--epochs` and `--counts`, and with `--plain` the module is any Wasm,
+# not one that hd linked for this engine.
+#
+# LIKE is an image of the engine, which says what the images are for: its second word. If it is
+# a file `NAME.native`, OUT is one too, with the same key. With
+# `--pack`, FILE is the pack that a store keeps of the program, if there is one, and OUT.clpack
+# gets the next.
+#
+# Cost: a compile for each round.
+use std.cli.{Args, args}
+use std.console.{eprintln, println}
+use std.fs.{FsRead, FsWrite, read_bytes, write_bytes}
+use std.host.Sys
+use std.path.Path
+use std.process.ExitCode
+use std.sync.Arc
+use std.text.Parse
+use std.time.{Clock, elapsed, monotonic}
+use pkg.hash.le.u64_at
+use pkg.hash.xxh3.Hash128
+use pkg.native.arch.Target
+use pkg.native.artifact.artifact
+use pkg.native.compile.{Asked, compiled}
+use pkg.native.pack.{Pack, no_pack, read_pack}
+
+# What the command line asks for.
+struct Wanted:
+    threads: usize = 0
+    rounds: usize = 1
+    epochs: bool = false
+    counts: bool = false
+    plain: bool = false
+    pack: (string, string, string)? = .None
+    files: List[string] = []
+
+fn wanted(list: List[string]) -> Wanted?:
+    let mut out = Wanted {}
+    let mut rest = list.into_iter()
+    while true:
+        match rest.next():
+            .Some("--threads") => out.threads = usize.parse(rest.next()?).ok()?
+            .Some("--rounds") => out.rounds = usize.parse(rest.next()?).ok()?
+            .Some("--epochs") => out.epochs = true
+            .Some("--counts") => out.counts = true
+            .Some("--plain") => out.plain = true
+            .Some("--pack") => out.pack = .Some((rest.next()?, rest.next()?, rest.next()?))
+            .Some(file) => out.files.push(file)
+            .None => break
+    if out.files.len() == 3: .Some(out) else: .None
+
+pub fn main!() -> ExitCode $ Args + Clock + Console + FsRead + FsWrite + Sys:
+    let .Some(wanted) = wanted(args()) else:
+        eprintln("usage: native-image [OPTIONS] MODULE LIKE OUT")
+        return ExitCode(2)
+    match made!(wanted):
+        .Ok(_) => ExitCode(0)
+        .Err(why) =>
+            eprintln("native-image: $why")
+            ExitCode(1)
+
+fn read!(path: string) -> Result[List[u8], string] $ FsRead:
+    read_bytes!(Path(path)).map_err(fn(error): "$path: $error")
+
+fn write!(path: string, bytes: List[u8]) -> Result[void, string] $ FsWrite:
+    write_bytes!(Path(path), bytes).map_err(fn(error): "$path: $error")
+
+fn made!(wanted: Wanted) -> Result[void, string] $ Clock + Console + FsRead + FsWrite + Sys:
+    sys := $.use(Sys)
+    like := read!(wanted.files[1])?
+    asked := Asked {
+        module: Arc::new(read!(wanted.files[0])?),
+        linked: !wanted.plain,
+        epochs: wanted.epochs,
+        counts: wanted.counts,
+        target: Target { arm64: sys.arch() == .Ok("aarch64") },
+        compatibility: u64_at(&like, 8),
+        threads: if wanted.threads > 0: wanted.threads else: usize(sys.cpu_count().unwrap_or(1))
+    }
+    for _ in 0..wanted.rounds:
+        # The pack's bytes, its key and the engine's salt.
+        let mut store: (List[u8], Hash128, Hash128)? = .None
+        for (file, key, salt) in wanted.pack:
+            key := Hash128::from_hex(key).ok_or("a key is 32 digits")?
+            salt := Hash128::from_hex(salt).ok_or("a salt is 32 digits")?
+            store = .Some((read_bytes!(Path(file)).unwrap_or([]), key, salt))
+        start := monotonic()
+        let old: Pack? = match &store:
+            .Some((bytes, key, _)) => .Some(read_pack(bytes.clone(), key).unwrap_or_else(no_pack))
+            .None => .None
+        image := compiled(asked.clone(), old)?
+        took := elapsed(start)
+        println(
+            "$took: ${image.image.len()} bytes, ${image.units.len()} units, ${image.hits} kept, ${image.compiled} compiled, ${image.translated} translated",
+        )
+        for (bytes, key, salt) in store:
+            for last in image.last.as_ref():
+                old := read_pack(bytes.clone(), key).unwrap_or_else(no_pack)
+                write!("${wanted.files[2]}.clpack", old.with(key, salt, &image.units, last))?
+        made := if like.ends_with(&"HDNATIV2".to_utf8()):
+            tail := like.len() - 40
+            key := Hash128 { lo: u64_at(&like, tail), hi: u64_at(&like, tail + 8) }
+            artifact(image.image, asked.module.get(), key)?
+        else:
+            image.image
+        write!(wanted.files[2], made)?
+    .Ok(())

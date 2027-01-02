@@ -45,6 +45,8 @@ fn trapped_instance_stops_socket_owner_while_embedding_retains_instance() {
 }
 
 fn retained_instance_stops_socket_owner(trap: bool) {
+    #[cfg(unix)]
+    crate::serving::offer();
     let (closed, peer_closed) = std::sync::mpsc::channel();
     let peer = TcpFixture::new(move |mut peer| {
         assert_eq!(
@@ -67,11 +69,9 @@ fn retained_instance_stops_socket_owner(trap: bool) {
     if trap {
         p.instructions(&[I::Unreachable]);
     }
-    // No explicit handle close: ending the instance stops the worker that
-    // exclusively owns all three socket kinds. Observe stream EOF while
-    // retaining the instance, without racing another test to rebind its ports.
-    // Unit tests separately prove this owner's request receiver is dropped
-    // after State::serve clears every handle. hd:rt.stderr has already emitted
+    // No explicit handle close: ending the instance stops the program that
+    // has all three sockets. Observe stream EOF while retaining the instance,
+    // without racing another test to rebind its ports. hd:rt.stderr has already emitted
     // the proof of all successful opens,
     // so a subsequent raw trap does not append another panic diagnostic.
     let (wasm, expected) = p.finish(7);
@@ -82,9 +82,7 @@ fn retained_instance_stops_socket_owner(trap: bool) {
         program: String::new(),
     };
     let engine = NativeEngine::new(EngineConfig::default()).unwrap();
-    let module = engine
-        .load(&wasm, &hd_cache::MemoryStore::default())
-        .unwrap();
+    let module = engine.load(&wasm).unwrap();
     let output = Sink::default();
     let errors = Sink::default();
     let io = HostIo {
@@ -100,7 +98,8 @@ fn retained_instance_stops_socket_owner(trap: bool) {
         hd_run::drive(instance.as_mut(), 5).status(),
         if trap { 3 } else { 7 }
     );
-    assert_eq!(*errors.0.lock().unwrap(), expected.as_bytes());
+    let said = errors.0.lock().unwrap().clone();
+    assert_eq!(String::from_utf8_lossy(&said), expected);
     assert_eq!(*output.0.lock().unwrap(), b"core-parity\n");
     peer_closed
         .recv_timeout(Duration::from_secs(3))

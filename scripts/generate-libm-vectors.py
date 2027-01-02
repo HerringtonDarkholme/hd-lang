@@ -6,7 +6,7 @@ Input: musl-1.2.5.tar.gz from https://musl.libc.org/releases/ (MIT), checked
 against its SHA-256 below. The script compiles musl's own src/math C files
 with the host C compiler, with contraction off and no fast FMA, as a Wasm
 build of musl compiles them, then runs each function on fixed inputs.
-Output: crates/hd_driver/tests/cases/std-num/libm-musl-vectors.hd, a stage
+Output: tests/cases/std-num/libm-musl-vectors.hd, a stage
 case whose tests compare every result by its bits (a NaN result as NaN).
 Cost: one compile of about 70 C files and one run over a few thousand
 inputs. The inputs come from fixed lists and a seeded generator, so the
@@ -23,7 +23,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "crates/hd_driver/tests/cases/std-num/libm-musl-vectors.hd"
+OUT = ROOT / "tests/cases/std-num/libm-musl-vectors.hd"
 MUSL = "musl-1.2.5"
 MUSL_SHA256 = "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
 

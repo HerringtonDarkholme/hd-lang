@@ -1,7 +1,9 @@
 ## What the pointer loans (`pkg.mono.loans`) read of a build: its types, and
 ## what the callees' declarations take. The answers are the build's own, so
 ## those that a job reads are among its notes.
+use pkg.host_abi.table.OWN_HANDLES
 use pkg.mono.loans.Shapes
+use pkg.mono.std_items.dotted
 use pkg.mono.subst.substitute_in
 use pkg.own.pointer.context.Reference
 use pkg.own.cx.Tri
@@ -20,6 +22,12 @@ impl Shapes for Shaping:
     fn strip(&self, ty: u32) -> u32:
         let mut types = self.build.types()
         types.strip(ty)
+
+    fn is_handle(&self, ty: u32) -> bool:
+        t := self.strip(ty)
+        match self.build.pool.get(t):
+            .Adt(.Declared(def), _) => OWN_HANDLES.contains(&dotted(self.build.paths, def))
+            _ => false
 
     fn field(&self, ty: u32, k: u32) -> u32?:
         let mut types = self.build.types()

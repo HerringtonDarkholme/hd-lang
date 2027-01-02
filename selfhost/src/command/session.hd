@@ -1,6 +1,6 @@
 ## The session of a REPL: the inputs, the program they build and the record of
-## their host calls, which the driver and the engine hold in Rust
-## (`crates/hd_command/src/repl.rs`). The rules of the REPL say what to do with
+## their host calls. [`pkg.unified.repl_desk`] holds the first two, and
+## `crates/hd_command/src/repl.rs` runs the programs. The rules of the REPL say what to do with
 ## it ([`pkg.lsp.repl`]).
 ##
 ## The job `session` starts one. It holds the engine, 1 for `native`, whether the
@@ -22,6 +22,8 @@
 ##
 ## On Node the driver only builds: this program runs what `program` gives
 ## ([`pkg.command.node_session`]), and `run` and `clear` are the engine `native`'s.
+## These two are jobs of [`pkg.command.serving`], as the engine has this program
+## frame and read the record.
 ##
 ## Cost: two jobs for each input, its build and its run.
 use pkg.command.compile.{
@@ -41,6 +43,7 @@ use pkg.command.keep.{Compiler, compiler}
 use pkg.command.loaded.Means
 use pkg.command.node_session
 use pkg.command.node_session.NodeSession
+use pkg.command.serving.{records, serving}
 use pkg.deps.machine.Machine
 use pkg.deps.place.targets
 use pkg.diag.record.{Report, read_reports}
@@ -60,6 +63,7 @@ use pkg.driver.request.{
     encode_cmd_req,
     target_byte,
 }
+use pkg.durable.jobs.Jobs
 use pkg.host.Launcher
 use pkg.lsp.repl.{End, Found, Ran, Session}
 use pkg.lsp.server.Ask
@@ -76,6 +80,8 @@ pub struct Shell:
     directory: string
     engine: Engine
     compiler: Compiler
+    # The record of the host calls of the inputs, as far as the engine reads it.
+    records: Jobs
     program: Subject? = .None
     means: Means
     console: *mut dyn Console
@@ -114,7 +120,16 @@ pub fn open_session!(
     asked!(w, fn(_r): ())?
     let node: (*mut NodeSession)? = if engine == .Node: .Some(node_session.start!()?) else: .None
     shell := box(
-        Shell { directory, engine, compiler: comp, program, means, console: $.use(Console), node },
+        Shell {
+            directory,
+            engine,
+            compiler: comp,
+            records: records(means.launcher),
+            program,
+            means,
+            console: $.use(Console),
+            node,
+        },
     )
     .Ok((reports, .Some(shell)))
 
@@ -215,6 +230,10 @@ impl Shell:
     fn asked![T](&mut self, w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string]:
         whole(&mut reader(self.means.launcher.compile!(w.bytes)?), read)
 
+    # The same for a job that runs inputs, whose host calls are recorded here.
+    fn served![T](&mut self, w: Writer, read: fn(&mut Reader) -> T) -> Result[T, string]:
+        whole(&mut serving!(self.means.launcher, &mut self.records, &w)?, read)
+
     # The state of the record of host calls, after a run.
     fn recorded(&mut self, state: (bool, bool)) -> void:
         self.room = state._0
@@ -309,7 +328,7 @@ impl Session for Shell:
         let mut w = self.job("run")
         put_maybe(&mut w, live)
         put_maybe(&mut w, before)
-        let (ran, state) = self.asked!(w, fn(r):
+        let (ran, state) = self.served!(w, fn(r):
             ran := read_ran(r)
             (ran, read_state(r))
         )?
@@ -322,7 +341,7 @@ impl Session for Shell:
             self.recorded((true, false))
             return .Ok(())
         w := self.job("clear")
-        state := self.asked!(w, read_state)?
+        state := self.served!(w, read_state)?
         self.recorded(state)
         .Ok(())
 

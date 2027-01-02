@@ -1,0 +1,413 @@
+## The sources that a command works on, by number: its packages' files on disk,
+## single files and standard input, and what an editor has open over them
+## ([`pkg.driver.request.SetRef`]). And the one place where a source is read from
+## the disk, by the thread that may ([`read`]).
+##
+## What a file has to hold is known before it is read: the command hashed it, or
+## its change stamp is that of the last run ([`pkg.command.contents`]). So a run
+## that reads another text stops and says so, and keeps nothing of what it made.
+##
+## Cost: a set takes a step for each file, and a file is read once for the whole
+## command, when a stage first asks for its text. What the command read to hash it
+## is not read again.
+use pkg.disk.std_tree.verified
+use pkg.driver.request.{RegSet, SetRef}
+use pkg.hash.stable.stable
+use pkg.hash.xxh3.Hash128
+use pkg.modules.paths.{Role, role_of}
+use pkg.syntax.std_manifest.bytes_stamp
+use pkg.unified.later.{Later, Wanted, Whose, Wrong, as_text}
+use pkg.unified.sources.{SourceFile, SourceSet, held_file, later_file, listed_set, source_set}
+use pkg.unified.sync.Arc
+use std.collections.Set
+use std.fs.{FsRead, canonicalize, read_bytes}
+use std.path.Path
+use std.task.map_join
+
+# How many files are read at once.
+let READS: usize = 32
+
+# The manifest of a package, which a stage may ask for though it is no source.
+let MANIFEST: string = "hd.toml"
+
+## Reads what the threads of a run want. After it, all of it is there.
+pub fn read!(wanted: List[Wanted]) -> void $ FsRead:
+    let mut files: List[(Arc[Later], usize)] = []
+    for w in &wanted:
+        for at in &w.places:
+            files.push((w.of.clone(), *at))
+    if files.len() == 1:
+        let (of, at) = files[0].clone()
+        read_one!(of, at)
+        return
+    _ := map_join!(files, READS, fn(file): read_one(file._0, file._1))
+
+## The text of `file`, which is read if nobody did; empty if it is not as its set
+## says.
+pub fn text_of!(file: &SourceFile) -> Arc[List[u8]] $ FsRead:
+    for wanted in file.wanted():
+        read!([wanted])
+    # ruled out: each file that is read, or refused, has a text after.
+    file.held().unwrap()
+
+fn read_one!(of: Arc[Later], at: usize) -> void $ FsRead:
+    later := of.get()
+    # Another thread's request may have read it.
+    if later.text(at).is_some():
+        return
+    path := later.path(at)
+    stamp := later.stamp(at)
+    match later.whose:
+        .Std =>
+            # ruled out: a manifest lists the hash of each of its files.
+            stamp := stamp.expect("the hash of a file of std")
+            match verified!(later.root(), path, stamp):
+                .Ok(text) => later.give(at, text.to_utf8())
+                .Err(why) => later.refuse(at, Wrong::new("invalid-manifest", why))
+        .Package =>
+            found := read_bytes!(Path(later.root()).join(path))
+            let same = stamp.is_none()
+            for stamp in stamp:
+                for bytes in found.as_ref().ok():
+                    same = bytes_stamp(bytes) == stamp
+            if same:
+                later.give(at, as_text(found.unwrap_or([])))
+            else:
+                later.refuse(at, changed(path))
+
+fn changed(path: string) -> Wrong:
+    Wrong::new("", "`$path` changed while the command ran; run it again")
+
+## The files of a package on disk, as the command found them.
+pub struct Package:
+    pub directory: string
+    ## Its source root on disk, whose files are listed under `src/`.
+    pub source_directory: string = "src"
+    ## Each file as discovery lists it, in that order, with the hash of what it
+    ## holds.
+    pub files: List[(string, Hash128)]
+    ## What the command has read of them, by their places.
+    pub texts: List[(usize, *List[u8])] = []
+
+## The source sets of a command, each by its number.
+pub struct Packages:
+    sets: List[Arc[SourceSet]] = []
+
+impl Packages:
+    pub fn new() -> Packages:
+        Packages {}
+
+    fn keep(&mut self, set: SourceSet) -> usize:
+        self.sets.push(Arc::new(set))
+        self.sets.len() - 1
+
+    ## Takes `package`, and gives its number.
+    pub fn add(&mut self, package: Package) -> usize:
+        root := package.source_directory
+        let mut files: List[(string, Hash128?)] = List::with_capacity(package.files.len() + 1)
+        for (path, stamp) in &package.files:
+            files.push((on_disk(root, path), .Some(stamp)))
+        # Nobody says what it has to hold: the loader read it.
+        manifest := files.len()
+        files.push((MANIFEST, .None))
+        later := Arc::new(Later::new(package.directory, .Package, files))
+        for (at, bytes) in package.texts:
+            later.get().give(at, as_text(bytes.clone()))
+        let mut listed: List[SourceFile] = List::with_capacity(package.files.len())
+        for (at, (path, stamp)) in package.files.iter().enumerate():
+            listed.push(later_file(path, stamp, &later, at))
+        let mut identity = stable("disk-sources")
+        identity.str(package.directory)
+        identity.str(package.source_directory)
+        beside := later_file(MANIFEST, Hash128 { lo: 0, hi: 0 }, &later, manifest)
+        self.keep(listed_set(listed, .Some(identity.finish()), aside=[beside]))
+
+    ## As [`Packages.add`], for files whose hashes the command does not know: it
+    ## reads them all. One that cannot be read holds nothing.
+    pub fn add_read!(
+        &mut self,
+        directory: string,
+        source_directory: string,
+        paths: List[string],
+    ) -> usize $ FsRead:
+        root := Path(directory)
+        read := map_join!(
+            paths.clone(),
+            READS,
+            fn(path): read_bytes(root.join(on_disk(source_directory, path)))
+        )
+        let mut files: List[(string, Hash128)] = List::with_capacity(paths.len())
+        let mut texts: List[(usize, *List[u8])] = List::with_capacity(paths.len())
+        for (at, (path, bytes)) in paths.into_iter().zip(read).enumerate():
+            bytes := box(bytes.unwrap_or([]))
+            files.push((path, bytes_stamp(&*bytes)))
+            texts.push((at, bytes))
+        self.add(Package { directory, source_directory, files, texts })
+
+    ## Takes the one file at `path` that holds `bytes` (`cli.file.run`), or with
+    ## no path what standard input holds (`cli.stdin.program`).
+    pub fn single!(&mut self, path: string?, bytes: List[u8]) -> Result[usize, string] $ FsRead:
+        let name = "main.hd"
+        let identity: Hash128? = .Some(stable("disk-stdin").finish())
+        for path in path:
+            name = Path(path).file_name().ok_or("not a file")?
+            identity = canonicalize!(Path(path))
+                .ok()
+                .map(fn(real):
+                    let mut h = stable("disk-file")
+                    h.str("$real")
+                    h.finish()
+                )
+        .Ok(self.keep(source_set([held_file(name, bytes)], identity=identity)))
+
+    ## Takes a set of no file, for a session outside any package
+    ## (`cli.repl.outside`).
+    pub fn empty(&mut self) -> usize:
+        self.keep(source_set([]))
+
+    ## All of them, by their numbers.
+    pub fn all(&self) -> List[Arc[SourceSet]]:
+        self.sets.clone()
+
+    pub fn set(&self, at: usize) -> Result[Arc[SourceSet], string]:
+        self.sets.get(at).ok_or("there is no source set $at")
+
+    ## What a request's `sets` are, whose std is `std`. Cost: none for a set as it
+    ## was taken, else a step for each of its files.
+    pub fn resolved(
+        &self,
+        sets: &List[SetRef],
+        std: &Arc[SourceSet],
+    ) -> Result[List[Arc[SourceSet]], string]:
+        let mut out: List[Arc[SourceSet]] = List::with_capacity(sets.len())
+        for set in sets:
+            out.push(
+                match set:
+                    .Registered(set) => self.registered(set)?
+                    .Std => std.clone()
+                    .Mem(files) => Arc::new(source_set(opened(files)))
+            )
+        .Ok(out)
+
+    # The files that `DriverProgram.filtered_root` of [`pkg.command.compile`] has
+    # in the request, in the same order: it names them by their places.
+    fn registered(&self, of: &RegSet) -> Result[Arc[SourceSet], string]:
+        held := self.set(usize(of.id))?
+        if !of.library_only && of.without.is_empty() && of.overlays.is_empty():
+            return .Ok(held)
+        let mut set = held.get().clone()
+        if of.library_only || !of.without.is_empty():
+            let without: Set[string] = of.without.iter().copied().collect()
+            library := of.library_only
+            set = set.kept(
+                fn(path): (!library || role_of(path) == Role.Lib) && !without.contains(&path)
+            )
+        if !of.overlays.is_empty():
+            set = set.edited(opened(&of.overlays))
+        .Ok(Arc::new(set))
+
+    pub fn len(&self) -> usize:
+        self.sets.len()
+
+    ## The sets of which a file was not as the command found it when it was read,
+    ## so that nothing made of them is to be kept.
+    pub fn changed(&self) -> List[usize]:
+        [for (at, set) in self.sets.iter().enumerate() if set.get()
+            .later()
+            .is_some_and(fn(later): later.get().wrong().is_some()) =>
+        at]
+
+# Where a file that discovery lists at `path` is below its package's directory,
+# whose source root is `root`.
+fn on_disk(root: string, path: string) -> string:
+    match path.strip_prefix("src/"):
+        .Some(rest) => "$root/$rest"
+        .None => path
+
+fn opened(files: &List[(string, List[u8])]) -> List[SourceFile]:
+    [for (path, bytes) in files => held_file(path, bytes.clone())]
+
+tests:
+    use pkg.deps.testing.Counted
+    use pkg.types.wire.reader
+    use pkg.unified.sources.Sources
+    use pkg.unified.testing.text
+    use pkg.unified.trace.{READ, Trace}
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, remove_file, write_bytes, write_text}
+    use std.testing.{assert, assert_equal, it_each}
+
+    # The files of a package, in the order of a walk by name.
+    fn listed() -> List[string]:
+        ["src/a/deep.hd", "src/a-b.hd", "src/lib.hd", "tasks/t.hd", "tests/a.hd"]
+
+    fn hash_of(text: string) -> Hash128:
+        bytes_stamp(&text.to_utf8())
+
+    # A package whose sources are in `code/`, and each holds its listed path.
+    fn disk!() -> *mut Counted:
+        files := MemoryFs::new()
+        $.with(FsWrite=files):
+            for path in &listed():
+                at := Path("/w").join(path.replace("src/", "code/"))
+                create_dir_all!(at.parent().unwrap()).unwrap()
+                write_text!(at, *path).unwrap()
+            write_text!(Path("/w/hd.toml"), "[package]").unwrap()
+        box(Counted { files })
+
+    fn package() -> Package:
+        Package {
+            directory: "/w",
+            source_directory: "code",
+            files: listed().map(fn(p): (*p, hash_of(*p)))
+        }
+
+    # What a stage gets of the file at `path`, and why the run stops, if so.
+    fn read_of!(set: &Arc[SourceSet], path: string) -> (string, string?) $ FsRead:
+        sources := Sources::new([set.clone()])
+        wanted := box::[List[Wanted]]([])
+        # The request that lacks it fails here, where nobody waits for the read.
+        _ := text(&sources, path, fn(w): wanted.extend(w))
+        if !wanted.is_empty():
+            read!(wanted.clone())
+        found := text(&sources, path, fn(_w): panic("it was read")).unwrap_or("")
+        (found, sources.wrong().map(fn(w): w.why()))
+
+    it("reads a file where it is on disk, when it is asked for and once"):
+        files := disk!()
+        let mut all = Packages::new()
+        at := all.add(package())
+        set := all.set(at).unwrap()
+        assert_equal([for f in &set.get().files => f.name()], listed())
+        $.with(FsRead=files):
+            for _ in 0..3:
+                assert_equal(read_of!(&set, "src/a/deep.hd"), ("src/a/deep.hd", .None))
+                assert_equal(read_of!(&set, "hd.toml"), ("[package]", .None))
+                assert_equal(read_of!(&set, "src/none.hd"), ("", .None))
+        assert_equal(files.asked.clone(), ["read /w/code/a/deep.hd", "read /w/hd.toml"])
+        assert(all.changed().is_empty())
+
+    it("reads nothing that the command has read"):
+        files := disk!()
+        let mut all = Packages::new()
+        at := all.add(Package { ...package(), texts: [(2, box("src/lib.hd".to_utf8()))] })
+        $.with(FsRead=files):
+            assert_equal(read_of!(&all.set(at).unwrap(), "src/lib.hd"), ("src/lib.hd", .None))
+        assert(files.asked.is_empty())
+
+    it("reads and hashes the files that the command did not"):
+        files := disk!()
+        let mut all = Packages::new()
+        $.with(FsRead=files):
+            at := all.add_read!("/w", "code", ["src/lib.hd", "src/gone.hd", "tests/a.hd"])
+            set := all.set(at).unwrap()
+            stamps := [for f in &set.get().files => f.stamp]
+            assert_equal(stamps, [hash_of("src/lib.hd"), hash_of(""), hash_of("tests/a.hd")])
+            asked := files.asked.len()
+            assert_equal(read_of!(&set, "src/lib.hd"), ("src/lib.hd", .None))
+            assert_equal(read_of!(&set, "src/gone.hd"), ("", .None))
+            assert_equal(files.asked.len(), asked)
+
+    it("notes each source that a stage asks for, read or not, and nothing of std"):
+        let mut all = Packages::new()
+        at := all.add(Package { ...package(), texts: [(2, box("src/lib.hd".to_utf8()))] })
+        std := Arc::new(Later::new("/std", .Std, [("lib.hd", .Some(hash_of("std")))]))
+        std.get().give(0, "std".to_utf8())
+        of_std := Arc::new(listed_set([later_file("lib.hd", hash_of("std"), &std, 0)]))
+        trace := Arc::new(Trace::new())
+        give := fn(wanted: List[Wanted]) -> void:
+            for w in &wanted:
+                for at in &w.places:
+                    w.of.get().give(*at, w.of.get().path(*at).to_utf8())
+        sources := Sources::new([all.set(at).unwrap()], trace=.Some(trace.clone()))
+        for path in ["src/lib.hd", "tests/a.hd"]:
+            assert_equal(text(&sources, path, give), .Ok(path))
+        library := Sources::new([of_std], trace=.Some(trace.clone()))
+        assert_equal(text(&library, "lib.hd", give), .Ok("std"))
+        let mut r = reader(trace.get().take(0))
+        assert_equal((r.str(), r.u64(), r.count()), ("trace", 0, 2))
+        named := [for _ in 0..2 => (r.u8(), r.u32(), r.u64(), r.u64(), r.str())]
+        assert_equal(
+            named,
+            [(READ, 0, 0, 0, "source src/lib.hd"), (READ, 0, 0, 0, "source tests/a.hd")],
+        )
+
+    it("reads all that one request wants"):
+        files := disk!()
+        let mut all = Packages::new()
+        at := all.add(package())
+        later := all.set(at).unwrap().get().later().unwrap()
+        $.with(FsRead=files):
+            read!([Wanted { of: later.clone(), places: [0, 1, 2, 3, 4] }])
+            read!([Wanted { of: later.clone(), places: [1, 5] }])
+        assert_equal(files.asked.len(), 6)
+        held := [for n in 0..5 => string::from_utf8_lossy(
+            later.get().text(n).unwrap().get().clone(),
+        )]
+        assert_equal(held, listed())
+
+    it_each("a file that changed since the command found it stops the run", [
+        Option.Some("src/lib.HD".to_utf8()),
+        .Some([0xFF]),
+        .None,
+    ], body=fn!(now: List[u8]?):
+        files := disk!()
+        $.with(FsWrite=files.files):
+            match now:
+                .Some(bytes) => write_bytes!(Path("/w/code/lib.hd"), bytes).unwrap()
+                .None => remove_file!(Path("/w/code/lib.hd")).unwrap()
+        let mut all = Packages::new()
+        at := all.add(package())
+        _ := all.empty()
+        set := all.set(at).unwrap()
+        why := "`code/lib.hd` changed while the command ran; run it again"
+        $.with(FsRead=files):
+            assert_equal(read_of!(&set, "tests/a.hd"), ("tests/a.hd", .None))
+            assert(all.changed().is_empty())
+            assert_equal(read_of!(&set, "src/lib.hd"), ("", .Some(why)))
+            # Any run that asks for it, now or later.
+            assert_equal(read_of!(&set, "src/lib.hd"), ("", .Some(why)))
+        assert_equal(all.changed(), [at])
+    )
+
+    it("a file that is no UTF-8 is what its bytes say, and read as text"):
+        files := disk!()
+        bytes := [97u8, 255, 98]
+        $.with(FsWrite=files.files):
+            write_bytes!(Path("/w/code/lib.hd"), bytes.clone()).unwrap()
+        let mut all = Packages::new()
+        at := all.add(Package { ...package(), files: [("src/lib.hd", bytes_stamp(&bytes))] })
+        $.with(FsRead=files):
+            got := read_of!(&all.set(at).unwrap(), "src/lib.hd")
+            assert_equal(got, ("a\u{fffd}b", .None))
+
+    it("a single file, standard input and an empty set hold what they were given"):
+        $.with(FsRead=disk!()):
+            let mut all = Packages::new()
+            file := all.single!(.Some("/w/code/lib.hd"), "one".to_utf8()).unwrap()
+            input := all.single!(.None, "two".to_utf8()).unwrap()
+            gone := all.single!(.Some("/w/new.hd"), []).unwrap()
+            none := all.empty()
+            shown := [for at in [file, input, gone, none] => all.set(at).unwrap()].map(fn(s):
+                names := [for f in &s.get().files => f.name()].join(" ")
+                "$names ${s.get().identity.is_some()}"
+            )
+            assert_equal(shown, ["lib.hd true", "main.hd true", "new.hd false", " false"])
+            assert_equal(read_of!(&all.set(file).unwrap(), "lib.hd"), ("one", .None))
+            assert_equal(read_of!(&all.set(input).unwrap(), "main.hd"), ("two", .None))
+            assert_equal(all.single!(.Some("/"), []).err(), .Some("not a file"))
+
+    it("a set that nothing changes is the one that was taken, and keeps what was read"):
+        files := disk!()
+        let mut all = Packages::new()
+        at := all.add(package())
+        std := Arc::new(source_set([]))
+        $.with(FsRead=files):
+            for library_only in [false, true, false]:
+                set := SetRef.Registered(RegSet { id: u64(at), library_only })
+                got := all.resolved(&[set], &std).unwrap()
+                assert_equal(Arc::ptr_eq(&got[0], &all.set(at).unwrap()), !library_only)
+                assert_equal(read_of!(&got[0], "src/lib.hd"), ("src/lib.hd", .None))
+        assert_equal(files.asked.len(), 1)
+        mem := all.resolved(&[SetRef.Mem([("src/lib.hd", "x".to_utf8())])], &std).unwrap()
+        assert_equal(mem[0].get().files[0].name(), "src/lib.hd")
+        assert(all.resolved(&[SetRef.Registered(RegSet { id: 7 })], &std).is_err())

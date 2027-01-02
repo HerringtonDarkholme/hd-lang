@@ -9,7 +9,7 @@
 # `selfhost/src/unicode/tables.hd` and `selfhost/tests/data/normalization.txt`;
 # `--check` only compares them. The alphanumeric property comes from the
 # scalar fixture, `selfhost/tests/data/unicode-scalars.txt`, which
-# `HD_BLESS=1 cargo test -p hd_driver --test all unicode_fixture` writes.
+# `HD_BLESS=1 cargo test -p hd_testkit --test unicode_fixture` writes.
 use pkg.doc_files.repository_root
 use pkg.selfhost_unicode.{normalization_test, tables}
 use std.cli.{Args, args}

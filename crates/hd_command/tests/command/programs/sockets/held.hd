@@ -1,0 +1,58 @@
+# Test cases that wait on many sockets at once, and one that leaves one open.
+use std.net.{Net, TcpListener, TcpStream}
+use std.task.{join, map_join, race}
+use std.testing.assert_equal
+use std.time.{ms, sleep}
+
+fn one!(port: u16) -> usize $ Net:
+    stream := $.use(Net).connect!("127.0.0.1", port).unwrap()
+    _ := stream.write!("$port".to_utf8())
+    _ := stream.close()
+    1
+
+fn serves!(listener: *mut dyn TcpListener) -> usize:
+    let n = 0usize
+    for _ in 0..300:
+        stream := listener.accept!().unwrap()
+        while true:
+            got := stream.read!(10).unwrap()
+            if got.is_empty():
+                break
+            n += got.len()
+        _ := stream.close()
+    n
+
+it("serves many calls at once"):
+    listener := $.use(Net).listen!("127.0.0.1", 0).unwrap()
+    let (_, port) = listener.local_address().unwrap()
+    let mut ports: List[u16] = []
+    for _ in 0..300:
+        ports.push(port)
+    let (n, _) = join!(serves(listener), map_join(ports, 100, one))
+    assert_equal(n, 300 * "$port".len())
+    _ := listener.close()
+
+fn reads!(stream: *mut dyn TcpStream) -> usize:
+    stream.read!(4).unwrap().len()
+
+fn many!(stream: *mut dyn TcpStream) -> List[usize]:
+    let mut each: List[*mut dyn TcpStream] = []
+    for _ in 0..2000:
+        each.push(stream)
+    map_join!(each, 2000, reads)
+
+fn soon!() -> List[usize]:
+    sleep!(2ms)
+    []
+
+it("cancels two thousand reads"):
+    listener := $.use(Net).listen!("127.0.0.1", 0).unwrap()
+    let (_, port) = listener.local_address().unwrap()
+    stream := $.use(Net).connect!("127.0.0.1", port).unwrap()
+    got := race!(many(stream), soon())
+    assert_equal(got, [])
+    _ := stream.close()
+    _ := listener.close()
+
+it("leaks"):
+    _ := $.use(Net).listen!("127.0.0.1", 0)

@@ -1,18 +1,12 @@
 [package]
 name = "selfhost"
 
-# The front stage, the optimizer and the code stage for the playground, in
-# one program with a browser's limits, whose page takes control back between
-# jobs. It answers the editor's hover too.
+# The whole compiler for the playground, in one program with a browser's
+# limits, whose page takes control back between jobs
+# (website/playground/DESIGN.md). `tools/src/web_build.hd` builds it.
 [[executable]]
 name = "page-stage"
 module = "bin.page_stage"
-
-# The emitter and the linker in one program, which makes the functions and
-# the module of every link (#3384), through the same trait.
-[[executable]]
-name = "code-stage"
-module = "bin.code_stage"
 
 # Links a program of a shape and size, for `tests/link/steps.test.ts`.
 [[executable]]
@@ -29,17 +23,6 @@ module = "bin.emit_steps"
 name = "case-steps"
 module = "bin.case_steps"
 
-# The parser, the resolver and the checker in one program, which every `hd`
-# runs.
-[[executable]]
-name = "front-stage"
-module = "bin.front_stage"
-
-# The unified driver & text-tool stage, replacing `lex_stage.hd` 1-for-1.
-[[executable]]
-name = "driver-stage"
-module = "bin.driver_stage"
-
 # Not a stage: parses files alone, for `scripts/hd-conformance.sh parse`.
 [[executable]]
 name = "parse_check"
@@ -51,17 +34,23 @@ module = "bin.parse_check"
 name = "std-files"
 module = "bin.std_files"
 
-# The stage that translates a module for hd's own engine
-# (`crates/hd_engine/src/compile`).
+# Makes the image of one module for hd's own engine (`crates/hd_engine/src/compile`), where no
+# program `hd` runs yet. It builds only with `HD_BOOTSTRAP=1` (`module.rt.own-compiler`).
 [[executable]]
-name = "qbe-stage"
-module = "bin.qbe_stage"
+name = "image-stage"
+module = "bin.image_stage"
 
-# Not a stage: writes what that stage answers for its own module, which
+# Not a stage: writes what the first machine code of that program is made of, which
 # `scripts/build-stages.sh` runs.
 [[executable]]
-name = "qbe-files"
-module = "bin.qbe_files"
+name = "image-files"
+module = "bin.image_files"
+
+# Not a stage: makes machine code as `pkg.native` does, to compare with the engine's.
+# It builds only with `HD_BOOTSTRAP=1` (`module.rt.own-compiler`).
+[[executable]]
+name = "native-image"
+module = "bin.native_image"
 
 # Not a stage: writes the Rust companions that the compiler's tests compile.
 [[executable]]
@@ -73,53 +62,38 @@ module = "bin.bindings_files"
 name = "stages-manifest"
 module = "bin.stages_manifest"
 
-# The host bindings' stage, which `hd build` and `hd run` ask for a package's
-# JavaScript glue, Rust companion and C header.
+# The host bindings' generators, which tests in Rust ask for JavaScript glue, a Rust
+# companion and a C header (`crates/hd_testkit/src/stage.rs`).
 [[executable]]
 name = "host_abi-stage"
 module = "bin.host_abi_stage"
 
-# One command's use of the compile cache.
-[[executable]]
-name = "cache-stage"
-module = "bin.cache_stage"
-
-# A durable run's journal, its replay and its directory, which `hd run
-# --durable` and `hd resume` ask (`crates/hd_stages/src/durable.rs`).
+# A durable run's journal, its replay and its directory, for the same tests.
 [[executable]]
 name = "durable-stage"
 module = "bin.durable_stage"
+
+# Not a stage: compiles `hd` and `image-stage` for the system's memory, which
+# `scripts/build-stages.sh` runs.
+[[executable]]
+name = "bootstrap"
+module = "bin.bootstrap"
 
 # Writes the files of the ABI model, for `crates/hd_host_abi/tests/abi_model.rs`.
 [[executable]]
 name = "abi_model-stage"
 module = "bin.abi_model_stage"
 
-# Prints a body for the tests' `tir` and `own` views (`crates/hd_stages/src/testing.rs`).
+# Runs the suites of the compiler in this process: conformance, the stage cases
+# and the checks of whole runs (`scripts/hd-suites.sh`).
 [[executable]]
-name = "tir_view-stage"
-module = "bin.tir_view_stage"
-
-# Runs the stage cases of the crates' tests (`crates/hd_testkit/src/stages/cases.rs`).
-[[executable]]
-name = "cases-stage"
-module = "bin.cases_stage"
-
-# Runs the conformance suite (`crates/hd_driver/tests/conformance.rs`).
-[[executable]]
-name = "conformance-stage"
-module = "bin.conformance_stage"
+name = "suites"
+module = "bin.suites"
 
 # Not a stage: checks the ownership passes on generated programs.
 [[executable]]
 name = "own_sweep"
 module = "bin.own_sweep"
-
-# The optimizer's stage: inlining, cleanup, the ownership passes and the
-# proofs.
-[[executable]]
-name = "opt-stage"
-module = "bin.opt_stage"
 
 # Writes modules of the runtime's functions, which `tests/rt.test.ts` runs.
 [[executable]]
@@ -138,11 +112,6 @@ module = "bin.wasm_opt"
 [[executable]]
 name = "format"
 module = "bin.format"
-
-# The program `hd`: its commands (#3384), which `crates/hd_command` runs.
-[[executable]]
-name = "hd"
-module = "bin.hd"
 
 [host]
 "host.Compiler" = "provider.ts"

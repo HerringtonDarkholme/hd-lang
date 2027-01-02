@@ -20,9 +20,9 @@ checking.
 
 - The compiler moves to hd part by part (`selfhost/`, #3384); a part with an
   hd version has no Rust one. Incremental checking uses a per-module
-  on-disk cache (`hd_cache`), with no salsa and no daemon.
+  on-disk cache (`selfhost/src/cache`), with no salsa and no daemon.
 - **The compiler runs in the web playground.** It is compiled to Wasm
-  (`hd_web`) and checks, builds and tests in a browser tab, on one thread.
+  (`website/playground/DESIGN.md`) and checks, builds and tests in a browser tab, on one thread.
   So the cache has a storage interface without a file system, checking
   works on one thread, and the host interface has a JS implementation
   (`host/`). A threaded browser build is not planned.

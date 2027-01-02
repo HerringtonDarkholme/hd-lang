@@ -1,0 +1,56 @@
+## What the tests of a run's sources ask of them, as a stage does.
+use pkg.driver.protocol.{SRC_MOD_META, SRC_SET_PATH}
+use pkg.types.wire.{reader, writer}
+use pkg.unified.blobs.BlobArena
+use pkg.unified.later.Wanted
+use pkg.unified.sources.Sources
+use std.testing.assert_equal
+
+## Numbers the modules of a run, each a place in a set.
+pub fn bind(sources: &Sources, modules: &List[(u32, u32)]) -> void:
+    let mut w = writer()
+    w.len(modules.len())
+    for (set, at) in modules:
+        w.u32(set)
+        w.u32(at)
+    assert_equal(sources.op_bind(&mut reader(w.bytes)), .Ok([]))
+
+## The request `mode` about the module `m`.
+pub fn module(
+    sources: &Sources,
+    blobs: &BlobArena,
+    mode: u8,
+    m: u32,
+    fetch: fn(List[Wanted]) -> void,
+) -> Result[List[u8], string]:
+    let mut w = writer()
+    w.u8(mode)
+    w.u32(m)
+    sources.read(blobs, &mut reader(w.bytes), fetch)
+
+## The text of the file at `path` of the first set.
+pub fn text(
+    sources: &Sources,
+    path: string,
+    fetch: fn(List[Wanted]) -> void,
+) -> Result[string, string]:
+    let mut w = writer()
+    w.u8(SRC_SET_PATH)
+    w.u32(0)
+    w.str(path)
+    sources.read(&BlobArena::new(), &mut reader(w.bytes), fetch)
+        .map(fn(bytes): string::from_utf8_lossy(bytes))
+
+## The skims of `modules`.
+pub fn meta(
+    sources: &Sources,
+    modules: &List[u32],
+    fetch: fn(List[Wanted]) -> void,
+) -> List[List[u8]?]:
+    let mut w = writer()
+    w.u8(SRC_MOD_META)
+    w.len(modules.len())
+    for m in modules:
+        w.u32(*m)
+    let mut r = reader(sources.read(&BlobArena::new(), &mut reader(w.bytes), fetch).unwrap())
+    [for _ in 0..r.count() => if r.u8() == 1: .Some(r.blob()) else: .None]

@@ -381,10 +381,11 @@ impl[T] Drop for Buffer[T]:
 ## was read from it is no use of it: whoever gives C that address calls this once C has
 ## done with it, as Go's `runtime.KeepAlive` is called. A call of a C function itself
 ## keeps what its arguments point into; a function of std's between them, or an address
-## in a struct, does not. In line this would be nothing, and keep nothing.
-@inline(.Never)
-pub fn keep_alive[T](_value: &T) -> void:
-    pass
+## in a struct, does not. It is an intrinsic, as an empty function is no use either once
+## it is inlined. It has no code.
+@intrinsic("mem_keep")
+pub fn keep_alive[T](value: &T) -> void:
+    panic("intrinsic")
 
 ## A collection whose values of `T` sit one after another in the heap: a host boundary reads them at `span_base()`, `span_len()` of them.
 pub trait AsSpan[T]:

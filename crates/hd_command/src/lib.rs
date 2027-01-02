@@ -1,14 +1,13 @@
 //! The `hd` command. It owns everything outside the core (design-overview
-//! §2.2): the file system (`DiskSources`, the disk `CacheStore`), the clock,
-//! the executor and the engine (`node::run`,
-//! or hd's own engine in-process with `--engine native`; `engine.rs`).
+//! §2.2) that the program `hd` does not do itself: it starts that program, and has
+//! the engines (`node::run`, or hd's own engine in-process with `--engine native`;
+//! `engine.rs`).
 //!
 //! It is a library with one entry, [`main`], and one `hd` binary (`main.rs`).
 //! Developer builds omit that engine by default; native release builds enable
 //! `dist`. The retired `hd-lang` registry crate contains no binary.
 
 mod asked;
-mod disk;
 mod engine;
 mod launcher;
 mod node;
@@ -46,7 +45,6 @@ mod jobs_tests {
 }
 #[cfg(any(unix, windows))]
 mod process_job;
-#[cfg(feature = "native")]
 mod prompt;
 mod repl;
 mod test_cmd;
@@ -57,10 +55,12 @@ use std::ffi::OsString;
 use std::io::IsTerminal as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
 
-use hd_cache::packed;
-use hd_driver::Clock;
+/// The stack of a thread that runs a program or a command.
+pub(crate) const WORKER_STACK: usize = 32 << 20;
+
+/// This `hd`'s version.
+pub(crate) const TOOLCHAIN: &str = env!("CARGO_PKG_VERSION");
 
 /// `cli.exit.hd-failure`: `hd` itself failed, or rejected its command line.
 pub(crate) const HD_FAILURE: u8 = 101;
@@ -71,20 +71,24 @@ pub(crate) fn fail(message: &str) -> ExitCode {
 }
 
 /// Runs the command. On Unix the OS main thread has an 8 MiB stack, while
-/// `hd.native` and user programs run on `hd_engine`'s guarded 16 MiB stack and
-/// compiling driver jobs run on 32 MiB `WORKER_STACK` threads (`asked::deep`,
-/// `launcher::Answer::later`), so spawning an extra main thread is unnecessary
+/// the program `hd` and user programs run on `hd_engine`'s guarded 16 MiB stack and
+/// jobs that wait on [`WORKER_STACK`] threads (`launcher::Answer::later`), so
+/// spawning an extra main thread is unnecessary
 /// and would dirty an extra TLS block and allocator segment. On Windows (where
 /// default main-thread stacks are 1 MiB), commands keep the dedicated
 /// `WORKER_STACK` thread.
 pub fn main() -> ExitCode {
+    #[cfg(unix)]
+    hd_host::served::offer(engine::served::opened);
+    if let Some(status) = engine::in_process::packed() {
+        return status;
+    }
     #[cfg(not(target_os = "linux"))]
     work::return_freed_memory();
     work::allow_huge_pages();
     let work = work::start();
     let trace = work::start_trace();
-    #[cfg(feature = "native")]
-    engine::stages::keep_own();
+    engine::keep_own_stage();
     let status = run_main();
     join_publishing();
     selfhost::finish();
@@ -102,7 +106,7 @@ fn run_main() -> ExitCode {
 fn run_main() -> ExitCode {
     match std::thread::Builder::new()
         .name("main".to_owned())
-        .stack_size(hd_driver::sched::pool::WORKER_STACK)
+        .stack_size(WORKER_STACK)
         // cost: one thread per `hd` process on Windows, whatever the input.
         .spawn(command_main)
     {
@@ -113,34 +117,17 @@ fn run_main() -> ExitCode {
     }
 }
 
-/// The threads publishing a build's cache entries while its program
-/// runs ([`publish_behind`]).
+/// The threads that keep what a command made while it does something else
+/// ([`behind`]).
 static PUBLISHING: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> =
     std::sync::Mutex::new(Vec::new());
-
-/// The stores of builds whose entries wait for the report to be printed
-/// ([`publish_last`]).
-static LAST: std::sync::Mutex<Vec<packed::Store>> = std::sync::Mutex::new(Vec::new());
-
-/// What is to be kept in the store of the builds ([`keep_later`]).
-static LATER: std::sync::Mutex<Vec<Keep>> = std::sync::Mutex::new(Vec::new());
-
-type Keep = Box<dyn FnOnce(&packed::Store) + Send>;
 
 pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Publishes `store`'s waiting entries on a thread of their own, so the
-/// program runs while they reach the disk (#2629), as cargo's job queue
-/// writes a unit's fingerprint beside the next job instead of before it.
-/// Diagnostics printed before the build returned, so no entry reaches
-/// the store before them; a killed run loses only entries not yet
-/// published. Where no thread starts, the store publishes here.
-fn publish_behind(store: packed::Store) {
-    behind(move || drop(store));
-}
-
+/// Runs `publish` on a thread of its own, which the command's end waits for, or
+/// here where no thread starts.
 fn behind(publish: impl FnOnce() + Send + 'static) {
     if let Ok(thread) = std::thread::Builder::new()
         .name("publish".to_owned())
@@ -152,72 +139,8 @@ fn behind(publish: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// Publishes `store`'s waiting entries when the program `hd` has printed the
-/// report of the build that made them: beside the user's program, before the
-/// next build, or at the command's end.
-fn publish_last(store: packed::Store) {
-    lock(&LAST).push(store);
-}
-
-/// Has `keep` put entries in the command's store once something reads it or it
-/// is published, which for a command that runs a program is beside that.
-pub(crate) fn keep_later(keep: impl FnOnce(&packed::Store) + Send + 'static) {
-    lock(&LATER).push(Box::new(keep));
-}
-
-/// The stores of [`publish_last`] with what [`keep_later`] has for them.
-struct Waiting {
-    stores: Vec<packed::Store>,
-    keeps: Vec<Keep>,
-}
-
-impl Waiting {
-    fn take() -> Waiting {
-        Waiting {
-            stores: std::mem::take(&mut *lock(&LAST)),
-            keeps: std::mem::take(&mut *lock(&LATER)),
-        }
-    }
-
-    /// The last of the stores, with all that is to be kept, if there is one or
-    /// something to keep. Dropping the others publishes them.
-    fn store(mut self) -> Option<packed::Store> {
-        let last = self.stores.pop();
-        if self.keeps.is_empty() {
-            return last;
-        }
-        let store = last.unwrap_or_else(disk_store);
-        self.keeps.into_iter().for_each(|keep| keep(&store));
-        Some(store)
-    }
-}
-
-/// The store of the command, which its jobs hand on to each other through
-/// [`publish_last`]: each reads what those before it made, before it is
-/// published. A command opens the cache once, unless what it made reached the
-/// disk beside the user's program ([`publish_beside`]).
-fn last_store() -> packed::Store {
-    Waiting::take().store().unwrap_or_else(|| {
-        // What a job before made, this one reads from the disk.
-        join_publishing();
-        disk_store()
-    })
-}
-
-/// Publishes what [`publish_last`] and [`keep_later`] hold while the user's
-/// program or its tests run.
-fn publish_beside() {
-    let waiting = Waiting::take();
-    if !(waiting.stores.is_empty() && waiting.keeps.is_empty()) {
-        behind(move || drop(waiting.store()));
-    }
-}
-
-/// Publishes what [`publish_last`] and [`keep_later`] hold, and waits for every
-/// [`publish_behind`] thread: before the process exits, and before another
-/// build reads the store.
+/// Waits for every thread of [`behind`], before the process exits.
 fn join_publishing() {
-    drop(Waiting::take().store());
     let threads = std::mem::take(&mut *lock(&PUBLISHING));
     for thread in threads {
         if let Err(panic) = thread.join() {
@@ -227,21 +150,9 @@ fn join_publishing() {
 }
 
 fn command_main() -> ExitCode {
-    let status = dispatch_command();
-    let errors = stdlib::errors();
-    if errors.is_empty() {
-        status
-    } else {
-        fail(&errors.join("\n"))
-    }
-}
-
-fn dispatch_command() -> ExitCode {
     #[cfg(any(unix, windows))]
     match std::env::args_os().nth(1).as_deref() {
         Some(arg) if arg == "--process-job" => return process_job::run(),
-        Some(arg) if arg == "--launcher" => return launcher::serve(std::env::args_os().skip(2)),
-        #[cfg(feature = "native")]
         Some(arg) if arg == "--stage-images" => {
             let Some(dir) = std::env::args_os().nth(2) else {
                 // The list of the commands.
@@ -264,18 +175,10 @@ fn dispatch_command() -> ExitCode {
         }
         // The one command that needs no engine.
         [only] if only == "--version" => {
-            println!("hd {}", disk::TOOLCHAIN);
+            println!("hd {TOOLCHAIN}");
             ExitCode::SUCCESS
         }
         _ => launcher::command(&arguments),
-    }
-}
-
-pub(crate) struct Wall(pub(crate) Instant);
-
-impl Clock for Wall {
-    fn now_ns(&self) -> u64 {
-        u64::try_from(self.0.elapsed().as_nanos()).unwrap_or(u64::MAX)
     }
 }
 
@@ -302,97 +205,10 @@ pub(crate) fn cache_dir() -> PathBuf {
     cache_root().join("obj")
 }
 
-/// What `HD_CACHE_MAX_SIZE` says of the compiled entries' size cap
-/// (`cli.cache.obj.cap`), or nothing. The program `hd` refuses a wrong one, and
-/// the cache's reads it (`selfhost/src/cache/size.hd`).
-fn cache_cap() -> String {
-    let cap = std::env::var_os("HD_CACHE_MAX_SIZE").unwrap_or_default();
-    cap.to_string_lossy().into_owned()
-}
-
-/// The store of the compiled entries under their cap. Dropping it records
-/// what it wrote and evicts least recently used packs while over the cap
-/// (#2842); a cache it cannot bring under the cap, or of unknown size, is
-/// collected by a detached `hd cache gc`, so the command never waits for a
-/// walk (`cli.cache.obj.evict`, #1932). Beside other runs it claims what it
-/// misses, which it publishes as it is put. A
-/// command that compiles rejects an invalid cap before it gets here.
-/// Opening it is the store's work, not the program's, so it is not
-/// counted (`hd_base::work::uncounted`): the run record's name hashes the
-/// working directory and the executable's path, whose reading allocates
-/// by the place, and two copies of one cache must count the same work.
-pub(crate) fn disk_store() -> packed::Store {
-    hd_base::work::uncounted(|| {
-        // A path that is no text names no compiler: its builds' entries stay
-        // until the cap takes them.
-        let program = std::env::current_exe().ok();
-        let program = program.as_deref().and_then(Path::to_str);
-        packed::Store::new(packed::Settings {
-            root: cache_dir(),
-            cap: cache_cap(),
-            record: Some(run_record_name()),
-            maker: program.map(|path| (path.to_owned(), hd_driver::build_identity())),
-            files: open_packs(),
-            start: selfhost::start_cache,
-            valid: stdlib::inputs_valid,
-            warn: |root, why| warn_cache_write(root, &why),
-            collect: spawn_collection,
-        })
-    })
-}
-
-/// The name of this command's run record (#3342): the working directory, the command line and the executable, so
-/// each run of one command in one place reads the record the last one
-/// left. Another toolchain's run in the same place names the same record
-/// and finds none of its keys there; the index answers them.
-fn run_record_name() -> hd_base::Hash128 {
-    let mut h = hd_base::StableHasher::new("run-record");
-    let cwd = std::env::current_dir().unwrap_or_default();
-    h.str(&cwd.to_string_lossy());
-    let mut args = std::env::args_os().peekable();
-    let program = args.next().unwrap_or_default();
-    h.str(&program.to_string_lossy());
-    // `hd --launcher` has a file of its own before the command's words, and two
-    // runs of one command share no file.
-    if args.peek().is_some_and(|arg| arg == "--launcher") {
-        args.by_ref().take_while(|arg| arg != "--").for_each(drop);
-    }
-    // cost: one word for each of the command line.
-    for arg in args {
-        h.str(&arg.to_string_lossy());
-    }
-    let exe = std::env::current_exe().unwrap_or_default();
-    h.str(&exe.to_string_lossy());
-    h.finish()
-}
-
 /// The native code that the native engine compiled, in the same directory.
-/// The scale check runs only `check` and `build`, which go through
-/// [`disk_store`], so none of its work is counted.
-#[cfg(feature = "native")]
-pub(crate) fn native_code() -> hd_cache::LooseStore {
-    hd_cache::LooseStore::new(cache_dir())
+pub(crate) fn native_code() -> hd_host::LooseStore {
+    hd_host::LooseStore::new(cache_dir())
         .on_write_failure(|root, error| warn_cache_write(root, error))
-        .on_written(|root| {
-            // A stage that does not start collects nothing, as the store that
-            // it is of keeps nothing.
-            if packed::is_due(root, &cache_cap(), selfhost::start_cache) == Ok(true) {
-                spawn_collection(root);
-            }
-        })
-}
-
-/// How many packs of the cache a command holds open: a quarter of its limit
-/// of open files (`crates/hd_cache/DESIGN.md` §5.4), 64 under macOS's default
-/// soft limit of 256. The rest is the program's: its sources, its host's
-/// files and sockets, and the engine. cost: one `getrlimit`.
-fn open_packs() -> usize {
-    const DEFAULT: usize = 64;
-    #[cfg(unix)]
-    if let Some(limit) = rustix::process::getrlimit(rustix::process::Resource::Nofile).current {
-        return usize::try_from(limit / 4).unwrap_or(usize::MAX).max(1);
-    }
-    DEFAULT
 }
 
 /// Starts `hd cache gc` in the background, with `HD_CACHE_GC=auto`: it
@@ -417,12 +233,11 @@ fn spawn_collection(_root: &std::path::Path) {
     }
 }
 
-/// Whether this command has warned that the cache cannot be written: this
-/// process, or the one that started it as `hd --launcher`.
+/// Whether this command has warned that the cache cannot be written.
 static CACHE_WARNED: std::sync::Once = std::sync::Once::new();
 
 /// Warns once per command that the compiled cache cannot be written; the
-/// command continues uncached (`crates/hd_cache/DESIGN.md` §5.4).
+/// command continues uncached (`docs/compiler/cache.md` §5.4).
 fn warn_cache_write(root: &Path, error: &dyn std::fmt::Display) {
     CACHE_WARNED.call_once(|| {
         warn(format!(
@@ -458,26 +273,13 @@ pub(crate) fn warn(line: String) {
 /// Sends [`warn`]'s lines to `to` from now on, or with `None` to standard
 /// error again. The REPL routes them to its line editor while it reads a
 /// line.
-#[cfg(any(test, feature = "native"))]
 pub(crate) fn route_warnings(to: Option<std::sync::mpsc::Sender<String>>) {
     *lock(&EDITING) = to;
 }
 
-/// The `--jobs N` the command line gave (`cli.jobs`); 0 when none did.
-static JOBS_FLAG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Makes `n` the thread count of this run, over `HD_JOBS` and the cores.
-pub(crate) fn set_jobs(n: usize) {
-    JOBS_FLAG.store(n, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// The thread count (`cli.jobs`, `cli.jobs.env`, `cli.jobs.default`): the
-/// flag, else `HD_JOBS`, else the cores other processes leave free.
+/// The thread count (`cli.jobs.env`, `cli.jobs.default`): `HD_JOBS`, else the
+/// cores other processes leave free. The program `hd` has the flag.
 pub(crate) fn default_jobs() -> usize {
-    let flag = JOBS_FLAG.load(std::sync::atomic::Ordering::Relaxed);
-    if flag >= 1 {
-        return flag;
-    }
     std::env::var("HD_JOBS")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
@@ -542,7 +344,7 @@ fn load_average() -> Option<f64> {
     None
 }
 
-pub(crate) use hd_stages::node::publish;
+pub(crate) use hd_program::publish;
 
 #[cfg(test)]
 mod warning_tests {

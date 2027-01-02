@@ -13,7 +13,7 @@
 ## (trait.typeid.name.package, trait.typeid.name.single-file). Repeated frames
 ## print once, then how many more times they repeat.
 use pkg.wasm.{function_names, sections}
-use pkg.{Place, exits, native, place, prints, program, released, set_modified, std_lines}
+use pkg.{Place, exits, place, prints, program, released, set_modified, std_lines}
 use std.fs.{FsRead, FsWrite, rename}
 use std.host.Env
 use std.process.Process
@@ -337,7 +337,6 @@ it("prints the frames of a stored build's panics"):
 # #2385 accepts the omission of native-inlined frames. The trap's
 # category and status still survive inlining and serialization.
 it("reports a trap in an inlined function of an image"):
-    native()
     root := shop!("main", "a_copy_inside_a_copy_reports_each_frame")
     build!(&root, ["--engine", "native", "--release", "--format", "native"])
     ran := root.hd!(["--engine", "native", "build/release/shop.native"])
@@ -345,7 +344,6 @@ it("reports a trap in an inlined function of an image"):
     assert(ran.stderr.contains("integer-division-by-zero"), ran.stderr)
 
 it("reports the frames that an image kept, without its sources"):
-    native()
     root := shop!("main", "native_recursive")
     build!(&root, ["--engine", "native", "--release", "--format", "native"])
     rename!(root.root.join("src"), root.root.join("hidden-sources")).unwrap()

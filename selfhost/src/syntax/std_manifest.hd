@@ -1,4 +1,4 @@
-## What a compiler finds std by (`hd_project::std_bundle`): a manifest of
+## What a compiler finds std by: a manifest of
 ## the files that ship as they are, and the bundle that the playground takes
 ## instead of them. `src/bin/std_files.hd` writes both.
 ##
@@ -8,8 +8,10 @@
 ## manifest its skim, which is empty for a document that std's documentation
 ## includes (`cli.doc.include.std`). The bundle's texts follow. Like a
 ## compiler's sysroot archive, it is data that a reader borrows from.
+use pkg.hash.stable.stable
 use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.syntax.columns.{text as put_text, word}
+use std.sync.Arc
 
 pub let MANIFEST: string = "HDSTM\0\0\u{2}"
 pub let BUNDLE: string = "HDSTD\0\0\u{1}"
@@ -57,12 +59,15 @@ pub fn archive(magic: string, kind: string, files: &List[File]) -> List[u8]:
             bytes(&mut out, file.text)
     out
 
-## The hash that stands for a source's text (`hd_project::content_stamp`).
+## The hash that stands for a source's text.
 pub fn content_stamp(text: string) -> Hash128:
-    let mut content: List[u8] = []
-    put_text(&mut content, "source-content-stamp")
-    bytes(&mut content, text)
-    xxh3_128(&content)
+    bytes_stamp(&text.to_utf8())
+
+## The same of a file that holds `bytes`, text or not.
+pub fn bytes_stamp(bytes: &List[u8]) -> Hash128:
+    let mut h = stable("source-content-stamp")
+    h.bytes(bytes, 0, bytes.len())
+    h.finish()
 
 fn bytes(out: &mut List[u8], text: string) -> void:
     out.extend(text.to_utf8())
@@ -93,16 +98,22 @@ impl Listed:
     pub fn is_document(&self) -> bool:
         self.skim_length == 0
 
+    ## Where its skim starts in the manifest's bytes, and its length.
+    pub fn skim_range(&self) -> (usize, usize):
+        (self.skim_start, self.skim_length)
+
 pub struct Manifest:
     ## The files in the order of their paths.
     pub files: List[Listed]
-    bytes: List[u8]
+    ## The manifest itself, which the skims are ranges of.
+    pub bytes: Arc[List[u8]]
 
 impl Manifest:
     ## The skim of `file`, as `pkg.syntax.file_skim` writes it. Cost: a copy
     ## of it alone.
     pub fn skim(&self, file: &Listed) -> List[u8]:
-        self.bytes.slice(file.skim_start, file.skim_start + file.skim_length)
+        let (start, length) = file.skim_range()
+        self.bytes.get().slice(start, start + length)
 
 ## The identity of the manifest `bytes`, and the version of the `hd` that
 ## built it, unless it is of the first form. They are read alone, so that a
@@ -121,15 +132,47 @@ pub fn identity(bytes: &List[u8]) -> (Hash128, string?)?:
 ## Reads a manifest, or says what is wrong with it. Cost: linear in the
 ## paths; no skim is looked at.
 pub fn read_manifest(bytes: List[u8]) -> Result[Manifest, string]:
-    files := directory(&bytes)?
-    .Ok(Manifest { files, bytes })
-
-fn directory(bytes: &List[u8]) -> Result[List[Listed], string]:
     let mut fields = Fields {}
-    if fields.name(bytes)? != MANIFEST:
+    if fields.name(&bytes)? != MANIFEST:
         return .Err("unknown std bundle format")
-    _ := fields.hash(bytes)?
-    _ := fields.text(bytes)?
+    _ := fields.hash(&bytes)?
+    _ := fields.text(&bytes)?
+    let (files, _) = directory(&bytes, &mut fields, true)?
+    if fields.at != bytes.len():
+        return .Err("unexpected native std manifest payload")
+    .Ok(Manifest { files, bytes: Arc::new(bytes) })
+
+## A bundle: its identity, and the path and the text of each file, in the order
+## of the paths.
+pub struct Bundle:
+    pub identity: Hash128
+    pub files: List[(string, string)]
+
+## Reads a bundle, or says what is wrong with it. What delivered the bytes vouches
+## for them, so no hash is computed. Cost: one copy of each text.
+pub fn read_bundle(bytes: &List[u8]) -> Result[Bundle, string]:
+    let mut fields = Fields {}
+    if fields.name(bytes)? != BUNDLE:
+        return .Err("unknown std bundle format")
+    identity := fields.hash(bytes)?
+    let (listed, size) = directory(bytes, &mut fields, false)?
+    if u64(bytes.len() - fields.at) != size:
+        return .Err("std bundle payload length mismatch")
+    let mut files: List[(string, string)] = List::with_capacity(listed.len())
+    for file in &listed:
+        at := fields.take(bytes, usize(file.size))?
+        text := string::from_utf8(bytes.slice(at, at + usize(file.size)))
+            .map_err(fn(_e): "invalid std bundle text UTF-8")?
+        files.push((file.path, text))
+    .Ok(Bundle { identity, files })
+
+# The files that `fields` lists next, each with its skim when `skims`, and how long
+# their texts are together.
+fn directory(
+    bytes: &List[u8],
+    fields: &mut Fields,
+    skims: bool,
+) -> Result[(List[Listed], u64), string]:
     count := fields.word(bytes)?
     let mut files: List[Listed] = []
     let end: u64 = 0
@@ -139,7 +182,7 @@ fn directory(bytes: &List[u8]) -> Result[List[Listed], string]:
         offset := fields.long(bytes)?
         size := fields.long(bytes)?
         stamp := fields.hash(bytes)?
-        skim_length := usize(fields.word(bytes)?)
+        skim_length := if skims: usize(fields.word(bytes)?) else: 0
         skim_start := fields.take(bytes, skim_length)?
         after := match files.last():
             .Some(last) => last.path < path
@@ -150,9 +193,7 @@ fn directory(bytes: &List[u8]) -> Result[List[Listed], string]:
             return .Err("std bundle payload ranges must be contiguous")
         end = offset.checked_add(size).ok_or("std bundle payload range overflow")?
         files.push(Listed { path, size, stamp, skim_start, skim_length })
-    if fields.at != bytes.len():
-        return .Err("unexpected native std manifest payload")
-    .Ok(files)
+    .Ok((files, end))
 
 # Reads the fields of a file that may be cut short or no manifest at all.
 struct Fields:
@@ -236,6 +277,21 @@ tests:
             read_manifest([bytes..., 0]).err(),
             .Some("unexpected native std manifest payload"),
         )
+
+    it("reads the bundle that it writes, and none that is cut short or goes on"):
+        files := [
+            File { path: "a.hd", text: "f := 1", skim: [] },
+            File { path: "b/c.hd", text: "", skim: [] },
+        ]
+        bytes := archive(BUNDLE, "std-sources", &files)
+        read := read_bundle(&bytes).expect("a bundle")
+        assert_equal(read.files, [("a.hd", "f := 1"), ("b/c.hd", "")])
+        let mut head = Fields { at: 8 }
+        assert_equal(read.identity.hex(), head.hash(&bytes).unwrap().hex())
+        for n in 0..bytes.len():
+            assert(read_bundle(&bytes.slice(0, n)).is_err(), reason="$n bytes")
+        assert(read_bundle(&[bytes..., 0]).is_err())
+        assert(read_bundle(&written(["a.hd"])).is_err())
 
     it_each(
         "a path is one below the root, once, in order",

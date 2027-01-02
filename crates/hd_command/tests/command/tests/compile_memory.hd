@@ -1,0 +1,58 @@
+## The memory of a compile follows the code that it compiles, and not the number of
+## functions that the code is split into (#2839): what a compile of one function holds
+## ends with it.
+use pkg.{exits, place}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.Process
+use std.testing.{TestRunner, assert, skip}
+use std.time.minutes
+
+# The code that the programs share between their functions, in lines.
+let LINES: usize = 12_288
+
+# A program that `hd` compiles and runs in one process, which prints the most memory that
+# the process had, as Linux counts it. Each function has one loop's worth of `lines`.
+fn program(functions: usize, lines: usize) -> string:
+    let mut out = """use std.fs.{FsRead, read_text}
+use std.meta.inline
+use std.path.Path
+use std.testing.assert
+
+"""
+    for f in 0..functions:
+        out += "@inline(.Never)\nfn part_$f(xs: &List[i64], n: i64) -> i64:\n    let a = n\n"
+        for k in 0..lines / functions:
+            out += "    a = (a ^ ${k ^ f}) % 1000 + xs[${k % 64}]\n"
+            if k % 8 == 7:
+                out += "    if a & 1 == 1:\n        a += 7\n"
+        out += "    a\n\n"
+    out += "pub fn main!() -> void \$ Console + FsRead:\n    xs := [for k in 0..64 => i64(k)]\n"
+    out += "    let sum = 0i64\n"
+    for f in 0..functions:
+        out += "    sum += part_$f(&xs, sum)\n"
+    out += """    assert(sum != 0)
+    for line in read_text!(Path("/proc/self/status")).unwrap().lines():
+        for most in line.strip_prefix("VmHWM:"):
+            println(most.trim().split(" ").next().unwrap())
+"""
+    out
+
+it("takes memory for the code and not for the functions that it is in", timeout=10minutes):
+    if $.use(Sys).os() != .Ok("linux"):
+        skip("Linux tells the most memory that a process had")
+    for how in [[], ["--release"]]:
+        # cost: three compiles, each of a cache that has std alone.
+        let mut peaks: List[u64] = []
+        for (functions, lines) in [(1usize, 8usize), (48, LINES), (1536, LINES)]:
+            at := place!("$functions-${how.len()}", [("main.hd", program(functions, lines))])
+            ran := at.hd!([how.clone()..., "--engine", "native", "--jobs", "1", "main.hd"])
+            exits(&ran, 0)
+            peaks.push(ran.stdout.trim().parse::[u64]().unwrap())
+        # The first is what every compile holds: hd itself, and std.
+        few := peaks[1].saturating_sub(peaks[0])
+        many := peaks[2].saturating_sub(peaks[0])
+        told := "${debug(how)}: ${debug(&peaks)} KiB"
+        # 24 KiB for each line of the program.
+        assert(few < 24 * u64(LINES), told)
+        assert(many < 24 * u64(LINES) && many < 3 * few, told)

@@ -11,7 +11,7 @@
 //! `wire`), and the native host's `hd_host/src/abi.rs`.
 //!
 //! The generators of a package's JavaScript glue, Rust companion and C
-//! header are hd too (`selfhost/src/host_abi`), and `hd_stages::host_abi`
+//! header are hd too (`selfhost/src/host_abi`), and `hd_testkit::stage`
 //! asks them.
 
 pub mod c;

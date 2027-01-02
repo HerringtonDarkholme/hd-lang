@@ -1,0 +1,1022 @@
+# The HTTP server of a native program: HTTP/1.1 over its own sockets. The compiler puts it
+# before the host's (`OWN_PROVIDERS` of `selfhost/src/host_abi/table.hd`), which keeps the
+# calls of a durable run, a replay and a test case (`host_scope`).
+#
+# No task owns a connection: the thread calls [`turn`] when something changed for one, or
+# its time came (`std.rt.reactor`), and a turn goes on until it would have to wait. So the
+# server refuses, times out and hears of clients that left while every worker is in a
+# handler, and a client that is slow costs its buffers and no task. The worker that has a
+# request writes its answer itself, and waits only if the system takes no more.
+#
+# Prior art: nginx's event loop, of one state for each connection, with its lingering
+# close; hyper's `proto/h1`, whose limits and answers these are; and hd-server-sdk's
+# leases, whose ids these are. What a message means is `std.http1_internal`'s to say.
+#
+# Cost: a request on an open connection takes a read, a write and its part of a wait, and
+# no alarm but its deadline. A connection keeps no more than [`AHEAD`] bytes that nobody
+# asked for, and a head.
+use std.cmp.max
+use std.collections.{Deque, Map}
+use std.console.Console
+use std.http.{
+    CancelReason,
+    Http,
+    Method,
+    RequestEnd,
+    RequestId,
+    ServerError,
+    ServerLimits,
+    WireIncoming,
+    WireRequest,
+    WireResponse,
+    WireServer,
+}
+use std.http1_internal.{
+    Body,
+    Framing,
+    Inbox,
+    Outgoing,
+    RequestHead,
+    grouped,
+    head_bytes,
+    response_head,
+    streamed,
+}
+use std.ip_internal.{address_text, host_part, ip_address, ip_text, port_number}
+use std.mem.replace
+use std.ops.defer
+use std.ready_internal.{after, rings, shares, system_text}
+use std.rt
+use std.rt.{
+    Address,
+    Alarm,
+    AsSpan,
+    Source,
+    WaitCell,
+    awaits,
+    host_scope,
+    monotonic,
+    read_list,
+    since_1970,
+    wait_cell,
+    wait_signal,
+    wake,
+    would_block,
+}
+use std.sockets_internal.heard
+use std.task.Suspend
+use std.time.{Clock, Duration, Instant, Timestamp}
+
+# How many bytes of a body, or of the next request, a connection takes before someone asks.
+AHEAD := 65_536usize
+
+# What goes out in one packet rather than several: as the HTTP client has it.
+SHORT := 16_384usize
+
+# How long a connection may take to send a head, and may have nothing to say, as hyper
+# has it.
+HEAD_TIME := 30_000_000_000i64
+
+# How long to wait for an open file when the system has none left, as Go's server does at
+# most.
+NO_FILES := 50_000_000i64
+
+# --- The server ---
+
+struct Server:
+    generation: u64
+    limits: ServerLimits
+    # The address that it listens on, as a URL has it.
+    address: string
+    listener: *mut Source
+    # What ends when the program is to stop.
+    signal: *mut Source?
+    stopping: bool = false
+    # What a task waits on for the next request, the first to get one first.
+    accepting: Deque[*mut WaitCell]
+    # The requests that no task took yet.
+    ready: Deque[*mut Job]
+    sequence: u64 = 0
+    # Every request that a task may still name, or none took yet.
+    jobs: Map[u64, *mut Job]
+    # Every open connection, by its file.
+    connections: Map[i32, *mut Connection]
+    # When to try [`arrivals`] or to end the requests that a stop waited for.
+    alarm: Alarm? = .None
+    # The time as `Date` has it, and the second that it is of.
+    second: i64 = -1
+    date: string = ""
+
+# Where a connection is.
+enum Phase:
+    # It waits for a head, or has a part of one.
+    Head
+    # A request is read, or answered.
+    Exchange
+    # The last answer goes out.
+    Last
+    # What still comes is dropped, `left` bytes of it at most: a client that sends while the
+    # connection closes may never see the answer otherwise (RFC 9112 §9.6).
+    Linger(left: usize)
+
+struct Connection:
+    server: *mut Server
+    source: *mut Source
+    peer: string
+    phase: Phase = .Head
+    inbox: Inbox
+    # Whether the client has ended what it sends.
+    ended: bool = false
+    # How many bytes the last read took.
+    usual: usize = 0
+    # What is to be written, and how much of the first was. `sent` counts all that were.
+    out: Deque[List[u8]]
+    out_at: usize = 0
+    queued: u64 = 0
+    sent: u64 = 0
+    # What a task waits on until all of that is written.
+    drained: *mut WaitCell
+    # The request that is read or answered.
+    job: *mut Job? = .None
+    body: Body
+    # Whether the client waits for `100 Continue` before it sends the body.
+    expects: bool = false
+    minor: u8 = 1
+    # Whether that is no body after all.
+    broken: bool = false
+    # Whether another request may follow.
+    keep: bool = true
+    # When the phase is over, if the alarm rings by then: an alarm for each head would cost
+    # more than it tells.
+    until: i64 = 0
+    alarm: Alarm? = .None
+
+# A request from its head until it is finished, which may be after its answer.
+struct Job:
+    id: RequestId
+    server: *mut Server
+    # Until it is finished, or the connection closed.
+    connection: *mut Connection?
+    head: RequestHead
+    deadline: i64
+    # The first bytes of the body, for who takes it.
+    first: List[u8]
+    # Whether that is still read.
+    filling: bool = true
+    alarm: Alarm? = .None
+    # How the answer is framed, once it began.
+    answer: Outgoing
+    responded: bool = false
+    response_ended: bool = false
+    streaming: bool = false
+    bodiless: bool
+    # Whether a task has it, which then finishes it.
+    taken: bool = false
+    # Whether a task read all of the body.
+    whole: bool = false
+    writing: bool = false
+    reading: bool = false
+    cancelled: CancelReason? = .None
+    finished: bool = false
+    # What a task waits on until it is cancelled, and until more of the body came.
+    stop: *mut WaitCell
+    data: *mut WaitCell
+
+# --- Starting ---
+
+# The address that the grant and `HD_SERVER_PORT` pick (r-cli.cap.scope.server.default), as
+# `hd_run::Grants::listen_address` does.
+fn listen_address(scope: string, asked: string?) -> Result[Address, ServerError]:
+    let entries: List[string] = if scope == "*":
+        []
+    else:
+        scope.split("\0").filter(fn(e): !e.is_empty() && e != "=").collect()
+    first := entries.first().map(fn(e): host_part(e))
+    fallback := first.map_or("127.0.0.1", fn(f): f._0)
+    let wanted: u16? = match asked:
+        .None => .None
+        .Some(text) =>
+            port := port_number(text)
+            if port.is_none():
+                return .Err(.Listen(joined(fallback, text), "HD_SERVER_PORT is no port number"))
+            port
+    if wanted.is_none():
+        for text in first.and_then(fn(f): f._1):
+            if port_number(text).is_none():
+                message := "the HttpServer entry's port is no port number"
+                return .Err(.Listen(joined(fallback, text), message))
+    port := wanted.unwrap_or(8080)
+    let chosen: (string, u16)? = .None
+    if scope == "*":
+        chosen = .Some((fallback, port))
+    else:
+        for entry in entries:
+            let (host, at) = host_part(entry)
+            only := at.and_then(fn(text): port_number(text))
+            if wanted.is_none():
+                chosen = .Some((host, only.unwrap_or(port)))
+                break
+            if at.is_none() || only == wanted:
+                chosen = .Some((host, port))
+                break
+    let .Some((host, port)) = chosen else:
+        return .Err(.NotGranted(joined(fallback, "$port")))
+    let .Some(address) = ip_address(&host) else:
+        message := "a server listens only on an IP address"
+        return .Err(.Listen(joined(host, "$port"), message))
+    .Ok(Address { ...address, port })
+
+fn joined(host: string, port: string) -> string:
+    if host.contains(":"): "[$host]:$port" else: "$host:$port"
+
+fn start(address: Address, limits: ServerLimits) -> Result[*mut Server, i64]:
+    opened := rt.open_socket(address.v6, false)
+    if opened < 0:
+        return .Err(opened)
+    listener := heard(opened)?
+    bound := rt.socket_bind_to(listener.file, &address, true)
+    if bound < 0:
+        listener.close()
+        return .Err(bound)
+    own := rt.socket_own_address(listener.file)
+    # The tasks of `serve!` share it, and the calls of its connections.
+    server := box(
+        Server {
+            generation: u64(monotonic()),
+            limits,
+            address: address_text(&own.unwrap_or(address)),
+            listener,
+            signal: rt.ask_stop().ok(),
+            accepting: Deque::new(),
+            ready: Deque::new(),
+            jobs: Map::new(),
+            connections: Map::new(),
+        },
+    )
+    for signal in server.signal:
+        signal.then = .Some(fn() -> void: stop(server))
+    # A stop takes this away, so that nothing holds the server then.
+    listener.then = .Some(fn() -> void: arrivals(server))
+    # What came before the system was asked.
+    listener.soon()
+    .Ok(server)
+
+# Takes the connections that came.
+fn arrivals(server: *mut Server) -> void:
+    while !server.stopping:
+        got := rt.socket_accept_next(server.listener.file)
+        if got == -would_block():
+            return
+        if got < 0:
+            # One that left at once says nothing of the next. Without a file there is none.
+            if rt.socket_gone(got):
+                continue
+            again := monotonic() + NO_FILES
+            server.alarm = .Some(Alarm::calls(again, fn() -> void: arrivals(server)))
+            return
+        arrived(server, got)
+
+fn arrived(server: *mut Server, opened: i64) -> void:
+    let .Ok(source) = heard(opened) else:
+        return
+    peer := rt.socket_peer_address(source.file)
+    _ := rt.socket_set_nodelay(source.file, true)
+    # The calls of its file and its alarm share it until it is closed.
+    c := box(
+        Connection {
+            server,
+            source,
+            peer: peer.map(fn(a): ip_text(&a)).unwrap_or(""),
+            inbox: Inbox::new(),
+            out: Deque::new(),
+            drained: wait_cell(),
+            body: Body::new(.None, 0),
+        }
+    )
+    server.connections[source.file] = c
+    source.then = .Some(fn() -> void: turn(c))
+    times(c, HEAD_TIME)
+    source.soon()
+
+# --- Connections ---
+
+fn is_open(c: *mut Connection) -> bool:
+    c.source.file >= 0
+
+# Gives the phase `limit` nanoseconds from now.
+fn times(c: *mut Connection, limit: i64) -> void:
+    c.until = monotonic().saturating_add(limit)
+    if c.alarm.as_ref().is_some_and(fn(alarm): alarm.is_set() && limit >= HEAD_TIME):
+        return
+    c.alarm = .Some(Alarm::calls(c.until, fn() -> void: late(c)))
+
+# The alarm of `c` rang.
+fn late(c: *mut Connection) -> void:
+    match c.phase:
+        # The request has its own.
+        .Exchange => return
+        _ => pass
+    if monotonic() < c.until:
+        c.alarm = .Some(Alarm::calls(c.until, fn() -> void: late(c)))
+    else:
+        close(c)
+
+# Closes the connection, whatever goes on.
+fn close(c: *mut Connection) -> void:
+    if !is_open(c):
+        return
+    _ := c.server.connections.remove(&(c.source.file))
+    # These calls hold it.
+    c.source.then = .None
+    c.alarm = .None
+    c.source.close()
+    c.out.clear()
+    wake(c.drained)
+    for job in replace(&mut c.job, .None):
+        job.connection = .None
+        cancel(job, .Disconnected)
+
+# Takes what came: how many bytes, 0 if nothing did.
+fn receive(c: *mut Connection, most: usize) -> usize:
+    if c.ended || !c.source.fresh:
+        return 0
+    match read_list(c.source.file, most, c.usual):
+        .Ok(bytes) =>
+            size := bytes.len()
+            if size == 0:
+                c.ended = true
+                return 0
+            # A read that had room for more took all, unless the end is there.
+            if size < most && size < rt.READ_MOST && !c.source.hung:
+                c.source.fresh = false
+            c.usual = size
+            c.inbox.push(bytes)
+            size
+        .Err(error) =>
+            if error == -would_block():
+                c.source.fresh = false
+            else:
+                c.ended = true
+            0
+
+# Queues `bytes`. What is short goes out with what is short before it.
+fn queue(c: *mut Connection, bytes: List[u8]) -> void:
+    if bytes.is_empty():
+        return
+    let mut bytes = bytes
+    c.queued += u64(bytes.len())
+    for last in c.out.pop_back():
+        let mut last = last
+        if last.len() + bytes.len() <= SHORT:
+            last.append(&mut bytes)
+            bytes = last
+        else:
+            c.out.push_back(last)
+    c.out.push_back(bytes)
+
+# Writes what the system takes: whether that was all.
+fn flush(c: *mut Connection) -> bool:
+    while true:
+        let .Some(first) = c.out.pop_front() else:
+            return true
+        let at = c.out_at
+        while at < first.len():
+            from := first.span_base().address + at
+            got := rt.socket_send_some(c.source.file, from, first.len() - at)
+            if got < 0:
+                if got == -would_block():
+                    c.out_at = at
+                    c.out.push_front(first)
+                else:
+                    close(c)
+                return false
+            at += usize(got)
+            c.sent += u64(got)
+        c.out_at = 0
+    true
+
+# Goes on with the connection until it has to wait for the client or a task.
+fn turn(c: *mut Connection) -> void:
+    while is_open(c):
+        all := flush(c)
+        if !is_open(c):
+            return
+        if all:
+            wake(c.drained)
+        match c.phase:
+            .Head =>
+                # The next request waits for the answer to this one.
+                if !all:
+                    return
+                match c.inbox.request(c.server.limits.headers):
+                    .Ok(.Some(head)) =>
+                        if !admit(c, head):
+                            # A client that asks on does not keep the thread for it.
+                            c.source.soon()
+                            return
+                    .Ok(.None) =>
+                        if c.ended: close(c) else if receive(c, AHEAD) == 0 && !c.ended: return
+                    .Err(fault) => reply(c, fault.status(), false, false)
+            .Exchange =>
+                job := c.job.expect("the request of its exchange")
+                if job.filling:
+                    fill(c, job)
+                    if job.filling:
+                        return
+                    continue
+                # Nobody asked for what comes now, but only a read tells that a client left.
+                if c.ended:
+                    close(c)
+                    return
+                if c.inbox.len() >= AHEAD || receive(c, AHEAD) == 0 && !c.ended:
+                    return
+                wake(job.data)
+            .Last =>
+                if !all:
+                    return
+                # The client sees the end of the answer, and may still send.
+                rt.socket_end_writing(c.source.file)
+                limits := &c.server.limits
+                c.phase = .Linger(limits.headers.saturating_add(limits.body))
+                c.inbox = Inbox::new()
+                times(c, limits.drain.as_nanos())
+            .Linger(left) =>
+                took := receive(c, if left < AHEAD: left else: AHEAD)
+                c.inbox = Inbox::new()
+                if c.ended || took == left:
+                    close(c)
+                    return
+                if took == 0:
+                    return
+                c.phase = .Linger(left - took)
+
+# --- Requests ---
+
+# Begins the request of `head`: false if the server has no room for it, and has said so.
+fn admit(c: *mut Connection, head: RequestHead) -> bool:
+    server := c.server
+    c.keep = head.keep_alive
+    c.minor = head.minor
+    c.broken = false
+    # The extensions and trailers of a chunked body may take what a head may.
+    c.body = Body::new(head.framing, server.limits.headers)
+    c.expects = head.expects_continue && !whole(c)
+    bodiless := head.method == "HEAD"
+    if server.stopping || server.jobs.len() >= server.limits.concurrency:
+        reply(c, 503, bodiless, whole(c))
+        return false
+    server.sequence += 1
+    id := RequestId { generation: server.generation, sequence: server.sequence }
+    deadline := after(server.limits.deadline)
+    # The task that answers it has it, and its connection and its alarm.
+    job := box(
+        Job {
+            id,
+            server,
+            connection: .Some(c),
+            head,
+            deadline,
+            first: [],
+            answer: Outgoing::new(.None),
+            bodiless,
+            stop: wait_cell(),
+            data: wait_cell(),
+        },
+    )
+    job.alarm = .Some(Alarm::calls(deadline, fn() -> void: cancel(job, .Deadline)))
+    server.jobs[id.sequence] = job
+    c.job = .Some(job)
+    c.phase = .Exchange
+    true
+
+# Whether all of the request's body was taken.
+fn whole(c: *mut Connection) -> bool:
+    !c.broken && c.body.close().is_ok()
+
+# Takes more of the body from the client: whether anything came, or the end.
+fn more(c: *mut Connection) -> bool:
+    if c.expects:
+        c.expects = false
+        if c.inbox.is_empty():
+            queue(c, "HTTP/1.1 100 Continue\r\n\r\n".to_utf8())
+            if !flush(c) && !is_open(c):
+                return false
+    receive(c, AHEAD) != 0 || c.ended
+
+# Reads the first part of the body, then hands the request to a task.
+fn fill(c: *mut Connection, job: *mut Job) -> void:
+    limit := c.server.limits.body
+    while job.first.len() < limit:
+        match c.body.next(&mut c.inbox, limit - job.first.len()):
+            .Ok(.Data(bytes)) =>
+                let mut bytes = bytes
+                if job.first.is_empty(): job.first = bytes else: job.first.append(&mut bytes)
+            .Ok(.End(_)) => break
+            .Ok(.More) =>
+                if c.ended:
+                    unread(c, job)
+                    return
+                if !more(c):
+                    return
+            .Err(_) =>
+                unread(c, job)
+                return
+    job.filling = false
+    server := c.server
+    server.ready.push_back(job)
+    for cell in server.accepting.pop_front():
+        wake(cell)
+
+# Ends a request whose body is no body, before a task had it.
+fn unread(c: *mut Connection, job: *mut Job) -> void:
+    c.broken = true
+    job.filling = false
+    job.responded = true
+    reply(c, 400, job.bodiless, false)
+    finished(job, .Abandoned)
+
+# --- Answers ---
+
+fn reason(status: u16) -> string:
+    match status:
+        200 => "OK"
+        201 => "Created"
+        202 => "Accepted"
+        203 => "Non Authoritative Information"
+        204 => "No Content"
+        205 => "Reset Content"
+        206 => "Partial Content"
+        207 => "Multi-Status"
+        208 => "Already Reported"
+        226 => "IM Used"
+        300 => "Multiple Choices"
+        301 => "Moved Permanently"
+        302 => "Found"
+        303 => "See Other"
+        304 => "Not Modified"
+        305 => "Use Proxy"
+        307 => "Temporary Redirect"
+        308 => "Permanent Redirect"
+        400 => "Bad Request"
+        401 => "Unauthorized"
+        402 => "Payment Required"
+        403 => "Forbidden"
+        404 => "Not Found"
+        405 => "Method Not Allowed"
+        406 => "Not Acceptable"
+        407 => "Proxy Authentication Required"
+        408 => "Request Timeout"
+        409 => "Conflict"
+        410 => "Gone"
+        411 => "Length Required"
+        412 => "Precondition Failed"
+        413 => "Payload Too Large"
+        414 => "URI Too Long"
+        415 => "Unsupported Media Type"
+        416 => "Range Not Satisfiable"
+        417 => "Expectation Failed"
+        418 => "I'm a teapot"
+        421 => "Misdirected Request"
+        422 => "Unprocessable Entity"
+        423 => "Locked"
+        424 => "Failed Dependency"
+        425 => "Too Early"
+        426 => "Upgrade Required"
+        428 => "Precondition Required"
+        429 => "Too Many Requests"
+        431 => "Request Header Fields Too Large"
+        451 => "Unavailable For Legal Reasons"
+        500 => "Internal Server Error"
+        501 => "Not Implemented"
+        502 => "Bad Gateway"
+        503 => "Service Unavailable"
+        504 => "Gateway Timeout"
+        505 => "HTTP Version Not Supported"
+        506 => "Variant Also Negotiates"
+        507 => "Insufficient Storage"
+        508 => "Loop Detected"
+        510 => "Not Extended"
+        511 => "Network Authentication Required"
+        # RFC 9112 §4 wants the space before it, and no word.
+        _ => ""
+
+# The time as `Date` has it (RFC 9110 §5.6.7), made once a second.
+fn date(server: *mut Server) -> string:
+    let (second, _) = since_1970()
+    if second != server.second:
+        server.second = second
+        server.date = Timestamp::from_unix_milliseconds(second * 1000)
+            .format("%a, %d %b %Y %H:%M:%S GMT")
+    server.date
+
+# Queues the head of an answer, if it can be one.
+fn begin(
+    c: *mut Connection,
+    status: u16,
+    fields: List[(string, string)],
+    framing: Framing,
+    keep: bool,
+) -> Result[void, string]:
+    let mut fields = fields
+    fields.push(("date", date(c.server)))
+    c.keep = keep && framing != .UntilClose && !c.server.stopping
+    text := response_head(status, reason(status), &fields, framing, c.keep, c.minor)
+        .map_err(fn(fault): "$fault")?
+    queue(c, head_bytes(text).ok_or("invalid character in a header")?)
+    .Ok(())
+
+# The server's own answer to what `c` asked. It ends the exchange, and with `keep` unset the
+# connection.
+fn reply(c: *mut Connection, status: u16, bodiless: bool, keep: bool) -> void:
+    let (fields, text) = match status:
+        503 => ([("retry-after", "1")], "")
+        504 => ([("content-type", "text/plain; charset=utf-8")], "request timed out")
+        _ => ([], "")
+    body := text.to_utf8()
+    begin(c, status, fields, .Length(u64(body.len())), c.keep && keep)
+        .expect("an answer of its own")
+    if !bodiless:
+        queue(c, body)
+    answered(c)
+
+# All of the answer is queued: the connection goes on without the request.
+fn answered(c: *mut Connection) -> void:
+    for job in replace(&mut c.job, .None):
+        job.response_ended = true
+    c.phase = if c.keep && !c.server.stopping: .Head else: .Last
+    times(c, HEAD_TIME)
+
+# Writes what a task or an alarm queued. The client's next request waits until the tasks
+# had their turn, for one may end the request before it.
+fn writes(c: *mut Connection) -> void:
+    if !flush(c):
+        return
+    match c.phase:
+        .Exchange => pass
+        .Head =>
+            if c.source.fresh || !c.inbox.is_empty() || c.ended:
+                c.source.soon()
+        _ => turn(c)
+
+# Waits until the client's side took all that is queued: false if it does not, or the
+# request was cancelled.
+fn taken!(c: *mut Connection, job: *mut Job) -> bool:
+    mark := c.queued
+    limit := c.server.limits.deadline
+    let (sent, until) = (c.sent, after(limit))
+    while c.sent < mark:
+        if !is_open(c) || job.cancelled.is_some():
+            return false
+        if c.sent != sent:
+            (sent, until) = (c.sent, after(limit))
+        else if monotonic() >= until:
+            cancel(job, .Deadline)
+            close(c)
+            return false
+        alarm := Alarm::new(until, c.drained)
+        waits!(c.drained)
+        # It may ring until here.
+        _ := alarm.is_set()
+    true
+
+# --- Ends ---
+
+# Tells the request to stop, and answers it if no one did.
+fn cancel(job: *mut Job, why: CancelReason) -> void:
+    if job.finished || job.cancelled.is_some():
+        return
+    job.cancelled = .Some(why)
+    for c in job.connection:
+        if !job.responded:
+            job.responded = true
+            reply(c, if why == .Deadline: 504 else: 503, job.bodiless, whole(c))
+            writes(c)
+        else if !job.response_ended:
+            close(c)
+        # A task may wait for the client.
+        wake(c.drained)
+    wake(job.stop)
+    wake(job.data)
+    if job.taken:
+        cleanup := after(job.server.limits.cleanup)
+        job.alarm = .Some(Alarm::calls(cleanup, fn() -> void: finished(job, .Abandoned)))
+    else:
+        # No task will end it.
+        finished(job, .Abandoned)
+
+fn finished(job: *mut Job, end: RequestEnd) -> void:
+    if job.finished:
+        return
+    job.finished = true
+    _ := job.server.jobs.remove(&(job.id.sequence))
+    for c in replace(&mut job.connection, .None):
+        if !job.responded:
+            reply(c, 500, job.bodiless, whole(c))
+            writes(c)
+        else if !job.response_ended:
+            if end == .Completed && job.cancelled.is_none():
+                queue(c, job.answer.end(&[]).unwrap_or("").to_utf8())
+                answered(c)
+                writes(c)
+            else:
+                close(c)
+    # These calls hold it.
+    job.alarm = .None
+    wake(job.stop)
+    wake(job.data)
+
+# The program is to stop: no one new, and those that are there have a while.
+fn stop(server: *mut Server) -> void:
+    if server.stopping:
+        return
+    server.stopping = true
+    for signal in replace(&mut server.signal, .None):
+        signal.then = .None
+        signal.close()
+    server.listener.then = .None
+    server.listener.close()
+    while true:
+        let .Some(cell) = server.accepting.pop_front() else:
+            break
+        wake(cell)
+    while true:
+        let .Some(job) = server.ready.pop_front() else:
+            break
+        cancel(job, .Stopping)
+    # cost: the open connections and the running requests, once each.
+    let open: List[*mut Connection] = server.connections.values().copied().collect()
+    for c in open:
+        match c.phase:
+            .Head =>
+                if c.inbox.is_empty():
+                    close(c)
+            _ => pass
+    drained := after(server.limits.drain)
+    server.alarm = .Some(
+        Alarm::calls(drained, fn() -> void:
+            server.alarm = .None
+            let running: List[*mut Job] = server.jobs.values().copied().collect()
+            for job in running:
+                cancel(job, .Stopping)
+        )
+    )
+
+# --- The provider ---
+
+@intrinsic("task_wait_frame")
+fn wait_frame(cell: *mut WaitCell) -> Suspend[void]:
+    panic("intrinsic")
+
+# Waits for what a turn or an alarm does.
+fn waits!(cell: *mut WaitCell) -> void:
+    awaits(true)
+    defer(fn() -> void: awaits(false))
+    let woken: Suspend[void] = wait_frame(cell)
+    woken!()
+
+# The program's own clock for a request, whoever's clock `serve!` has.
+struct Ticks: pass
+
+impl Clock for Ticks:
+    fn now(&self) -> Timestamp:
+        let (seconds, nanos) = since_1970()
+        Timestamp::from_unix_milliseconds(seconds * 1000 + nanos / 1_000_000)
+
+    fn monotonic(&self) -> Instant:
+        Instant::from_milliseconds(0) + Duration::from_nanos(monotonic())
+
+    fn sleep!(&mut self, duration: Duration) -> void:
+        alarm := Alarm::at(after(duration))
+        rings!(&alarm)
+
+struct Own:
+    # What the program may listen on (`host_scope`).
+    scope: string
+    # The host's provider, whose clients a request may ask for; none if this serves the
+    # host's own calls (`std.served_internal`), which never ask.
+    host: *mut dyn WireServer?
+    clock: *mut dyn Clock
+    server: *mut Server? = .None
+
+## The server of a program that may listen on what `scope` says (`host_scope`): `*`, or `=`
+## and the entries of its grant.
+pub struct OwnServer:
+    own: *mut Own
+
+pub fn own_server(scope: string, host: *mut dyn WireServer?) -> OwnServer:
+    # Every call of the server shares what the first one started.
+    OwnServer { own: box(Own { scope, host, clock: box(Ticks {}) }) }
+
+fn method_of(text: string) -> Method:
+    match text:
+        "GET" => .Get
+        "HEAD" => .Head
+        "POST" => .Post
+        "PUT" => .Put
+        "PATCH" => .Patch
+        "DELETE" => .Delete
+        "OPTIONS" => .Options
+        _ => .Other(text)
+
+# The request as `WireServer` has it, once a task took it.
+fn incoming(job: *mut Job) -> WireIncoming:
+    c := job.connection.expect("an open request")
+    head := &job.head
+    fields := grouped(&head.fields)
+    target := head.target
+    host := fields.find(fn(field): field._0 == "host").map_or(c.server.address, fn(f): f._1)
+    # A target with a scheme is a URL (RFC 9112 §3.2.2), and one of `CONNECT` is none.
+    url := if target.starts_with("/") || target == "*": "http://$host$target" else: target
+    left := job.deadline - monotonic()
+    WireIncoming {
+        id: job.id,
+        request: WireRequest {
+            method: method_of(head.method),
+            url,
+            headers: fields,
+            body: replace(&mut job.first, []),
+        },
+        more: !whole(c),
+        client_address: c.peer,
+        budget: Duration::from_nanos(if left < 0: 0 else: left)
+    }
+
+NO_HOST := "a request of the program's own"
+
+impl OwnServer:
+    ## Ends the server at once: what it listens on and each connection.
+    pub fn close(&self) -> void:
+        for server in replace(&mut self.own.server, .None):
+            stop(server)
+            # These calls hold it.
+            server.alarm = .None
+            # cost: the open connections, once each.
+            let open: List[*mut Connection] = server.connections.values().copied().collect()
+            for c in open:
+                close(c)
+
+    fn job(&self, id: RequestId) -> Result[*mut Job, ServerError]:
+        let .Some(server) = self.own.server else:
+            return .Err(.Closed)
+        if id.generation != server.generation:
+            return .Err(.Expired)
+        server.jobs.get(&(id.sequence)).copied().ok_or(ServerError.Expired)
+
+    # The same with the connection, of one that may go on.
+    fn live(&self, id: RequestId) -> Result[(*mut Job, *mut Connection), ServerError]:
+        job := self.job(id)?
+        if job.cancelled.is_some():
+            return .Err(.Expired)
+        .Ok((job, job.connection.ok_or(ServerError.Expired)?))
+
+impl WireServer for OwnServer:
+    fn start!(&mut self, limits: ServerLimits) -> Result[ServerLimits, ServerError]:
+        own := self.own
+        if own.server.is_some():
+            return .Err(.Other("server already started"))
+        for limit in [limits.deadline, limits.cleanup, limits.after, limits.drain]:
+            if limit.as_nanos() < 0:
+                return .Err(.Other("invalid server limits"))
+        asked := host_scope("HD_SERVER_PORT")
+        address := listen_address(own.scope, asked.strip_prefix("="))?
+        in_force := ServerLimits { ...limits, concurrency: max(limits.concurrency, 1) }
+        match start(address, in_force):
+            .Ok(server) => own.server = .Some(server)
+            .Err(error) => return .Err(.Listen(address_text(&address), system_text(error)))
+        .Ok(in_force)
+
+    fn accept!(&mut self) -> Result[WireIncoming?, ServerError]:
+        server := self.own.server.ok_or(ServerError.Closed)?
+        shares!()
+        while true:
+            if server.stopping:
+                return .Ok(.None)
+            while true:
+                let .Some(job) = server.ready.pop_front() else:
+                    break
+                if !job.finished:
+                    job.taken = true
+                    return .Ok(.Some(incoming(job)))
+            cell := wait_cell()
+            server.accepting.push_back(cell)
+            let done = false
+            defer(fn() -> void:
+                # One that gives up takes no request from the others.
+                if !done && !server.ready.is_empty():
+                    for next in server.accepting.pop_front():
+                        wait_signal(next)
+            )
+            waits!(cell)
+            done = true
+        .Ok(.None)
+
+    fn read!(&mut self, id: RequestId, max: usize) -> Result[List[u8], ServerError]:
+        let (job, c) = self.live(id)?
+        if job.reading:
+            return .Err(.Other("concurrent request body read"))
+        if max == 0 || job.whole:
+            return .Ok([])
+        if job.response_ended:
+            return .Err(.Expired)
+        shares!()
+        job.reading = true
+        defer(fn() -> void: job.reading = false)
+        while job.cancelled.is_none() && !job.response_ended && !job.finished:
+            if c.broken:
+                return .Err(.Other("malformed request body"))
+            match c.body.next(&mut c.inbox, max):
+                .Ok(.Data(bytes)) =>
+                    if c.source.fresh:
+                        c.source.soon()
+                    return .Ok(bytes)
+                .Ok(.End(_)) =>
+                    job.whole = true
+                    return .Ok([])
+                .Ok(.More) =>
+                    if !more(c): waits!(job.data) else if c.ended: close(c)
+                .Err(_) => c.broken = true
+        .Err(.Expired)
+
+    fn respond!(
+        &mut self,
+        id: RequestId,
+        head: WireResponse,
+        more: bool,
+    ) -> Result[void, ServerError]:
+        job := self.job(id)?
+        if head.status < 200 || head.status > 599:
+            return .Err(.Other("invalid response status"))
+        let (_, c) = self.live(id)?
+        if job.responded:
+            return .Err(.Other("duplicate response"))
+        status := head.status
+        # No body follows the heads of these, whatever they say (RFC 9110 §15).
+        empty := status == 204 || status == 205 || status == 304
+        framing := if empty:
+            Framing.None
+        else if more:
+            streamed(c.minor)
+        else:
+            Framing.Length(u64(head.body.len()))
+        # Nobody reads the rest of a body to get at the next request.
+        begin(c, status, head.headers, framing, c.keep && whole(c))
+            .map_err(fn(text): ServerError.Other(text))?
+        job.responded = true
+        job.alarm = .None
+        job.bodiless = job.bodiless || empty
+        job.streaming = more
+        job.answer = Outgoing::new(if job.bodiless: .None else: framing)
+        if more && !job.bodiless:
+            return sends!(job, c, head.body)
+        if !job.bodiless:
+            queue(c, head.body)
+        answered(c)
+        writes(c)
+        if !taken!(c, job):
+            return .Err(.Expired)
+        if !more && !job.finished && job.cancelled.is_none():
+            until := after(c.server.limits.after)
+            job.alarm = .Some(Alarm::calls(until, fn() -> void: cancel(job, .Stopping)))
+        .Ok(())
+
+    fn write!(&mut self, id: RequestId, chunk: List[u8]) -> Result[void, ServerError]:
+        let (job, c) = self.live(id)?
+        if !job.responded || !job.streaming:
+            return .Err(.Other("response is not streaming"))
+        if job.bodiless:
+            return .Ok(())
+        shares!()
+        sends!(job, c, chunk)
+
+    fn cancelled!(&mut self, id: RequestId) -> CancelReason:
+        let .Ok(job) = self.job(id) else:
+            return .Stopping
+        while !job.finished && job.cancelled.is_none():
+            waits!(job.stop)
+        job.cancelled.unwrap_or(.Stopping)
+
+    fn finish(&mut self, id: RequestId, end: RequestEnd) -> void:
+        for job in self.job(id).ok():
+            finished(job, end)
+
+    fn client(&mut self, id: RequestId) -> *mut dyn Http:
+        self.own.host.expect(NO_HOST).client(id)
+
+    fn clock(&mut self, _id: RequestId) -> *mut dyn Clock:
+        self.own.clock
+
+    fn console(&mut self, id: RequestId) -> *mut dyn Console:
+        self.own.host.expect(NO_HOST).console(id)
+
+# Sends a part of a streamed answer, and waits until the system took it.
+fn sends!(job: *mut Job, c: *mut Connection, chunk: List[u8]) -> Result[void, ServerError]:
+    if job.writing:
+        return .Err(.Other("concurrent response body write"))
+    let (before, end) = job.answer.frame(chunk.len()).map_err(fn(f): ServerError.Other("$f"))?
+    queue(c, before.to_utf8())
+    queue(c, chunk)
+    queue(c, end.to_utf8())
+    job.writing = true
+    defer(fn() -> void: job.writing = false)
+    writes(c)
+    if taken!(c, job): .Ok(()) else: .Err(.Expired)

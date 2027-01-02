@@ -1,7 +1,6 @@
 ## The form of the jobs of the documentation's stages and of their
 ## answers: a list of fields. A field is its length in decimal, a newline
 ## and its bytes; a list is its length as a field, then its elements.
-## `crates/hd_stages/src/fields.rs` is the other side.
 use std.ops.Fn
 
 ## Reads a job's fields in order. Each read costs its own bytes.

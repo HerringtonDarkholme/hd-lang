@@ -2412,7 +2412,7 @@ fn rare_pair(literal: string) -> (usize, usize):
 # memchr's background distribution (arch/all/packedpair/default_rank.rs,
 # RANK), two hex digits a byte, 32 bytes a row. Every byte from 0xC0 up
 # ranks 255 there and is left out.
-let rank_rows: List[string] = [
+rank_rows := [
     "3734333231302f2e2d67f24243e52c2b2a29282726252423222138201f1e1d1c",
     "ff94a49588a09badddde867ae8cad7e0d0dcccbbb7b3b1a8b2c8e2c39ab8ae7e",
     "78bf9dc2aabda2a196c18e89abb0b9a7ba70afc0bc9c8c8f7b8580938a9272df",

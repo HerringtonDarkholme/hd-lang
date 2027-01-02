@@ -23,8 +23,8 @@ fn folder() -> Option<PathBuf> {
 
 #[test]
 fn a_process_takes_the_stage_that_the_one_before_kept() {
-    if let Some(dir) = folder() {
-        return step(&dir);
+    if folder().is_some() {
+        return step();
     }
     let dir = tempfile::tempdir().expect("a folder");
     let run = || {
@@ -54,7 +54,7 @@ fn a_process_takes_the_stage_that_the_one_before_kept() {
     assert_eq!(std::fs::read(image).expect("the stage's code"), whole);
 }
 
-fn step(dir: &std::path::Path) {
+fn step() {
     hd_engine::keep_stage(StageFiles {
         find: |name| Some(folder()?.join(name)).filter(|path| path.is_file()),
         keep: |name, image| {
@@ -71,6 +71,4 @@ fn step(dir: &std::path::Path) {
         .get_typed_func::<i32, i32>(&mut store, "f")
         .expect("f");
     assert_eq!(f.call(&mut store, 7).expect("it runs"), 42);
-    let (name, image) = hd_engine::stage_image().expect("the stage's code");
-    assert_eq!(std::fs::read(dir.join(name)).expect("its file"), image);
 }

@@ -64,7 +64,7 @@ use pkg.tir.tag.TAG_NAMES
 use pkg.types.intern.{NONE, Paths}
 use pkg.types.pool.{NEVER, STRING, new_pool}
 use pkg.program.asker.Asker
-use pkg.types.wire.{table_writer, writer}
+use pkg.types.wire.{cursor_of, table_writer, writer}
 
 ## How the link makes the functions of one body: whether that of each sub-body runs
 ## over a frame, and whether the body's own writes its result in memory where its
@@ -139,6 +139,14 @@ let REFUSED: u8 = 0
 let UNIT: u8 = 1
 let TOO_LARGE: u8 = 2
 let LANES: u8 = 3
+
+## How many bodies a request asks the units of, for a trace.
+pub fn bodies_asked(request: &List[u8]) -> usize:
+    let mut c = cursor_of(request)
+    c.skip(4)
+    c.skip_blob(request)
+    c.skip(4)
+    c.count(request)
 
 ## A link's request in, its answer out: the bytes that `pkg.link.units`
 ## reads, whose first says whether there are units or a text of why not. `asker` answers what the emitter asks of types.

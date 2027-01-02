@@ -20,11 +20,11 @@ without running the step again.
 | Recovery of an in-flight call | `selfhost/src/durable/decide.hd` |
 | Resume: replay, then repair | `selfhost/src/durable/replay.hd` |
 | Run directory | `selfhost/src/durable/runs.hd` |
-| What a host and the engine say to each other | `hd_run::durable` (`Engine`), the jobs of `selfhost/src/durable/jobs.hd`, and `hd_stages::durable` between them |
-| File system calls | `selfhost/src/durable/machine.hd`, `hd_run::durable::files` |
+| What a host and the engine say to each other | `hd_run::durable` (`Pipe`), the jobs of `selfhost/src/durable/jobs.hd`, and between them `crates/hd_command/src/asked/talk.rs` and `selfhost/src/command/serving.hd` |
+| File system calls | `selfhost/src/durable/machine.hd`, over std's files `selfhost/src/command/run_disk.hd` |
 | Interception in the native host | `hd_host::host::link::define` |
 | Step instances | `std.remote` `step_run!` and `step_serve`, the `hd.step` export, `hd_host::host::state` |
-| Command line | `selfhost/src/command/{run,resume}.hd`, and what they ask of Rust, `crates/hd_command/src/asked/durable.rs` |
+| Command line | `selfhost/src/command/{run,resume,durable_run}.hd`, and the guest's run, `crates/hd_command/src/asked/durable.rs` |
 
 ## Why Replay Is Sound
 
@@ -77,6 +77,14 @@ the guest. Requests, replies and probes decode with `hd_host_abi::wire`,
 the codec the hosts use. A package call is opaque bytes to the engine, so
 it gets the default.
 
+Who makes a call does not matter to the engine either. The sockets, the
+child processes and the HTTP client of a recorded run are hd code in an instance of its own, which the host
+passes those calls to
+([Calls On `native`](../../crates/hd_host/DESIGN.md#172-import-shapes)). They may
+not be in the program's instance, as they are in an ordinary run: the cycle
+collector runs by the heap in use, and a replay, which makes no such call, would
+drop values at other moments than the run did.
+
 | Call | At the resume boundary |
 | --- | --- |
 | `hd:prim`, console output | not recorded: not an operation |
@@ -90,15 +98,17 @@ it gets the default.
 A std function such as `write_atomic!` is recovered call by call, through
 the host calls it makes.
 
-**The engine is an hd program.** `hd` runs it as it runs the stages of a
-build: one instance of the `durable` stage holds one run, from its
-publication or its opening to its end, and an ordinary run starts none. It
-decides everything, and the Rust around it only carries bytes: `before` and
-`after` are each one job of the stage, and each file system call that the
-engine makes is one question back. It keeps one byte a row and what is still
-live, not the rows. A recorded call costs its two synced rows, and about 5
-microseconds for the crossings; a sync takes tens of microseconds at the
-least. An import that the engine does not record asks it once in a run.
+**The engine is a part of the program `hd`.** The command that starts or
+resumes a run holds it, from its publication or its opening to its end, while
+the guest runs on a thread of the host. It decides everything, and the Rust
+around the guest only carries bytes: `before` and `after` are each one question
+to `hd`, which appends the row and syncs it through std's files before it
+answers. One side waits for the other at every moment. The engine keeps one
+byte a row and what is still live, not the rows. A recorded call costs its two
+synced rows and two questions, about 2 microseconds each while both threads are
+awake. A side sleeps after 50 microseconds, about what a sleep and a wake cost,
+so a slow sync adds these to each question. An import that the engine does not
+record asks it once in a run.
 
 ## The Run Directory
 
@@ -114,7 +124,8 @@ created. On Unix the directory is mode 0700 and its files 0600. It holds:
   has that engine can resume the run, so an upgrade does not strand it. A file
   that names no engine is of a run on `native`;
 - `journal`, append-only and never rewritten;
-- `lock`, held by the running process, with its pid.
+- `lock`, held by the running process, with its pid, which no other process can
+  read on Windows while it is held.
 
 ## Recording
 

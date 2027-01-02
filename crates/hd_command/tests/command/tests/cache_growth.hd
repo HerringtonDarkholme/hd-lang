@@ -2,7 +2,6 @@
 ## the parts of the program that it changes, whatever the rest of the program is. Each
 ## build stored its program twice, whole.
 use pkg.cached.packs
-use pkg.native
 use pkg.remade.{Edited, edited, modules}
 use std.fs.{FsRead, FsWrite}
 use std.host.Env
@@ -32,7 +31,6 @@ fn grown!(k: usize) -> (u64, u64) $ Env + FsRead + FsWrite + Process + TestRunne
     (clean, stored!(&at) - clean)
 
 it("adds to the cache what an edit changes and not the program", timeout=10minutes):
-    native()
     # cost: two programs, each built six times.
     let (small, few) = grown!(24)
     let (large, many) = grown!(48)

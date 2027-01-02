@@ -25,6 +25,12 @@ both 0 Option.None "" "", then OE
 nowhere 0 Option.None "" ""
 output path not granted: second, made false
 output path not granted: first, made false
+work/leaves: output path not granted: work/leaves
+work/../outside: output path not granted: work/../outside
+work/stays: 0 Option.None "" ""
+work/none/log: cannot open
+work: cannot open
+which left "0\nprior:ABCL"
 a group Result.Err(Late.GivenUp), gone true
 sharing streams Result.Err(Late.GivenUp), gone true
 a holder Result.Err(Late.GivenUp), gone true

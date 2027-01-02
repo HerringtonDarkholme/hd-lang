@@ -3,7 +3,8 @@
 //! the property engine's instance (`engine.rs`), a case's
 //! shared state (`state.rs`), its snapshot and temporary files
 //! (`files.rs`), the case
-//! runner (`runner.rs`). The results and their JSON-line protocol are
+//! runner (`runner.rs`), and the program that makes host calls for a case
+//! (`serving.rs`). The results and their JSON-line protocol are
 //! `hd_run::case`'s. A property retains one successful instance;
 //! failing/discarded bodies poison it. Node currently creates a fresh
 //! instance for every body.
@@ -13,6 +14,7 @@ pub(crate) mod engine;
 pub(crate) mod files;
 pub(crate) mod provider;
 pub(crate) mod runner;
+pub mod serving;
 pub(crate) mod state;
 
 pub use case::BodyResult;

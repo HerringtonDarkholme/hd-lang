@@ -1,0 +1,551 @@
+## Byte slices that the threads of a run share, each under a number.
+##
+## Number 0 is the empty slice, and number `n` is `slots[n - 1]`. A slice is a
+## range of a buffer that its holders count atomically, so a split, a hit of the
+## cache and an answer of a stage give their bytes to another thread uncopied.
+##
+## Cost: each request takes the lock once, for as long as it takes to copy the
+## handles it names. Bytes are read, compared, hashed, copied and freed outside.
+use std.mem.take
+use pkg.unified.sync.{Arc, Mutex}
+use pkg.driver.protocol.{
+    GATHER_BLOB,
+    GATHER_BLOB_IF_CHANGED,
+    GATHER_BYTES,
+    PIECE_BLOB,
+    PIECE_BLOB_EQ,
+    PIECE_INLINE,
+    PIECE_LEN_BLOB,
+    PIECE_LEN_INLINE,
+    PIECE_SLICE,
+    READ_ALL,
+    READ_LEN,
+    READ_LEN_PREFIXED,
+}
+use pkg.hash.le.u32_at
+use pkg.hash.xxh3.xxh3_128
+use pkg.types.bytes_out.byte_slice
+use pkg.types.wire.{Reader, Writer, reader, writer}
+
+## Bytes `start..start + len` of a buffer that threads share.
+@derive(Clone)
+pub struct BlobSlice:
+    pub bytes: Arc[List[u8]]
+    pub start: usize
+    pub len: usize
+
+impl BlobSlice:
+    pub fn empty() -> BlobSlice:
+        BlobSlice { bytes: Arc::new([]), start: 0, len: 0 }
+
+    pub fn whole(bytes: Arc[List[u8]]) -> BlobSlice:
+        len := bytes.get().len()
+        BlobSlice { bytes, start: 0, len }
+
+    pub fn from_list(bytes: List[u8]) -> BlobSlice:
+        BlobSlice::whole(Arc::new(bytes))
+
+    ## Whether it is all of its buffer.
+    pub fn is_whole(&self) -> bool:
+        self.start == 0 && self.len == self.bytes.get().len()
+
+    pub fn is_empty(&self) -> bool:
+        self.len == 0
+
+    ## Zero-copy sub-slice `off..off+len` within this slice.
+    pub fn sub(&self, off: usize, len: usize) -> BlobSlice?:
+        if off > self.len || len > self.len - off:
+            return .None
+        .Some(BlobSlice { bytes: self.bytes.clone(), start: self.start + off, len })
+
+    ## Copies this slice's bytes out into an owned `List[u8]`.
+    pub fn to_list(&self) -> List[u8]:
+        if self.len == 0:
+            return []
+        byte_slice(self.bytes.get(), self.start, self.start + self.len)
+
+    ## Appends this slice's bytes directly into `w` with zero intermediate list.
+    pub fn write_into(&self, w: &mut Writer) -> void:
+        if self.len == 0:
+            return
+        w.raw_span(self.bytes.get(), self.start, self.start + self.len)
+
+    ## Byte-for-byte equality without allocating.
+    pub fn eq_slice(&self, other: &BlobSlice) -> bool:
+        if self.len != other.len:
+            return false
+        a := self.bytes.get()
+        b := other.bytes.get()
+        for i in 0..self.len:
+            if a[self.start + i] != b[other.start + i]:
+                return false
+        true
+
+    ## Whether any byte in this slice is non-zero.
+    pub fn any_nonzero(&self) -> bool:
+        b := self.bytes.get()
+        for i in 0..self.len:
+            if b[self.start + i] != 0:
+                return true
+        false
+
+    ## First `min(len, max_bytes)` bytes of this slice.
+    pub fn head(&self, max_bytes: usize) -> List[u8]:
+        n := if self.len < max_bytes: self.len else: max_bytes
+        if n == 0:
+            return []
+        byte_slice(self.bytes.get(), self.start, self.start + n)
+
+## The slices of one run.
+pub struct BlobArena:
+    slots: Mutex[List[BlobSlice?]]
+
+fn freed(id: u32) -> string:
+    "a freed or unknown blob id $id"
+
+impl BlobArena:
+    pub fn new() -> BlobArena:
+        BlobArena { slots: Mutex::new([]) }
+
+    ## Numbers `slices`, in their order.
+    pub fn push_all(&self, slices: List[BlobSlice]) -> List[u32]:
+        if slices.iter().all(fn(s): s.is_empty()):
+            return List::filled(slices.len(), 0u32)
+        self.slots.lock(fn(slots):
+            let mut ids: List[u32] = List::with_capacity(slices.len())
+            for s in &slices:
+                if s.is_empty():
+                    ids.push(0)
+                else:
+                    slots.push(.Some(s.clone()))
+                    ids.push(u32(slots.len()))
+            ids
+        )
+
+    pub fn push(&self, slice: BlobSlice) -> u32:
+        if slice.is_empty():
+            return 0
+        self.slots.lock(fn(slots):
+            slots.push(.Some(slice.clone()))
+            u32(slots.len())
+        )
+
+    pub fn push_owned(&self, bytes: List[u8]) -> u32:
+        if bytes.is_empty():
+            return 0
+        self.push(BlobSlice::from_list(bytes))
+
+    ## The slices of `ids`, in their order.
+    pub fn get_all(&self, ids: &List[u32]) -> Result[List[BlobSlice], string]:
+        wanted := ids.clone()
+        found := self.slots.lock(fn(slots):
+            let mut out: List[BlobSlice?] = List::with_capacity(wanted.len())
+            for id in &wanted:
+                if *id != 0:
+                    out.push(slots.get_ref(usize(*id) - 1).and_then(fn(s): s.clone()))
+            out
+        )
+        let mut out: List[BlobSlice] = List::with_capacity(ids.len())
+        let mut rest = found.into_iter()
+        for id in ids:
+            if *id == 0:
+                out.push(BlobSlice::empty())
+                continue
+            let .Some(.Some(slice)) = rest.next() else:
+                return .Err(freed(*id))
+            out.push(slice)
+        .Ok(out)
+
+    pub fn get(&self, id: u32) -> Result[BlobSlice, string]:
+        if id == 0:
+            return .Ok(BlobSlice::empty())
+        self.slots.lock(fn(slots):
+            slots.get_ref(usize(id) - 1).and_then(fn(s): s.clone())
+        )
+            .ok_or(freed(id))
+
+    pub fn read(&self, id: u32) -> Result[List[u8], string]:
+        .Ok(self.get(id)?.to_list())
+
+    ## Frees each of `ids`; one that is free already is an error.
+    pub fn free(&self, ids: &List[u32]) -> Result[void, string]:
+        # What they held drops after the lock ends.
+        ended := ids.clone()
+        held := self.slots.lock(fn(slots):
+            let mut out: List[BlobSlice?] = List::with_capacity(ended.len())
+            for id in &ended:
+                at := usize(*id)
+                if at != 0:
+                    out.push(if at <= slots.len(): take(&mut slots[at - 1]) else: .None)
+            out
+        )
+        let n: usize = 0
+        for id in ids:
+            if *id != 0:
+                if held[n].is_none():
+                    return .Err(freed(*id))
+                n += 1
+        .Ok(pass)
+
+    ## Serves `OP_BLOB_PUT`.
+    pub fn op_put(&self, r: &mut Reader) -> Result[List[u8], string]:
+        pack := r.u8() != 0
+        count := r.count()
+        let mut raw: List[List[u8]] = List::with_capacity(count)
+        for _ in 0..count:
+            raw.push(r.blob())
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_BLOB_PUT request")
+        let packed_id: u32 = 0
+        let packed_len: u32 = 0
+        if pack:
+            let mut pw = writer()
+            for b in &raw:
+                pw.blob(b)
+            packed_len = u32(pw.bytes.len())
+            packed_id = self.push_owned(pw.bytes)
+        ids := self.push_all([for b in raw => BlobSlice::from_list(b)])
+        let mut w = writer()
+        w.u32(packed_id)
+        w.u32(packed_len)
+        w.len(ids.len())
+        for id in ids:
+            w.u32(id)
+        .Ok(w.bytes)
+
+    ## Serves `OP_BLOB_READ`.
+    pub fn op_read(&self, r: &mut Reader) -> Result[List[u8], string]:
+        id := r.u32()
+        off := usize(r.u32())
+        len := r.u32()
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_BLOB_READ request")
+        blob := self.get(id)?
+        if len == READ_LEN:
+            let mut w = writer()
+            w.u32(u32(blob.len))
+            return .Ok(w.bytes)
+        if off > blob.len:
+            return .Ok([])
+        if len == READ_ALL:
+            let .Some(s) = blob.sub(off, blob.len - off) else:
+                return .Ok([])
+            return .Ok(s.to_list())
+        if len == READ_LEN_PREFIXED:
+            if blob.len - off < 4:
+                return .Ok([])
+            n := usize(u32_at(blob.bytes.get(), blob.start + off))
+            let .Some(s) = blob.sub(off + 4, n) else:
+                return .Ok([])
+            return .Ok(s.to_list())
+        let .Some(s) = blob.sub(off, usize(len)) else:
+            return .Ok([])
+        .Ok(s.to_list())
+
+    ## Serves `OP_BLOB_GATHER`.
+    pub fn op_gather(&self, r: &mut Reader) -> Result[List[u8], string]:
+        mode := r.u8()
+        if mode != GATHER_BYTES && mode != GATHER_BLOB && mode != GATHER_BLOB_IF_CHANGED:
+            return .Err("an unknown OP_BLOB_GATHER mode $mode")
+        let changed = r.u8() != 0
+        count := r.count()
+        let mut parts: List[Part] = List::with_capacity(count)
+        let mut ids: List[u32] = []
+        for _ in 0..count:
+            tag := r.u8()
+            prefixed := tag == PIECE_LEN_INLINE || tag == PIECE_LEN_BLOB
+            if tag == PIECE_INLINE || tag == PIECE_LEN_INLINE:
+                parts.push(Part { own: .Some(BlobSlice::from_list(r.blob())), prefixed })
+            else if tag == PIECE_BLOB || tag == PIECE_LEN_BLOB:
+                ids.push(r.u32())
+                parts.push(Part { prefixed })
+            else if tag == PIECE_SLICE:
+                ids.push(r.u32())
+                parts.push(Part { at: .Some((usize(r.u32()), usize(r.u32()))) })
+            else if tag == PIECE_BLOB_EQ:
+                ids.push(r.u32())
+                old := r.u32()
+                old_at := (usize(r.u32()), usize(r.u32()))
+                if old == 0:
+                    changed = true
+                ids.push(old)
+                parts.push(Part { old_at: .Some(old_at) })
+            else:
+                return .Err("an unknown OP_BLOB_GATHER piece tag $tag")
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_BLOB_GATHER request")
+        held := self.get_all(&ids)?
+        let mut pieces: List[(BlobSlice, bool)] = List::with_capacity(count)
+        let n: usize = 0
+        for part in parts:
+            if part.own.is_some():
+                for own in part.own:
+                    pieces.push((own, part.prefixed))
+                continue
+            let piece = held[n].clone()
+            n += 1
+            for (off, len) in part.at:
+                piece = piece.sub(off, len).unwrap_or(BlobSlice::empty())
+            for (off, len) in part.old_at:
+                if !changed:
+                    changed = !held[n].sub(off, len).is_some_and(fn(old): old.eq_slice(&piece))
+                n += 1
+            pieces.push((piece, part.prefixed))
+        if mode == GATHER_BLOB_IF_CHANGED && !changed:
+            return .Ok([0u8, 0, 0, 0, 0, 0, 0, 0, 0])
+        let total: usize = 0
+        for (s, prefixed) in &pieces:
+            total += s.len + (if prefixed: 4 else: 0)
+        let mut out = writer()
+        out.bytes.reserve(total)
+        for (s, prefixed) in &pieces:
+            if prefixed:
+                out.u32(u32(s.len))
+            s.write_into(&mut out)
+        if mode == GATHER_BYTES:
+            return .Ok(out.bytes)
+        out_len := u32(out.bytes.len())
+        out_id := self.push_owned(out.bytes)
+        let mut w = writer()
+        w.u32(out_id)
+        w.u32(out_len)
+        w.u8(if changed: 1 else: 0)
+        .Ok(w.bytes)
+
+    ## Serves batched `OP_BLOB_SPLIT`: zero-copy splits length-prefixed sections.
+    pub fn op_split(&self, r: &mut Reader) -> Result[List[u8], string]:
+        count := r.count()
+        let mut items: List[(u32, usize, usize, u16)] = List::with_capacity(count)
+        for _ in 0..count:
+            id := r.u32()
+            off := usize(r.u32())
+            len := usize(r.u32())
+            lo := u16(r.u8())
+            hi := u16(r.u8())
+            items.push((id, off, len, lo | (hi << 8)))
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_BLOB_SPLIT request")
+        held := self.get_all(&[for item in &items => item._0])?
+        let mut w = writer()
+        for (blob, (_, off, len, mask)) in held.iter().zip(items):
+            match blob.sub(off, len).and_then(fn(slice): sections_of(&slice)):
+                .Some(sections) =>
+                    w.u8(1)
+                    write_sections(&mut w, self, &sections, mask)
+                .None => w.u8(0)
+        .Ok(w.bytes)
+
+    ## Serves `OP_BLOB_FREE`.
+    pub fn op_free(&self, r: &mut Reader) -> Result[List[u8], string]:
+        ids := [for _ in 0..r.count() => r.u32()]
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_BLOB_FREE request")
+        self.free(&ids)?
+        .Ok([])
+
+    ## Serves batched `OP_BLOB_HASH`.
+    pub fn op_hash(&self, r: &mut Reader) -> Result[List[u8], string]:
+        count := r.count()
+        let mut items: List[(u32, usize, u32)] = List::with_capacity(count)
+        for _ in 0..count:
+            items.push((r.u32(), usize(r.u32()), r.u32()))
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_BLOB_HASH request")
+        held := self.get_all(&[for item in &items => item._0])?
+        let mut w = writer()
+        w.bytes.reserve(count * 16)
+        for (blob, (_, off, len)) in held.iter().zip(items):
+            # Past its end, `sub` refuses `off` whatever the length is.
+            rest := if off <= blob.len: blob.len - off else: 0
+            let .Some(part) = blob.sub(off, if len == READ_ALL: rest else: usize(len)) else:
+                return .Err("out-of-range slice $off..+$len in OP_BLOB_HASH")
+            if part.is_whole():
+                w.hash(xxh3_128(part.bytes.get()))
+            else:
+                w.hash(xxh3_128(&part.to_list()))
+        .Ok(w.bytes)
+
+    ## Serves batched `OP_BLOB_SCAN`.
+    pub fn op_scan(&self, r: &mut Reader) -> Result[List[u8], string]:
+        count := r.count()
+        let mut items: List[(u32, usize)] = List::with_capacity(count)
+        for _ in 0..count:
+            items.push((r.u32(), usize(r.u8())))
+        if !r.ok() || !r.at_end():
+            return .Err("a malformed OP_BLOB_SCAN request")
+        held := self.get_all(&[for item in &items => item._0])?
+        let mut w = writer()
+        for (blob, (_, prefix)) in held.iter().zip(items):
+            scan(&mut w, blob, prefix)
+        .Ok(w.bytes)
+
+# The sections that fill `slice`, each after its length, or none when they do not.
+fn sections_of(slice: &BlobSlice) -> List[BlobSlice]?:
+    bytes := slice.bytes.get()
+    let mut out: List[BlobSlice] = []
+    let pos: usize = 0
+    while pos < slice.len:
+        if slice.len - pos < 4:
+            return .None
+        n := usize(u32_at(bytes, slice.start + pos))
+        out.push(slice.sub(pos + 4, n)?)
+        pos += 4 + n
+    .Some(out)
+
+# The rows of `blob`, a table of `[n: u32, (prefix, head_len: u32, len: u32)*,
+# head*, rest*]`, each with where its head and its rest are: 1 and the rows, or 0
+# when they do not fill it. Cost: its table, twice.
+fn scan(w: &mut Writer, blob: &BlobSlice, prefix: usize) -> void:
+    if blob.len == 0:
+        w.u8(1)
+        w.u32(0)
+        return
+    bytes := blob.bytes.get()
+    row := prefix + 8
+    n := if blob.len < 4: 0usize else: usize(u32_at(bytes, blob.start))
+    if blob.len < 4 || n > (blob.len - 4) / row:
+        w.u8(0)
+        return
+    table := blob.start + 4
+    let heads: u64 = 0
+    let rests: u64 = 0
+    for k in 0..n:
+        lens := table + k * row + prefix
+        heads += u64(u32_at(bytes, lens))
+        rests += u64(u32_at(bytes, lens + 4))
+    let head_at = u64(4 + n * row)
+    let at = head_at + heads
+    if at + rests != u64(blob.len):
+        w.u8(0)
+        return
+    w.bytes.reserve(5 + n * (row + 8))
+    w.u8(1)
+    w.len(n)
+    for k in 0..n:
+        start := table + k * row
+        head := u32_at(bytes, start + prefix)
+        len := u32_at(bytes, start + prefix + 4)
+        w.raw_span(bytes, start, start + prefix)
+        w.u32(u32(head_at))
+        w.u32(head)
+        w.u32(u32(at))
+        w.u32(len)
+        head_at += u64(head)
+        at += u64(len)
+
+# A piece of a gather request. Without `own` it is the next of the blobs that
+# the request names, or the range `at` of that one. `old_at` is a range of the
+# blob after it, which the piece is compared with.
+struct Part:
+    own: BlobSlice? = .None
+    prefixed: bool = false
+    at: (usize, usize)? = .None
+    old_at: (usize, usize)? = .None
+
+## Numbers `sections` in `blobs` and writes each one's number and length, and
+## for the bits set in `peek_mask` whether it has a byte that is not zero, and
+## its first 32.
+pub fn write_sections(
+    w: &mut Writer,
+    blobs: &BlobArena,
+    sections: &List[BlobSlice],
+    peek_mask: u16,
+) -> void:
+    ids := blobs.push_all(sections.clone())
+    w.len(ids.len())
+    for i in 0..ids.len():
+        s := &sections[i]
+        w.u32(ids[i])
+        w.u32(u32(s.len))
+        if i < 16 && ((peek_mask >> u16(i)) & 1) != 0:
+            w.u8(if s.any_nonzero(): 1 else: 0)
+            w.blob(&s.head(32))
+
+tests:
+    use std.testing.{assert, assert_equal}
+    use pkg.types.wire.reader
+
+    fn bytes(n: usize, v: u8) -> List[u8]:
+        List::filled(n, v)
+
+    it("numbers slices, gives them and frees them"):
+        arena := BlobArena::new()
+        for round in 0..50u8:
+            ids := arena.push_all([for k in 0..8usize => BlobSlice::from_list(bytes(k * 9, round))])
+            assert_equal(ids[0], 0)
+            for k in 0..8usize:
+                assert_equal(arena.read(ids[k]), .Ok(bytes(k * 9, round)))
+            held := arena.get_all(&ids).unwrap()
+            assert_equal(arena.free(&ids), .Ok(()))
+            assert(arena.get(ids[1]).is_err())
+            assert(arena.free(&ids).is_err())
+            for k in 0..8usize:
+                assert_equal(held[k].to_list(), bytes(k * 9, round))
+
+    it("gathers pieces, and says whether they changed"):
+        arena := BlobArena::new()
+        a := arena.push_owned([1, 2, 3, 4])
+        b := arena.push_owned([3, 4])
+        for (old, changed) in [((a, 2u32, 2u32), 0u8), ((a, 1, 2), 1), ((0, 0, 0), 1)]:
+            let mut w = writer()
+            w.u8(GATHER_BLOB)
+            w.u8(0)
+            w.len(3)
+            w.u8(PIECE_LEN_INLINE)
+            w.blob(&[9])
+            w.u8(PIECE_SLICE)
+            w.u32(a)
+            w.u32(1)
+            w.u32(2)
+            w.u8(PIECE_BLOB_EQ)
+            w.u32(b)
+            w.u32(old._0)
+            w.u32(old._1)
+            w.u32(old._2)
+            let mut r = reader(arena.op_gather(&mut reader(w.bytes)).unwrap())
+            assert_equal(arena.read(r.u32()), .Ok([1, 0, 0, 0, 9, 2, 3, 3, 4]))
+            assert_equal((r.u32(), r.u8()), (9, changed))
+
+    it("splits a blob into its sections"):
+        arena := BlobArena::new()
+        let mut w = writer()
+        for part in [[1u8, 2], [], [0, 0]]:
+            w.blob(&part)
+        whole := arena.push_owned(w.bytes)
+        let mut w = writer()
+        w.len(1)
+        w.u32(whole)
+        w.u32(0)
+        w.u32(16)
+        w.u8(4)
+        w.u8(0)
+        let mut r = reader(arena.op_split(&mut reader(w.bytes)).unwrap())
+        assert_equal((r.u8(), r.count()), (1, 3))
+        assert_equal(arena.read(r.u32()), .Ok([1, 2]))
+        assert_equal((r.u32(), r.u32(), r.u32()), (2, 0, 0))
+        assert_equal(arena.read(r.u32()), .Ok([0, 0]))
+        assert_equal((r.u32(), r.u8(), r.blob()), (2, 0, [0, 0]))
+
+    it("scans a table for where each row's head and rest are"):
+        arena := BlobArena::new()
+        let mut w = writer()
+        w.len(2)
+        for (key, head, rest) in [(7u8, 1u32, 2u32), (8, 0, 3)]:
+            w.u8(key)
+            w.u32(head)
+            w.u32(rest)
+        w.raw(&[10, 20, 21, 30, 31, 32])
+        whole := arena.push_owned(w.bytes.clone())
+        let mut short = w.bytes
+        _ := short.pop()
+        let mut w = writer()
+        w.len(4)
+        for id in [whole, arena.push_owned(short), arena.push_owned([]), arena.push_owned([1, 0])]:
+            w.u32(id)
+            w.u8(1)
+        let mut r = reader(arena.op_scan(&mut reader(w.bytes)).unwrap())
+        assert_equal((r.u8(), r.count()), (1, 2))
+        for row in [(7u8, 22u32, 1u32, 23u32, 2u32), (8, 23, 0, 25, 3)]:
+            assert_equal((r.u8(), r.u32(), r.u32(), r.u32(), r.u32()), row)
+        assert_equal((r.u8(), r.u8(), r.count(), r.u8()), (0, 1, 0, 0))
+        assert(r.ok() && r.at_end())

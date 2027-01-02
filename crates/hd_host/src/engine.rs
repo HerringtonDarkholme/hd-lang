@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
 use hd_base::HashSet;
-#[cfg(feature = "compiler")]
-use hd_cache::CacheStore;
 use hd_engine::{Linker, Store};
 use hd_run::{HostSetup, Instance, LoadError, StartError};
 
@@ -229,11 +227,16 @@ impl NativeEngine {
         {
             host.sampling = sampling;
         }
+        host.workers.ends_with_thread = options.ends_with_thread;
         if !options.c.is_empty() {
             host.c_libraries = Arc::from(options.c);
         }
         if let Some((interrupt, _)) = options.cancel {
             host.interrupt = Some(Arc::clone(&interrupt.flag));
+        }
+        #[cfg(unix)]
+        {
+            host.serving = options.serving.cloned();
         }
         let bindings = options.bindings.map(|make| make());
         let mut inst = self.instantiate_native(m, host, bindings, Entry::Main, options.engine)?;
@@ -507,6 +510,17 @@ pub(crate) fn link_heap(
 /// them: a plain release image's.
 pub(crate) const NO_EPOCHS: &str = "this native image was built without the checks that `--time-limit` and `--profile` need; run it with `hd run --release` from its package, which builds one with them, or from a `--format wasm` build";
 
+/// Counts the instructions that a metered store's code ran since the last count.
+/// cost: one sum over its instances, for a run under `HD_WORK` alone.
+pub(crate) fn count_fuel(mut store: impl hd_engine::AsContextMut<Data = Host>) {
+    let mut store = store.as_context_mut();
+    // An engine that does not meter has none to give.
+    if let Ok(left) = store.get_fuel() {
+        let before = std::mem::replace(&mut store.data_mut().fuel, left);
+        hd_base::work::add(hd_base::work::Counter::StageFuel, before - left);
+    }
+}
+
 /// A store of `host` on `engine`, whose code has epoch checks when
 /// `epochs` ([`EngineConfig::epochs`]); refused when the host needs them
 /// (sampling, a deadline, an interrupt) and the code has none.
@@ -533,6 +547,10 @@ pub(crate) fn new_store(
     let mut store = Store::try_new(engine, host).map_err(|error| {
         StartError::Engine(format!("cannot create the engine's store: {error:#}"))
     })?;
+    if engine.counts() {
+        let counted = store.set_fuel(u64::MAX);
+        counted.map_err(|e| StartError::Engine(format!("{e:#}")))?;
+    }
     if !epochs {
         // Nothing outside stops Wasm that computes: no deadline, sampling
         // or interrupt is set (above).
@@ -592,17 +610,7 @@ impl NativeEngine {
     pub fn raw_engine(&self) -> &Arc<hd_engine::Engine> {
         &self.engine
     }
-    pub fn load(&self, wasm: &[u8], _cache: &dyn CacheStore) -> Result<Module, LoadError> {
-        self.load_of(None, wasm)
-    }
-
-    /// [`NativeEngine::load`] of a program that `program` names over its
-    /// edits: only the functions that changed since its last run compile.
-    pub fn load_of(
-        &self,
-        program: Option<hd_base::Hash128>,
-        wasm: &[u8],
-    ) -> Result<Module, LoadError> {
+    pub fn load(&self, wasm: &[u8]) -> Result<Module, LoadError> {
         if wasm.get(..4) != Some(b"\0asm") {
             return Err(LoadError::NotHd("not a Wasm module".into()));
         }
@@ -610,7 +618,7 @@ impl NativeEngine {
         let shared = cache::ondemand(&self.config).map_err(LoadError::Engine)?;
         shared
             .cache
-            .get_or_compile(&shared.engine, program, wasm)
+            .get_or_compile(&shared.engine, wasm)
             .map(|module| Module(module, crate::checked_report::Report::read(wasm), package))
             .map_err(|e| LoadError::Engine(format!("{e:#}")))
     }

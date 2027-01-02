@@ -166,8 +166,7 @@ fn a_session_runs_and_replays_the_same_on_node() {
         repl.deltas.clone_from(&base_delta);
         repl.next = *numbers.last().expect("inputs");
         for (n, t) in &texts {
-            repl.files
-                .insert(*n, (hd_project::repl_file(*n), t.clone()));
+            repl.files.insert(*n, (format!("repl#{}", *n), t.clone()));
             // The panicking input stays, hidden from later inputs.
             repl.kept.insert(*n, (t.clone(), !t.contains("[3]")));
         }

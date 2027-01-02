@@ -244,12 +244,16 @@ impl BodyRunner for NativeBodyRunner {
         // (`cli.test.leak`).
         let mut status = status;
         if !trapped && status == 0 && skipped.is_none() {
-            let open: Vec<String> = instance
-                .store
-                .data()
+            let host = instance.store.data();
+            #[cfg(windows)]
+            let counts = host
                 .net
                 .open_counts()
-                .iter()
+                .map(|(kind, n)| (kind.to_owned(), n as u64));
+            #[cfg(unix)]
+            let counts = host.served.open_counts();
+            let open: Vec<String> = counts
+                .into_iter()
                 .filter(|(_, n)| *n > 0)
                 .map(|(kind, n)| format!("{n} {kind}"))
                 .collect();
