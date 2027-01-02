@@ -85,7 +85,6 @@ it("keeps to its grants while a directory becomes a link and back", timeout=2min
 # A program that runs on must not keep the number of each file that it once opened.
 it("closes a file that its program only drops", timeout=2minutes):
     unix("it counts the files in `/dev/fd`")
-    native()
     at := place!(
         "dropped",
         [
