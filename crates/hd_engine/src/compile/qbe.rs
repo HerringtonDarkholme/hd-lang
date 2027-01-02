@@ -235,6 +235,41 @@ mod tests {
 
     use super::*;
 
+    /// Compiles the full `qbe.files` compiler stage through QBE for every
+    /// supported engine target (`amd64_sysv`, `amd64_win`, `arm64`,
+    /// `arm64_apple`), exercising real Wasm-translated IL on all backends even
+    /// when cross-target hosts are not present.
+    #[test]
+    fn all_qbe_targets_compile_stage_il() -> Result<()> {
+        let (_, _, parts) = super::super::translate::own_words()?;
+        let mut func_ils: Vec<Vec<u32>> = Vec::new();
+        for words in &parts {
+            let mut cursor = words.as_slice();
+            while !cursor.is_empty() {
+                let len = cursor[3] as usize + 2;
+                let (il, after) = cursor.split_at(len);
+                func_ils.push(il.to_vec());
+                let syms = after[2] as usize;
+                let sites = after[3] as usize;
+                cursor = &after[4 + syms + sites * Site::WORDS..];
+            }
+        }
+        assert!(!func_ils.is_empty(), "qbe.files had no functions");
+        for target in [c"amd64_sysv", c"amd64_win", c"arm64", c"arm64_apple"] {
+            let mut total_text = 0usize;
+            for il in &func_ils {
+                let obj = compile_for(target, il)?;
+                total_text += obj.text.len();
+            }
+            assert!(
+                total_text > 0,
+                "target {} emitted no machine code",
+                target.to_string_lossy()
+            );
+        }
+        Ok(())
+    }
+
     unsafe extern "C" {
         fn qbe_compile(
             target: *const c_char,
@@ -281,41 +316,6 @@ mod tests {
             obj.assume_init()
         };
         Ok((obj.size[TEXT as usize] as usize, work, bytes))
-    }
-
-    /// Compiles the full `qbe.files` compiler stage through QBE for every
-    /// supported engine target (`amd64_sysv`, `amd64_win`, `arm64`,
-    /// `arm64_apple`), exercising real Wasm-translated IL on all backends even
-    /// when cross-target hosts are not present.
-    #[test]
-    fn all_qbe_targets_compile_stage_il() -> Result<()> {
-        let (_, _, parts) = super::super::translate::own_words()?;
-        let mut func_ils: Vec<Vec<u32>> = Vec::new();
-        for words in &parts {
-            let mut cursor = words.as_slice();
-            while !cursor.is_empty() {
-                let len = cursor[3] as usize + 2;
-                let (il, after) = cursor.split_at(len);
-                func_ils.push(il.to_vec());
-                let syms = after[2] as usize;
-                let sites = after[3] as usize;
-                cursor = &after[4 + syms + sites * Site::WORDS..];
-            }
-        }
-        assert!(!func_ils.is_empty(), "qbe.files had no functions");
-        for target in [c"amd64_sysv", c"amd64_win", c"arm64", c"arm64_apple"] {
-            let mut total_text = 0usize;
-            for il in &func_ils {
-                let obj = compile_for(target, il)?;
-                total_text += obj.text.len();
-            }
-            assert!(
-                total_text > 0,
-                "target {} emitted no machine code",
-                target.to_string_lossy()
-            );
-        }
-        Ok(())
     }
 
     /// Exercises `filldom` (bounded CHK + iterative Lengauer-Tarjan fallback)
