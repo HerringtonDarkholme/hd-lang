@@ -1331,7 +1331,7 @@ reference graph costs one scan of the bodies' tokens.
 ### 10.1 Errors Are Values
 
 **Rule TC-7. No unwinding for user errors.** A failed check reports,
-returns a poisoned result, and checking goes on. `StageResult`'s error is
+returns a poisoned result, and checking goes on. `Declined` is
 reserved for constructs the compiler does not carry yet ("not
 implemented"), which stop the body. A Rust panic in the checker is a
 compiler bug, caught at the task boundary
@@ -1500,7 +1500,7 @@ There are no statics, thread-locals or caches keyed by span.
 **Content order.**
 
 - Inference variables and locals are numbered per body from zero.
-- `ModuleFinish` writes diagnostics in a stable order.
+- A module's check writes diagnostics in a stable order.
 - The solver returns candidates in a fixed order (trait solver §11).
 - Bodies are taken in the order of the names they hold, then in source
   order.

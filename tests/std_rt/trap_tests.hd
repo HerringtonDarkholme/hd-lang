@@ -1,0 +1,51 @@
+# The hd tests of std.rt.trap: which trap a fault is, by the words that the engine's
+# handler notes. `HD_CONFORMANCE_ONLY=std/rt_tests/trap_tests.hd`. The engine's own
+# tests have live faults (`crates/hd_engine/tests/native_mem.rs`).
+use std.rt.alloc.{alloc, free_block}
+use std.rt.memory.store_u32
+use std.rt.trap.on_trap
+use std.testing.assert_equal
+
+ILLEGAL := 0u32
+DIVIDE := 1u32
+MEMORY := 2u32
+STACK := 3u32
+
+# The address of a table of `count` rows, one for each fourth byte of code from 4 on,
+# whose traps go from 0 to 16 and again.
+fn table(count: usize) -> usize:
+    rows := alloc(8 * count)
+    for k in 0..count:
+        store_u32(rows + 8 * k, u32(4 * (k + 1)))
+        store_u32(rows + 8 * k + 4, u32(k % 17))
+    rows
+
+fn illegal(offset: u32, rows: usize, count: usize) -> u32:
+    on_trap(ILLEGAL, 0, 0, 0, offset, rows, count)
+
+fn memory(address: usize) -> u32:
+    on_trap(MEMORY, address, 1000, 2000, 0, 0, 0)
+
+tests:
+    it("finds each instruction of a table of any length, and none between"):
+        rows := table(10000)
+        for count in [0usize, 1, 2, 3, 7, 8, 9, 10000]:
+            for k in 0..count:
+                at := u32(4 * (k + 1))
+                assert_equal(illegal(at, rows, count), u32(k % 17))
+                assert_equal(illegal(at + 1, rows, count), 8)
+            assert_equal(illegal(0, rows, count), 8)
+            assert_equal(illegal(u32(4 * (count + 1)), rows, count), 8)
+            assert_equal(illegal(0xFFFF_FFFF, rows, count), 8)
+        free_block(rows)
+
+    it("tells a full stack from any other access"):
+        assert_equal(memory(0), 5)
+        assert_equal(memory(999), 5)
+        assert_equal(memory(1000), 9)
+        assert_equal(memory(1999), 9)
+        assert_equal(memory(2000), 5)
+        assert_equal(on_trap(STACK, 0, 1000, 2000, 0, 0, 0), 9)
+
+    it("takes a division's fault for a divisor of zero"):
+        assert_equal(on_trap(DIVIDE, 0, 1000, 2000, 0, 0, 0), 7)

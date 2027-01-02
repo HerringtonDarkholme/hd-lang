@@ -46,9 +46,7 @@ pub fn image_of(engine: &Engine, wasm: &[u8], is_linked: bool) -> Result<Vec<u8>
     let choices = (choices.iter().rev()).fold(0, |all, choice| all << 1 | u8::from(*choice));
     let mut job = vec![choices];
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    for number in [threads.min(cores), crate::os::page_size()] {
-        job.extend(u32::try_from(number)?.to_le_bytes());
-    }
+    job.extend(u32::try_from(threads.min(cores))?.to_le_bytes());
     job.extend(engine.compatibility().to_le_bytes());
     job.extend(wasm);
     let program = program()?;

@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: v8 release | native release
 # One Sys operation; the wrapper performs no environment or cwd query.
 use std.host.{Sys, HostError}

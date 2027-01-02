@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: low
 # @build: native dev | native release
 use std.url.{Url, UrlError}
 

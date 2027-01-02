@@ -3,7 +3,6 @@
 
 use crate::code::{Module, module_at};
 use crate::store::{Core, StoreContextMut};
-use crate::switch::Activation;
 
 /// The functions that ran when code stopped, the innermost first.
 #[derive(Clone, Debug)]
@@ -104,10 +103,7 @@ impl Core {
 
     /// The frames of the code that trapped.
     pub(crate) fn trace_trap(&self) -> WasmBacktrace {
-        let Activation {
-            pc, stack, fp, lr, ..
-        } = *self.activation;
-        self.trace(Some(At { pc, stack, fp, lr }))
+        self.trace(Some(crate::arch::trace_fault_at(&self.activation.fault)))
     }
 
     fn readable(&self) -> Stack {

@@ -24,7 +24,7 @@ says.
 | Kind | Content | Written by | Read by |
 | --- | --- | --- | --- |
 | `iface` | nothing: a unit's interface is its row of its source set's `depfiles` record. The kind keeps old disk indexes valid | none | none |
-| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), its test cases and what each of its entry points needs of the host (`selfhost/src/check/starts.hd`), the module's flow (what its statements and functions read and call), `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModuleFinish` | output, the jobs of several modules, D2, `hd check --tests`, `hd test` |
+| `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), its test cases and what each of its entry points needs of the host (`selfhost/src/check/starts.hd`), the module's flow (what its statements and functions read and call), `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text), its part of its unit's checks, and the C tables of its host traits; a REPL input adds its bindings | `ModulePrep` | output, the jobs of several modules, D2, `hd check --tests`, `hd test` |
 | `lint` | a root module's lint findings, under its `check_key` and the linter's identity; a hit skips the analysis walk | `ModulePrep` when the lint hook runs on the module | `ModulePrep` |
 | `uses` | a module's uses index, under its `check_key`: what each name it spells refers to, which references read | `ModulePrep` when the run records uses | hover, definition, references (`selfhost/src/ide`) |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
@@ -284,8 +284,7 @@ prog_key      = H("prog", toolchain_key, steps, goal and link settings, host con
   its strict key (`Keys.strict_header`) the names hash of every closure unit too. What they
   report is a second section of the unit's header row, as anchors. No
   body waits for them: a module's `ModulePrep` notes whether a use of
-  the module reported an error, which is what its `Body` and
-  `ModuleFinish` ask. `re-export-loop` stays in the interface entry: it
+  the module reported an error, which is what its check asks. `re-export-loop` stays in the interface entry: it
   reads only F's own source, and is reported once per loop.
 - **Template text hashes.** No interface carries a template body
   ([resolution.md §4.10](resolution.md#410-unit-interface-construction)),
@@ -907,7 +906,7 @@ It works as follows.
   entry, whose text parsed. Only a check run makes rows: it collects no program, and what an entry point
   needs is in the row, so it reads no whole entry. An evicted entry is an
   ordinary miss. A caller that asks for diagnostics only (`hd check`,
-  `CheckOutput::Diagnostics`) keeps no whole entry in memory for a freshly
+  a run without `F_WANTS_POSITIONS`) keeps no whole entry in memory for a freshly
   checked module that gets a row; the default also keeps it for positions. As rustc keeps a fingerprint per node of the previous dep graph
   (`SerializedDepGraph`) and loads a node's result from the on-disk cache
   only when asked (`OnDiskCache::try_load_query_value`), but without
@@ -974,8 +973,7 @@ It works as follows.
   kept of a run with an internal error, which may come from a damaged entry
   and not from the sources.
 - **Fingerprints** of `hd test --affected` hold content hashes, never
-  stamps: a source file's from the build's skims
-  (`Output::source_hashes`), any other package file's from
+  stamps: a source file's from the build's skims, any other package file's from
   `build/test-records/stamps` (path, stamp, content hash), read again
   only when its stamp moved.
 

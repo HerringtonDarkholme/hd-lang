@@ -1,0 +1,65 @@
+# std.rt.trap: which trap a fault of a native program is. A runtime module, so only
+# std may use it (spec/lang/10-modules.md#r-module.rt.std-only).
+#
+# A fault leaves the program with the words that the engine's handler noted
+# (`crates/hd_engine/src/os/trap.c`), on the stack that called it. Then the engine
+# calls [`on_trap`], which the link exports as `hd.trap`, on a small stack of its own:
+# the program's may be full. So nothing here runs inside a signal handler. But the
+# program stopped anywhere, in its allocator too: this allocates nothing, calls no
+# host, and reads no binding that changes.
+#
+# Prior art: Go's `sigpanic` (runtime/signal_unix.go), which the handler makes the
+# thread go on in, and Wasmtime's `lookup_trap_code` for the table.
+use std.rt.memory.load_u32
+
+# What the system said, as in `trap.c`. The fourth, 3, is a full stack.
+ILLEGAL := 0u32
+DIVIDE := 1u32
+MEMORY := 2u32
+
+# The traps that no instruction names, by their numbers in
+# `crates/hd_engine/src/trap.rs`.
+MEMORY_OUT_OF_BOUNDS := 5u32
+DIVISION_BY_ZERO := 7u32
+UNREACHABLE := 8u32
+STACK_OVERFLOW := 9u32
+
+## The number of the trap of a fault: of `kind`, at the code's instruction `offset`,
+## and for one of memory at `address`. The stack is from `low` up to `high`, with the
+## guard below it that no code may touch. The code's table of traps has `count` rows
+## at `rows`, by offset: the offset of an instruction that stops, then its trap.
+##
+## Cost: O(log count).
+pub fn on_trap(
+    kind: u32,
+    address: usize,
+    low: usize,
+    high: usize,
+    offset: u32,
+    rows: usize,
+    count: usize,
+) -> u32:
+    if kind == ILLEGAL:
+        return named(offset, rows, count)
+    if kind == DIVIDE:
+        # Of C alone: hd tests each divisor before it divides.
+        return DIVISION_BY_ZERO
+    if kind == MEMORY && (address < low || address >= high):
+        return MEMORY_OUT_OF_BOUNDS
+    STACK_OVERFLOW
+
+# The trap of the instruction at `offset`, or that of an `unreachable`, which has no
+# row.
+fn named(offset: u32, rows: usize, count: usize) -> u32:
+    let (from, to) = (0usize, count)
+    while from < to:
+        middle := from + (to - from) / 2
+        row := rows + 8 * middle
+        at := load_u32(row)
+        if at == offset:
+            return load_u32(row + 4)
+        if at < offset:
+            from = middle + 1
+        else:
+            to = middle
+    UNREACHABLE

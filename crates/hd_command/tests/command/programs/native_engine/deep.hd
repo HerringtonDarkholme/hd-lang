@@ -1,0 +1,15 @@
+fn deep(n: i64) -> i64:
+    if n == 0: 0 else: 1 + deep(n + 1)
+
+tests:
+    it("first"):
+        assert(deep(1) == 1)
+
+    it("second"):
+        assert(deep(1) == 1)
+
+    it("third"):
+        assert(deep(1) == 1)
+
+    it("adds"):
+        assert(1 + 1 == 2)

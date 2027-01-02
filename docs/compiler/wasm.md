@@ -3125,10 +3125,10 @@ Without a mask, a node of two pointers costs one glue call, the count calls and 
   Any other field runs its glue as before.
 - **The pending list** lies in the dead blocks' headers, so a drop takes no
   memory. On 32 bits the count word names the next block. On 64 bits it holds
-  bits 4 to 34 of the next block's address, as a block starts on 16 bytes, over
-  a low bit that is set when both blocks lie in the same 32 GiB, as nearly all
-  do. For another region `rt:far_link` also writes bits 35 to 47 into bits 16
-  to 28 of the descriptor, which then hold nothing else that is read: a last
+  bits 3 to 33 of the next block's address, as a block starts on 8 bytes, over
+  a low bit that is set when both blocks lie in the same 16 GiB, as nearly all
+  do. For another region `rt:far_link` also writes bits 34 to 47 into bits 16
+  to 29 of the descriptor, which then hold nothing else that is read: a last
   count leaves no loan, the collector does not see the block, and std's own
   `free` finds the class. That is each address below 2^48, and bits 0 to 15 and
   30 keep their meaning. Only the thread that took the last count writes a

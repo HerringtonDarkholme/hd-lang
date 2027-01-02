@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: native release | v8 release
 # Each generic reader and concrete callback forwards references into a
 # primitive operation. The signature marks the shared inputs as reads:

@@ -66,16 +66,3 @@
     i32.store $heap
   )
 )
-== @build: native release
-(module
-  (import "fixture" "heap" (memory $heap 1))
-  (func $"impl Cell.tick" (param $self i32) (param $amount i32)
-    ;; 14 |         self.value += amount
-    local.get $self
-    local.get $self
-    i32.load $heap
-    local.get $amount
-    i32.add
-    i32.store $heap
-  )
-)

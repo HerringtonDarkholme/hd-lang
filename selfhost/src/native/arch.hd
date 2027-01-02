@@ -7,8 +7,6 @@ use pkg.hash.le.u32_at
 ## What an image is for.
 pub struct Target:
     pub arm64: bool
-    ## The bytes of a page, at which the code starts.
-    pub page: usize
 
 impl Target:
     ## The byte between functions, which no code runs: x86's `int3`, and on arm64 no
@@ -85,7 +83,7 @@ tests:
     fn field(arm64: bool, old: u32, at: usize, to: i64, kind: u32) -> Result[u32, string]:
         let mut image = List::filled(8 + at + 4, 0u8)
         put(&mut image, 8 + at, old)
-        relocate(Target { arm64, page: 4096 }, &mut image, 8, at, to, kind)?
+        relocate(Target { arm64 }, &mut image, 8, at, to, kind)?
         .Ok(u32_at(&image, 8 + at))
 
     it("writes a field as the processor reads it"):

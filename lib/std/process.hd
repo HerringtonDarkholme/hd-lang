@@ -67,7 +67,7 @@ use std.rt.{
     EPERM,
     EPIPE,
     Held,
-    Keeper,
+    Kept,
     Source,
     add_source,
     host_child,
@@ -1100,7 +1100,7 @@ fn os_process[W < Process & 'static](wire: W) -> *mut dyn Process:
 # No call holds any of it while it waits (`OWN_HANDLES` of
 # `selfhost/src/host_abi/table.hd`).
 struct OsProcess[W]:
-    wire: Keeper[W]
+    wire: Kept[W]
     # The programs that the grant names, or .None for a grant with no limit.
     only: List[string]?
     # What it may append to.
@@ -1623,7 +1623,7 @@ impl[W < Process] Process for OsProcess[W]:
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]:
         given := self.check(&command, .Capture)?
         if self.is_hosts(&command, &given, .Capture):
-            return os_gave(self.wire.as_mut().value.run!(self.shown(command, &given)), &given)
+            return os_gave(self.wire.as_mut().run!(self.shown(command, &given)), &given)
         got := os_run!(&command, &given)?
         .Ok(
             ProcessOutput {
@@ -1638,16 +1638,13 @@ impl[W < Process] Process for OsProcess[W]:
     fn output_bytes!(&mut self, command: Command) -> Result[ProcessOutputBytes, ProcessError]:
         given := self.check(&command, .Capture)?
         if self.is_hosts(&command, &given, .Capture):
-            return os_gave(
-                self.wire.as_mut().value.output_bytes!(self.shown(command, &given)),
-                &given,
-            )
+            return os_gave(self.wire.as_mut().output_bytes!(self.shown(command, &given)), &given)
         os_run!(&command, &given)
 
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
         given := self.check(&command, .Share)?
         if self.is_hosts(&command, &given, .Share):
-            return os_gave(self.wire.as_mut().value.status!(self.shown(command, &given)), &given)
+            return os_gave(self.wire.as_mut().status!(self.shown(command, &given)), &given)
         child := os_begin(&command, &given, .Share)?
         let mut terminal = rt.give_terminal(child.number)
         defer(fn() -> void:
@@ -1679,7 +1676,7 @@ impl[W < Process] Process for OsProcess[W]:
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
         given := self.check(&command, .Spawn)?
         if self.is_hosts(&command, &given, .Spawn):
-            return os_gave(self.wire.as_mut().value.spawn!(self.shown(command, &given)), &given)
+            return os_gave(self.wire.as_mut().spawn!(self.shown(command, &given)), &given)
         child := os_begin(&command, &given, .Spawn)?
         # `Child` has the handle, and ends it.
         .Ok(box(OsChild { child }))

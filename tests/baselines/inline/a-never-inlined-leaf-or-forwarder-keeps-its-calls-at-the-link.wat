@@ -23,27 +23,3 @@
     return_call $seven
   )
 )
-== @build: std native release
-(module
-  (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
-  (func $main (param $provider0 i32) (param $provider0.vtable i32)
-    ;; 18 |     println(forward(1) + seven(2))
-    i32.const 1
-    call $forward
-    i32.const 2
-    call $seven
-    i32.add
-    local.get $provider0
-    local.get $provider0.vtable
-    call $"println[i32]"
-  )
-  (func $seven (param $x i32) (result i32)
-    ;; 11 |     7
-    i32.const 7
-  )
-  (func $forward (param $x i32) (result i32)
-    ;; 15 |     seven(x)
-    local.get $x
-    return_call $seven
-  )
-)

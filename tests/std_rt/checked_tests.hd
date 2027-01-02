@@ -3,7 +3,7 @@
 # runner adds this file to std as `std.rt_tests.checked_tests` and runs its
 # cases on the linear backend (selfhost/src/conformance/std_tests.hd).
 # Each case reads only the blocks it allocates itself.
-use std.rt.alloc.{block_of}
+use std.rt.alloc.{block_bytes, block_of}
 use std.rt.checked.{allocate, free, live, quarantined_bytes, release, retain}
 use std.rt.memory.{load_u32, load_u8, load_u64, load_usize, store_u32, store_usize, word}
 use std.rt.checked_report.{collected, pointer}
@@ -30,7 +30,7 @@ tests:
         a := allocate(40)
         assert(live() == before + 1, "one more live block")
         assert(usize(load_u32(a)) == FRESH, "its first word is fresh")
-        assert(load_u8(a + 47) == 0xa5, "and so is its last byte")
+        assert(load_u8(a + block_bytes(a) - 1) == 0xa5, "and so is its last byte")
         free(a)
         assert(live() == before, "a free takes it back")
 
@@ -39,7 +39,10 @@ tests:
         free(a)
         assert(usize(load_u32(a)) == POISON, "its first word is poison")
         # Its last word links the quarantine's next block.
-        assert(load_u8(a + 31 - word()) == 0xde, "and so is its last byte before the link")
+        assert(
+            load_u8(a + block_bytes(a) - 1 - word()) == 0xde,
+            "and so is its last byte before the link",
+        )
         b := allocate(24)
         assert(b != a, "a new block is another slot")
         free(b)

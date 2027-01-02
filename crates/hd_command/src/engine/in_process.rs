@@ -51,12 +51,11 @@ pub(crate) fn native_key(epochs: bool) -> Result<hd_base::Hash128, String> {
 }
 
 /// What the program `hd` needs to know of this engine to make images for it: whether
-/// the processor is an `AArch64`, the size of a page, and what an image names as its
-/// engine, without and with epoch checks (`pkg.native.compile.Asked`).
+/// the processor is an `AArch64`, and what an image names as its engine, without and
+/// with epoch checks (`pkg.native.compile.Asked`).
 pub(crate) fn target() -> Result<Vec<u8>, String> {
     let mut out = hd_base::wire::Writer::default();
     out.u8(u8::from(cfg!(target_arch = "aarch64")));
-    out.u64(host::page_size() as u64);
     out.u64(host::compatibility(false)?);
     out.u64(host::compatibility(true)?);
     Ok(out.bytes)

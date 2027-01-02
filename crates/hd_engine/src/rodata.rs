@@ -46,26 +46,56 @@ impl Rodata {
     /// fixup in one O(fixups) linear pass, and marks the pages read-only
     /// (`Protect::ReadOnly`).
     pub fn instantiate(&self, resolve_func: impl Fn(u32) -> Result<u64>) -> Result<MappedRodata> {
-        self.instantiate_with_rw(0, resolve_func)
+        let (shape, fixups) = self.shape()?;
+        shape.instantiate(&self.bytes, fixups, resolve_func)
     }
 
-    /// Like [`Rodata::instantiate`], but when `rw_offset > 0` protects only the
-    /// page-aligned prefix `[0..rw_offset)` as `Protect::ReadOnly` and leaves
-    /// `[rw_offset..len)` as `Protect::ReadWrite` for writable static slots
-    /// (ELF `RELRO` + `.data`/`.bss` split sharing one `RODATA_BASE` register).
-    pub fn instantiate_with_rw(
+    /// The shape of data that is its bytes alone.
+    pub(crate) fn shape(&self) -> Result<(Shape, &[Fixup])> {
+        let size = u32::try_from(self.bytes.len())?;
+        let shape = Shape {
+            size,
+            writable: 0,
+            parts: Box::from([(0, size)]),
+        };
+        Ok((shape, &self.fixups))
+    }
+}
+
+/// How a program's static data lies in memory, which starts as zeros: a program
+/// has only the bytes of its `parts`, one after the other. So the zeros between its
+/// read-only data and the writable one, which starts at a multiple of the largest
+/// page that a system has, take no room in an image, and no memory. It is what
+/// the program headers of an ELF file say (`p_vaddr`, `p_filesz`, `p_memsz`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Shape {
+    pub size: u32,
+    /// Where the part starts that the program writes, or 0 if it writes none.
+    pub writable: u32,
+    /// Where each part starts in the data, and its length.
+    pub parts: Box<[(u32, u32)]>,
+}
+
+impl Shape {
+    /// Maps the data whose parts have `bytes`, applies the fixups, and marks the
+    /// pages before the writable part read-only.
+    ///
+    /// cost: a copy of `bytes` and a step a fixup; only the pages that hold
+    /// either are written.
+    pub fn instantiate(
         &self,
-        rw_offset: usize,
+        bytes: &[u8],
+        fixups: &[Fixup],
         resolve_func: impl Fn(u32) -> Result<u64>,
     ) -> Result<MappedRodata> {
-        let len = self.bytes.len();
+        let (len, writable) = (self.size as usize, self.writable as usize);
         if len == 0 {
-            if !self.fixups.is_empty() || rw_offset != 0 {
+            if !fixups.is_empty() || writable != 0 {
                 return Err(Error::msg("rodata fixup offset out of bounds"));
             }
             return Ok(MappedRodata::default());
         }
-        if rw_offset > len || (rw_offset > 0 && !rw_offset.is_multiple_of(crate::os::page_size())) {
+        if writable > len || !writable.is_multiple_of(crate::os::page_size()) {
             return Err(Error::msg("rodata rw_offset misaligned or out of bounds"));
         }
         let map = Map::reserve(len)?;
@@ -74,9 +104,18 @@ impl Rodata {
         // SAFETY: `map` is freshly opened RW with at least `len` bytes and
         // uniquely owned by this function until returned.
         let buf = unsafe { std::slice::from_raw_parts_mut(base, len) };
-        buf.copy_from_slice(&self.bytes);
+        let mut bytes = bytes;
+        for &(at, size) in &self.parts {
+            let (at, size) = (at as usize, size as usize);
+            let to = buf.get_mut(at..).and_then(|buf| buf.get_mut(..size));
+            let (Some(to), Some((part, rest))) = (to, bytes.split_at_checked(size)) else {
+                return Err(Error::msg("rodata part out of bounds"));
+            };
+            to.copy_from_slice(part);
+            bytes = rest;
+        }
         let base_addr = base as u64;
-        for &Fixup { offset, target } in &self.fixups {
+        for &Fixup { offset, target } in fixups {
             let start = offset as usize;
             let end = start
                 .checked_add(size_of::<u64>())
@@ -93,7 +132,7 @@ impl Rodata {
             };
             buf[start..end].copy_from_slice(&value.to_le_bytes());
         }
-        let ro_len = if rw_offset > 0 { rw_offset } else { len };
+        let ro_len = if writable > 0 { writable } else { len };
         map.protect(0, ro_len, Protect::ReadOnly)?;
         Ok(MappedRodata {
             map: Some(map),
@@ -143,5 +182,65 @@ impl MappedRodata {
             // SAFETY: the mapping is live and read-only for `self.len` bytes.
             Some(map) => unsafe { std::slice::from_raw_parts(map.first().cast_const(), self.len) },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WRITABLE: u32 = 64 << 10;
+
+    fn shape(size: u32, writable: u32, parts: &[(u32, u32)]) -> Shape {
+        Shape {
+            size,
+            writable,
+            parts: Box::from(parts),
+        }
+    }
+
+    #[test]
+    fn a_program_has_only_the_parts_of_its_data() -> Result<()> {
+        let data = shape(WRITABLE + 32, WRITABLE, &[(8, 3), (WRITABLE, 2)]);
+        let fixups = [
+            Fixup {
+                offset: 16,
+                target: FixupTarget::Rodata(WRITABLE),
+            },
+            Fixup {
+                offset: WRITABLE + 24,
+                target: FixupTarget::Func(5),
+            },
+        ];
+        let map = data.instantiate(b"abcde", &fixups, |func| Ok(u64::from(func) << 8))?;
+        let base = map.base() as u64;
+        let mut want = vec![0; WRITABLE as usize + 32];
+        want[8..11].copy_from_slice(b"abc");
+        want[16..24].copy_from_slice(&(base + u64::from(WRITABLE)).to_le_bytes());
+        let (_, tail) = want.split_at_mut(WRITABLE as usize);
+        tail[..2].copy_from_slice(b"de");
+        tail[24..].copy_from_slice(&0x500_u64.to_le_bytes());
+        assert!(map.as_bytes() == want);
+        // SAFETY: the last words of the mapping are its writable part, which no
+        // reference reaches here.
+        unsafe { map.base().cast_mut().add(want.len() - 1).write(1) };
+        assert_eq!(map.as_bytes().last(), Some(&1));
+        Ok(())
+    }
+
+    #[test]
+    fn data_whose_parts_do_not_fit_is_refused() {
+        let refused = |shape: &Shape, bytes: &[u8]| {
+            let map = shape.instantiate(bytes, &[], |_| Ok(0));
+            map.err().expect("refused").to_string()
+        };
+        let part = "rodata part out of bounds";
+        assert_eq!(refused(&shape(8, 0, &[(6, 3)]), b"abc"), part);
+        assert_eq!(refused(&shape(8, 0, &[(9, 0)]), b""), part);
+        assert_eq!(refused(&shape(8, 0, &[(0, 4)]), b"abc"), part);
+        assert_eq!(refused(&shape(8, 0, &[(u32::MAX, u32::MAX)]), b"abc"), part);
+        let writable = "rodata rw_offset misaligned or out of bounds";
+        assert_eq!(refused(&shape(8, WRITABLE, &[]), b""), writable);
+        assert_eq!(refused(&shape(WRITABLE, 8, &[]), b""), writable);
     }
 }

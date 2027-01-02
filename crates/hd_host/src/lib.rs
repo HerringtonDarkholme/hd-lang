@@ -110,7 +110,7 @@ pub use test_engine::{
 #[cfg(feature = "compiler")]
 pub use hd_engine::{StageFiles, keep_stage};
 #[cfg(feature = "compiler")]
-pub use hd_engine::{beside as place_beside, check as check_module, os::page_size};
+pub use hd_engine::{beside as place_beside, check as check_module};
 pub use precompiled::load as load_native;
 #[cfg(feature = "compiler")]
 pub use precompiled::{

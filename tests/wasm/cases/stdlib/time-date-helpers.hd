@@ -1,4 +1,4 @@
-# @dump: wat
+# @dump: wat low
 # @build: v8 release | native release
 # @helper: std/time/impl Date.from_ordinal
 # @helper: std/time/impl Date.iso_week

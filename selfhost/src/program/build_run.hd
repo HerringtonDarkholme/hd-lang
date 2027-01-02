@@ -136,6 +136,7 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
         .None
     checked := r.u8() != 0
     report := r.u8() != 0
+    os_memory := r.u8() != 0
     single_file := r.u8() != 0
     release_profile := r.u8() != 0
     render_tir := r.u8() != 0
@@ -242,6 +243,7 @@ pub fn read_build_request(r: &mut Reader) -> BuildRequest?:
     program := build_program_table(
         checked,
         report,
+        os_memory,
         single_file,
         release_profile,
         render_tir,
