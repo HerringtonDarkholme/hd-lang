@@ -155,7 +155,13 @@ pub(crate) fn dispatch(job: Vec<u8>, desk: Arc<Desk>) -> Dispatch {
         "tested" => test_run::tested(&mut r),
         // At most the tail of an image is read, and a module is taken as it came: a thread
         // for the answer would cost more than that.
-        "compiler" | "keep code" | "module" | "open image" | "target" => {
+        "module" => Dispatch::Now(build::module(job)),
+        "keep code" => {
+            let (key, from) = (r.hash(), r.pos());
+            crate::engine::in_process::keep_code(key, job, from);
+            Dispatch::Now(Ok(Vec::new()))
+        }
+        "compiler" | "open image" | "target" => {
             Dispatch::Now(answer(&job, &desk))
         }
         _ => Dispatch::Later(Box::new(move || answer(&job, &desk))),
@@ -187,17 +193,11 @@ fn answer(job: &[u8], desk: &Desk) -> Result<Vec<u8>, String> {
             }
             out.bytes
         }),
-        "module" => build::module(r),
         // What the program `hd` needs to make the code of modules itself.
         "target" => whole(r).and_then(|()| crate::engine::in_process::target()),
         "code" => {
             let key = r.hash();
             whole(r).map(|()| crate::engine::in_process::code(key))
-        }
-        "keep code" => {
-            let key = r.hash();
-            crate::engine::in_process::keep_code(key, r.rest().to_vec());
-            Ok(Vec::new())
         }
         // A module that hd's own link did not write, which its code generation trusts.
         "check module" => hd_host::check_module(r.rest())

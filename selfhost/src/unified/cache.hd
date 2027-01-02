@@ -81,6 +81,58 @@ pub struct Cache:
 ## The sections of an entry, as it was put.
 pub type Sections = Arc[List[BlobSlice]]
 
+## Entries that are on their way from the disk. Those in parts take a second request, for the
+## parts of all of them.
+pub struct Reading:
+    toolchain: Hash128
+    keys: List[Key]
+    miss: Miss
+    found: List[BlobSlice?] = []
+    # Those in parts, each with how many it has, and the keys of all their parts.
+    lists: List[(usize, usize)] = []
+    parts: List[Key] = []
+    begun: bool = false
+
+fn reading(toolchain: Hash128, keys: List[Key], owes: bool) -> Reading:
+    let miss: Miss = .Nothing
+    for key in keys.iter().next():
+        miss = if owes: .Owes else if key.kind.claimed(): .Waits else: .Nothing
+    Reading { toolchain, keys, miss }
+
+impl Reading:
+    ## What to ask the disk for next, or no keys if it has all.
+    pub fn wants(&self) -> (List[Key], Miss):
+        if self.begun: (self.parts.clone(), .Nothing) else: (self.keys.clone(), self.miss)
+
+    ## Takes the answer to [`Reading.wants`], and gives the parts of each entry that lacks one.
+    pub fn give(&mut self, found: List[BlobSlice?]) -> List[List[Key]]:
+        if self.begun:
+            return self.join(found)
+        toolchain := self.toolchain
+        self.begun = true
+        self.found = found
+        for (i, key) in self.keys.iter().enumerate():
+            if !self.found[i].as_ref().is_some_and(fn(e): is_entry(e, toolchain, *key)):
+                self.found[i] = .None
+            for slice in self.found[i].clone():
+                if is_list(slice.backing(), slice.start, slice.start + slice.len):
+                    of := parts_of(slice.backing(), slice.start, slice.start + slice.len)
+                    self.lists.push((i, of.as_ref().map(fn(of): of.len()).unwrap_or(0)))
+                    self.parts.extend(of.unwrap_or([]))
+        []
+
+    fn join(&mut self, stored: List[BlobSlice?]) -> List[List[Key]]:
+        let (parts, toolchain) = (take(&mut self.parts), self.toolchain)
+        let mut lost: List[List[Key]] = []
+        let at: usize = 0
+        for (i, count) in take(&mut self.lists):
+            self.found[i] = self.found[i].as_ref()
+                .and_then(fn(list): whole_of(list, &parts, &stored, at, count, toolchain))
+            if self.found[i].is_none():
+                lost.push([for n in at..at + count => parts[n]])
+            at += count
+        lost
+
 # A section of an entry that a request puts.
 enum Put:
     Own(BlobSlice)
@@ -203,22 +255,17 @@ impl Cache:
         owes: bool,
         owner: Owner,
     ) -> List[Sections?]:
-        found := self.remembered(toolchain, keys)
         let .Some(desk) = self.desk.as_ref() else:
-            return found
-        missing := [for (k, f) in keys.iter().zip(&found) if f.is_none() => *k]
-        if missing.is_empty():
-            return found
-        read := self.read(desk.get(), toolchain, missing, owes, owner)
-        let n: usize = 0
-        let mut all: List[Sections?] = List::with_capacity(keys.len())
-        for f in found:
-            if f.is_some():
-                all.push(f)
-            else:
-                all.push(read[n].clone())
-                n += 1
-        all
+            return self.remembered(toolchain, keys)
+        let (found, reading) = self.asked(toolchain, keys, owes)
+        let mut reading = reading
+        while true:
+            let (keys, miss) = reading.wants()
+            if keys.is_empty():
+                break
+            for lost in reading.give(desk.get().find(keys, miss, owner)):
+                desk.get().post(.Lost(lost))
+        self.taken(found, reading)
 
     fn remembered(&self, toolchain: Hash128, keys: &List[Key]) -> List[Sections?]:
         keys := keys.clone()
@@ -229,46 +276,37 @@ impl Cache:
                 .map(fn(e): e.sections.clone())]
         )
 
-    # What the disk has of `keys`.
-    fn read(
+    ## What `keys` lack of the memory, for a caller that asks the disk by itself and gives its
+    ## answers to [`Cache.taken`].
+    pub fn asked(
         &self,
-        desk: &Desk,
         toolchain: Hash128,
-        keys: List[Key],
+        keys: &List[Key],
         owes: bool,
-        owner: Owner,
-    ) -> List[Sections?]:
-        miss := if owes: Miss.Owes else if keys[0].kind.claimed(): Miss.Waits else: .Nothing
-        let mut found = desk.find(keys.clone(), miss, owner)
-        # Those in parts, and the keys of all their parts.
-        let mut lists: List[(usize, usize)] = []
-        let mut parts: List[Key] = []
-        for (i, key) in keys.iter().enumerate():
-            if !found[i].as_ref().is_some_and(fn(e): is_entry(e, toolchain, *key)):
-                found[i] = .None
-            for slice in found[i].clone():
-                if is_list(slice.backing(), slice.start, slice.start + slice.len):
-                    of := parts_of(slice.backing(), slice.start, slice.start + slice.len)
-                    lists.push((i, of.as_ref().map(fn(of): of.len()).unwrap_or(0)))
-                    parts.extend(of.unwrap_or([]))
-        if !parts.is_empty():
-            stored := desk.find(parts.clone(), .Nothing, owner)
-            let at: usize = 0
-            for (i, count) in lists:
-                found[i] = found[i].as_ref()
-                    .and_then(fn(list): whole_of(list, &parts, &stored, at, count, toolchain))
-                if found[i].is_none():
-                    desk.post(.Lost([for n in at..at + count => parts[n]]))
-                at += count
-        out := [for slice in &found => slice.as_ref().and_then(sections_in)]
+    ) -> (List[Sections?], Reading):
+        found := self.remembered(toolchain, keys)
+        missing := [for (k, f) in keys.iter().zip(&found) if f.is_none() => *k]
+        (found, reading(toolchain, missing, owes))
+
+    ## `found` with what `reading`, which wants nothing more, has of its gaps.
+    pub fn taken(&self, found: List[Sections?], reading: Reading) -> List[Sections?]:
+        read := [for slice in &reading.found => slice.as_ref().and_then(sections_in)]
         if self.keeps:
-            read := out.clone()
+            let (keys, toolchain) = (reading.keys.clone(), reading.toolchain)
             self.entries.lock(fn(entries):
                 for (key, sections) in keys.iter().zip(&read):
                     for sections in sections.clone():
                         _ := entries.now.insert(*key, Held { toolchain, sections, put: 0 })
             )
-        out
+        let n: usize = 0
+        let mut all: List[Sections?] = List::with_capacity(found.len())
+        for f in found:
+            if f.is_some():
+                all.push(f)
+            else:
+                all.push(read[n].clone())
+                n += 1
+        all
 
     ## Keeps `sections` as the entry `key` of `toolchain`. Cost: nothing but the
     ## lock in memory; for the disk also its bytes.

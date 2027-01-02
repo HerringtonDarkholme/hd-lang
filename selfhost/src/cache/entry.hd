@@ -17,6 +17,7 @@ use pkg.cache.lz4.{Packer, room, unpack}
 use pkg.hash.le.{u16_at, u32_at, u64_at}
 use pkg.hash.xxh3.{Hash128, xxh3_128_range}
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
+use std.ops.Fn
 use std.cmp.min
 
 pub let HEADER_LEN: usize = 64
@@ -133,6 +134,18 @@ impl EntryOut:
         else:
             self.out.bytes(from, start, end)
         self.out.set_u32(offset, u32(self.out.written() - offset - 4))
+        self.row(part, flags, rows, offset)
+
+    ## Adds the section that `write` writes, never packed, which gives how many rows it has.
+    pub fn section_by(&mut self, part: u16, write: impl Fn(&mut BytesOut) -> u32) -> void:
+        offset := self.out.written()
+        self.out.u32(0)
+        rows := write(&mut self.out)
+        self.out.set_u32(offset, u32(self.out.written() - offset - 4))
+        self.row(part, 0, rows, offset)
+
+    # Says what the next section is, whose length is at `offset`.
+    fn row(&mut self, part: u16, flags: u32, rows: u32, offset: usize) -> void:
         row := HEADER_LEN + self.at * SECTION_ROW
         self.out.set_u32(row, u32(part) | (flags << 16))
         self.out.set_u32(row + 4, rows)

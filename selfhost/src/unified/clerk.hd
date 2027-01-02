@@ -32,8 +32,9 @@ use pkg.cache.pack.Content
 use pkg.cache.parts.part_entry
 use pkg.cache.run.{Owner, Run}
 use pkg.cache.store.Found
+use pkg.hash.xxh3.Hash128
 use pkg.unified.blobs.BlobSlice
-use pkg.unified.cache.Cache
+use pkg.unified.cache.{Cache, Sections}
 use pkg.unified.desk.{Ask, Desk, Keep, Miss}
 use pkg.unified.package_sources.read
 use pkg.unified.trace.{PHASE, READ, Trace, WORK_ENTRY_LOOKUPS, begin, micros}
@@ -75,6 +76,37 @@ pub fn serve!(
             clerk.work!(n == threads, clock)
     _ := map_join!((0..threads + 1).into_iter().collect::[List[usize]](), threads + 1, task)
 
+## What [`Cache.get`] gives for each of `keys` alone, and then keeps `puts`, all on this
+## thread: nobody else asks, so nothing is switched to, and no thread starts.
+pub fn alone!(
+    desk: Arc[Desk],
+    cache: Arc[Cache],
+    run: *mut Run,
+    keys: &List[(Hash128, Key)],
+    puts: List[(Hash128, Key, List[BlobSlice])],
+    trace: Arc[Trace]? = .None,
+) -> List[Sections?] $ Disk:
+    clerk := box(Clerk { desk, cache, run, clock: $.use(Clock), trace })
+    clerk.tell()
+    let mut all: List[Sections?] = []
+    for (toolchain, key) in keys:
+        let (found, reading) = clerk.cache.get().asked(toolchain, &[key], false)
+        let mut reading = reading
+        while true:
+            let (keys, miss) = reading.wants()
+            if keys.is_empty():
+                break
+            for lost in reading.give(clerk.found!(&keys, miss, Owner {})):
+                clerk.lost.extend(lost)
+        all.extend(clerk.cache.get().taken(found, reading))
+    for (toolchain, key, sections) in puts:
+        clerk.cache.get().put(toolchain, key, sections)
+    # The puts went to the desk.
+    while true:
+        let .Do(ask) = clerk.desk.get().look() else:
+            return all
+        clerk.serve!(ask)
+
 # The clock of one task: a request that waits lets the next one in.
 struct Pausing:
     clerk: *mut Clerk
@@ -102,6 +134,10 @@ impl Clerk:
         $.with(Clock=self.clock):
             sleep!(duration)
 
+    fn tell(&self) -> void:
+        for trace in self.trace.as_ref():
+            trace.get().tell(micros(self.clock.monotonic()))
+
     # One task: it takes requests until another one does.
     fn work!(*mut self, first: bool, clock: *mut Pausing) -> void $ Disk:
         let (call, called): (Sender[bool], Receiver[bool]) = channel(1)
@@ -113,8 +149,7 @@ impl Clerk:
                     return
                 clock.relieved = false
             desk := self.desk.clone()
-            for trace in self.trace.as_ref():
-                trace.get().tell(micros(self.clock.monotonic()))
+            self.tell()
             reads := self.ahead.is_some_and(fn(ahead): ahead.wants())
             waits := (
                 !reads
@@ -139,12 +174,8 @@ impl Clerk:
     fn serve!(*mut self, ask: Ask) -> void $ Disk:
         match ask:
             .Find(ticket, keys, miss, owner) =>
-                found := self.find!(&keys, miss, owner)
-                for trace in self.trace.as_ref():
-                    trace.get().count(WORK_ENTRY_LOOKUPS, u64(found.len()))
-                    for slice in &found:
-                        size := slice.as_ref().map(fn(s): s.len).unwrap_or(0)
-                        begin(trace, "entry $size").end(trace, READ, 0)
+                found := self.found!(&keys, miss, owner)
+                self.edited!(&keys, &found)
                 self.desk.get().answer(ticket, found)
             .Read(ticket, wanted) =>
                 read!(wanted)
@@ -153,6 +184,26 @@ impl Clerk:
             .Abandon(key) => self.run.abandon!(key)
             .Lost(parts) => self.lost.extend(parts)
             .Publish => self.publish!()
+
+    fn found!(*mut self, keys: &List[Key], miss: Miss, owner: Owner) -> List[BlobSlice?] $ Disk:
+        found := self.find!(keys, miss, owner)
+        for trace in self.trace.as_ref():
+            trace.get().count(WORK_ENTRY_LOOKUPS, u64(found.len()))
+            for slice in &found:
+                size := slice.as_ref().map(fn(s): s.len).unwrap_or(0)
+                begin(trace, "entry $size").end(trace, READ, 0)
+        found
+
+    # Starts to read ahead if `found` shows that the command compiles: it lacks its program, or
+    # what an edited module imports.
+    fn edited!(*mut self, keys: &List[Key], found: &List[BlobSlice?]) -> void $ Disk:
+        if self.ahead.is_some():
+            return
+        lacks := keys.iter()
+            .zip(found)
+            .any(fn(p): p._1.is_none() && (p._0.kind == .Link || p._0.kind == .Graph))
+        if lacks:
+            self.ahead = self.run.store.recorded_places!().map(fn(rows): box(Ahead::new(rows)))
 
     fn find!(*mut self, keys: &List[Key], miss: Miss, owner: Owner) -> List[BlobSlice?] $ Disk:
         let mut found: List[BlobSlice?] = List::with_capacity(keys.len())
@@ -170,9 +221,6 @@ impl Clerk:
                         )
                 .None if miss == .Waits => self.run.abandon!(*key)
                 .None => pass
-            # The command compiles: it lacks its program, or what an edited module imports.
-            if slice.is_none() && self.ahead.is_none() && (key.kind == .Link || key.kind == .Graph):
-                self.ahead = self.run.store.recorded_places!().map(fn(rows): box(Ahead::new(rows)))
             found.push(slice)
         self.read!(reads, &mut found)
         found
@@ -320,7 +368,7 @@ fn held_by(content: *dyn Content) -> BlobSlice?:
 tests:
     use pkg.cache.run.start
     use pkg.cache.testing.{fresh, world}
-    use pkg.hash.xxh3.{Hash128, xxh3_128}
+    use pkg.hash.xxh3.xxh3_128
     use pkg.types.wire.{reader, writer}
     use std.task.join
     use std.testing.{assert, assert_equal}

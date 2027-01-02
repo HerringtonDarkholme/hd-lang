@@ -13,7 +13,6 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
@@ -81,19 +80,21 @@ impl LooseStore {
         &self,
         key: &Hash128,
         accept: impl FnOnce(&Path, &File, &std::fs::Metadata) -> bool,
-    ) -> Option<Arc<[u8]>> {
+    ) -> Option<Vec<u8>> {
         let path = self.path(key);
         let mut file = File::open(&path).ok()?;
         let meta = file.metadata().ok()?;
         if !accept(&path, &file, &meta) {
             return None;
         }
-        let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
+        let mut bytes = Vec::new();
+        // Its reader may add a byte, and the read ends at once where there is room.
+        bytes.reserve_exact(usize::try_from(meta.len()).unwrap_or(0) + 64);
         file.read_to_end(&mut bytes).ok()?;
         if stale(&meta) {
             mark_used(&path);
         }
-        Some(Arc::from(bytes))
+        Some(bytes)
     }
 
     /// Publishes an entry by write-then-rename, the temporary file made by
@@ -147,7 +148,7 @@ impl LooseStore {
     /// permission for group or others), is read. No other user can plant or change one,
     /// whoever can write the directories above it.
     #[cfg(unix)]
-    pub fn get_private(&self, key: &Hash128, owner: u32) -> Option<Arc<[u8]>> {
+    pub fn get_private(&self, key: &Hash128, owner: u32) -> Option<Vec<u8>> {
         use std::os::unix::fs::MetadataExt;
         self.read(key, |path, _, meta| {
             // The path names the opened file itself, not a link to it.
@@ -185,7 +186,7 @@ impl LooseStore {
         &self,
         key: &Hash128,
         owned_alone: impl FnOnce(&File) -> bool,
-    ) -> Option<Arc<[u8]>> {
+    ) -> Option<Vec<u8>> {
         self.read(key, |path, file, meta| {
             std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
                 && meta.file_type().is_file()
@@ -257,7 +258,7 @@ impl PrivateCode {
 
     /// cost: one read of a file.
     #[must_use]
-    pub fn read(&self, key: &Hash128) -> Option<Arc<[u8]>> {
+    pub fn read(&self, key: &Hash128) -> Option<Vec<u8>> {
         #[cfg(unix)]
         {
             self.store.get_private(key, self.owner)

@@ -27,7 +27,7 @@ use pkg.native.module.{Shape, section, shape_of, wants_place}
 use pkg.native.object.{Slice, object_at, whole}
 use pkg.native.pack.{Pack, no_pack}
 use pkg.native.qbe.{code_of, end_thread}
-use pkg.native.unit.{KEY_SIZE, Key, NO_KEY, Unit, hash_of, key_at, key_of, place_size}
+use pkg.native.unit.{KEY_SIZE, Key, NO_KEY, Unit, hash_in, hash_of, key_at, key_of, place_size}
 use pkg.qbe.jobs.{Open, open, program_of}
 use pkg.types.bytes_out.{BytesOut, byte_slice, bytes_out}
 
@@ -67,6 +67,8 @@ pub struct Asked:
     pub place: i64? = .None
     ## What [`name_of`] gives for it, if the caller has it already.
     pub name: Key = NO_KEY
+    ## How many bytes the caller puts after the image, whose list then has the room.
+    pub room: usize = 0
 
 ## What became of it.
 pub struct Made:
@@ -96,31 +98,31 @@ struct Work:
 # The code of some parts, by their numbers, or why there is none.
 type Parts = Result[List[(usize, List[Unit])], string]
 
-## The image of a module. `pack` is what a store has of its program, or none if no store
-## keeps it.
-pub fn compiled(asked: Asked, pack: Pack?) -> Result[Made, string]:
+## The image of a module, after what `before` has. `pack` is what a store has of its program,
+## or none if no store keeps it.
+pub fn compiled(asked: Asked, pack: Pack?, before: List[u8] = []) -> Result[Made, string]:
     let engine: u64? = if pack.is_some(): .Some(asked.compatibility) else: .None
     pack := Arc::new(pack.unwrap_or_else(no_pack))
     let name = NO_KEY
-    let before: List[Before]? = .None
+    let was: List[Before]? = .None
     let old: Facts = no_facts()
     if engine.is_some():
         name = if asked.name == NO_KEY: name_of(&asked) else: asked.name
         for last in last_of(pack.get(), asked.compatibility):
             if last.name == name:
                 for units in units_of(pack.get(), &last.units):
-                    return relinked(&asked, last.rest, last.places, units)
+                    return relinked(&asked, last.rest, last.places, units, before)
             else:
                 old = last.facts
-                before = .Some(last.units)
+                was = .Some(last.units)
     let (program, at) = program_in(&asked)?
     shape := shape_of(program.get(), at, asked.place)?
     let (from, to) = section(asked.module.get(), "name").unwrap_or((0, 0))
     rest := with_names(program.get(), at, asked.module.get(), from, to)
     job := Arc::new(job_of(&asked, &shape, program.get(), at))
-    found := translated(&asked, &shape, job, pack.clone(), engine, old, before)?
+    found := translated(&asked, &shape, job, pack.clone(), engine, old, was)?
     let Found { places, facts, units } = found
-    image := linked(&linking(&asked, &shape, places.clone(), rest.clone()), &units)?
+    image := linked(&linking(&asked, &shape, places.clone(), rest.clone()), &units, before, asked.room)?
     last := engine.map(fn(engine): written(name, engine, &rest, &places, &facts, &units))
     hits := units.iter().filter(fn(unit): unit.kept).count()
     .Ok(
@@ -139,9 +141,10 @@ fn relinked(
     rest: List[u8],
     places: List[u8],
     units: List[Unit],
+    before: List[u8],
 ) -> Result[Made, string]:
     shape := shape_of(&rest, 0, asked.place)?
-    image := linked(&linking(asked, &shape, places, rest), &units)?
+    image := linked(&linking(asked, &shape, places, rest), &units, before, asked.room)?
     .Ok(Made { image, last: .None, hits: units.len(), compiled: 0, translated: 0, units })
 
 fn linking(asked: &Asked, shape: &Shape, places: List[u8], rest: List[u8]) -> Linking:
@@ -416,11 +419,10 @@ struct Last:
 
 ## Names a module and the kind of engine that takes it.
 pub fn name_of(asked: &Asked) -> Key:
-    module := asked.module.get()
-    let mut all = bytes_out(1 + module.len())
+    let mut all = bytes_out(1 + KEY_SIZE)
     # A module that one engine takes, another may refuse.
     all.u8(if asked.linked: 1 else: 0)
-    all.bytes(module, 0, module.len())
+    hash_in(asked.module.get()).write(&mut all)
     hash_of(all.done())
 
 ## Whether the last module of `pack` was the one of this `name`, for the engine of `asked`:

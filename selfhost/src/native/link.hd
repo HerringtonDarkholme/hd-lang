@@ -27,7 +27,7 @@ use pkg.native.object.{
 }
 use pkg.native.unit.Unit
 use pkg.qbe.layout.{INLINED, REQUESTS, TRAP_LOC}
-use pkg.types.bytes_out.{BytesOut, bytes_out}
+use pkg.types.bytes_out.{BytesOut, bytes_onto, bytes_out}
 
 # The bytes `hdengin9`.
 let MAGIC: u64 = 0x396E69676E656468
@@ -137,8 +137,14 @@ struct Tables:
     frames: List[(u32, u32)] = []
     traps: List[(u32, u32)] = []
 
-## The image of `units`, or why there is none.
-pub fn linked(of: &Linking, units: &List[Unit]) -> Result[List[u8], string]:
+## The image of `units` after what `before` has, in a list with room for `room` bytes more, or
+## why there is none.
+pub fn linked(
+    of: &Linking,
+    units: &List[Unit],
+    before: List[u8] = [],
+    room: usize = 0,
+) -> Result[List[u8], string]:
     let mut objects: List[Object] = List::with_capacity(units.len())
     for unit in units:
         objects.push(object_at(&unit.code).ok_or("the code of a function is cut")?)
@@ -166,7 +172,7 @@ pub fn linked(of: &Linking, units: &List[Unit]) -> Result[List[u8], string]:
         define(&units[k], &objects[k], places.texts[k], places.colds[k], &mut symbols, &mut tables)?
     tables.frames.sort_by_key(fn(row): row._0)
     tables.traps.sort_by_key(fn(row): row._0)
-    let mut out = head(of, &places, &symbols, &tables)
+    let mut out = head(of, &places, &symbols, &tables, before, room)
     start := out.written()
     copied(&mut out, units, &objects, &places, of.target)
     let mut image = out.done()
@@ -238,7 +244,15 @@ fn define(
     .Ok(())
 
 # The image up to the code.
-fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> BytesOut:
+fn head(
+    of: &Linking,
+    places: &Places,
+    symbols: &List[u32],
+    tables: &Tables,
+    before: List[u8],
+    room: usize,
+) -> BytesOut:
+    from := before.len()
     numbers := (
         of.places.len()
         + 4 * (of.functions + of.known)
@@ -248,7 +262,7 @@ fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> 
         + 8 * (tables.frames.len() + tables.traps.len())
     )
     start := up(HEADER + numbers + of.rest.len(), CODE_ALIGN)
-    let mut out = bytes_out(start + places.end)
+    let mut out = bytes_onto(before, start + places.end + room)
     for word in [
         MAGIC,
         of.compatibility,
@@ -285,7 +299,7 @@ fn head(of: &Linking, places: &Places, symbols: &List[u32], tables: &Tables) -> 
             out.u32(a)
             out.u32(b)
     out.bytes(&of.rest, 0, of.rest.len())
-    padded(&mut out, start, 0)
+    padded(&mut out, from + start, 0)
     out
 
 ## Whether the program of `image`, which [`linked`] made, is in the system's memory and not in
@@ -381,7 +395,7 @@ tests:
                 places: [0, 0, 0, 0],
                 rest: rest.done(),
             }
-            has_os_memory(&head(&of, &places, &[0, 0, 0, 0, 0], tables).done())
+            has_os_memory(&head(&of, &places, &[0, 0, 0, 0, 0], tables, [], 0).done())
         row := fn(words: u32) -> BytesOut:
             let mut out = bytes_out(16)
             for word in 0..words:
