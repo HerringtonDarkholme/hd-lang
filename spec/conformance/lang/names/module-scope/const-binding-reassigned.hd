@@ -1,0 +1,6 @@
+# test: a function does not assign a top-level const
+# Spec 03 Module Execution Scope: names.exec.access; 02 Statements: grammar.stmt.const.
+const LIMIT: i32 = 3
+
+fn raise() -> void:
+    LIMIT = 4 # diagnostic: non-reassignable-binding

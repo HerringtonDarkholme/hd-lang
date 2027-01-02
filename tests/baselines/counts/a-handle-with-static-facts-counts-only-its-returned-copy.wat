@@ -20,7 +20,7 @@
     i32.add
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $"Record.structure handle 0 0#1" (param $env i32) (param $p0 i32) (param $ctx i32) (result i32)
     ;; (no span)

@@ -262,7 +262,7 @@
     call $outer'2
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $outer'2 (param $callback i32) (result i32)
     ;; 21 |     callback() + middle(callback)
@@ -484,7 +484,7 @@
     call $outer'2
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
+    return_call $"println[i32]"
   )
   (func $outer'2 (param $callback i32) (result i32)
     ;; 21 |     callback() + middle(callback)

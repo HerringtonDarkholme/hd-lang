@@ -13,7 +13,7 @@
   (func $clear (param $values i32)
     ;; 8 |     values.clear()
     local.get $values
-    call $"impl[K < Eq & Hash, V] Map[K, V].clear[i32, i32]"
+    return_call $"impl[K < Eq & Hash, V] Map[K, V].clear[i32, i32]"
   )
 )
 == @build: release checked
@@ -30,6 +30,6 @@
   (func $clear (param $values i32)
     ;; 8 |     values.clear()
     local.get $values
-    call $"impl[K < Eq & Hash, V] Map[K, V].clear[i32, i32]"
+    return_call $"impl[K < Eq & Hash, V] Map[K, V].clear[i32, i32]"
   )
 )

@@ -52,7 +52,7 @@
     ;; 22 |     twice(k)
     end
     local.get $n
-    call $twice
+    return_call $twice
   )
   (func $bump (param $r i32) (result i64)
     ;; 10 |     *r = *r + 1

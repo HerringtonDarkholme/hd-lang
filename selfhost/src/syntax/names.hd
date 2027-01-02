@@ -138,6 +138,8 @@ fn declaration(of: Range, first: usize, out: &mut List[string]) -> void:
         of.name(at + 1, out)
     else if kind == KW_LET:
         of.name(if of.has(at + 1, KW_MUT): at + 2 else: at + 1, out)
+    else if of.has(at, IDENT) && of.word(at) == "const" && of.named(at + 1):
+        of.name(at + 1, out)
     else if of.named(at) && of.has(at + 1, COLON_EQ):
         of.name(at, out)
     else if of.has(at, IDENT) && of.word(at) == "use" && of.named(at + 1):
@@ -159,6 +161,7 @@ tests:
             ("@derive(Eq) pub struct Kept: pass\n", ["Kept"]),
             ("use std.list.{most, least as smallest}\nuse pkg.a\n", ["most", "smallest", "a"]),
             ("let mut a = 1\nb := 2\nlet c = f(\nd := 1)\n", ["a", "b", "c"]),
+            ("const A: i32 = 1\npub const B: i32 = 2\nconst := 3\n", ["A", "B", "const"]),
             ("fn f():\n    let inner = 1\ntrait T:\n    fn method(self)\n", ["f", "T"]),
             ("f()\nif x: y\n", []),
             ("`type` := 1\nfn `use`(): pass\nuse a.`let`\n", ["type", "use", "let"]),

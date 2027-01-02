@@ -75,7 +75,7 @@
     call $user_total
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $"impl Iterator[usize] for Position.next" (param $self i32) (result i32 i32) (local $t0 i32)
     ;; 24 |         if self.current >= self.limit:

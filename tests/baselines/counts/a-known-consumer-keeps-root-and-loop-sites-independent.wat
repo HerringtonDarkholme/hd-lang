@@ -51,7 +51,7 @@
     call $mixed
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $mixed (param $xs.buffer.ptr i32) (param $xs.buffer.capacity i32) (param $xs.len i32) (result i32) (local $t3 i32) (local $t5 i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t4 i32)
     ;; 12 |     let total: usize = 0

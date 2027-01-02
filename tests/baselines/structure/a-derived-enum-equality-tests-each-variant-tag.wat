@@ -201,12 +201,11 @@
     global.get $binding'1
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i32]"
-    ;; 47 |     println(same_dir(.North, .East))
     local.get $t0
     i32.const 224
     i32.add
     global.set $stack
+    return_call $"println[i32]"
   )
   (func $same_shape (param $a.0 i32) (param $a.1 i64) (param $a.2 i64) (param $b.0 i32) (param $b.1 i64) (param $b.2 i64) (result i32) (local $t0 i32)
     ;; 44 |     a == b

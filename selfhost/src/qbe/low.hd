@@ -61,8 +61,6 @@ enum Name:
 # A function's body and what its code has of it.
 struct Body['a]:
     f: &'a Low
-    # Whether the body has a slot, which a call in place of a return would free.
-    has_slots: bool
     # What the names are that it has numbers for, and the location of the first.
     names: List[Name]
     first: u32
@@ -170,7 +168,6 @@ pub fn body(f: &mut Func, body: &Code) -> Result[void, string]:
     code := restored(&f.r.bytes, body.from)
     let mut b = Body {
         f: &code,
-        has_slots: code.op.contains(&Op.Slot),
         names: read_names(&mut *f, body.names),
         first: f.first,
         values: List::with_capacity(code.op.len()),
@@ -373,7 +370,7 @@ impl['a] Body['a]:
                 height := f.stack.len() - count
                 # A panic's or cold call stays a call, not its body.
                 stops := code.op[i + 1] == .Stop || code.known[i] & COLD != 0
-                last := code.known[i] & TAIL != 0 && !self.has_slots
+                last := code.known[i] & TAIL != 0
                 call(f, self.function(imm), last, stops)?
                 self.take(f, height)
             .CallValue =>
@@ -382,7 +379,7 @@ impl['a] Body['a]:
                 f.at = self.first + u32(imm)
                 self.push(f, from + 1, to)
                 height := f.stack.len() - (count - 1)
-                last := code.known[i] & TAIL != 0 && !self.has_slots
+                last := code.known[i] & TAIL != 0
                 call_value(f, a, f.env.module.types[of], last)
                 self.take(f, height)
             .Poll =>

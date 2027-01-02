@@ -27,6 +27,7 @@ top_level_item = use_decl
                | tests_block
                | decorated_decl
                | declaration
+               | const_binding
                | top_level_statement
                ;
 
@@ -177,6 +178,9 @@ simple_statement = let_statement
 let_statement = "let", pattern, [ ":", type ], "=",
                 closed_expression ;
 
+const_binding = [ "pub" ], "const", identifier, ":", type, "=",
+                closed_expression, NEWLINE ;
+
 let_else_statement = "let", pattern, [ ":", type ], "=",
                      closed_expression, "else", ":", suite_body ;
 
@@ -296,6 +300,10 @@ fn split() -> usize:
 2. r[grammar.stmt.short-binding.let-only] A pattern before `:=`, such as `(a, b) := pair`, `Point { x, y } := p`, or `.Some(v) := found`, is an error whose fix-it writes `let` and `=`, as in `let (a, b) = pair`. Error: `missing-let`.
 3. r[grammar.stmt.short-binding.bare-list] A bare list before `:=`, as in `a, b := pair`, is an error whose fix-it writes `let (a, b) = pair`. Error: `syntax-error`.
 4. r[grammar.stmt.typed-binding.let] A binding with a type annotation must begin with `let`. So `x: T = v` is an error whose fix-it writes `let x: T = v`, or `x := v` without the type. Error: `missing-let`.
+5. r[grammar.stmt.const] `const NAME: T = value` is a top-level item that binds one name. It is the top-level `NAME := value` with a written type: whatever a rule says of a top-level `:=` binding holds for it.
+6. r[grammar.stmt.const.type] The type is required. Leaving it out, as in `const NAME = value`, is an error whose fix-it writes `NAME := value`. Error: `missing-binding-type`.
+7. r[grammar.stmt.const.no-mut] `mut` after `const` is an error. Error: `syntax-error`.
+8. r[grammar.stmt.const.top-level] In a function, `const NAME: T = value` is an error whose fix-it writes `let` for `const`. Error: `syntax-error`.
 
 ```text mixed lang/grammar/statements/short-binding-data-pattern.hd|lang/grammar/statements/short-binding-tuple-pattern.hd|lang/grammar/statements/bare-binding-list.hd|lang/grammar/statements/binding-list-one-name.hd|lang/grammar/statements/declaration-without-let.hd
 struct Point:
@@ -2039,7 +2047,7 @@ decorated_decl = decorator_line, { decorator_line },
                               | trait_decl | newtype_decl )
                  | impl_decl )
                | lifecycle_line, { lifecycle_line }, [ "pub" ],
-                 ( let_statement | type_decl ) ;
+                 ( let_statement | const_binding | type_decl ) ;
 
 decorator_line = "@", ( derive_decorator | closed_expression ), NEWLINE ;
 
@@ -2056,7 +2064,7 @@ derive_decorator = "derive", "(", qualified_name,
 2. r[grammar.annot.member-targets] Decorator lines may also precede a struct field, an enum variant, and a method of a trait or implementation. The `data_member`, `enum_variant`, `trait_member`, and `impl_member` productions show this.
 3. r[grammar.annot.alias-lines] Only `lifecycle_line`s may precede a transparent alias. Any other decorator line before one is an error. Error: `syntax-error`.
 4. r[grammar.annot.derive-traits] The names in a `derive_decorator` are traits. [Opting In](14-annotations.md#opting-in) defines which traits it accepts.
-5. r[grammar.annot.binding-lines] Only `lifecycle_line`s may precede a top-level `let` binding. Placing another decorator before the binding is an error. Error: `syntax-error`.
+5. r[grammar.annot.binding-lines] Only `lifecycle_line`s may precede a top-level `let` or `const` binding. Placing another decorator before the binding is an error. Error: `syntax-error`.
 6. r[grammar.annot.module-line] A `lifecycle_line` on the first line of a source file is the [module's](14-annotations.md#r-annot.lifecycle.module), not the next declaration's.
 
 Member metadata written away from a declaration uses a derivation block

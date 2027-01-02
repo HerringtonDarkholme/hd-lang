@@ -136,7 +136,7 @@ function rename(i64 $names)
 b0:
   # 9 |     names.fill("x")
   %0 = get.i64 @global668
-  call impl[T < Clone] List[T] #2.fill[string]($names, %0, 1)
+  call impl[T < Clone] List[T] #2.fill[string]($names, %0, 1) !tail
   return
 function clear(i64 $counts)
 b0:

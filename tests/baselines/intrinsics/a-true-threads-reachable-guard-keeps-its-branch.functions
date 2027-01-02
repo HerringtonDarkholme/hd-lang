@@ -92,9 +92,9 @@ std/console/println#0 [string]
 std/rt.alloc/retire#0
 std/rt.cycle/push#0
 std/rt.alloc/local_page#0
-std/thread/started#0 [u32]
 std/rt.alloc/drain#0
 std/rt.alloc/owns#0
+std/rt.thread/start#0 [u32]
 std/rt.alloc/init_classes#0
 std/rt.alloc/registry#0
 std/rt_tests.stage_case/main#0

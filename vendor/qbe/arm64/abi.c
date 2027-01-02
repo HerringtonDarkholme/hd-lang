@@ -973,7 +973,7 @@ arm64_abi(Fn *fn)
 		if (!ispar(i->op))
 			break;
 	p = selpar(fn, b->ins, i);
-	fn->inargs = hasalloc(fn) ? -1 : p.stk;
+	fn->inargs = fn->vararg ? -1 : p.stk;
 	n0 = &insb[NIns] - curi;
 	ioff = i - b->ins;
 	n1 = b->nins - ioff;

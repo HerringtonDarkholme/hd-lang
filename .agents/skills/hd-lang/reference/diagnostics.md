@@ -78,6 +78,7 @@ covers many causes, so match on the middle column.
 | `syntax-error` | `P { ..p, x: 1 }` | `P { ...p, x: 1 }`, three dots |
 | `syntax-error` | `pair.0` | `pair._0` |
 | `missing-binding-type` | `pub let LIMIT = 3` | write the public binding's type: `pub let LIMIT: usize = 3` |
+| `missing-binding-type` | `const LIMIT = 3` | write its type: `const LIMIT: usize = 3`, or `LIMIT := 3` |
 | `syntax-error` | `pub LIMIT := 3` | write `pub let LIMIT: usize = 3` |
 | `syntax-error` | `pub use self.format.receipt` | `pub use self.format.{receipt}` |
 | `syntax-error` | `read_text!` imported as `use std.fs.read_text!` | `use std.fs.read_text`; the `!` is written only at the call |

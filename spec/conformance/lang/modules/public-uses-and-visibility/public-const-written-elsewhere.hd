@@ -1,0 +1,7 @@
+# test: another module does not assign a public const
+# Spec 10 Public Bindings: module.vis.pub.binding.read-only. The tree's src/limits.hd declares it.
+# fixture-package-tree: public-consts/src/main.hd
+use pkg.limits.MOST
+
+fn raise() -> void:
+    MOST = 8 # diagnostic: not-writable

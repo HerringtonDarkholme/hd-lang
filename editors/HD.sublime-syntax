@@ -61,6 +61,12 @@ contexts:
       scope: storage.modifier.hd
     - match: '\b(?:fn|let|is|tests)\b'
       scope: keyword.other.hd
+    # `const` at the start of a top-level item, before a name
+    # (lex.contextual.const-binding).
+    - match: '^(pub\s+)?(const)(?=\s+[A-Za-z_])'
+      captures:
+        1: storage.modifier.hd
+        2: keyword.other.hd
     # `using` or `using!` at the start of a statement, before a name
     # (lex.contextual.using-split).
     - match: '^\s*(using)(!)?(?=\s+[A-Za-z_])'

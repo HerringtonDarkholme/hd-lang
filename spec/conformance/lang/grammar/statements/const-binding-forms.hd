@@ -1,0 +1,23 @@
+# test: a const binds a top-level value of its written type, computed at the start or not
+# Spec 02 Statements: grammar.stmt.const; 01 Contextual Words: lex.contextual.const-binding.
+# expect-stdout: 3 1.5 hi! [2, 3] 7 9
+const SCALE: f64 = 1.5
+const TRIES: u8 = 3
+const GREETING: string = "hi" + mark()
+
+@deprecated("use SIZES")
+const OLD: usize = 2
+
+const SIZES: List[usize] = [OLD, OLD + 1]
+
+# `const` is an ordinary name elsewhere.
+const := 7
+
+fn mark() -> string:
+    "!"
+
+fn given(const: usize) -> usize:
+    const + 2
+
+pub fn main() -> void $ Console:
+    println("$TRIES $SCALE $GREETING ${debug(&SIZES)} $const ${given(const)}")

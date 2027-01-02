@@ -171,7 +171,7 @@
     call $rt:release_spilled
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[usize]"
+    return_call $"println[usize]"
   )
   (func $kept (param $n i32) (result i32 i32 i32) (local $size i32) (local $t0 i32) (local $value i32)
     ;; 38 |     let mut out: List[fn(i32) -> i32] = []

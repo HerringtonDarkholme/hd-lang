@@ -1,0 +1,45 @@
+use std.meta.inline
+
+@inline(.Never)
+fn bump(r: &mut i64) -> i64:
+    *r = *r + 1
+    *r
+
+@inline(.Never)
+fn even(n: i64, sum: i64) -> i64:
+    if n == 0:
+        return sum
+    let k = sum
+    if n > 5:
+        let mut x = sum
+        k = bump(&mut x)
+    odd(n - 1, k)
+
+@inline(.Never)
+fn odd(n: i64, sum: i64) -> i64:
+    if n == 0:
+        return sum
+    let k = sum
+    if n > 5:
+        let mut x = sum
+        k = bump(&mut x)
+    even(n - 1, k)
+
+@inline(.Never)
+fn tick(n: i64, sum: i64) -> void $ Console:
+    if n == 0:
+        println(sum)
+        return
+    let mut x = sum
+    k := bump(&mut x)
+    tock(n - 1, k)
+
+@inline(.Never)
+fn tock(n: i64, sum: i64) -> void $ Console:
+    let mut x = sum
+    k := bump(&mut x)
+    tick(n - 1, k)
+
+pub fn main() -> void $ Console:
+    println(even(1000000, 0))
+    tick(1000000, 0)

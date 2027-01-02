@@ -69,7 +69,7 @@
     i64.trunc_sat_f64_s
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i64]"
+    return_call $"println[i64]"
   )
   (func $make (param $i i32) (result i32 i32 i32) (local $x f64)
     ;; 9 |     x := f64(i)
@@ -167,7 +167,7 @@
     i64.trunc_sat_f64_s
     local.get $provider0
     local.get $provider0.vtable
-    call $"println[i64]"
+    return_call $"println[i64]"
   )
   (func $make (param $i i32) (result i32 i32 i32) (local $x f64)
     ;; 9 |     x := f64(i)
