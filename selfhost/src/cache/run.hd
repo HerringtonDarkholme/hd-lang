@@ -219,6 +219,8 @@ pub struct Run:
     member: (*mut Member)? = .None
     # Whether another command was seen: from then on every miss is claimed.
     crowded: bool = false
+    # Whether it goes on writing one pack.
+    grows: bool = false
     # Whether a wait ended at the deadline.
     stalled: bool = false
     claims: Map[Key, *mut Claim] = {}
@@ -513,9 +515,15 @@ impl Run:
         if met:
             self.publish!()
 
-    ## Writes what waits, then lets the claims on it go.
-    pub fn publish!(*mut self) -> void $ Disk:
+    ## Whether entries wait for a publication.
+    pub fn has_waiting(&self) -> bool:
+        !self.order.is_empty()
+
+    ## Writes what waits, then lets the claims on it go. With `more` the command goes on to
+    ## make entries, and the next ones go to the same pack.
+    pub fn publish!(*mut self, more: bool = false) -> void $ Disk:
         self.publishing.take!()
+        self.grows = self.grows || more || self.crowded
         self.publish_now!()
         self.publishing.end()
 
@@ -541,7 +549,7 @@ impl Run:
             published.push((*key, kept))
             entries.push(Put { key: *key, content: kept.content })
         if self.failed.is_none():
-            done := if self.crowded: self.store.append!(entries) else: self.store.put!(entries)
+            done := if self.grows: self.store.append!(entries) else: self.store.put!(entries)
             self.failed = done.err()
         # A read finds them on the disk from now on. One that failed to get
         # there stays, as does one that was put again meanwhile.

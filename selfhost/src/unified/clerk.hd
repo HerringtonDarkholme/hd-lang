@@ -35,8 +35,10 @@ use pkg.unified.desk.{Ask, Desk, Keep, Miss}
 use pkg.unified.package_sources.read
 use pkg.unified.trace.{PHASE, READ, Trace, WORK_ENTRY_LOOKUPS, begin, micros}
 
-# This many bytes that wait go to the disk.
+# This many bytes that wait go to the disk, and this many do once nobody asks for anything:
+# so a long command has little left to write when it ends.
 let MUCH: usize = 16_777_216
+let ENOUGH: usize = 2_097_152
 # The most bytes between two entries that one read takes, and the most that one
 # read of several has: another read costs as much as 16 KiB more of this one.
 let GAP: u64 = 16_384
@@ -119,12 +121,11 @@ impl Clerk:
             for trace in self.trace.as_ref():
                 trace.get().tell(micros(self.clock.monotonic()))
             waits := self.away == 0 && !self.trace.as_ref().is_some_and(fn(t): t.get().times())
-            next := if waits: desk.get().wait() else: desk.get().look()
+            has_enough := self.away == 0 && self.bytes >= ENOUGH
+            next := if waits && !has_enough: desk.get().wait() else: desk.get().look()
             match next:
-                .Do(ask) =>
-                    self.serve!(ask)
-                    if clock.relieved:
-                        self.away -= 1
+                .Do(ask) => self.take!(ask, clock)
+                .Nothing if has_enough => self.take!(.Publish, clock)
                 .Nothing => self.sleep!(ms(1))
                 # A task that is away goes idle before all may end.
                 .Closed if self.away > 0 => self.sleep!(ms(1))
@@ -132,6 +133,11 @@ impl Clerk:
                     for idle in &self.idle:
                         idle.send!(false)
                     return
+
+    fn take!(*mut self, ask: Ask, clock: *mut Pausing) -> void $ Disk:
+        self.serve!(ask)
+        if clock.relieved:
+            self.away -= 1
 
     fn serve!(*mut self, ask: Ask) -> void $ Disk:
         match ask:
@@ -255,7 +261,7 @@ impl Clerk:
         waiting := take(&mut self.waiting)
         self.bytes = 0
         began := self.trace.as_ref().map(fn(trace): begin(trace, "publish"))
-        self.run.publish!()
+        self.run.publish!(more=true)
         for (trace, began) in self.trace.as_ref().zip(began):
             trace.get().tell(micros(self.clock.monotonic()))
             began.end(trace, PHASE, 0)
@@ -281,8 +287,7 @@ impl Content for Stored:
         .None
 
     fn copy(&self, to: &mut List[u8]) -> bool:
-        let mut copy = self.slice.to_list()
-        to.append(&mut copy)
+        self.slice.append_to(to)
         true
 
     fn write!(&self, file: *mut dyn File) -> Result[u64, CacheError]:

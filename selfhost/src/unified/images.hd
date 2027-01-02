@@ -4,7 +4,7 @@
 ## | job | holds | answer |
 ## | --- | --- | --- |
 ## | `target` | | whether the processor is an AArch64, and what an image names as its engine, without and with checks of the time |
-## | `code` | a key | 0 if no code is kept, 1 if none is there, or 2 and the entry |
+## | `code` | a key | the entry, or nothing, and then 1, or 0 if no code is kept |
 ## | `keep code` | a key and the entry | |
 ## | `check module` | Wasm that hd's link did not write | nothing, or why it is none |
 ## | `place beside` | whether a program has the system's memory, and for how many things it needs a place | the place |
@@ -20,12 +20,13 @@ use pkg.hash.xxh3.{Hash128, xxh3_128}
 use pkg.host.Launcher
 use pkg.native.arch.Target
 use pkg.native.artifact.artifact
-use pkg.native.compile.{Asked, compiled, is_last, name_of, place_wanted}
+use pkg.native.compile.{Asked, Made, compiled, is_last, name_of, place_wanted}
 use pkg.native.pack.{no_pack, pack_key, read_pack, salt_of}
 use pkg.types.bytes_out.bytes_out
 use pkg.types.wire.Writer
 use pkg.unified.artifact.Module
 use std.sync.Arc
+use std.thread.background
 
 ## The engine that runs the images.
 pub struct Engine:
@@ -75,13 +76,15 @@ impl Engine:
         salt_of(self.named(epochs))
 
     ## The image of `module`, which is no image, on `threads` threads. With `epochs` its code
-    ## looks at the time.
+    ## looks at the time. With `yields` the caller's other tasks run while the threads
+    ## compile.
     pub fn image!(
         &self,
         module: &Module,
         epochs: bool,
         name: Name,
         threads: usize,
+        yields: bool = false,
     ) -> Result[Image, string] $ Launcher:
         wasm := module.wasm.buffer()
         let place: i64? = .None
@@ -128,7 +131,11 @@ impl Engine:
                 let mut w = job("check module")
                 w.raw(wasm.get())
                 asked!(w, fn(_r): ())?
-        made := compiled(wanted, pack.clone())?
+        made := if yields:
+            before := pack.clone()
+            background!(fn() -> Result[Made, string]: compiled(wanted, before))?
+        else:
+            compiled(wanted, pack.clone())?
         for (pack, last) in pack.zip(made.last.as_ref()):
             let mut w = job("keep code")
             w.hash(key)
@@ -152,5 +159,7 @@ impl Engine:
 fn kept!(key: Hash128) -> Result[List[u8]?, string] $ Launcher:
     let mut w = job("code")
     w.hash(key)
-    let (is_kept, entry) = asked!(w, fn(r): (r.u8() != 0, r.rest()))?
+    # An entry has megabytes, so it stays in the list that it came in.
+    let mut entry = $.use(Launcher).compile!(w.bytes)?
+    is_kept := entry.pop().ok_or("the host gave no answer")? != 0
     .Ok(if is_kept: .Some(entry) else: .None)

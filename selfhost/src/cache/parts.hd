@@ -19,14 +19,17 @@ use pkg.hash.le.u64_at
 use pkg.hash.stable.stable
 use pkg.hash.xxh3.{Hash128, xxh3_128_range}
 use pkg.types.bytes_out.{BytesOut, bytes_out}
+use std.simd.Simd
 
 # The fewest bytes of a part, and the most. They are 12 KiB at the mean: an edit
 # adds about five parts, and half of these would be as many more to look up.
 let LEAST: usize = 4096
 let LONGEST: usize = 32768
-# The mark that a part ends at, in the highest bits of a product: one place in
-# 8 Ki has it.
-let ENDS: u64 = 13
+# One place in 8 Ki ends a part: one in 256 has four bytes before it whose sum is
+# this, and of those one in 32 has the mark in the highest bits of a product. The sum
+# is odd, so one value over and over, as zeros, ends none.
+let SUM: u8 = 0x5B
+let ENDS: u64 = 5
 # The golden ratio in 64 bits, whose product spreads a word over them (Knuth,
 # TAOCP 3, 6.4).
 let SPREAD: u64 = 0x9e37_79b9_7f4a_7c15
@@ -51,24 +54,42 @@ pub fn in_parts(kind: Kind, len: usize) -> bool:
 ## Where each part of `bytes[start..]` ends. Each ends where the 8 bytes before
 ## say so: bytes that are in two values are in the same parts of both but at
 ## their ends, wherever they lie. restic and Borg keep the versions of a file so,
-## and read 64 bytes by a rolling hash, each step of which waits for the last.
+## and read 64 bytes by a rolling hash, each step of which waits for the last. Here the
+## cheap half of the test looks at sixteen places at once (as SS-CDC does, SYSTOR 2019).
 ##
-## Cost: a multiplication and a test for each byte.
+## Cost: a pass over the bytes, sixteen at a time, and a multiplication for one in 256.
 pub fn cut(bytes: &List[u8], start: usize = HEADER_LEN) -> List[usize]:
     let mut ends: List[usize] = List::with_capacity((bytes.len() - start) / (LEAST * 2) + 1)
     let from = start
     while from < bytes.len():
         most := if bytes.len() - from < LONGEST: bytes.len() else: from + LONGEST
-        let end = from + LEAST
-        # One value over and over, as zeros, ends none.
-        while end < most:
-            word := u64_at(bytes, end - 8).wrapping_add(1).wrapping_mul(SPREAD)
-            if word >> (64 - ENDS) == 0:
-                break
-            end += 1
-        from = if end < most: end else: most
+        from = first_end(bytes, from + LEAST, most)
         ends.push(from)
     ends
+
+# The first place from `end` on and before `most` that ends a part, or `most`.
+fn first_end(bytes: &List[u8], end: usize, most: usize) -> usize:
+    let end = end
+    while end + 15 < most:
+        let sums = Simd::[u8, 16]::load(bytes, end - 1)
+        for n in 2..=4usize:
+            sums += Simd::load(bytes, end - n)
+        for k in sums.simd_eq(Simd::splat(SUM)).set_lanes():
+            if is_marked(bytes, end + k):
+                return end + k
+        end += 16
+    while end < most:
+        let sum = bytes[end - 1]
+        for n in 2..=4usize:
+            sum = sum.wrapping_add(bytes[end - n])
+        if sum == SUM && is_marked(bytes, end):
+            return end
+        end += 1
+    most
+
+# Whether the 8 bytes before `end` have the mark.
+fn is_marked(bytes: &List[u8], end: usize) -> bool:
+    u64_at(bytes, end - 8).wrapping_mul(SPREAD) >> (64 - ENDS) == 0
 
 ## The key of a part: by its bytes, by the compiler, which lets go of its entries
 ## together, and by the command that `owner` names. A command lets go of the

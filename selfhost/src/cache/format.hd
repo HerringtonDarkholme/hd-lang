@@ -10,7 +10,7 @@
 ##
 ## A reader looks one row up in the bytes, by binary search, and builds no
 ## map; only a writer, which changes the rows, does.
-use pkg.cache.key.{KINDS, Key, key_order, kind_of}
+use pkg.cache.key.{KINDS, Key, Kind, key_order, kind_of}
 use pkg.hash.le.{pair_at, u16_at, u32_at, u64_at}
 use pkg.hash.xxh3.{Hash128, hash_order}
 use pkg.hash.stable.stable
@@ -18,6 +18,7 @@ use pkg.types.bytes_out.byte_slice
 use pkg.types.wire.{Writer, writer}
 use std.cmp.{max, min}
 use std.num.Integer
+use std.ops.Range
 
 pub let HEADER: usize = 32
 # The bytes of a row: a kind, a key, a pack, an offset, a length, a time.
@@ -161,10 +162,10 @@ fn among(bytes: &List[u8], start: usize, low: usize, high: usize, key: Hash128) 
             .Equal => return .Some(at)
     .None
 
-fn by_key[V](entries: &Map[Key, V]) -> List[Key]:
-    let mut keys: List[Key] = entries.keys().copied().collect()
-    keys.sort_by(key_order)
-    keys
+fn by_key[V < Clone](entries: &Map[Key, V]) -> List[(Key, V)]:
+    let mut rows = entries.entries()
+    rows.sort_by(fn(a, b): key_order(&a._0, &b._0))
+    rows
 
 ## Rows as a page or a run's record holds them, checked against their
 ## checksum and still as bytes.
@@ -196,6 +197,15 @@ impl Rows:
     pub fn place(&self, i: usize) -> Location?:
         location_at(&self.bytes, HEADER + i * ROW)
 
+    ## When row `i` was last used ([`Location`]).
+    pub fn used(&self, i: usize) -> u64:
+        u64_at(&self.bytes, HEADER + i * ROW + 50)
+
+    ## The rows of `kind` in a record.
+    pub fn of_kind(&self, kind: Kind) -> Range[usize]:
+        number := usize(kind.number())
+        self.kinds[number]..self.kinds[number + 1]
+
     ## Where the entry of `key` lies. Cost: O(log(rows)) for a page, and for a record as
     ## [`among`].
     pub fn find(&self, key: &Key) -> Location?:
@@ -224,8 +234,8 @@ impl Rows:
 # rows in the order of their keys, then zeros up to `len`.
 fn framed(magic: u64, entries: &Entries, len: usize, epoch: u32) -> List[u8]:
     let mut rows = writer()
-    for key in by_key(entries):
-        put_row(&mut rows, &key, &entries[&key])
+    for (key, place) in by_key(entries):
+        put_row(&mut rows, &key, &place)
     let mut out = header(magic, entries.len(), epoch, &rows.bytes)
     out.append(rows.bytes)
     out.append(List::filled(len - out.bytes.len(), 0))
@@ -280,7 +290,7 @@ pub fn record_encode(entries: &Entries) -> List[u8]?:
 ## log-structured store does. Cost: the bytes, and a sort of `entries`.
 pub fn record_merge(before: &Rows, keeps: fn(usize) -> bool, entries: &Entries) -> List[u8]?:
     let mut rows = writer()
-    keys := by_key(entries)
+    added := by_key(entries)
     let next: usize = 0
     let count: usize = 0
     # The kept rows that are not copied yet start here.
@@ -288,24 +298,24 @@ pub fn record_merge(before: &Rows, keeps: fn(usize) -> bool, entries: &Entries) 
     for i in 0..before.count:
         at := HEADER + i * ROW
         let order: Ordering = .Less
-        while next < keys.len():
-            order = order_at(&before.bytes, at, &keys[next])
+        while next < added.len():
+            order = order_at(&before.bytes, at, &added[next]._0)
             if order != .Greater:
                 break
-            rows.raw(&byte_slice(&before.bytes, from, at))
+            rows.raw_span(&before.bytes, from, at)
             from = at
-            put_row(&mut rows, &keys[next], &entries[&keys[next]])
+            put_row(&mut rows, &added[next]._0, &added[next]._1)
             next += 1
             count += 1
             order = .Less
         if order == .Equal || !keeps(i):
-            rows.raw(&byte_slice(&before.bytes, from, at))
+            rows.raw_span(&before.bytes, from, at)
             from = at + ROW
         else:
             count += 1
-    rows.raw(&byte_slice(&before.bytes, from, HEADER + before.count * ROW))
-    for key in keys.iter().skip(next):
-        put_row(&mut rows, key, &entries[key])
+    rows.raw_span(&before.bytes, from, HEADER + before.count * ROW)
+    for (key, place) in added.iter().skip(next):
+        put_row(&mut rows, &key, &place)
         count += 1
     if record_len(count) > MAX_INDEX:
         return .None
@@ -558,27 +568,27 @@ fn change_at(ops: &List[u8], at: usize) -> (Key, Change)?:
 ## keys. About [`LOAD`] of them are in a bucket, so a reader reads one entry
 ## and one page. Cost: O(n log n) for n changes.
 pub fn segment_encode(id: Hash128, changes: &Changes) -> (Segment, List[u8]):
-    keys := by_key(changes)
-    rows := u64(keys.len())
+    changes := by_key(changes)
+    rows := u64(changes.len())
     level := min(max(1, rows.div_ceil(LOAD)).next_power_of_two().ilog2(), MAX_LEVEL)
     buckets := 1usize << usize(level)
     # A counting sort by bucket keeps the keys of each in order.
     let mut starts: List[u32] = List::filled(buckets + 1, 0)
     bucket_of := fn(key: &Key): usize(key.hash.lo) & (buckets - 1)
-    for key in &keys:
-        starts[bucket_of(key) + 1] += 1
+    for (key, _) in &changes:
+        starts[bucket_of(&key) + 1] += 1
     for b in 0..buckets:
         starts[b + 1] += starts[b]
     let mut next = starts.clone()
-    let mut order: List[usize] = List::filled(keys.len(), 0)
-    for (i, key) in keys.iter().enumerate():
-        b := bucket_of(key)
+    let mut order: List[usize] = List::filled(changes.len(), 0)
+    for (i, change) in changes.iter().enumerate():
+        b := bucket_of(&change._0)
         order[usize(next[b])] = i
         next[b] += 1
     let mut ops = writer()
     for i in &order:
-        key := keys[*i]
-        match changes[&key]:
+        let (key, change) = changes[*i]
+        match change:
             .Set(place) => put_op(&mut ops, &Op.Set(key, place))
             .Removed => put_op(&mut ops, &Op.Remove(key))
     let mut out = writer()
@@ -837,8 +847,8 @@ tests:
         changed := changes(n)
         let (segment, _) = segment_encode(Hash128 { lo: 7, hi: n }, &changed)
         let mut ops: List[Op] = []
-        for key in by_key(&changed):
-            match changed[&key]:
+        for (key, change) in by_key(&changed):
+            match change:
                 .Set(at) => ops.push(.Set(key, at))
                 .Removed => ops.push(.Remove(key))
         ops.push(.Track(Hash128 { lo: 77, hi: 0 }, 5))

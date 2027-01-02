@@ -8,6 +8,7 @@
 ## handles it names. Bytes are read, compared, hashed, copied and freed outside.
 use std.cmp.min
 use std.mem.take
+use std.simd.Simd
 use pkg.unified.sync.{Arc, Mapped, Mutex}
 use pkg.driver.protocol.{
     GATHER_BLOB,
@@ -25,6 +26,7 @@ use pkg.driver.protocol.{
 }
 use pkg.cache.entry.Place
 use pkg.hash.le.u32_at
+use pkg.hash.put.push_bytes
 use pkg.hash.xxh3.xxh3_128
 use pkg.types.bytes_out.{byte_slice, bytes_out}
 use pkg.types.wire.{Reader, Writer, reader, writer}
@@ -103,6 +105,12 @@ impl BlobSlice:
             .Made(bytes) if self.is_whole() => bytes.clone()
             _ => Arc::new(self.to_list())
 
+    ## Adds this slice's bytes to `to`, in one copy.
+    pub fn append_to(&self, to: &mut List[u8]) -> void:
+        if self.packed.is_some():
+            return to.append(&mut self.to_list())
+        push_bytes(to, self.bytes.get(), self.start, self.start + self.len)
+
     ## Appends this slice's bytes directly into `w` with zero intermediate list.
     pub fn write_into(&self, w: &mut Writer) -> void:
         if self.len == 0:
@@ -118,15 +126,22 @@ impl BlobSlice:
             return u32_at(&self.head(4, from=off), 0)
         u32_at(self.bytes.get(), self.start + off)
 
-    ## Byte-for-byte equality without allocating.
+    ## Whether the bytes are the same. Cost: those before the first other one, sixteen at
+    ## a time.
     pub fn eq_slice(&self, other: &BlobSlice) -> bool:
         if self.len != other.len:
             return false
         a := self.held()
         b := other.held()
-        for i in 0..self.len:
+        let i: usize = 0
+        while i + 16 <= self.len:
+            if Simd::[u8, 16]::load(a, self.start + i) != Simd::load(b, other.start + i):
+                return false
+            i += 16
+        while i < self.len:
             if a[self.start + i] != b[other.start + i]:
                 return false
+            i += 1
         true
 
     ## Whether any byte in this slice is non-zero. Cost: the bytes before that one,

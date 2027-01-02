@@ -5,8 +5,8 @@ use pkg.cache.format.{Frame, HEADER, footer_decode, footer_rows, pack_id}
 use pkg.cache.key.Key
 use pkg.cache.locks.{Lock, Locks, open_lock}
 use pkg.cache.view.Places
+use pkg.hash.put.push_bytes
 use pkg.hash.xxh3.Hash128
-use pkg.types.bytes_out.byte_slice
 use std.cmp.max
 use std.fs.{EntryKind, File, FsRead, FsWrite, open, rename}
 use std.mem
@@ -30,8 +30,7 @@ impl Sink:
 
     pub fn put!(&mut self, bytes: &List[u8]) -> Done:
         self.len += u64(bytes.len())
-        let mut copy = byte_slice(bytes, 0, bytes.len())
-        self.waiting.append(&mut copy)
+        push_bytes(&mut self.waiting, bytes, 0, bytes.len())
         if self.waiting.len() >= CHUNK: self.flush!() else: .Ok(())
 
     pub fn flush!(&mut self) -> Done:
@@ -65,8 +64,7 @@ pub trait Content:
     fn copy(&self, to: &mut List[u8]) -> bool:
         match self.bytes():
             .Some(bytes) =>
-                let mut copy = byte_slice(&*bytes, 0, bytes.len())
-                to.append(&mut copy)
+                push_bytes(to, &*bytes, 0, bytes.len())
                 true
             .None => false
     ## Writes them to the end of `file`, and tells how many they were.

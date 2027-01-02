@@ -263,10 +263,10 @@ impl Store:
         record.used = used
         now := unix_seconds()
         for i in 0..before.len():
-            if !record.uses(i):
+            if !record.uses(i) || !is_old(now, before.used(i)):
                 continue
             match (before.key(i), before.place(i)):
-                (.Some(key), .Some(place)) if is_old(now, place) =>
+                (.Some(key), .Some(place)) =>
                     marked := self.touch(key, place)
                     if !record.seen.contains_key(&key):
                         record.seen[key] = marked
@@ -316,7 +316,7 @@ impl Store:
     # Marks `key` used, if its last mark is old; its place with the mark.
     fn touch(*mut self, key: Key, place: Location) -> Location $ Clock:
         used := unix_seconds()
-        if !is_old(used, place):
+        if !is_old(used, place.used):
             return place
         self.touched.get_or_insert(key.shard(), {})[key] = used
         Location { ...place, used }
@@ -879,17 +879,17 @@ impl Store:
     # last use of 0, so that undoing an edit still hits, and those that have it
     # already go. A run that linked nothing, as one with an error, only keeps
     # them recorded. A program that went is linked again from its units. Cost:
-    # a look at each row of the record, and one commit for each program that
+    # a look at each program in the record, and one commit for each that
     # goes.
     fn retire_programs!(*mut self, record: *mut Record) -> Done $ Disk:
         if !record.wrote.contains(&.Link):
             return .Ok(())
         let .Some(before) = record.before else:
             return .Ok(())
-        for i in 0..before.len():
+        for i in before.of_kind(.Link):
             let (.Some(key), .Some(place)) = (before.key(i), before.place(i)) else:
                 continue
-            if key.kind != .Link || record.uses(i) || record.seen.contains_key(&key):
+            if record.uses(i) || record.seen.contains_key(&key):
                 continue
             if place.used != 0:
                 record.seen[key] = Location { ...place, used: 0 }
@@ -934,5 +934,5 @@ fn later(a: Timestamp?, b: Timestamp?) -> Timestamp?:
         (a, .None) => a
 
 ## Whether the last mark of an entry's use is old.
-pub fn is_old(now: u64, place: Location) -> bool:
-    now.saturating_sub(place.used) > USE_MARK_AGE
+pub fn is_old(now: u64, used: u64) -> bool:
+    now.saturating_sub(used) > USE_MARK_AGE

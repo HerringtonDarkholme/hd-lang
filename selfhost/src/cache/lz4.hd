@@ -46,7 +46,7 @@ fn put_literals(out: &mut BytesOut, from: &List[u8], start: usize, end: usize, c
     out.u8((u8(min(count, 15)) << 4) | u8(min(copy, 15)))
     if count >= 15:
         put_length(out, count - 15)
-    out.bytes(from, start, end)
+    out.few(from, start, end)
 
 impl Packer:
     pub fn new() -> Packer:
@@ -76,8 +76,7 @@ impl Packer:
                 len := LEAST + same(from, before + LEAST, at + LEAST, end - LITERALS)
                 put_literals(out, from, held, at, len - LEAST)
                 offset := at - before
-                out.u8(u8(offset & 255))
-                out.u8(u8(offset >> 8))
+                out.u16(u16(offset))
                 if len - LEAST >= 15:
                     put_length(out, len - LEAST - 15)
                 at += len

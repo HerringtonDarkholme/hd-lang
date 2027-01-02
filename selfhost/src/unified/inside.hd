@@ -174,18 +174,21 @@ pub fn inside(
     )
 
 impl Inside:
-    ## Has what the command made reach the disk. Nothing of it is used after.
-    pub fn finish!(*mut self) -> void:
-        let .Some(run) = self.run.take() else:
-            return
-        $.with(
-            FsRead=self.read,
-            FsWrite=self.write,
-            Locks=self.locks,
-            Clock=self.clock,
-            Random=self.random,
-        ):
-            self.end!(run)
+    ## Has what the command made reach the disk, and ends the program with `status`, unless
+    ## the host runs the user's program after it: then it comes back.
+    pub fn finish!(*mut self, status: u8) -> void:
+        for run in self.run.take():
+            $.with(
+                FsRead=self.read,
+                FsWrite=self.write,
+                Locks=self.locks,
+                Clock=self.clock,
+                Random=self.random,
+            ):
+                self.end!(run)
+        let mut w = job("done")
+        w.u8(status)
+        _ := self.outer.compile!(w.bytes)
 
     fn end!(*mut self, run: *mut Run) -> void $ Disk:
         program := $.with(Sys=self.sys):
@@ -527,7 +530,27 @@ impl Inside:
         engine := self.engine!()?
         threads := self.threads()
         $.with(Launcher=self.outer):
-            engine.image!(&module, epochs, name, threads)
+            let .Some(run) = self.run.filter(fn(run): run.has_waiting()) else:
+                return engine.image!(&module, epochs, name, threads)
+            let (image, _) = join!(
+                engine.image(&module, epochs, name, threads, yields=true),
+                self.publish(run),
+            )
+            image
+
+    # Has what the command made reach the disk.
+    fn publish!(*mut self, run: *mut Run) -> void:
+        $.with(
+            FsRead=self.read,
+            FsWrite=self.write,
+            Locks=self.locks,
+            Clock=self.clock,
+            Random=self.random,
+        ):
+            trace := self.about.and_then(fn(about): about.trace.clone())
+            publishes := began!(trace.as_ref(), "publish")
+            run.publish!()
+            ended!(trace.as_ref(), publishes)
 
     # Gives the host the module `at` for the next job, as what runs of it ([`code_of`]), but
     # for an image, which the host has open.

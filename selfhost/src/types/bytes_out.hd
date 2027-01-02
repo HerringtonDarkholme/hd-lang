@@ -12,6 +12,9 @@ use pkg.hash.put.put_bytes
 # How far past the end of its value a store may write.
 let SLACK: usize = 16
 
+# The most bytes that [`BytesOut.few`] has in two stores.
+let FEW: usize = 32
+
 # Packed-word codec thresholds: 0..=223 in 1 byte, 224..=7647 in 2 bytes
 # (SQLite varint range), 253 for `NONE` (0xFFFFFFFF), 254 + u16, 255 + u32.
 let PACKED_ONE_BYTE: u32 = 223
@@ -90,6 +93,13 @@ impl BytesOut:
         self.need(1)
         self.bytes[self.at] = v
         self.at += 1
+
+    ## The low byte first.
+    @inline
+    pub fn u16(&mut self, v: u16) -> void:
+        self.need(2)
+        Simd::[u16, 8]::splat(v).bitcast::[u8, 16]().store(&mut self.bytes, self.at)
+        self.at += 2
 
     ## The low bytes first, as each number here.
     @inline
@@ -315,6 +325,18 @@ impl BytesOut:
         self.need(end - start)
         put_bytes(&mut self.bytes, self.at, from, start, end)
         self.at += end - start
+
+    ## The same, mostly in one or two stores: for bytes that are few at most places.
+    @inline
+    pub fn few(&mut self, from: &List[u8], start: usize, end: usize) -> void:
+        count := end - start
+        if count > FEW || start + FEW > from.len():
+            return self.bytes(from, start, end)
+        self.need(count)
+        Simd::[u8, 16]::load(from, start).store(&mut self.bytes, self.at)
+        if count > 16:
+            Simd::[u8, 16]::load(from, start + 16).store(&mut self.bytes, self.at + 16)
+        self.at += count
 
     ## Leaves room for the length of what comes next, of about `size` bytes,
     ## and gives where it is, for [`BytesOut.close`].
